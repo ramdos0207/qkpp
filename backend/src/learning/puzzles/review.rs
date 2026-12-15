@@ -194,7 +194,7 @@ impl Puzzles {
             .position
             .clone();
         let idx = index(data)?;
-        super::queue(uid, move || {
+        super::queue(uid, super::JobKind::Analysis, move || {
             let snapshot = record.turn(&initial, idx)?;
             let played = record.actions.get(idx).cloned();
             Ok(super::Outcome::Analysis(Box::new(Analysis::get(
@@ -330,6 +330,132 @@ mod tests {
         .unwrap();
         poll(db, uid, &ticket);
         write(db, uid, "learn.apply", &ticket).unwrap()
+    }
+
+    fn position(hands: Value) -> Value {
+        json!({"position":{
+            "settings":qk_engine::Settings::default(), "hands":hands,
+            "field":null,"turn":0,"deck":[],"revolution":false
+        }})
+    }
+
+    fn submission(ticket: &Value) -> Value {
+        json!({"ticket":ticket["ticket"],"title":"検証用の局面"})
+    }
+
+    #[test]
+    fn only_proven_positions_can_be_published_and_field_is_canonical() {
+        let _lock = LOCK.lock().unwrap();
+        let (mut db, uid) = setup();
+        let initial = db.learning.puzzles.items.len();
+        // Neither player can go out. Passing repeats the position.
+        let draw = position(json!([["4"], ["6"]]));
+        let ticket = read(&db, &uid, "learn.verify", &draw).unwrap();
+        assert_eq!(poll(&db, &uid, &ticket)["proof"]["winner"], Value::Null);
+        assert!(write(&mut db, &uid, "learn.publish", &submission(&ticket)).is_err());
+        assert_eq!(db.learning.puzzles.items.len(), initial);
+
+        let mut exact = position(json!([["Q", "K"], ["K"]]));
+        let pos = &mut exact["position"];
+        pos["field"] = json!({"seat":1,"cards":["9","J"],"jokers":[],"value":"99","stair":true});
+        pos["deck"] = json!(["2", "3", "4", "5", "6", "7", "8", "9", "T", "J", "Q", "K"]);
+        assert!(read(&db, &uid, "learn.verify", &exact).is_err());
+        exact["position"]["deck"].as_array_mut().unwrap().pop();
+        let ticket = read(&db, &uid, "learn.verify", &exact).unwrap();
+        assert_eq!(poll(&db, &uid, &ticket)["proof"]["winner"], 0);
+        let puzzle = write(&mut db, &uid, "learn.publish", &submission(&ticket)).unwrap();
+        assert_eq!(db.learning.puzzles.items.len(), initial + 1);
+        let run = write(&mut db, &uid, "learn.start", &puzzle).unwrap();
+        assert_eq!(run["field"]["value"], "911");
+        assert_eq!(run["field"]["stair"], false);
+        assert!(run.get("solution").is_none());
+        let win = step(
+            &mut db,
+            &uid,
+            &run,
+            json!({"type":"play","cards":["Q","K"]}),
+        );
+        assert_eq!(win["won"], true);
+        assert_eq!(win["delta"], 0); // No points from one's own puzzle.
+        assert_eq!(win["position"]["field"], run["field"]);
+    }
+
+    #[test]
+    fn a_slow_reply_does_not_commit_a_failed_move_or_score_a_loss() {
+        let _lock = LOCK.lock().unwrap();
+        let (mut db, uid) = setup();
+        // An immediate out is provable, but a pass creates a huge unsolved
+        // position. The worker must fail atomically, even at the 16-card limit.
+        let large = position(json!([
+            ["J"],
+            [
+                "2", "2", "2", "4", "4", "4", "6", "6", "6", "8", "8", "T", "T", "Q", "Q"
+            ]
+        ]));
+        let ticket = read(&db, &uid, "learn.verify", &large).unwrap();
+        assert_eq!(poll(&db, &uid, &ticket)["proof"]["winner"], 0);
+        let puzzle = write(&mut db, &uid, "learn.publish", &submission(&ticket)).unwrap();
+        let run = write(&mut db, &uid, "learn.start", &puzzle).unwrap();
+        let pass = json!({"nonce":run["nonce"],"action":{"type":"pass"}});
+        let job = read(&db, &uid, "learn.move", &pass).unwrap();
+        let failure = (0..1000)
+            .find_map(|_| {
+                sleep(Duration::from_millis(5));
+                read(&db, &uid, "learn.poll", &job).err()
+            })
+            .expect("large continuation exceeded the test budget");
+        assert!(failure.contains("必勝を証明できません"), "{failure}");
+        assert!(write(&mut db, &uid, "learn.apply", &job).is_err());
+        assert_eq!(read(&db, &uid, "learn.puzzle", &puzzle).unwrap(), run);
+        let win = step(&mut db, &uid, &run, json!({"type":"play","cards":["J"]}));
+        assert_eq!(win["won"], true);
+        assert_eq!(win["puzzle"]["attempts"], 1);
+    }
+
+    #[test]
+    fn verification_in_another_tab_preserves_ready_moves_but_a_restart_invalidates_them() {
+        let _lock = LOCK.lock().unwrap();
+        let (mut db, uid) = setup();
+        let start = json!({"id":"single","restart":true});
+        let move_ticket = |db: &Db, run: &Value| {
+            let action = json!({"nonce":run["nonce"],"action":{"type":"play","cards":["J"]}});
+            let ticket = read(db, &uid, "learn.move", &action).unwrap();
+            poll(db, &uid, &ticket);
+            ticket
+        };
+        let run = write(&mut db, &uid, "learn.start", &start).unwrap();
+        let stale = move_ticket(&db, &run);
+        let retry = write(&mut db, &uid, "learn.start", &start).unwrap();
+        assert!(write(&mut db, &uid, "learn.apply", &stale).is_err());
+        assert_eq!(read(&db, &uid, "learn.puzzle", &start).unwrap(), retry);
+        let ready = move_ticket(&db, &retry);
+        let prompt = position(json!([["2", "3", "5"], ["6"]]));
+        let proof = read(&db, &uid, "learn.verify", &prompt).unwrap();
+        let answer = poll(&db, &uid, &proof);
+        assert_eq!(answer["proof"]["line"].as_array().unwrap().len(), 1);
+        let win = write(&mut db, &uid, "learn.apply", &ready).unwrap();
+        assert_eq!(win["won"], true);
+        assert!(win["delta"].as_i64().unwrap() > 0);
+        assert!(write(&mut db, &uid, "learn.apply", &ready).is_err());
+
+        // A longer win is just as valid, even if the shortest solution only
+        // lists single-turn finishes. The review must grade the branch itself.
+        let puzzle = write(&mut db, &uid, "learn.publish", &submission(&proof)).unwrap();
+        let first = write(&mut db, &uid, "learn.start", &puzzle).unwrap();
+        let next = step(
+            &mut db,
+            &uid,
+            &first,
+            json!({"type":"play","cards":["2","3"]}),
+        );
+        assert_eq!(next["log"][1]["action"]["type"], "pass");
+        let result = step(&mut db, &uid, &next, json!({"type":"play","cards":["5"]}));
+        assert_eq!(result["won"], true);
+        let analyze = json!({"record":result["nonce"],"index":0});
+        let ticket = read(&db, &uid, "learn.analyze", &analyze).unwrap();
+        let reply = poll(&db, &uid, &ticket);
+        assert_eq!(reply["analysis"]["after"], 0);
+        assert_eq!(reply["analysis"]["response"].as_array().unwrap().len(), 2);
     }
 
     #[test]

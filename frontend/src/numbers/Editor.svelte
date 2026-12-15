@@ -26,6 +26,7 @@
   let level = cached('level', 2)
   let busy = false
   let error = ''
+  let storageError = ''
   let proof: Proof | undefined
   let ticket = ''
   let verified = ''
@@ -119,22 +120,37 @@
     }
   }
   function save(auto = false) {
-    if (!draftId) draftId = crypto.randomUUID()
-    const value: Draft = { id: draftId, data: structuredClone(current), at: Date.now() }
-    saved = [value, ...saved.filter((d) => d.id !== draftId)].slice(0, 50)
-    remember(key, saved)
+    const value: Draft = {
+      id: draftId || crypto.randomUUID(),
+      data: structuredClone(current),
+      at: Date.now(),
+    }
+    const updated = [value, ...saved.filter((d) => d.id !== value.id)].slice(0, 50)
+    if (!remember(key, updated)) {
+      storageError = '下書きを保存できません。画面を閉じずに端末の保存領域を確認してください。'
+      return false
+    }
+    saved = updated
+    draftId = value.id
+    storageError = ''
     if (!auto) toast('下書きをこの端末に保存しました。')
+    return true
   }
   function open(item?: Draft) {
     current = item ? structuredClone(item.data) : defaults()
     draftId = item?.id || ''
-    ticket = verified = error = ''
+    ticket = verified = error = storageError = ''
     proof = undefined
     own = 0
   }
   function remove(item: Draft) {
-    saved = saved.filter((d) => d.id !== item.id)
-    remember(key, saved)
+    const updated = saved.filter((d) => d.id !== item.id)
+    if (!remember(key, updated)) {
+      storageError = '下書きを削除できません。端末の保存領域を確認してください。'
+      return
+    }
+    saved = updated
+    storageError = ''
     if (item.id === draftId) draftId = ''
   }
   function delSeat() {
@@ -158,8 +174,8 @@
       ticket = answer.ticket
       if (proof?.winner !== 0) save(true)
     } catch (e) {
-      error = (e as Error).message + ' 下書きをこの端末に保存しました。'
-      save(true)
+      error = (e as Error).message
+      if (save(true)) error += ' 下書きをこの端末に保存しました。'
     } finally {
       busy = false
     }
@@ -219,15 +235,16 @@
       <summary>この端末の下書き（{saved.length}件）</summary>
       {#each saved as entry}
         <div class="spread draft">
-          <button class="link" on:click={() => open(entry)}>
+          <button class="link" disabled={busy} on:click={() => open(entry)}>
             {entry.data.title || '無題'}　{dateText(entry.at)}
           </button>
-          <button on:click={() => remove(entry)}>削除</button>
+          <button disabled={busy} on:click={() => remove(entry)}>削除</button>
         </div>
       {/each}
     </details>
   {/if}
-  <div class="columns">
+  {#if storageError}<p class="error" role="alert">{storageError}</p>{/if}
+  <fieldset class="columns" disabled={busy} aria-label="局面と作品の設定">
     <section class="stack">
       <label class="field">
         ルール
@@ -340,7 +357,7 @@
         {#if same && proof}
           {#if proof.winner === 0}
             <strong class="accent">必勝手順を確認しました。</strong>
-            <Solution {proof} />
+            <Solution {proof} classic={current.settings.preset === 'classic'} />
             {#if $me.guest}
               <p>公開には<a href="#/user">登録またはログイン</a>が必要です。</p>
             {:else}
@@ -350,9 +367,10 @@
             {/if}
           {:else}
             <p class="warning">
-              必勝手順はありません。下書きに保存しました。札を変えてみましょう。
+              {proof.winner === null ? '双方に必勝手順はありません。' : '必勝手順はありません。'}
+              {#if !storageError}下書きに保存しました。{/if}札を変えてみましょう。
             </p>
-            <Solution {proof} />
+            <Solution {proof} classic={current.settings.preset === 'classic'} />
           {/if}
         {/if}
         <button class:primary={!same || proof?.winner !== 0} on:click={verify} disabled={busy}>
@@ -361,7 +379,7 @@
       </section>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
     </div>
-  </div>
+  </fieldset>
 </div>
 
 <style>

@@ -22,7 +22,7 @@
   let calculating = false
   $: step = steps.find((s) => s.index === index)
   $: longest = steps.reduce((a, b) => (a.ms >= b.ms ? a : b))
-  $: inspect = attempt.puzzle.preset !== 'classic'
+  $: classic = attempt.puzzle.preset === 'classic'
 
   function duration(ms: number) {
     if (ms < 1000) return '1秒未満'
@@ -114,7 +114,7 @@
             </small>
           {/if}
         </span>
-        <span class="number">{moveName(attempt.log[s.index])}</span>
+        <span class="number">{moveName(attempt.log[s.index], classic)}</span>
       </button>
     {/each}
   </div>
@@ -122,7 +122,7 @@
     {@const actual = attempt.log[step.index]}
     <div class="panel stack">
       <div class="spread">
-        <strong class="number">{step.index + 1}手目　{moveName(actual)}</strong>
+        <strong class="number">{step.index + 1}手目　{moveName(actual, classic)}</strong>
         <div class="row">
           <button disabled={busy || working} on:click={() => bookmark(step)}>
             {step.marked ? '復習から外す' : '復習に追加'}
@@ -137,8 +137,9 @@
       {#if analysis}
         {@const a = analysis}
         {@const pos = a.position}
-        {@const choices = inspect ? practiceChoices(a, step.index) : []}
-        {@const same = actual && a.line.length && moveName(actual) === moveName(a.line[0])}
+        {@const choices = !classic ? practiceChoices(a, step.index) : []}
+        {@const same =
+          actual && a.line.length && moveName(actual, classic) === moveName(a.line[0], classic)}
         <p role="status"><strong class:accent={a.after === 0}>{verdict(a)}</strong></p>
         <div class="snapshot">
           <div class="row">
@@ -154,7 +155,8 @@
             <span>場</span>
             {#if pos.field}
               {#each pos.field.cards as card}<Card {card} size={36} />{/each}
-              <strong class="num">{pos.field.value}</strong>
+              {#if !classic}<strong class="num">{pos.field.value}</strong>
+              {:else if pos.field.stair}<strong>階段</strong>{/if}
             {:else}空{/if}
             {#if pos.revolution}<strong>革命中</strong>{/if}
           </div>
@@ -173,12 +175,17 @@
           {#if actual && !same}
             <div class="stack">
               <strong>自分の手から最善を尽くすと</strong>
-              <Moves label="自分の手の続き" moves={[actual, ...a.response]} {inspect} />
+              <Moves
+                label="自分の手の続き"
+                moves={[actual, ...a.response]}
+                inspect={!classic}
+                {classic}
+              />
             </div>
           {/if}
           <div class="stack">
             <strong>{same ? '自分の手と最善手が一致しました。' : 'この局面からの最善手順'}</strong>
-            <Moves label="最善手順" moves={a.line} {inspect} />
+            <Moves label="最善手順" moves={a.line} inspect={!classic} {classic} />
           </div>
         </div>
         {#if choices.length}

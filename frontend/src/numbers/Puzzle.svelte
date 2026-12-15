@@ -164,7 +164,7 @@
               {#each attempt.deck as card}<Card {card} size={40} />{:else}なし{/each}
             </div>
             {#if attempt.discard.length}
-              <small>山札が尽きたら補充</small>
+              <small>{p.preset === 'classic' ? '捨て札' : '山札が尽きたら補充'}</small>
               <div class="row">
                 {#each attempt.discard as card}<Card {card} size={36} />{/each}
               </div>
@@ -175,7 +175,8 @@
           <span>場</span>
           {#if attempt.field}
             {#each attempt.field.cards as card}<Card {card} size={44} />{/each}
-            <strong class="num">{attempt.field.value}</strong>
+            {#if p.preset !== 'classic'}<strong class="num">{attempt.field.value}</strong>
+            {:else if attempt.field.stair}<strong>階段</strong>{/if}
           {:else}<span>空</span>{/if}
           {#if attempt.revolution}<span>革命中</span>{/if}
         </div>
@@ -255,7 +256,7 @@
                   disabled={busy}
                   on:click={() => load(true)}
                 >
-                  局面を戻す
+                  最初からやり直す
                 </button>{/if}
             {/if}
           </div>
@@ -270,6 +271,7 @@
             label="自分とCPUの手順"
             moves={attempt.log}
             inspect={attempt.finished && p.preset !== 'classic'}
+            classic={p.preset === 'classic'}
           />
         {:else}<p class="muted">自分の手番です。先にすべての札を出し切ってください。</p>{/if}
       </div>
@@ -280,7 +282,11 @@
           <Study {attempt} {busy} bind:working={analyzing} retry={(i) => load(false, i)} />
         {/key}
       {/if}
-      <Solution proof={attempt.solution} intended={attempt.intended} />
+      <Solution
+        proof={attempt.solution}
+        intended={attempt.intended}
+        classic={p.preset === 'classic'}
+      />
       {#if !$me.guest && !p.mine}
         <div class="row">
           <label class="field">

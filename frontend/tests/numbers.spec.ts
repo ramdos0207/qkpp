@@ -215,6 +215,42 @@ test('filter the official lessons by book or rule and see a hint on a phone', as
   await mobileSize(page)
 })
 
+test('classic puzzles preserve suits in losing alternatives and keep strengths out of the book', async ({
+  page,
+}) => {
+  const user = 'suit' + crypto.randomUUID().slice(0, 8)
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/#/user/register')
+  await page.getByLabel('表示名', { exact: true }).fill(user)
+  await page.getByLabel('ユーザーID', { exact: true }).fill(user)
+  await page.getByLabel('メールアドレス', { exact: true }).fill(user + '@example.invalid')
+  await page.getByLabel('パスワード', { exact: true }).fill(crypto.randomUUID())
+  await button(page, '登録する').click()
+  await expect(page.locator('header')).toContainText(user)
+  await page.goto('/#/learn/editor')
+  await page.getByRole('combobox', { name: 'ルール' }).selectOption('classic')
+  await page.getByLabel('自分の手札（第1席）').fill('8s 8h 9s Ts')
+  await page.getByLabel('CPUの手札（第2席）').fill('2')
+  await page.getByLabel('場にある札').fill('7d')
+  await page.getByLabel('題名').fill('階段を残す')
+  await button(page, '必勝手順を検証').click()
+  await expect(page.getByText('♥8', { exact: true })).toBeVisible()
+  await button(page, '作者名付きで公開').click()
+  await select(page, 'スペード8')
+  await button(page, '出す').click()
+  await expect(page.getByText('捨て札', { exact: true })).toBeVisible()
+  await button(page, '解答を見る').click()
+  await button(page, '解答を見る').click()
+  await page.getByRole('button', { name: /1手目.*♠8/ }).click()
+  await expect(page.getByText(/この手で勝ちを逃しました/)).toBeVisible()
+  await expect(page.getByRole('table', { name: '最善手順' })).toContainText('♥8')
+  await expect(page.getByRole('table', { name: '自分の手の続き' })).toContainText('♠8')
+  await mobileSize(page)
+  await page.goto('/#/stats/book')
+  await page.getByLabel('出会い方').selectOption('learn')
+  await expect(page.locator('main button.item')).toHaveCount(0)
+})
+
 test('compare a losing move with the winning line and retry a bookmarked decision', async ({
   page,
 }) => {

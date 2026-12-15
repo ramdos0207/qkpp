@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { notation } from './notation'
-  import type { Proof } from './learn'
+  import { puzzleNotation, type Proof } from './learn'
   export let proof: Proof
   export let intended = ''
-  $: choices = [...new Set(proof.winning.map(notation))]
+  export let classic = false
+  $: choices = [...new Set(proof.winning.map((action) => puzzleNotation(action, classic)))]
 </script>
 
 <div class="stack panel">
@@ -15,7 +15,7 @@
   <div class="row">
     {#each proof.line as action, i}
       {#if i}→{/if}
-      <strong class="number">{notation(action)}</strong>
+      <strong class="number">{puzzleNotation(action, classic)}</strong>
     {/each}
   </div>
   {#if choices.length > 1}

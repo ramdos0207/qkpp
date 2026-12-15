@@ -7,6 +7,7 @@
   export let moves: MoveRecord[]
   export let label: string
   export let inspect = false
+  export let classic = false
 </script>
 
 <div class="scroll">
@@ -23,9 +24,9 @@
                 title={move.value + 'を調べる'}
                 on:click={() => numberInfo(move.value)}
               >
-                {moveName(move)}
+                {moveName(move, classic)}
               </button>
-            {:else}{moveName(move)}{/if}
+            {:else}{moveName(move, classic)}{/if}
           </td>
           <td>
             {#if move.out}上がり

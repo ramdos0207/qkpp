@@ -181,12 +181,23 @@ enum Outcome {
 }
 struct Job {
     owner: String,
+    kind: JobKind,
     started: i64,
     result: Option<Result<Outcome, String>>,
 }
+#[derive(PartialEq, Eq)]
+enum JobKind {
+    Proof,
+    Move,
+    Analysis,
+}
 static JOBS: LazyLock<Mutex<HashMap<String, Job>>> = LazyLock::new(Default::default);
 const BUSY: &str = "検証が混み合っています。少し待ってから再度お試しください。";
-fn queue(uid: &str, compute: impl FnOnce() -> Result<Outcome, String> + Send + 'static) -> Reply {
+fn queue(
+    uid: &str,
+    kind: JobKind,
+    compute: impl FnOnce() -> Result<Outcome, String> + Send + 'static,
+) -> Reply {
     let mut jobs = JOBS.lock().map_err(|_| BUSY)?;
     jobs.retain(|_, job| job.started + 600_000 > now());
     if jobs.values().filter(|j| j.result.is_none()).count() >= 3
@@ -194,15 +205,18 @@ fn queue(uid: &str, compute: impl FnOnce() -> Result<Outcome, String> + Send + '
     {
         return Err(BUSY.into());
     }
+    // Reviewing a move or checking a draft in a second tab must not
+    // discard a completed answer waiting for learn.apply in the first.
+    jobs.retain(|_, job| job.owner != uid || job.kind != kind);
     if jobs.len() >= 256 {
         return Err(BUSY.into());
     }
-    jobs.retain(|_, job| job.owner != uid);
     let token = id();
     jobs.insert(
         token.clone(),
         Job {
             owner: uid.into(),
+            kind,
             started: now(),
             result: None,
         },
@@ -305,10 +319,13 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             state(db, uid, run)
         }
         "learn.verify" => {
-            let position: Position = serde_json::from_value(data["position"].clone())
+            let mut position: Position = serde_json::from_value(data["position"].clone())
                 .map_err(|_| "局面が不正です。札と場を確認してください。")?;
             let game = position.game()?;
-            queue(uid, move || {
+            // Store exactly the field evaluated by the engine. Editors may
+            // omit the value or send a stale staircase flag from a replay.
+            position.field.clone_from(&game.field);
+            queue(uid, JobKind::Proof, move || {
                 Ok(Outcome::Proof(Box::new(position), game.solve()?))
             })
         }
@@ -322,7 +339,9 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             let action: Action = serde_json::from_value(data["action"].clone())
                 .map_err(|_| "手が不正です。札を選び直してください。")?;
             run.remember(data);
-            queue(uid, move || Ok(Outcome::Move(Box::new(run.play(action)?))))
+            queue(uid, JobKind::Move, move || {
+                Ok(Outcome::Move(Box::new(run.play(action)?)))
+            })
         }
         "learn.poll" => match result(uid, data)? {
             Some(Outcome::Proof(_, proof)) => Ok(json!({"ready":true,"proof":proof})),
@@ -430,7 +449,9 @@ pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
             run.nonce = id();
             let path = format!("/learn/puzzles/{}", run.puzzle);
             for mv in &run.game.log[start..] {
-                if mv.seat == 0
+                // Classic records encode a strength index, not a played number.
+                if run.game.settings.preset != "classic"
+                    && mv.seat == 0
                     && !mv.penalty
                     && mv.value.bytes().all(|c| c.is_ascii_digit())
                     && let Action::Play { cards, .. } = &mv.action
