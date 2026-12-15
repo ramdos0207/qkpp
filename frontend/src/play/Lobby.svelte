@@ -173,6 +173,7 @@
             <div>
               <div class="row">
                 <h2>{roomName(row)}</h2>
+                {#if row.paused}<span class="tag">休止中</span>{/if}
                 {#if row.myTurn}<strong class="turn">あなたの手番</strong>
                 {:else if row.joined}<span class="tag">参加中</span>
                 {:else if row.invited}<span class="tag">招待</span>{/if}

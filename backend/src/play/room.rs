@@ -328,6 +328,7 @@ impl Room {
             "openHands": cfg.settings.open_hands,
             "restriction": self.restriction(db, uid),
             "phase": self.phase(),
+            "paused": self.paused,
             "joined": seat.is_some(),
             "invited": self.invited.iter().any(|id| id == uid),
             "myTurn": self.game.as_ref().is_some_and(|g| !g.finished() && Some(g.turn)==seat),

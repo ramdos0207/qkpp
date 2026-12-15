@@ -59,7 +59,15 @@
         sound('win')
       if (room && room.phase !== next.phase) window.scrollTo(0, 0)
       room = next
-      if (next.paused && next.me != null && !busy) void send('resume')
+      if (
+        next.paused &&
+        next.me != null &&
+        next.view &&
+        !next.view.rank.includes(next.me) &&
+        !next.view.left.includes(next.me) &&
+        !busy
+      )
+        void send('resume')
     } catch (e) {
       if (queue.active) failure = (e as Error).message
     }

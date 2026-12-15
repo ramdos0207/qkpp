@@ -195,6 +195,32 @@ test('An explicitly open table announces and shows both hands on stream', async 
   await leave(page)
 })
 
+test('A stalled bot-only game stays paused on reload and restarts by request', async ({ page }) => {
+  const settings = await room(page)
+  await settings.getByLabel('公開範囲').selectOption('private')
+  await settings.getByText('ルールの詳細').click()
+  await settings.getByLabel(/配札/).fill('1')
+  await settings.getByLabel(/デッキ数/).fill('1')
+  await settings.getByLabel(/1組のジョーカー/).fill('0')
+  await settings.getByLabel(/1組の札のリスト/).fill('3*4')
+  await button(page, '設定を保存').click()
+  await expect(settings).toBeHidden()
+  await button(page, 'botを追加').click()
+  await button(page, 'botを追加').click()
+  await expect(page.getByText('初級bot 2', { exact: true })).toBeVisible()
+  await button(page, '対局開始').click()
+  page.once('dialog', (dialog) => dialog.accept())
+  await button(page, '途中退出').click()
+  await expect(button(page, '対局を再開')).toBeVisible({ timeout: 20000 })
+  await expect(page.getByText('5手', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(button(page, '対局を再開')).toBeVisible()
+  await button(page, '対局を再開').click()
+  await expect(button(page, '対局を再開')).toHaveCount(0)
+  await expect(page.getByText('9手', { exact: true })).toBeVisible({ timeout: 20000 })
+  await expect(button(page, '対局を再開')).toBeVisible()
+})
+
 test('A shared AssemblyScript rule adds single-card actions to a live game', async ({
   page,
   browser,

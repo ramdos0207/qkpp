@@ -536,3 +536,45 @@ fn account_removal_leaves_active_games_and_anonymizes_stored_scores() {
     );
     assert!(!view["score"].as_str().unwrap().contains("alice:"));
 }
+
+#[test]
+fn a_bot_only_stalemate_pauses_every_two_laps_and_keeps_the_same_cards() {
+    let (mut db, _) = setup();
+    let data = json!({
+        "level":2,"seat":0,"position":{
+            "settings":{},"hands":[["As"],["4s"],["6s"]],"deck":[],
+            "turn":0,"revolution":false,"field":null
+        }
+    });
+    let room = write(&mut db, "alice", "play.practice", &data).unwrap();
+    let id = room["id"].as_str().unwrap();
+    write(&mut db, "alice", "play.leave", &room).unwrap();
+    let hands = db.play.rooms[id].game.as_ref().unwrap().hands.clone();
+    for lap in 0..2 {
+        for offset in 1..=4 {
+            let state = &db.play.rooms[id];
+            assert!(!state.paused);
+            let seat = state.game.as_ref().unwrap().turn;
+            let uid = state.players[seat].uid.clone();
+            play(&mut db, id, &uid, lap * 4 + offset, json!({"type":"pass"})).unwrap();
+        }
+        assert!(db.play.rooms[id].paused);
+        assert!(!tick_at(&mut db, now() + 1_000_000));
+        let state = db.play.rooms[id].game.as_ref().unwrap();
+        assert_eq!(state.hands, hands);
+        assert_eq!(state.log.len(), 5 + lap * 4);
+        assert!(!state.finished());
+        let key = db.play.rooms[id].key.clone();
+        assert!(write(&mut db, "eve", "play.resume", &json!({"id":id, "key":key})).is_err());
+        let listed = read(&db, "alice", "play.lobby", &json!({})).unwrap();
+        assert!(
+            listed["rooms"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["id"] == id && r["paused"] == true)
+        );
+        write(&mut db, "alice", "play.resume", &room).unwrap();
+        assert!(!db.play.rooms[id].paused);
+    }
+}

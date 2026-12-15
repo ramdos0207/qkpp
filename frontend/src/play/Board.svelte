@@ -23,6 +23,11 @@
   })
   $: me = room.me
   $: playing = me !== null && !room.view.rank.includes(me) && !room.view.left.includes(me)
+  $: botsOnly =
+    room.paused &&
+    room.players.every(
+      (p, i) => p.level || room.view.rank.includes(i) || room.view.left.includes(i),
+    )
   $: key = room.config.access === 'private' ? '/' + (room.key || secret) : ''
   $: config = room.config
   $: latest = room.view.log.at(-1)
@@ -83,6 +88,24 @@
           delayed={room.delay > 0}
           paused={room.paused}
         />
+        {#if room.paused}
+          <div class="panel stack" role="status">
+            {#if botsOnly}
+              <p>
+                残ったbotが2巡続けてパスしたため、対局を休止しました。札や順位は変わりません。再開後も同じ状態が2巡続けば、再び休止します。
+              </p>
+            {:else}
+              <p>
+                対局者の切断と時間切れが続いたため、対局を休止しました。対局者が戻ると再開します。
+              </p>
+            {/if}
+            {#if playing || (botsOnly && me !== null)}
+              <button class="primary" disabled={busy} on:click={() => send('resume')}>
+                対局を再開
+              </button>
+            {/if}
+          </div>
+        {/if}
         {#if playing}
           {#if latest?.penalty && latest.seat === me}
             <div class="error" role="alert">

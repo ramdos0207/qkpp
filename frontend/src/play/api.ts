@@ -45,6 +45,7 @@ export interface Summary extends Omit<Config, 'settings' | 'first'> {
   label: string
   official: boolean
   openHands: boolean
+  paused: boolean
   restriction?: Restriction | null
   phase: 'waiting' | 'playing'
   joined: boolean

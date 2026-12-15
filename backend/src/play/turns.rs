@@ -116,14 +116,45 @@ impl Room {
         self.modified = now;
         if game.finished() {
             self.timer.deadline = None;
+            self.paused = false;
             self.conclude(db);
         } else if !same_turn && (seat == from || game.turn != from) {
             let to = game.turn;
             self.timer
                 .advance(self.config.clock, from, to, now, timeout);
             self.notify_turn(db, to);
+            if self.stalled_bots() {
+                self.paused = true;
+            }
         }
         Ok(())
+    }
+
+    /// A custom deck or a no-draw rule can leave bots with no legal plays.
+    /// Stop at every second complete circuit; a manual resume then grants two
+    /// more circuits without changing the cards, ranking, or score sheet.
+    fn stalled_bots(&self) -> bool {
+        let game = self.game.as_ref().unwrap();
+        if game.field.is_some() || self.players[game.turn].level == 0 {
+            return false;
+        }
+        let mut remaining = 0;
+        for (seat, player) in self.players.iter().enumerate() {
+            if game.rank.contains(&seat) || game.left.contains(&seat) {
+                continue;
+            }
+            if player.level == 0 {
+                return false;
+            }
+            remaining += 1;
+        }
+        let passes = game
+            .log
+            .iter()
+            .rev()
+            .take_while(|m| !m.clear && matches!(m.action, Action::Pass | Action::Timeout))
+            .count();
+        remaining >= 2 && passes > 0 && passes.is_multiple_of(remaining * 2)
     }
 
     /// A room whose human participants have all disconnected must not produce
