@@ -14,6 +14,7 @@
   export let me: number | null = null
   export let delayed = false
   export let paused = false
+  export let inspect: ((value: string) => void) | undefined = undefined
   export let draw: (() => void) | undefined = undefined
   let width = 640
 
@@ -90,14 +91,29 @@
         </div>
         {#if !classic}
           <div class="value num scroll">
-            {shown}
+            {#if inspect && field.value !== 'X'}
+              <button
+                class="bare query"
+                aria-label={shown + 'の性質を調べる'}
+                on:click={() => inspect?.(field!.value)}
+              >
+                {shown}
+              </button>
+            {:else}
+              {shown}
+            {/if}
             {#if base !== 10 && field.value !== 'X'}<small>（{base}進数）</small>
               {#if $prefs.decimal}<small> = {field.value}</small>{/if}
             {/if}
           </div>
         {/if}
         <small class="rule">
-          {#if classic}{field.cards.length}枚{field.stair ? 'の階段' : ''}
+          {#if view.finished}{view.team
+              ? view.rank[0] % 2
+                ? 'B組'
+                : 'A組'
+              : players[view.rank[0]]?.name}の勝ち
+          {:else if classic}{field.cards.length}枚{field.stair ? 'の階段' : ''}
           {:else if field.value === 'X'}ジョーカーで場流し
           {:else}{field.cards.length}枚で、これより{view.revolution ? '小さい' : '大きい'}数{/if}
         </small>
@@ -252,6 +268,14 @@
   .value small {
     font-weight: 400;
     font-size: var(--sm);
+  }
+  button.query {
+    display: inline;
+    font: inherit;
+    text-decoration: underline 2px;
+    text-underline-offset: 4px;
+    outline-color: var(--on-accent);
+    outline-offset: -2px;
   }
   .empty-title {
     font-size: var(--lg);

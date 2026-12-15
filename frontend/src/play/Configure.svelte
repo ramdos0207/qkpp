@@ -150,7 +150,9 @@
     <div class="actions">
       {#if failure}<p class="error" role="alert">{failure}</p>{/if}
       <div class="spread">
-        <small class="muted">変更すると、参加者の準備が解除されます。</small>
+        {#if room.players.some((p) => !p.level && p.uid !== room.host)}
+          <small class="muted">変更すると、参加者の準備が解除されます。</small>
+        {/if}
         <button class="primary" disabled={saving} on:click={submit}>設定を保存</button>
       </div>
     </div>
@@ -161,12 +163,17 @@
   dialog {
     width: 760px;
     max-width: calc(100% - 32px);
+    padding: 0;
+    scroll-padding-bottom: 144px;
+  }
+  dialog > .stack {
+    padding: 24px 24px 0;
   }
   .actions {
     position: sticky;
     bottom: 0;
     background: var(--bg);
-    padding-block: 12px;
+    padding-block: 12px 24px;
     border-top: 2px solid var(--line);
   }
   .actions p {
@@ -174,5 +181,16 @@
   }
   .actions small {
     flex: 1 1 160px;
+  }
+  .actions button {
+    margin-left: auto;
+  }
+  @media (max-width: 767px) {
+    dialog > .stack {
+      padding: 16px 16px 0;
+    }
+    .actions {
+      padding-bottom: 16px;
+    }
   }
 </style>

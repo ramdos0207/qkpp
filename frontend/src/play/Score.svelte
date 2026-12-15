@@ -5,6 +5,7 @@
   export let room: Active
   export let seek: ((index: number) => void) | undefined = undefined
   export let index = -1
+  export let flagged: Set<number> = new Set()
   let scroll: HTMLDivElement
   let count = -1
   $: rows = room.view.log
@@ -45,6 +46,9 @@
         </div>
         {#if seek}
           <button class="link num scroll" on:click={() => seek?.(i + 1)}>{m.text}</button>
+          {#if flagged.has(i)}
+            <button class="link correction" on:click={() => seek?.(i)}>この手を見直す</button>
+          {/if}
         {:else}
           <p class="num scroll">{m.text}</p>
         {/if}
@@ -79,6 +83,10 @@
   }
   .entry:first-child {
     padding-top: 0;
+  }
+  .entry button.correction {
+    color: var(--error);
+    justify-content: flex-start;
   }
   .selected {
     background: var(--subtle);

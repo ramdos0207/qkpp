@@ -8,7 +8,7 @@
     Play,
   } from 'lucide-svelte'
   import { onDestroy } from 'svelte'
-  import { call, online, route, toast, prefs } from '../app'
+  import { call, numberInfo, online, route, toast, prefs } from '../app'
   import Card from '../Card.svelte'
   import { editPosition } from '../numbers/api'
   import type { Review } from '../rules/types'
@@ -35,6 +35,11 @@
   const cache = new Map<number, Review>()
 
   const len = room.view.log.length
+  let flagged = new Set(
+    room.view.log.flatMap((record, i) =>
+      record.penalty || record.action.type === 'timeout' ? [i] : [],
+    ),
+  )
   const classic = room.config.settings.preset === 'classic'
   $: key = room.config.access === 'private' ? room.key || secret : ''
   let index = Math.min(len, Math.max(0, Math.floor(Number($route[2]) || 0)))
@@ -75,6 +80,7 @@
         if (result.history) history = result.history
         data = result
         cache.set(i, data)
+        if (data.mistake) flagged = new Set(flagged).add(i)
         if (cache.size > 24) cache.delete(cache.keys().next().value!)
       }
       if (request !== seq) return
@@ -91,6 +97,11 @@
   }
   function x(i: number) {
     return 52 + (340 * i) / Math.max(1, len)
+  }
+  function inspect(value: string) {
+    auto = false
+    clearTimeout(timer)
+    numberInfo(value)
   }
   function y(percent: number) {
     return 108 - percent
@@ -160,7 +171,7 @@
   {:else}
     <div class="layout">
       <div class="stack">
-        <Stage view={pos.view} players={room.players} config={room.config} />
+        <Stage {inspect} view={pos.view} players={room.players} config={room.config} />
         <div class="controls">
           <div class="row steps">
             <button disabled={!index} class="icon" on:click={() => seek(0)} aria-label="最初へ">
@@ -253,6 +264,7 @@
               <div class="scroll num">{next.text}</div>
               {#if pos.mistake}<strong class="error">見直したい手</strong>{/if}
               <small>{eventLabel(next)}</small>
+              {#if pos.comment}<p>{pos.comment}</p>{/if}
             </div>
             <h3>この局面の候補</h3>
             {#each pos.candidates as candidate, i}
@@ -317,10 +329,10 @@
               />
               <circle cx={x(index)} cy={y(history[index][followed])} r="6" fill="var(--accent)" />
             </svg>
-            <small class="muted">残り枚数と手番から算出した目安です。</small>
+            <small class="muted">{pos.estimate || '残り枚数と手番から算出した目安です。'}</small>
           </section>
         {/if}
-        <Score {room} {seek} {index} />
+        <Score {room} {seek} {index} {flagged} />
       </aside>
     </div>
   {/if}
