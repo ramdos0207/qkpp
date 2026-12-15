@@ -1,8 +1,11 @@
 <script lang="ts">
   import { hasRule, isClassic, isRaw, preset, systemRules, type Settings } from '../rules/types'
-  import { allowedKinds, cardsOnly, penaltyText } from './mode'
+  import { allowedKinds, cardsOnly, penaltyText, replaced, ruleLabel } from './mode'
   import {
+    closing,
     deck,
+    exchangeLabel,
+    extraActions,
     dormantRules,
     includedRules,
     moduleName,
@@ -19,6 +22,7 @@
     !showChanges || settings.systemRules ? [] : ruleChanges(preset(settings.preset), settings)
   $: included = includedRules(settings)
   $: dormant = dormantRules(settings)
+  $: extra = extraActions(settings)
 </script>
 
 <details>
@@ -31,15 +35,17 @@
   {/if}
   <dl>
     <dt>配札</dt>
-    <dd>{hasRule(settings, 'dealAll') ? '全札配り' : settings.handSize + '枚'}</dd>
+    <dd>{ruleLabel(settings, 'dealAll', '全札配り', settings.handSize + '枚')}</dd>
     <dt>出す札</dt>
     <dd>
       {isRaw(settings)
         ? '好きな並び'
         : isClassic(settings)
-          ? hasRule(settings, 'stairs')
-            ? '組・階段'
-            : '同じ数字の組'
+          ? ruleLabel(
+              settings,
+              'classicGroups',
+              ruleLabel(settings, 'stairs', '組・階段', '同じ数字の組'),
+            )
           : '数を作る'}
     </dd>
     {#if isClassic(settings) && !settings.systemRules}
@@ -51,7 +57,7 @@
       <dt>出せる数</dt>
       <dd>{allowedKinds(settings)}</dd>
       <dt>合成数出し</dt>
-      <dd>{hasRule(settings, 'factors') ? 'あり' : 'なし'}</dd>
+      <dd>{ruleLabel(settings, 'factors')}</dd>
       {#if !settings.systemRules}
         <dt>57切り</dt>
         <dd>{hasRule(settings, 'cut57') ? 'あり' : 'なし'}</dd>
@@ -62,21 +68,27 @@
     {#if included.includes('jokerCut')}<dt>Xの1枚出し</dt>
       <dd>すぐに場が流れる</dd>{/if}
     <dt>ドロー</dt>
-    <dd>{hasRule(settings, 'draw') ? 'あり' : 'なし'}</dd>
+    <dd>{ruleLabel(settings, 'draw')}</dd>
+    {#if extra}
+      <dt>追加操作</dt>
+      <dd>{extra}</dd>
+    {/if}
     <dt>パス後</dt>
-    <dd>{hasRule(settings, 'passLock') ? '場流しまで待機' : '再び出せる'}</dd>
+    <dd>{ruleLabel(settings, 'passLock', '場流しまで待機', '再び出せる')}</dd>
     <dt>誤宣言</dt>
     <dd>{penaltyText(settings)}</dd>
     {#if hasRule(settings, 'draw') || hasRule(settings, 'penalty')}
       <dt>山札補充</dt>
       <dd>
-        {!hasRule(settings, 'refill')
-          ? 'なし'
-          : settings.refill === 'fifo'
-            ? '古い順'
-            : settings.refill === 'shuffle'
-              ? 'シャッフル'
-              : 'なし'}
+        {replaced(settings, 'refill')
+          ? '差し替えあり'
+          : !hasRule(settings, 'refill')
+            ? 'なし'
+            : settings.refill === 'fifo'
+              ? '古い順'
+              : settings.refill === 'shuffle'
+                ? 'シャッフル'
+                : 'なし'}
       </dd>
     {/if}
     <dt>デッキ数</dt>
@@ -87,8 +99,12 @@
     <dd>{pack.jokers}枚 / 組</dd>
     <dt>手札公開</dt>
     <dd>{settings.openHands ? 'あり' : 'なし'}</dd>
+    {#if hasRule(settings, 'exchange')}
+      <dt>再戦時の交換</dt>
+      <dd>{exchangeLabel(settings)}</dd>
+    {/if}
     <dt>終局</dt>
-    <dd>{settings.firstWin ? '最初の1人が上がる' : '全員の順位が決まる'}</dd>
+    <dd>{closing(settings)}</dd>
   </dl>
   {#if settings.systemRules}
     {#if included.length}
@@ -105,12 +121,12 @@
       <p>空のゲームです。場の枚数や強さに関係なく、好きな並びで出せます。</p>
     {/if}
     {#if dormant.length}
-      <p class="muted">札の判定方法が異なるため、この卓では次のルールを使いません。</p>
+      <p class="muted">この組み合わせでは次のルールを使いません。</p>
       <p>{dormant.map((id) => systemRules[id].name).join('・')}</p>
     {/if}
   {/if}
   {#if settings.modules.length}
-    <p class="muted">基本のルールに、次のルールを上から順に適用します。</p>
+    <p class="muted">基本のルールを差し替えてから、追加ルールを上から順に適用します。</p>
   {/if}
   {#each settings.modules as mod, i}
     <div class="rule">

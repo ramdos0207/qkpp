@@ -167,7 +167,7 @@
           {#if latest.action.cards?.length}<b>
               {latest.action.cards?.map((c) => c[0]).join('')}
             </b>{/if}
-          {eventLabel(latest)}
+          {eventLabel(latest, players)}
         {:else}
           配札完了
         {/if}

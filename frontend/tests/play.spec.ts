@@ -660,7 +660,9 @@ test('A bot can transfer one card when the client projection permits that custom
   await settings.getByLabel('ルールを追加').selectOption({ label: '1枚渡す・捨てる' })
   await button(page, '設定を保存').click()
   await button(page, '対局開始').click()
-  await expect(page.getByRole('log', { name: '対局中の数譜' })).toContainText('次の人に渡す')
+  await expect(page.getByRole('log', { name: '対局中の数譜' })).toContainText(
+    /(次の人|1席（.+?）)に渡す/,
+  )
   await expect(page.locator('.card-btn')).toHaveCount(3)
   await expect(button(page, 'パス')).toBeEnabled()
   await leave(page)
@@ -768,6 +770,14 @@ test('A full lobby table offers live watching instead of an invalid join', async
     await other.getByRole('link', { name: '再戦を観戦' }).click()
     await expect(other.getByText('現在は満席です。')).toBeVisible()
     await expect(other.getByText('第2局')).toBeVisible()
+    await page.setViewportSize({ width: 360, height: 780 })
+    await button(page, '初級bot 1の強さを変更').click()
+    await page.getByLabel('初級bot 1の次の強さ').selectOption({ label: '中級' })
+    await noOverflow(page)
+    await button(page, '変更する').click()
+    await expect(other.getByText('中級bot 1', { exact: true })).toBeVisible()
+    await expect(other.getByText('第2局')).toBeVisible()
+    await expect(other.getByText('通算1勝')).toBeVisible()
     await button(page, '退室').click()
   } finally {
     await other.close()
@@ -841,7 +851,7 @@ test('A bot-only exchange loop pauses after two laps', async ({ page }) => {
   await expect(button(page, '対局を再開')).toBeVisible({ timeout: 25000 })
   await expect(page.getByText('9手', { exact: true })).toBeVisible()
   const log = page.getByRole('log', { name: '対局中の数譜' })
-  await expect(log.getByText('次の人に渡す', { exact: true })).toHaveCount(4)
+  await expect(log.getByText(/^(次の人|[23]席（.+?）)に渡す$/)).toHaveCount(4)
   await expect(log.getByText('パス', { exact: true })).toHaveCount(4)
 })
 

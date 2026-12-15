@@ -20,8 +20,16 @@
   import SwapSeats from './SwapSeats.svelte'
   import { openRuleEditor } from '../rules/launch'
   import { hasRule, presetLabel } from '../rules/types'
-  import { moduleName, openHandsNotice, ruleNames, seating } from './setup'
-  import { penaltyText } from './mode'
+  import {
+    closing,
+    exchangeLabel,
+    extraActions,
+    moduleName,
+    openHandsNotice,
+    ruleNames,
+    seating,
+  } from './setup'
+  import { penaltyText, replaced } from './mode'
   import { clearPlay, receivedPlay } from './launch'
 
   export let room: Room
@@ -34,6 +42,20 @@
   let configuring = !!incoming
   let level = 2
   let count = 1
+  let editSeat = -1
+  let editRevision = -1
+  let strength = 1
+  $: if (editRevision !== room.setupRevision) editSeat = -1
+  function chooseBot(i: number) {
+    editRevision = room.setupRevision
+    editSeat = editSeat === i ? -1 : i
+    strength = room.players[i].level
+  }
+  async function changeBot() {
+    if (busy || editSeat < 0 || editRevision !== room.setupRevision) return
+    if (await send('bot', { seat: editSeat, level: strength, setupRevision: editRevision }))
+      editSeat = -1
+  }
   let title = ''
   let templates: Template[] = []
   let chosen = ''
@@ -41,6 +63,7 @@
   $: alone = room.players.every((p) => p.level || p.uid === room.host)
   $: if (owner && templatePanel) void fetchTemplates()
   $: selected = templates.find((t) => t.id === chosen)
+  $: extra = extraActions(room.config.settings)
   async function fetchTemplates() {
     try {
       templates = await call<Template[]>('play.templates')
@@ -219,6 +242,17 @@
               {#if !p.level && !p.guest}<Avatar user={p} size={32} />{/if}
               <b>{p.name}</b>
               {#if p.level && cfg.ranked}<span class="tag">bot</span>{/if}
+              {#if owner && p.level && !cfg.ranked}
+                <button
+                  class="link"
+                  aria-expanded={editSeat === i}
+                  aria-label={p.name + 'の強さを変更'}
+                  disabled={busy}
+                  on:click={() => chooseBot(i)}
+                >
+                  強さを変更
+                </button>
+              {/if}
               {#if p.uid === mine?.uid}<small>（自分）</small>{/if}
               {#if !room.tournament && p.uid === host.uid}<span class="tag">ホスト</span>{/if}
               {#if p.guest && p.name !== 'ゲスト'}<span class="tag">ゲスト</span>{/if}
@@ -287,6 +321,23 @@
                   <X size={16} />
                 </button>
               </div>
+            {/if}
+            {#if owner && !cfg.ranked && p.level && editSeat === i}
+              <form class="strength" on:submit|preventDefault={changeBot}>
+                <div class="row">
+                  <select aria-label={p.name + 'の次の強さ'} class="level" bind:value={strength}>
+                    {#each levels.slice(1) as text, j}<option value={j + 1}>{text}</option>{/each}
+                  </select>
+                  <button disabled={busy || strength === p.level}>変更する</button>
+                  <button type="button" disabled={busy} on:click={() => (editSeat = -1)}>
+                    取消
+                  </button>
+                </div>
+                <small class="muted">
+                  {room.round > 1 ? '席順と通算勝数はそのままです。' : '席順は変わりません。'}
+                  {#if !alone}ほかの参加者の準備を解除します。{/if}
+                </small>
+              </form>
             {/if}
           </li>
         {/each}
@@ -381,13 +432,18 @@
           <dd>{cfg.ranked ? 'あり' : 'なし'}</dd>
           <dt>先手</dt>
           <dd>
-            {#if hasRule(settings, 'diamondStart')}ダイヤの3<br /><small>
+            {#if replaced(settings, 'diamondStart')}差し替えあり<br /><small>
+                基本は{cfg.first === null ? 'ランダム' : room.players[cfg.first]?.name}
+              </small>
+            {:else if hasRule(settings, 'diamondStart')}ダイヤの3<br /><small>
                 なければ{cfg.first === null ? 'ランダム' : room.players[cfg.first]?.name}
               </small>
             {:else}{cfg.first === null ? 'ランダム' : room.players[cfg.first]?.name}{/if}
           </dd>
           <dt>配札</dt>
-          {#if hasRule(settings, 'dealAll')}
+          {#if replaced(settings, 'dealAll')}
+            <dd>差し替えあり</dd>
+          {:else if hasRule(settings, 'dealAll')}
             <dd>全札配り</dd>
           {:else}
             <dd>{settings.handSize}枚{plan.uncertain || plan.extra.size ? '（基本）' : ''}</dd>
@@ -396,9 +452,17 @@
             <dt>誤宣言</dt>
             <dd>{penaltyText(settings)}</dd>
           {/if}
+          {#if extra}
+            <dt>追加操作</dt>
+            <dd>{extra}</dd>
+          {/if}
+          {#if hasRule(settings, 'firstWin') || plan.team}
+            <dt>終局</dt>
+            <dd>{closing(settings)}</dd>
+          {/if}
           {#if hasRule(settings, 'exchange') && room.previous.length}
             <dt>札交換</dt>
-            <dd>前局の順位に従って交換</dd>
+            <dd>{exchangeLabel(settings)}</dd>
           {/if}
           {#if !plan.uncertain && room.players.length >= 2 && !plan.warning && (!room.official || room.round > 1)}
             <dt>使用する札</dt>
@@ -520,6 +584,9 @@
   }
   .level {
     width: auto;
+  }
+  .strength {
+    grid-column: 2 / -1;
   }
   ol {
     list-style: none;

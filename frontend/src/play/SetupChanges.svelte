@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { hasRule } from '../rules/types'
-  import { accessLabels, clockLabel, type Room } from './api'
-  import { ruleChanges } from './setup'
+  import { replaced, ruleLabel } from './mode'
+  import { accessLabels, clockLabel, levels, type Room } from './api'
+  import { proposalChanges } from './setup'
 
   export let room: Room
 
@@ -12,6 +12,7 @@
     return {
       revision: state.setupRevision,
       ids: state.players.map((p) => p.uid),
+      bots: state.players.map((p) => p.level),
       host: state.host,
       club: cfg.club,
       settings: cfg.settings,
@@ -21,7 +22,9 @@
         時計: clockLabel(cfg.clock),
         定員: cfg.capacity ? cfg.capacity + '人' : '制限なし',
         先手:
-          (hasRule(cfg.settings, 'diamondStart') ? 'ダイヤの3を優先・' : '') +
+          (replaced(cfg.settings, 'diamondStart')
+            ? '差し替え・基本は'
+            : ruleLabel(cfg.settings, 'diamondStart', 'ダイヤの3を優先・', '')) +
           (cfg.first === null ? 'ランダム' : cfg.first + 1 + '席'),
         自分の席: (state.me ?? 0) + 1 + '席',
       },
@@ -37,18 +40,17 @@
     }
     if (a.club !== b.club) lines.push('公開先クラブの変更')
     if (a.host !== b.host) lines.push('ホストの交代')
-    if (a.ids.length !== b.ids.length || a.ids.some((id, i) => id !== b.ids[i]))
-      lines.push('参加者・席順の変更')
-    const old = a.settings
-    const next = b.settings
-    lines.push(...ruleChanges(old, next))
-    if (JSON.stringify(old.modules) !== JSON.stringify(next.modules))
-      lines.push('追加ルール・適用順の変更')
-    else if (
-      JSON.stringify(old.params) !== JSON.stringify(next.params) ||
-      JSON.stringify(old.lists) !== JSON.stringify(next.lists)
+    if (
+      a.ids.length !== b.ids.length ||
+      a.ids.some((id, i) => id !== b.ids[i] && (!a.bots[i] || !b.bots[i]))
     )
-      lines.push('追加ルールの設定値の変更')
+      lines.push('参加者・席順の変更')
+    else
+      a.bots.forEach((level, i) => {
+        if (level !== b.bots[i])
+          lines.push(i + 1 + '席のbot　' + levels[level] + ' → ' + levels[b.bots[i]])
+      })
+    lines.push(...proposalChanges(a.settings, b.settings))
     return lines
   }
 

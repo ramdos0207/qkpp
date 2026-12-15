@@ -161,7 +161,7 @@ export function changesOrder(log: MoveRecord[], index: number, practice = false)
   if (!move || move.penalty || move.action.type !== 'play') return false
   return index === 0 ? !practice && move.revolution : move.revolution !== log[index - 1].revolution
 }
-export function eventLabel(m: MoveRecord) {
+export function eventLabel(m: MoveRecord, players?: readonly { name: string }[]) {
   switch (m.action.type) {
     case 'leave':
       return '途中退出'
@@ -171,8 +171,11 @@ export function eventLabel(m: MoveRecord) {
       return '時間切れ'
     case 'draw':
       return '1枚ドロー'
-    case 'give':
-      return '次の人に渡す'
+    case 'give': {
+      if (m.giveTo == null) return '次の人に渡す'
+      const name = players?.[m.giveTo]?.name
+      return m.giveTo + 1 + '席' + (name ? '（' + name + '）' : '') + 'に渡す'
+    }
     case 'discard':
       return '捨てる'
     case 'play': {

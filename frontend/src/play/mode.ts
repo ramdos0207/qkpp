@@ -1,4 +1,19 @@
-import { hasRule, isClassic, isRaw, type Field, type Settings } from '../rules/types'
+import {
+  hasRule,
+  isClassic,
+  isRaw,
+  type Field,
+  type Settings,
+  type SystemRule,
+} from '../rules/types'
+
+export function replaced(settings: Settings, id: SystemRule) {
+  return settings.modules.some((module) => module.replaces === id)
+}
+
+export function ruleLabel(settings: Settings, id: SystemRule, yes = 'あり', no = 'なし') {
+  return replaced(settings, id) ? '差し替えあり' : hasRule(settings, id) ? yes : no
+}
 
 // A raw arrangement and a classic group both use card symbols. Neither is a
 // number: in particular a joker needs no declaration and field.value must not
@@ -8,6 +23,7 @@ export function cardsOnly(settings: Settings) {
 }
 
 export function allowedKinds(settings: Settings) {
+  if (replaced(settings, 'numberKind')) return '差し替えあり'
   return hasRule(settings, 'numberKind')
     ? settings.allow
         .map((k) => ({ prime: '素数', semiprime: '半素数', composite: '合成数' })[k])
@@ -46,6 +62,7 @@ export function response(settings: Settings, field: Field, revolution: boolean, 
 }
 
 export function penaltyText(settings: Settings) {
+  if (replaced(settings, 'penalty')) return '差し替えあり'
   if (!hasRule(settings, 'penalty') || !settings.penalty) return '手番を消費'
   return settings.penalty < 0 ? '出した枚数' : settings.penalty + '枚'
 }

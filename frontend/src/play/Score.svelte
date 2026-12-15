@@ -6,7 +6,7 @@
   import { changesOrder, eventLabel } from './draft'
   import type { MoveRecord } from '../rules/types'
   import type { Active } from './api'
-  export let labelFor: (m: MoveRecord) => string = eventLabel
+  export let labelFor: (m: MoveRecord, players: Active['players']) => string = eventLabel
   export let title = '数譜'
   export let room: Active
   export let seek: ((index: number) => void) | undefined = undefined
@@ -85,7 +85,7 @@
     aria-label={title === '数譜' ? (seek ? '局後検討の数譜' : '対局中の数譜') : title}
   >
     {#each rows as m, i}
-      {@const label = labelFor(m)}
+      {@const label = labelFor(m, room.players)}
       {@const knownDraw = m.drawn.length > 0 && m.drawn.every((c) => c !== '?')}
       <div class="entry" class:selected={i + 1 === index}>
         {#if room.practiceFrom && room.practiceFrom === i}

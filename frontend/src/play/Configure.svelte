@@ -6,7 +6,8 @@
   import Trial from '../rules/Trial.svelte'
   import { modified, hasRule, presetLabel, validateDraft, type Settings } from '../rules/types'
   import { accessLabels, modeLabels, type Room, type Config } from './api'
-  import { seating } from './setup'
+  import { proposalChanges, seating } from './setup'
+  import { replaced } from './mode'
 
   export let room: Room
   export let busy: boolean
@@ -43,6 +44,7 @@
   $: plan = validateDraft(draft.settings)
     ? undefined
     : seating(draft.settings, room.players.length, room.previous, draft.capacity)
+  $: changes = plan && !stale ? proposalChanges(original.settings, draft.settings) : []
 
   async function beginTrial() {
     if (saving || stale) return
@@ -200,7 +202,11 @@
         </label>
       {/if}
       <label class="field">
-        {hasRule(draft.settings, 'diamondStart') ? 'ダイヤの3がないときの先手' : '先手'}
+        {replaced(draft.settings, 'diamondStart')
+          ? '差し替え前の先手'
+          : hasRule(draft.settings, 'diamondStart')
+            ? 'ダイヤの3がないときの先手'
+            : '先手'}
         <select bind:value={draft.first}>
           <option value={null}>ランダム</option>
           {#each seats as p, i}<option value={i}>{i + 1}. {p.name}</option>{/each}
@@ -266,6 +272,20 @@
         <button on:click={() => (draft.capacity = 4)}>定員を4人に合わせる</button>
       </div>
     {/if}
+    {#if changes.length}
+      <details class="changes">
+        <summary>待合室からのルール変更　{changes.length}件</summary>
+        {#each changes as line}<p class="number">{line}</p>{/each}
+        <button
+          on:click={() => {
+            draft.settings = structuredClone(original.settings)
+            formVersion++
+          }}
+        >
+          ルールだけ元に戻す
+        </button>
+      </details>
+    {/if}
     <div>
       <label class="check">
         <input type="checkbox" disabled={!canRank} bind:checked={draft.ranked} />レート戦
@@ -313,6 +333,15 @@
 </dialog>
 
 <style>
+  .changes {
+    font-size: var(--sm);
+  }
+  .changes p {
+    margin-top: 4px;
+  }
+  .changes button {
+    margin-top: 12px;
+  }
   dialog {
     width: 760px;
     max-width: calc(100% - 32px);

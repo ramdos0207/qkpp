@@ -7,8 +7,16 @@ import {
   type Settings,
   type SystemRule,
 } from '../rules/types'
-import { allowedKinds, cardsOnly, penaltyText } from './mode'
-import { deck, dormantRules, includedRules, moduleName, ruleChanges } from './setup'
+import { allowedKinds, cardsOnly, penaltyText, replaced, ruleLabel } from './mode'
+import {
+  closing,
+  deck,
+  dormantRules,
+  extraActions,
+  includedRules,
+  moduleName,
+  ruleChanges,
+} from './setup'
 
 /** Only used to pick an initial comparison. The settings themselves are
  * never inferred from the preset name, including explicit empty games. */
@@ -42,7 +50,7 @@ export function notable(settings: Settings) {
   const dormant = dormantRules(settings)
   const changes: string[] = []
   function flag(id: SystemRule, on: string, off: string) {
-    if (settings.modules.some((m) => m.replaces === id)) return
+    if (replaced(settings, id) || dormant.includes(id)) return
     if (used.includes(id) !== hasRule(usual, id)) changes.push(used.includes(id) ? on : off)
   }
   if (settings.openHands) changes.push('手札公開')
@@ -56,7 +64,7 @@ export function notable(settings: Settings) {
     flag('stairs', '階段あり', '階段なし')
   } else if (!isRaw(settings)) {
     flag('numberOrder', '大きい数で返す', '大小自由')
-    if (hasRule(settings, 'numberKind') && allowedKinds(settings) !== allowedKinds(usual))
+    if (used.includes('numberKind') && allowedKinds(settings) !== allowedKinds(usual))
       changes.push(allowedKinds(settings))
     flag('numberKind', '数の種類を指定', '数の種類自由')
     if (settings.base !== 10) changes.push(settings.base + '進数')
@@ -68,7 +76,11 @@ export function notable(settings: Settings) {
     changes.push(settings.handSize + '枚配り')
   flag('passLock', 'パス後は休み', 'パス後も再参加')
   if (!isRaw(settings)) flag('jokerCut', 'Xで場流し', 'Xで流れない')
-  if (settings.firstWin) changes.push('1人上がり')
+  flag('firstWin', '1人上がり', '全員の順位決定')
+  flag('give', '1枚渡せる', '渡せない')
+  flag('discard', '1枚捨てられる', '捨てられない')
+  flag('exchange', '札交換あり', '札交換なし')
+  if (hasRule(settings, 'exchange')) flag('exchangeOrder', '数字順に交換', '普通の順に交換')
   if (!cardsOnly(settings)) {
     flag('cut57', '57切り', '57切りなし')
     flag('revolution1729', '1729革命', '1729革命なし')
@@ -76,9 +88,9 @@ export function notable(settings: Settings) {
   if (isClassic(settings)) {
     flag('cut8', '8切り', '8切りなし')
     flag('spade3', '3スペ返し', '3スペ返しなし')
-    flag('exchange', '札交換あり', '札交換なし')
   }
-  if (penaltyText(settings) !== penaltyText(usual)) changes.push('誤宣言で' + penaltyText(settings))
+  if (!replaced(settings, 'penalty') && penaltyText(settings) !== penaltyText(usual))
+    changes.push('誤宣言で' + penaltyText(settings))
   const pack = deck(settings)
   if (settings.deck !== usual.deck || pack.jokers !== deck(usual).jokers)
     changes.push('1組' + pack.perDeck + '枚')
@@ -88,20 +100,20 @@ export function notable(settings: Settings) {
 /** These labels concern the base game. A custom Wasm override is explicitly
  * identified: do not assume it still applies the original condition. */
 export function overview(settings: Settings) {
-  const replaced = new Set(settings.modules.map((mod) => mod.replaces))
   function effect(id: SystemRule, yes: string, no: string) {
-    return replaced.has(id) ? '差し替えあり' : hasRule(settings, id) ? yes : no
+    return ruleLabel(settings, id, yes, no)
   }
   const kind = isRaw(settings)
     ? '好きな札の並び'
     : isClassic(settings)
-      ? effect('classicGroups', hasRule(settings, 'stairs') ? '組・階段' : '同じ数字の組', '')
+      ? effect('classicGroups', effect('stairs', '組・階段', '同じ数字の組'), '')
       : settings.base + '進数・' + effect('numberKind', allowedKinds(settings), '種類の制限なし')
   const order = isRaw(settings)
     ? ''
     : isClassic(settings)
       ? effect('classicOrder', '強い組', '強さ自由')
       : effect('numberOrder', '大きい数', '大小自由')
+  const extra = extraActions(settings)
   return [
     ['配札', effect('dealAll', '全札配り', settings.handSize + '枚ずつ')],
     ['出す札', kind],
@@ -112,6 +124,7 @@ export function overview(settings: Settings) {
         '・' +
         effect('passLock', 'パス後は休み', 'パス後も再参加'),
     ],
-    ['終局', settings.firstWin ? '最初の1人が上がる' : '全員の順位が決まる'],
+    ...(extra ? [['追加操作', extra]] : []),
+    ['終局', closing(settings)],
   ]
 }

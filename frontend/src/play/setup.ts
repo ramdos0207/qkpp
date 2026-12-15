@@ -1,5 +1,5 @@
 import builtins from '../rules/builtins.json'
-import { allowedKinds, cardsOnly, penaltyText } from './mode'
+import { allowedKinds, cardsOnly, penaltyText, replaced, ruleLabel } from './mode'
 import {
   activeRules,
   cardList,
@@ -31,7 +31,9 @@ export function moduleName(mod: Module) {
  * evaluated on this table, even while the other remains in the editor. */
 export function dormantRules(settings: Settings) {
   const skipped = isClassic(settings) ? numberRules : classicRules
-  return activeRules(settings).filter((id) => skipped.includes(id))
+  return activeRules(settings).filter(
+    (id) => skipped.includes(id) || (id === 'exchangeOrder' && !hasRule(settings, 'exchange')),
+  )
 }
 
 export function includedRules(settings: Settings) {
@@ -45,6 +47,31 @@ export function ruleNames(settings: Settings) {
   return includedRules(settings)
     .map((id) => systemRules[id].name)
     .join('・')
+}
+
+export function closing(settings: Settings) {
+  const rules = settings.modules.map(builtinName)
+  if (rules.includes('2対2のチーム戦') || rules.includes('2対2で味方の手札だけ公開'))
+    return '組の1人が上がったら勝ち'
+  return ruleLabel(settings, 'firstWin', '最初の1人が上がる', '全員の順位が決まる')
+}
+
+export function exchangeLabel(settings: Settings) {
+  if (!hasRule(settings, 'exchange')) return 'なし'
+  const method = replaced(settings, 'exchange') ? '枚数を差し替え' : '前局の順位に従って交換'
+  const order = ruleLabel(settings, 'exchangeOrder', '数字順（Aが最弱）', '普通の大富豪の順')
+  return method + '・' + (replaced(settings, 'exchangeOrder') ? '強さを差し替え' : order)
+}
+
+export function extraActions(settings: Settings) {
+  const legacy = settings.modules.some((mod) => builtinName(mod) === '1枚渡す・捨てる')
+  const operations = []
+  if (hasRule(settings, 'give') || (legacy && ruleValue(settings, 'give')))
+    operations.push(replaced(settings, 'give') ? '渡す（差し替え）' : '1枚渡す')
+  if (hasRule(settings, 'discard') || (legacy && ruleValue(settings, 'discard')))
+    operations.push(replaced(settings, 'discard') ? '捨てる（差し替え）' : '1枚捨てる')
+  if (!operations.length) return ''
+  return operations.join('か') + '。1手番に1回まで'
 }
 
 export function ruleValue(cfg: Settings, key: string) {
@@ -152,23 +179,26 @@ export function seating(settings: Settings, players: number, previous: number[],
   const minimum = Math.max(1, Math.ceil(required / perDeck))
   const copies = settings.decks || Math.max(Math.ceil(seats / 4), minimum)
   const total = copies * perDeck
-  if (all && (added || noX.size)) {
-    warning ||= '全札配りでは追加配札やXなしのハンデを指定できません。'
-  } else if (minimum > copies) {
-    warning ||=
-      seats +
-      '人で配るには札が' +
-      (required - total) +
-      '枚足りません。デッキ数を自動か' +
-      minimum +
-      '組以上にしてください。'
-  } else if ([...extra.values()].some((n) => n + settings.handSize > 128)) {
-    warning ||= '追加後の手札が128枚を超えます。ハンデを減らしてください。'
-  } else if (
-    [...noX].reduce((sum, i) => sum + settings.handSize + (extra.get(i) ?? 0), 0) >
-    plain * copies
-  ) {
-    warning ||= 'ハンデの席に配る通常の札が足りません。X以外の札を増やしてください。'
+  // A replacement may choose a different hand size.
+  if (!replaced(settings, 'dealAll')) {
+    if (all && (added || noX.size)) {
+      warning ||= '全札配りでは追加配札やXなしのハンデを指定できません。'
+    } else if (minimum > copies) {
+      warning ||=
+        seats +
+        '人で配るには札が' +
+        (required - total) +
+        '枚足りません。デッキ数を自動か' +
+        minimum +
+        '組以上にしてください。'
+    } else if ([...extra.values()].some((n) => n + settings.handSize > 128)) {
+      warning ||= '追加後の手札が128枚を超えます。ハンデを減らしてください。'
+    } else if (
+      [...noX].reduce((sum, i) => sum + settings.handSize + (extra.get(i) ?? 0), 0) >
+      plain * copies
+    ) {
+      warning ||= 'ハンデの席に配る通常の札が足りません。X以外の札を増やしてください。'
+    }
   }
   return {
     seats,
@@ -200,21 +230,18 @@ export function ruleChanges(before: Settings, after: Settings) {
   if (added.length)
     changed.push('加えたルール　' + added.map((id) => systemRules[id].name).join('・'))
   const describe = (cfg: Settings) => ({
-    配札: hasRule(cfg, 'dealAll') ? '全札配り' : cfg.handSize + '枚',
+    配札: ruleLabel(cfg, 'dealAll', '全札配り', cfg.handSize + '枚'),
     誤宣言: penaltyText(cfg),
     進数: cardsOnly(cfg) ? '使用しない' : cfg.base + '進数',
     出せる数: cardsOnly(cfg) ? '札で判定' : allowedKinds(cfg),
-    山札の補充: hasRule(cfg, 'refill') ? refill[cfg.refill] : '補充なし',
+    山札の補充: ruleLabel(cfg, 'refill', refill[cfg.refill], '補充なし'),
+    追加操作: extraActions(cfg) || 'なし',
+    終局: closing(cfg),
   })
   const initial = describe(before)
   const next = describe(after)
   for (const key of Object.keys(next) as (keyof typeof next)[])
     compare(key, initial[key], next[key])
-  compare(
-    '終局',
-    before.firstWin ? '1人上がり' : '全員の順位決定',
-    after.firstWin ? '1人上がり' : '全員の順位決定',
-  )
   compare('手札公開', before.openHands ? 'あり' : 'なし', after.openHands ? 'あり' : 'なし')
   compare(
     'デッキ数',
@@ -233,4 +260,40 @@ export function ruleChanges(before: Settings, after: Settings) {
     if (updates.length) changed.push('1組の札　' + updates.join('、'))
   }
   return changed
+}
+
+// Compare a proposal with the last settings the player accepted, rather than
+// a preset. An updated module may keep its name while changing its behaviour.
+export function proposalChanges(before: Settings, after: Settings) {
+  const changes = ruleChanges(before, after)
+  const old = new Map(before.modules.map((m) => [moduleKey(m), m]))
+  const current = new Map(after.modules.map((m) => [moduleKey(m), m]))
+  const describe = (m: Module, others: Module[]) => {
+    const duplicate = others.some((other) => other.name === m.name && other.hash !== m.hash)
+    return moduleName(m) + (duplicate ? '（' + m.hash.slice(0, 8) + '）' : '')
+  }
+  for (const [key, mod] of old) {
+    if (!current.has(key)) changes.push('外した自作ルール　' + describe(mod, after.modules))
+  }
+  for (const [key, mod] of current) {
+    const previous = old.get(key)
+    if (!previous) changes.push('加えた自作ルール　' + describe(mod, before.modules))
+    else if (previous.name !== mod.name)
+      changes.push('ルール名　' + previous.name + ' → ' + mod.name)
+  }
+  const shared = [...old.keys()].filter((k) => current.has(k))
+  const order = [...current.keys()].filter((k) => old.has(k))
+  if (order.some((key, i) => key !== shared[i]))
+    changes.push('適用順　' + order.map((key) => current.get(key)!.name).join(' → '))
+  const prior = new Map(parameterList(before).map((p) => [p.key, p]))
+  for (const param of parameterList(after)) {
+    const oldParam = prior.get(param.key)
+    if (!oldParam || (param.key === 'deck' && param.kind === 'list')) continue
+    const a = parameter(before, oldParam) ?? ''
+    const b = parameter(after, param) ?? ''
+    if (a === b) continue
+    const concise = (text: string) => (text.length > 60 ? text.slice(0, 56) + '…' : text)
+    changes.push(param.description + '　' + concise(a) + ' → ' + concise(b))
+  }
+  return changes
 }
