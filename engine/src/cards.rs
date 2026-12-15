@@ -1,0 +1,169 @@
+use crate::{Action, Factor, MoveRecord};
+use num_bigint::BigUint;
+use num_traits::{One, ToPrimitive, Zero};
+use qk_math::is_prime;
+
+pub(crate) fn letter(r: u8) -> char {
+    b"0A23456789TJQKX"[r as usize] as char
+}
+
+pub(crate) fn rank(c: &str) -> u8 {
+    c.as_bytes()
+        .first()
+        .and_then(|b| b"0A23456789TJQKX".iter().position(|v| v == b))
+        .unwrap_or(0) as u8
+}
+
+pub(crate) fn suit(c: &str) -> u8 {
+    c.as_bytes()
+        .get(1)
+        .and_then(|b| b"_shdc".iter().position(|v| v == b))
+        .unwrap_or(0) as u8
+}
+
+pub(crate) fn valid(c: &str) -> bool {
+    c == "X" || ((1..=13).contains(&rank(c)) && (c.len() == 1 || (c.len() == 2 && suit(c) > 0)))
+}
+
+pub(crate) fn chars(cards: &[String]) -> String {
+    cards.iter().map(|c| letter(rank(c))).collect()
+}
+
+pub(crate) fn number(cards: &[String], jokers: &mut &[u8], base: u32) -> Result<BigUint, String> {
+    if cards.is_empty() {
+        return Err("札が足りません。数を作ってください。".into());
+    }
+    let mut n = BigUint::zero();
+    for (i, c) in cards.iter().enumerate() {
+        let mut r = rank(c);
+        if r == 14 {
+            let (next, tail) = jokers
+                .split_first()
+                .ok_or("ジョーカーの値を0〜13で指定してください。")?;
+            *jokers = tail;
+            r = *next;
+        }
+        if r > 13 || (i == 0 && r == 0) {
+            return Err("先頭に0は使えません。ジョーカーの値を確認してください。".into());
+        }
+        // A face card may occupy multiple digits. Its value stays 10..13.
+        let mut multiplier = base;
+        while multiplier <= r as u32 {
+            multiplier *= base;
+        }
+        n *= multiplier;
+        n += r as u32;
+    }
+    Ok(n)
+}
+
+pub(crate) fn expression(
+    n: &BigUint,
+    factors: &[Factor],
+    jokers: &mut &[u8],
+    base: u32,
+) -> Result<bool, String> {
+    let mut product = BigUint::one();
+    let mut correct = !factors.is_empty();
+    for factor in factors {
+        let p = number(&factor.cards, jokers, base)?;
+        let exp = if factor.exponent.is_empty() {
+            1
+        } else {
+            let v = number(&factor.exponent, jokers, base)?
+                .to_u32()
+                .unwrap_or(u32::MAX);
+            correct &= v > 1;
+            v
+        };
+        // Limit exponentiation by the bit length, even for malicious inputs.
+        if exp as u64 > n.bits() || !is_prime(&p) {
+            correct = false;
+        }
+        if correct {
+            product *= p.pow(exp);
+            if product > *n {
+                correct = false;
+            }
+        }
+    }
+    Ok(correct && product == *n && !is_prime(n))
+}
+
+impl Action {
+    pub(crate) fn used(&self) -> Vec<&String> {
+        match self {
+            Self::Play { cards, factors, .. } => cards
+                .iter()
+                .chain(
+                    factors
+                        .iter()
+                        .flat_map(|f| f.cards.iter().chain(&f.exponent)),
+                )
+                .collect(),
+            _ => vec![],
+        }
+    }
+
+    pub fn notation(&self) -> String {
+        match self {
+            Self::Draw => String::new(),
+            Self::Pass => "%".into(),
+            Self::Timeout => "% timeout".into(),
+            Self::Leave => "% leave".into(),
+            Self::Play {
+                cards,
+                jokers,
+                factors,
+            } => {
+                let mut text = chars(cards);
+                if !factors.is_empty() {
+                    text.push('=');
+                    text.push_str(
+                        &factors
+                            .iter()
+                            .map(|f| {
+                                let mut s = chars(&f.cards);
+                                if !f.exponent.is_empty() {
+                                    s.push('^');
+                                    s.push_str(&chars(&f.exponent));
+                                }
+                                s
+                            })
+                            .collect::<Vec<_>>()
+                            .join("*"),
+                    );
+                }
+                for r in jokers {
+                    if *r < 14 {
+                        text.push_str("|X=");
+                        text.push(letter(*r));
+                    }
+                }
+                text
+            }
+        }
+    }
+}
+
+impl MoveRecord {
+    pub(crate) fn notation(&self) -> String {
+        let drawn: String = self
+            .drawn
+            .iter()
+            .map(|c| c.chars().next().unwrap_or('?'))
+            .collect();
+        let mut s = self.action.notation();
+        if self.action == Action::Draw {
+            s = format!("D({drawn})");
+        }
+        if self.penalty {
+            let tail = s.split_off(s.find('|').unwrap_or(s.len()));
+            s.push_str(&format!(",P({drawn}){tail}"));
+        }
+        if self.out {
+            s.push('#');
+        }
+        s
+    }
+}

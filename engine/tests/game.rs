@@ -1,0 +1,228 @@
+use qk_engine::{Action, Factor, Game, Settings};
+
+fn list(s: &str) -> Vec<String> {
+    s.chars().map(|c| c.to_string()).collect()
+}
+fn pos(hands: &[&str], deck: &str) -> Game {
+    Game::position(
+        Settings::default(),
+        hands.iter().map(|s| list(s)).collect(),
+        list(deck),
+        None,
+        0,
+        false,
+    )
+    .unwrap()
+}
+fn play(s: &str) -> Action {
+    Action::Play {
+        cards: list(s),
+        jokers: vec![],
+        factors: vec![],
+    }
+}
+fn play_x(s: &str, xs: &[u8]) -> Action {
+    Action::Play {
+        cards: list(s),
+        jokers: xs.to_vec(),
+        factors: vec![],
+    }
+}
+
+#[test]
+fn public_log_never_exposes_draw_and_delayed_view_is_consistent() {
+    let mut g = pos(&["74", "2"], "KJQ65");
+    g.act(0, Action::Draw).unwrap();
+    assert!(g.act(0, Action::Draw).is_err());
+    assert_eq!(g.view(Some(0), 0).log[0].text, "D(K)");
+    assert_eq!(g.view(None, 0).log[0].text, "D(?)");
+    g.act(0, play("4")).unwrap();
+    let v = g.view(Some(1), 0);
+    assert_eq!(v.log[1].text, "4,P(?)");
+    assert_eq!(v.log[1].drawn, vec!["?"]);
+    assert_eq!(v.hands[0], vec!["?"; 4]);
+    let v = g.view(None, 2);
+    assert_eq!(v.hands[0].len(), 2);
+    assert_eq!(v.remaining, 5);
+    assert_eq!(v.turn, 0);
+    g.act(1, play("2")).unwrap();
+    assert_eq!(g.rank, vec![1, 0]);
+    assert_eq!(g.view(None, 2).hands[0], list("74KJ"));
+    assert_eq!(
+        g.score_sheet(&["a".into(), "b".into()]),
+        "a:(74)\nb:(2)\na:D(K)4,P(J)\nb:2#"
+    );
+}
+
+#[test]
+fn repeated_pass_timeout_and_ranked_exit() {
+    let mut g = pos(&["223", "33", "55", "7"], "");
+    g.act(0, play("2")).unwrap();
+    g.act(1, Action::Pass).unwrap();
+    g.act(2, play("5")).unwrap();
+    g.act(3, Action::Leave).unwrap();
+    g.act(0, Action::Timeout).unwrap();
+    assert!(g.field.is_some());
+    g.act(1, Action::Pass).unwrap();
+    assert_eq!(g.turn, 2);
+    assert!(g.field.is_none());
+    g.act(2, play("5")).unwrap();
+    assert_eq!(g.rank, vec![2]);
+    g.act(0, Action::Pass).unwrap();
+    g.act(1, Action::Pass).unwrap();
+    assert_eq!(g.turn, 0);
+    g.act(0, play("23")).unwrap();
+    assert_eq!(g.rank, vec![2, 0, 1, 3]);
+}
+
+#[test]
+fn declaration_and_recycling() {
+    let mut g = pos(&["6327", "523"], "");
+    g.act(
+        0,
+        Action::Play {
+            cards: list("6"),
+            jokers: vec![],
+            factors: vec![
+                Factor {
+                    cards: list("2"),
+                    exponent: vec![],
+                },
+                Factor {
+                    cards: list("3"),
+                    exponent: vec![],
+                },
+            ],
+        },
+    )
+    .unwrap();
+    assert_eq!(g.hands[0], list("7"));
+    assert_eq!(g.log[0].text, "6=2*3");
+    g.act(1, Action::Draw).unwrap();
+    assert_eq!(g.log[1].drawn, list("2"));
+    let before = serde_json::to_string(&g).unwrap();
+    assert!(g.act(1, play("5")).is_err());
+    assert!(g.act(1, play("23")).is_err());
+    assert_eq!(serde_json::to_string(&g).unwrap(), before);
+    g.act(1, Action::Pass).unwrap();
+    assert_eq!(
+        g.deck.iter().chain(&g.discard).cloned().collect::<Vec<_>>(),
+        list("36")
+    );
+    g.act(0, Action::Draw).unwrap();
+    g.act(0, play("37")).unwrap();
+    assert!(g.finished());
+}
+
+#[test]
+fn exponent_and_false_formula() {
+    let mut g = pos(&["8A349", "T4J"], "23");
+    let x = |s: &str, p: &str, e: &str| Action::Play {
+        cards: list(s),
+        jokers: vec![],
+        factors: vec![Factor {
+            cards: list(p),
+            exponent: list(e),
+        }],
+    };
+    g.act(0, x("8A", "3", "4")).unwrap();
+    assert_eq!(g.log[0].text, "8A=3^4");
+    g.act(1, Action::Pass).unwrap();
+    g.act(0, Action::Pass).unwrap();
+    g.act(1, x("T", "J", "4")).unwrap();
+    assert!(g.log[3].penalty);
+    assert_eq!(g.log[3].drawn, list("233"));
+}
+
+#[test]
+fn revolution_and_cut() {
+    let mut g = pos(&["A729572", "A22933"], "");
+    g.act(0, play("A729")).unwrap();
+    assert!(g.revolution);
+    g.act(1, play("A229")).unwrap();
+    assert!(!g.log[1].penalty);
+    g.act(0, Action::Pass).unwrap();
+    g.act(1, Action::Pass).unwrap();
+    g.act(0, play("57")).unwrap();
+    assert!(g.field.is_none());
+    assert_eq!(g.turn, 0);
+    assert!(g.revolution);
+    assert_eq!(
+        g.deck.iter().chain(&g.discard).cloned().collect::<Vec<_>>(),
+        list("A729A22957")
+    );
+}
+
+#[test]
+fn jokers_and_large_values() {
+    let mut g = pos(&["XX3", "X2"], "");
+    assert!(g.act(0, play_x("X3", &[0])).is_err());
+    g.act(0, play("X")).unwrap();
+    g.act(1, play("X")).unwrap();
+    assert!(g.field.is_none());
+    assert_eq!(g.turn, 1);
+    let mut g = pos(&["KKKKKKKKKKK", "X2"], "");
+    g.act(0, play("KKKKKKKKKKK")).unwrap();
+    assert_eq!(g.log[0].value, "1313131313131313131313");
+    assert!(g.log[0].penalty);
+}
+
+#[test]
+fn classic_and_shape() {
+    let mut g = Game::position(
+        Settings::preset("classic"),
+        vec![
+            vec!["3h", "4h", "5h", "X", "7h", "X", "4s"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+            vec!["3s".into(), "Kh".into()],
+        ],
+        vec![],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    g.act(
+        0,
+        Action::Play {
+            cards: g.hands[0][..5].to_vec(),
+            jokers: vec![],
+            factors: vec![],
+        },
+    )
+    .unwrap();
+    assert!(g.revolution);
+    assert!(g.field.as_ref().unwrap().stair);
+    g.act(1, Action::Pass).unwrap();
+    g.act(0, play("X")).unwrap();
+    g.act(
+        1,
+        Action::Play {
+            cards: vec!["3s".into()],
+            jokers: vec![],
+            factors: vec![],
+        },
+    )
+    .unwrap();
+    assert!(g.field.is_none());
+    assert_eq!(g.turn, 1);
+}
+
+#[test]
+fn settings_roundtrip_and_modified_forces_unrated() {
+    for name in ["standard", "beginner", "extended", "semiprime", "classic"] {
+        let s = Settings::preset(name);
+        let t: Settings = serde_json::from_value(serde_json::to_value(s.clone()).unwrap()).unwrap();
+        assert_eq!(s, t);
+        assert!(t.official());
+        let g = Game::new(t, 5, None).unwrap();
+        assert_eq!(g.hands.len(), 5);
+    }
+    let mut g = pos(&["44", "52"], "");
+    g.settings.base = 14;
+    assert!(!g.settings.official());
+    g.act(0, play("44")).unwrap();
+    assert_eq!(g.log[0].value, "60");
+}

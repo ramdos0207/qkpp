@@ -1,0 +1,314 @@
+//! Rules see only scalar facts and parameters. No filesystem, network,
+//! interpreter state, clock, private hands or draw pile enter the sandbox.
+use crate::{
+    cards::{expression, number, rank, suit},
+    Action, Field, Game, Module, Settings,
+};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use num_bigint::BigUint;
+use num_traits::ToPrimitive;
+use sha2::{Digest, Sha256};
+use std::cell::RefCell;
+use wasmi::{Caller, Config, Engine, Linker, Store, StoreLimits, StoreLimitsBuilder, TypedFunc};
+
+const OFFICIAL: &[u8] = include_bytes!("../../rules/official.wasm");
+const BAD: &str = "ルールを実行できません。設定とWasmの形式・処理量を確認してください。";
+const FUEL: u64 = 40_000;
+
+pub(crate) const CLEAR: i32 = 256;
+pub(crate) const FLIP: i32 = 512;
+pub(crate) const REVERSE: i32 = 1024;
+pub(crate) const SKIP: i32 = 2048;
+pub(crate) const KEEP: i32 = 4096;
+pub(crate) const END: i32 = 8192;
+
+#[derive(Default)]
+struct Facts {
+    slots: [i32; 28],
+    cards: Vec<(i32, i32)>,
+    params: Vec<i32>,
+    values: Vec<i32>,
+    hand_sizes: Vec<i32>,
+}
+
+impl Facts {
+    fn get(&self, slot: i32, i: i32) -> i32 {
+        let index = i as usize;
+        match slot {
+            1 => self.cards.get(index).map_or(0, |c| c.0),
+            2 => self.cards.get(index).map_or(0, |c| c.1),
+            15 => self.values.get(index).copied().unwrap_or(0),
+            16 => self.hand_sizes.get(index).copied().unwrap_or(0),
+            _ => self.slots.get(slot as usize).copied().unwrap_or(0),
+        }
+    }
+}
+
+struct Context {
+    limits: StoreLimits,
+    facts: Facts,
+    prime_calls: usize,
+}
+
+struct Runner {
+    store: Store<Context>,
+    function: TypedFunc<(), i32>,
+}
+
+impl Runner {
+    fn new(bytes: &[u8]) -> Result<Self, String> {
+        Self::compile(bytes).map_err(|_| BAD.to_string())
+    }
+    fn compile(bytes: &[u8]) -> Result<Self, wasmi::Error> {
+        let mut config = Config::default();
+        config.consume_fuel(true);
+        let engine = Engine::new(&config);
+        let module = wasmi::Module::new(&engine, bytes)?;
+        let mut linker = Linker::new(&engine);
+        linker.func_wrap("qk", "get", |c: Caller<'_, Context>, slot: i32, i: i32| {
+            c.data().facts.get(slot, i)
+        })?;
+        linker.func_wrap("qk", "param", |c: Caller<'_, Context>, key: i32| {
+            c.data()
+                .facts
+                .params
+                .get(key as usize)
+                .copied()
+                .unwrap_or(0)
+        })?;
+        linker.func_wrap(
+            "qk",
+            "prime",
+            |mut c: Caller<'_, Context>, n: i32| -> Result<i32, wasmi::Error> {
+                c.data_mut().prime_calls += 1;
+                if c.data().prime_calls > 64 {
+                    return Err(wasmi::Error::new("prime call limit"));
+                }
+                Ok((n >= 2 && qk_math::prime_u64(n as u64)) as i32)
+            },
+        )?;
+        let limits = StoreLimitsBuilder::new()
+            .memory_size(131072)
+            .table_elements(256)
+            .instances(1)
+            .memories(1)
+            .tables(1)
+            .trap_on_grow_failure(true)
+            .build();
+        let mut store = Store::new(
+            &engine,
+            Context {
+                limits,
+                facts: Facts::default(),
+                prime_calls: 0,
+            },
+        );
+        store.limiter(|ctx| &mut ctx.limits);
+        store.set_fuel(FUEL)?;
+        let instance = linker
+            .instantiate(&mut store, &module)?
+            .ensure_no_start(&mut store)?;
+        let function = instance.get_typed_func::<(), i32>(&store, "rule")?;
+        Ok(Self { store, function })
+    }
+
+    fn run(&mut self, facts: &mut Facts) -> Result<i32, String> {
+        self.store.set_fuel(FUEL).map_err(|_| BAD)?;
+        std::mem::swap(facts, &mut self.store.data_mut().facts);
+        let result = self
+            .function
+            .call(&mut self.store, ())
+            .map_err(|_| BAD.to_string());
+        std::mem::swap(facts, &mut self.store.data_mut().facts);
+        result
+    }
+}
+
+// Only our immutable module is reused. Untrusted modules get a fresh Store
+// on every invocation, including during replay.
+thread_local! {
+    static CORE: RefCell<Result<Runner,String>>=RefCell::new(Runner::new(OFFICIAL));
+}
+
+fn custom(m: &Module) -> Result<Runner, String> {
+    if m.wasm.len() > 16384 {
+        return Err("Wasmは12KiB以下にしてください。".into());
+    }
+    let bytes = STANDARD.decode(&m.wasm).map_err(|_| BAD)?;
+    if !bytes.starts_with(b"\0asm") || format!("{:x}", Sha256::digest(&bytes)) != m.hash {
+        return Err("Wasmとハッシュが一致しません。再ビルドしてください。".into());
+    }
+    Runner::new(&bytes)
+}
+
+pub(crate) fn validate(m: &Module) -> Result<(), String> {
+    custom(m).map(|_| ())
+}
+
+pub(crate) struct Verdict {
+    pub field: Field,
+    pub flags: i32,
+    pub penalty: bool,
+}
+
+fn mask(settings: &Settings) -> i32 {
+    settings.allow.iter().fold(0, |bits, s| {
+        bits | match s.as_str() {
+            "prime" => 1,
+            "semiprime" => 2,
+            _ => 4,
+        }
+    })
+}
+
+impl Game {
+    pub(crate) fn evaluate(&self, seat: usize, action: &Action) -> Result<Verdict, String> {
+        let Action::Play {
+            cards,
+            jokers,
+            factors,
+        } = action
+        else {
+            return Err(BAD.into());
+        };
+        let s = &self.settings;
+        if cards.is_empty() {
+            return Err("手札から出す札を選んでください。".into());
+        }
+        if cards.len() > 128
+            || factors.len() > 64
+            || jokers.len() > 128
+            || action.used().len() > 128
+        {
+            return Err("一度に出す札は式も含めて128枚までにしてください。".into());
+        }
+        let classic = s.preset == "classic";
+        let solo = cards.len() == 1 && cards[0] == "X" && factors.is_empty();
+        let mut xs = &jokers[..];
+        let n = if classic || solo {
+            BigUint::default()
+        } else {
+            number(cards, &mut xs, s.base)?
+        };
+        let valid_product =
+            !factors.is_empty() && !classic && expression(&n, factors, &mut xs, s.base)?;
+        if !xs.is_empty() {
+            return Err("ジョーカーの枚数と宣言を合わせてください。".into());
+        }
+        let mut facts = Facts::default();
+        let allowed = mask(s);
+        facts.params = vec![
+            classic as i32,
+            s.factors as i32,
+            s.cut57 as i32,
+            s.revolution1729 as i32,
+            allowed,
+        ];
+        facts.cards = cards
+            .iter()
+            .map(|c| (rank(c) as i32, suit(c) as i32))
+            .collect();
+        facts.values = jokers.iter().map(|v| *v as i32).collect();
+        facts.hand_sizes = self.hands.iter().map(|h| h.len() as i32).collect();
+        let f = &mut facts.slots;
+        f[0] = cards.len() as i32;
+        if let Some(prev) = &self.field {
+            f[3] = prev.cards.len() as i32;
+            f[4] = n.cmp(&prev.value.parse::<BigUint>().unwrap_or_default()) as i32;
+            f[13] = (prev.value == "X") as i32;
+            f[22] = prev.value.parse().unwrap_or(13);
+            f[23] = prev.stair as i32;
+        }
+        f[5] = self.revolution as i32;
+        f[6] = seat as i32;
+        f[7] = self.hands.len() as i32;
+        f[8] = n.to_i32().unwrap_or(-1);
+        if !classic && !solo {
+            if qk_math::is_prime(&n) {
+                f[9] = 1
+            } else if f[8] != 1 {
+                f[9] = 4;
+                if allowed & 2 != 0 && qk_math::is_semiprime(&n) {
+                    f[9] |= 2
+                }
+            }
+        }
+        f[10] = jokers.len() as i32;
+        f[11] = !factors.is_empty() as i32;
+        f[12] = solo as i32;
+        f[14] = valid_product as i32;
+        f[17] = self.drew as i32;
+        f[18] = self.remaining() as i32;
+        f[19] = action.used().len() as i32;
+        f[20] = s.base as i32;
+        f[21] = self.log.len() as i32;
+        f[24] = self.single_jokers as i32;
+        let mut flags = CORE.with(|core| {
+            let mut core = core.borrow_mut();
+            core.as_mut().map_err(|e| e.clone())?.run(&mut facts)
+        })?;
+        for m in &s.modules {
+            facts.slots[25] = flags;
+            facts.params = m
+                .params
+                .iter()
+                .map(|p| s.params.get(&p.key).copied().unwrap_or(p.default))
+                .collect();
+            let change = custom(m)?.run(&mut facts)?;
+            let verdict = change & 255;
+            if !matches!(verdict, 0 | 1 | 2 | 128) || !(0..16384).contains(&change) {
+                return Err(BAD.into());
+            }
+            if verdict == 128 {
+                return Err(format!(
+                    "「{}」の条件を満たしません。別の札を選んでください。",
+                    m.name
+                ));
+            }
+            if verdict != 0 {
+                flags = flags & !255 | verdict;
+            }
+            flags |= change & !255;
+        }
+        match flags & 255 {
+            1 | 2 => {}
+            128 => return Err("場と同じ枚数の札を選んでください。".into()),
+            129 => {
+                return Err(if self.revolution {
+                    "革命中です。場より小さい数を出してください。"
+                } else {
+                    "場より大きい数を出してください。"
+                }
+                .into())
+            }
+            130 => {
+                return Err("同じ数字の組か、同じスートで連続した3枚以上を出してください。".into())
+            }
+            131 => return Err("合成数出しは使えません。因数を外してください。".into()),
+            _ => return Err(BAD.into()),
+        }
+        let value = if solo {
+            "X".into()
+        } else if classic {
+            ((flags >> 16) & 15).to_string()
+        } else {
+            n.to_string()
+        };
+        let field = Field {
+            seat,
+            cards: cards.clone(),
+            jokers: jokers
+                .iter()
+                .take(cards.iter().filter(|c| *c == "X").count())
+                .copied()
+                .collect(),
+            value,
+            stair: flags & (1 << 20) != 0,
+        };
+        Ok(Verdict {
+            field,
+            flags,
+            penalty: flags & 255 == 2,
+        })
+    }
+}

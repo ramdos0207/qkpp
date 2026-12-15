@@ -1,0 +1,486 @@
+use crate::{
+    cards::{chars, rank, valid},
+    rules::{self, Verdict},
+    Action, Field, MoveRecord, Settings, View,
+};
+use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+
+type Hand = Vec<String>;
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Opening {
+    hands: Vec<Hand>,
+    deck: VecDeque<String>,
+    field: Option<Field>,
+    turn: usize,
+    revolution: bool,
+    seed: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Game {
+    pub settings: Settings,
+    pub hands: Vec<Hand>,
+    pub turn: usize,
+    pub field: Option<Field>,
+    pub deck: VecDeque<String>,
+    pub discard: VecDeque<String>,
+    pub rank: Vec<usize>,
+    pub left: Vec<usize>,
+    pub passed: Vec<usize>,
+    pub revolution: bool,
+    pub drew: bool,
+    pub log: Vec<MoveRecord>,
+    pub(crate) single_jokers: usize,
+    pub(crate) pile: Vec<String>,
+    reverse: bool,
+    opening: Opening,
+    effects: Vec<i32>,
+}
+
+impl Game {
+    pub fn new(settings: Settings, players: usize, first: Option<usize>) -> Result<Self, String> {
+        settings.validate()?;
+        if players < 2 || first.is_some_and(|i| i >= players) {
+            return Err("人数または先手が不正です。2人以上で席を確認してください。".into());
+        }
+        let deck = settings.make_deck()?;
+        let classic = settings.preset == "classic";
+        let needed = players
+            .checked_mul(if classic { 1 } else { settings.hand_size })
+            .ok_or("札が足りません。人数を減らしてください。")?;
+        let copies = if settings.decks == 0 {
+            players.div_ceil(4).max(needed.div_ceil(deck.len()))
+        } else {
+            settings.decks
+        };
+        let total = copies
+            .checked_mul(deck.len())
+            .ok_or("札が多すぎます。デッキ数を減らしてください。")?;
+        if total < needed {
+            return Err("人数分の札がありません。デッキ数を増やしてください。".into());
+        }
+        let mut all: Vec<_> = deck.into_iter().cycle().take(total).collect();
+        let mut rng = rand::thread_rng();
+        all.shuffle(&mut rng);
+        let mut hands = vec![vec![]; players];
+        for (i, c) in all
+            .drain(..if classic { total } else { needed })
+            .enumerate()
+        {
+            hands[i % players].push(c);
+        }
+        let mut turn = first.unwrap_or_else(|| rng.gen_range(0..players));
+        if classic {
+            turn = diamond(&hands).unwrap_or(turn);
+        }
+        Ok(Self::open(
+            settings,
+            Opening {
+                hands,
+                deck: all.into(),
+                field: None,
+                turn,
+                revolution: false,
+                seed: rng.gen(),
+            },
+        ))
+    }
+
+    pub fn exchange(&mut self, previous: &[usize]) -> Result<(), String> {
+        let mut seats = previous.to_vec();
+        seats.sort_unstable();
+        if self.settings.preset != "classic"
+            || !self.log.is_empty()
+            || seats != (0..self.hands.len()).collect::<Vec<_>>()
+        {
+            return Err("交換できません。前局と同じ席順で普通の大富豪を始めてください。".into());
+        }
+        for h in &mut self.hands {
+            h.sort_by_key(|c| if c == "X" { 13 } else { (rank(c) + 10) % 13 });
+        }
+        for i in 0..(seats.len() / 2).min(2) {
+            let a = previous[i];
+            let b = previous[seats.len() - 1 - i];
+            let n = (2 - i).min(self.hands[a].len()).min(self.hands[b].len());
+            let at = self.hands[b].len() - n;
+            let high = self.hands[b].split_off(at);
+            let low = self.hands[a].drain(..n).collect::<Hand>();
+            self.hands[a].extend(high);
+            self.hands[b].extend(low);
+        }
+        self.turn = diamond(&self.hands).unwrap_or(self.turn);
+        self.opening.hands.clone_from(&self.hands);
+        self.opening.turn = self.turn;
+        Ok(())
+    }
+
+    pub fn position(
+        settings: Settings,
+        hands: Vec<Hand>,
+        deck: Hand,
+        field: Option<Field>,
+        turn: usize,
+        revolution: bool,
+    ) -> Result<Self, String> {
+        settings.validate()?;
+        if hands.len() < 2
+            || turn >= hands.len()
+            || hands.iter().any(|h| h.is_empty() || h.len() > 128)
+            || deck.len() > 1024
+            || !hands.iter().flatten().chain(&deck).all(|c| valid(c))
+        {
+            return Err(
+                "手札か山札が不正です。各席に1〜128枚の札を配り、手番を選んでください。".into(),
+            );
+        }
+        let mut game = Self::open(
+            settings,
+            Opening {
+                hands,
+                deck: deck.into(),
+                field: None,
+                turn,
+                revolution,
+                seed: rand::random(),
+            },
+        );
+        if let Some(f) = field {
+            if f.seat >= game.hands.len() || f.seat == turn || !f.cards.iter().all(|c| valid(c)) {
+                return Err("場が不正です。手番以外の人を選び、札を確認してください。".into());
+            }
+            // Reconstruct the public value from the cards; never trust an
+            // editor-supplied integer. A composite field may have lost factors.
+            let v = game.evaluate(
+                f.seat,
+                &Action::Play {
+                    cards: f.cards,
+                    jokers: f.jokers,
+                    factors: vec![],
+                },
+            )?;
+            game.field = Some(v.field.clone());
+            game.opening.field = Some(v.field);
+        }
+        Ok(game)
+    }
+
+    fn open(settings: Settings, opening: Opening) -> Self {
+        Self {
+            settings,
+            hands: opening.hands.clone(),
+            deck: opening.deck.clone(),
+            field: opening.field.clone(),
+            turn: opening.turn,
+            revolution: opening.revolution,
+            opening,
+            drew: false,
+            discard: VecDeque::new(),
+            rank: vec![],
+            left: vec![],
+            passed: vec![],
+            log: vec![],
+            single_jokers: 0,
+            pile: vec![],
+            reverse: false,
+            effects: vec![],
+        }
+    }
+
+    pub fn finished(&self) -> bool {
+        self.rank.len() == self.hands.len()
+    }
+
+    pub fn remaining(&self) -> usize {
+        self.deck.len()
+            + if self.settings.refill == "none" {
+                0
+            } else {
+                self.discard.len()
+            }
+    }
+
+    fn draw(&mut self, seat: usize, n: usize) -> Hand {
+        let mut drawn = vec![];
+        for _ in 0..n {
+            if self.deck.is_empty() && self.settings.refill != "none" {
+                std::mem::swap(&mut self.deck, &mut self.discard);
+                if self.settings.refill == "shuffle" {
+                    let seed = self.opening.seed ^ self.log.len() as u64;
+                    self.deck
+                        .make_contiguous()
+                        .shuffle(&mut StdRng::seed_from_u64(seed));
+                }
+            }
+            let Some(c) = self.deck.pop_front() else {
+                break;
+            };
+            self.hands[seat].push(c.clone());
+            drawn.push(c);
+        }
+        drawn
+    }
+
+    fn active(&self, seat: usize) -> bool {
+        !self.rank.contains(&seat) && !self.left.contains(&seat)
+    }
+
+    pub fn act(&mut self, seat: usize, action: Action) -> Result<(), String> {
+        if self.finished() || seat >= self.hands.len() || !self.active(seat) {
+            return Err("この席の対局は終了しました。観戦してください。".into());
+        }
+        if seat != self.turn && action != Action::Leave {
+            return Err("他の人の手番です。自分の手番までお待ちください。".into());
+        }
+        let verdict = match &action {
+            Action::Play { .. } => {
+                let mut hand: Vec<_> = self.hands[seat].iter().collect();
+                for c in action.used() {
+                    let Some(i) = hand.iter().position(|x| *x == c) else {
+                        return Err("手札にない札があります。札を選び直してください。".into());
+                    };
+                    hand.swap_remove(i);
+                }
+                Some(self.evaluate(seat, &action)?)
+            }
+            Action::Draw
+                if self.drew || self.remaining() == 0 || self.settings.preset == "classic" =>
+            {
+                return Err("この手番では引けません。札を出すかパスしてください。".into())
+            }
+            _ => None,
+        };
+        self.apply(seat, action, verdict);
+        Ok(())
+    }
+
+    // After validation this transition is infallible. Reuse it for both
+    // replay and live play so the two cannot diverge on a penalty or refill.
+    pub(crate) fn apply(&mut self, seat: usize, action: Action, verdict: Option<Verdict>) {
+        let mut flags = 0;
+        let mut value = String::new();
+        let mut drawn = vec![];
+        let mut penalty = false;
+        let mut out = false;
+        let mut clear = false;
+        if let Some(v) = verdict {
+            penalty = v.penalty;
+            value = v.field.value.clone();
+            let used = action.used();
+            if penalty {
+                let count = usize::try_from(self.settings.penalty).unwrap_or(used.len());
+                drawn = self.draw(seat, count);
+                self.pass(seat);
+            } else {
+                flags = v.flags;
+                for c in used {
+                    if let Some(i) = self.hands[seat].iter().position(|x| x == c) {
+                        self.hands[seat].remove(i);
+                    }
+                }
+                if !self.settings.lock_pass {
+                    self.passed.clear();
+                }
+                self.single_jokers = if value == "X" {
+                    self.single_jokers + 1
+                } else {
+                    0
+                };
+                if let Some(old) = self.field.take() {
+                    self.pile.extend(old.cards);
+                }
+                if let Action::Play { factors, .. } = &action {
+                    for factor in factors {
+                        self.discard
+                            .extend(factor.cards.iter().chain(&factor.exponent).cloned());
+                    }
+                }
+                self.field = Some(v.field);
+                self.revolution ^= flags & rules::FLIP != 0;
+                self.reverse ^= flags & rules::REVERSE != 0;
+                out = self.hands[seat].is_empty();
+                if out {
+                    self.rank.push(seat);
+                }
+            }
+        } else {
+            match action {
+                Action::Draw => {
+                    drawn = self.draw(seat, 1);
+                    self.drew = true;
+                }
+                Action::Leave => self.left.push(seat),
+                _ => self.pass(seat),
+            }
+        }
+        if action != Action::Draw {
+            if seat == self.turn {
+                self.drew = false;
+            }
+            let active = self.hands.len() - self.rank.len() - self.left.len();
+            if active <= 1 || (out && self.settings.first_win) || flags & rules::END != 0 {
+                let mut rest: Vec<_> = (0..self.hands.len()).filter(|i| self.active(*i)).collect();
+                rest.sort_by_key(|i| {
+                    (
+                        if flags & rules::END != 0 && *i == seat {
+                            0
+                        } else {
+                            1
+                        },
+                        self.hands[*i].len(),
+                    )
+                });
+                self.rank.extend(rest);
+                self.rank.extend(self.left.iter().rev());
+            } else {
+                clear = self.field.as_ref().is_some_and(|f| {
+                    flags & (rules::CLEAR | rules::KEEP) != 0
+                        || (0..self.hands.len())
+                            .all(|i| !self.active(i) || i == f.seat || self.passed.contains(&i))
+                });
+                if clear {
+                    let f = self.field.take().unwrap();
+                    self.discard.extend(self.pile.drain(..));
+                    self.discard.extend(f.cards);
+                    self.passed.clear();
+                    self.single_jokers = 0;
+                    self.turn = if self.active(f.seat) {
+                        f.seat
+                    } else {
+                        self.next(f.seat)
+                    };
+                    self.drew = false;
+                } else if seat == self.turn {
+                    self.turn = self.next(seat);
+                    if flags & rules::SKIP != 0 {
+                        self.turn = self.next(self.turn);
+                    }
+                }
+            }
+        }
+        let mut row = MoveRecord {
+            seat,
+            action,
+            value,
+            penalty,
+            drawn,
+            clear,
+            revolution: self.revolution,
+            out,
+            text: String::new(),
+        };
+        row.text = row.notation();
+        self.log.push(row);
+        self.effects.push(flags);
+    }
+
+    fn pass(&mut self, seat: usize) {
+        if self.field.is_some() && !self.passed.contains(&seat) {
+            self.passed.push(seat);
+        }
+    }
+
+    fn next(&self, seat: usize) -> usize {
+        let n = self.hands.len();
+        (1..=n)
+            .map(|offset| (seat + if self.reverse { n - offset } else { offset }) % n)
+            .find(|i| self.active(*i) && (!self.settings.lock_pass || !self.passed.contains(i)))
+            .unwrap_or(seat)
+    }
+
+    pub(crate) fn at(&self, index: usize) -> Self {
+        let mut game = Self::open(self.settings.clone(), self.opening.clone());
+        for (record, flags) in self.log.iter().zip(&self.effects).take(index) {
+            let verdict = if let Action::Play { cards, jokers, .. } = &record.action {
+                Some(Verdict {
+                    field: Field {
+                        seat: record.seat,
+                        cards: cards.clone(),
+                        jokers: jokers
+                            .iter()
+                            .take(cards.iter().filter(|c| *c == "X").count())
+                            .copied()
+                            .collect(),
+                        value: record.value.clone(),
+                        stair: flags & (1 << 20) != 0,
+                    },
+                    flags: *flags,
+                    penalty: record.penalty,
+                })
+            } else {
+                None
+            };
+            game.apply(record.seat, record.action.clone(), verdict);
+        }
+        game
+    }
+
+    pub fn view(&self, seat: Option<usize>, delay: usize) -> View {
+        if delay > 0 && !self.finished() {
+            return self
+                .at(self.log.len().saturating_sub(delay))
+                .redact(seat, false);
+        }
+        self.redact(seat, self.finished())
+    }
+
+    pub(crate) fn redact(&self, seat: Option<usize>, reveal: bool) -> View {
+        let mut hands = self.hands.clone();
+        let mut log = self.log.clone();
+        if !reveal {
+            for (i, h) in hands.iter_mut().enumerate() {
+                if Some(i) != seat {
+                    h.fill("?".into())
+                }
+            }
+            for row in &mut log {
+                if Some(row.seat) != seat {
+                    row.drawn.fill("?".into());
+                    row.text = row.notation();
+                }
+            }
+        }
+        View {
+            turn: self.turn,
+            rank: self.rank.clone(),
+            left: self.left.clone(),
+            passed: self.passed.clone(),
+            hands,
+            field: self.field.clone(),
+            revolution: self.revolution,
+            drew: self.drew,
+            remaining: self.remaining(),
+            finished: self.finished(),
+            log,
+        }
+    }
+
+    pub fn score_sheet(&self, names: &[String]) -> String {
+        let name = |i: usize| {
+            names
+                .get(i)
+                .map(|s| s.replace([':', '\n', '\r'], " "))
+                .unwrap_or_else(|| format!("席{}", i + 1))
+        };
+        let mut lines: Vec<_> = self
+            .opening
+            .hands
+            .iter()
+            .enumerate()
+            .map(|(i, h)| format!("{}:({})", name(i), chars(h)))
+            .collect();
+        for (i, row) in self.log.iter().enumerate() {
+            if i > 0 && self.log[i - 1].action == Action::Draw && self.log[i - 1].seat == row.seat {
+                lines.last_mut().unwrap().push_str(&row.text);
+            } else {
+                lines.push(format!("{}:{}", name(row.seat), row.text));
+            }
+        }
+        lines.join("\n")
+    }
+}
+
+fn diamond(hands: &[Hand]) -> Option<usize> {
+    hands.iter().position(|h| h.iter().any(|c| c == "3d"))
+}

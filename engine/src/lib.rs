@@ -1,0 +1,93 @@
+//! Server-authoritative QK++ turns, deterministic replay, analysis and puzzles.
+//! Serialize a Game only for durable storage. Send Game::view to each peer.
+mod advice;
+mod cards;
+mod game;
+mod rules;
+mod settings;
+mod solve;
+
+pub use game::Game;
+use serde::{Deserialize, Serialize};
+pub use settings::{Module, Param, Settings};
+pub use solve::Solution;
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, Hash)]
+pub struct Factor {
+    pub cards: Vec<String>,
+    #[serde(default)]
+    pub exponent: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Action {
+    Draw,
+    Pass,
+    Timeout,
+    Leave,
+    Play {
+        cards: Vec<String>,
+        #[serde(default)]
+        jokers: Vec<u8>,
+        #[serde(default)]
+        factors: Vec<Factor>,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+pub struct Field {
+    pub seat: usize,
+    pub cards: Vec<String>,
+    #[serde(default)]
+    pub jokers: Vec<u8>,
+    pub value: String,
+    #[serde(default)]
+    pub stair: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct MoveRecord {
+    pub seat: usize,
+    pub action: Action,
+    pub value: String,
+    pub penalty: bool,
+    pub drawn: Vec<String>,
+    pub clear: bool,
+    pub revolution: bool,
+    pub out: bool,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct View {
+    pub turn: usize,
+    pub rank: Vec<usize>,
+    pub left: Vec<usize>,
+    pub passed: Vec<usize>,
+    pub hands: Vec<Vec<String>>,
+    pub field: Option<Field>,
+    pub revolution: bool,
+    pub drew: bool,
+    pub remaining: usize,
+    pub finished: bool,
+    pub log: Vec<MoveRecord>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Candidate {
+    pub action: Action,
+    pub value: String,
+    pub text: String,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Review {
+    pub view: View,
+    pub deck: Vec<String>,
+    pub candidates: Vec<Candidate>,
+    pub win_rates: Vec<f32>,
+    pub mistake: bool,
+}
