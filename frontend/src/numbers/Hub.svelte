@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { online, jstDay, cached, call, remember, route, toast } from '../app'
+  import { me, online, jstDay, cached, call, remember, route, toast } from '../app'
   import { quickBot, levels } from '../play/api'
   import type { Catalog } from './learn'
   import Card from '../Card.svelte'
+  import { due, schedule } from '../revisit/schedule'
   import PracticeToday from './PracticeToday.svelte'
 
+  $: dueCount = due(schedule($me.id), $jstDay).length
   let catalog: Catalog | undefined
   let level = cached('level', 2)
   let busy = false
@@ -78,6 +80,7 @@
         <a href="#/learn/puzzles">問題を探す</a>
         <a href="#/learn/review">復習{marked ? '　' + marked + '手' : ''}</a>
         <a href="#/learn/plan">組み切り</a>
+        <a href="#/learn/revisit">実戦の復習{dueCount ? '　今日 ' + dueCount + '手' : ''}</a>
         <a href="#/learn/editor">局面エディタ</a>
         <a href="#/math/import">数譜から検討</a>
       </div>
@@ -114,6 +117,7 @@
       <a href="#/learn/arrange">同じ札を並べ替える</a>
       <a href="#/learn/recall">手札から出す練習</a>
       <a href="#/learn/editor">局面から指し直す</a>
+      <a href="#/learn/revisit">実戦の復習</a>
     </div>
   </div>
 {/if}

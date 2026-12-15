@@ -1,5 +1,6 @@
 <script lang="ts">
   import { dateText, me, online, toast } from '../app'
+  import { practice, marked } from '../revisit/schedule'
   import { query } from '../query'
   import { replayPath } from './replay'
   import { notePosition, noteStates, writeNote, type Note, type NoteState } from './notes'
@@ -70,6 +71,14 @@
       {/if}
     </div>
     {#if notes.length}
+      <div class="row">
+        {#if marked(results).length}
+          <button on:click={() => practice('選んだしおり', marked(results))}>
+            しおりを連続で復習
+          </button>
+        {/if}
+        <a href="#/learn/revisit">今日の復習へ</a>
+      </div>
       <div class="row">
         <input
           type="search"

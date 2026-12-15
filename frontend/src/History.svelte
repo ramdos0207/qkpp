@@ -3,6 +3,7 @@
   import { query, mutate } from './query'
   import type { Sheet } from './stats/model'
   import { presets } from './rules/types'
+  import { matches as toPractice, practice } from './revisit/schedule'
   import NoteList from './play/NoteList.svelte'
   import Trend from './stats/Trend.svelte'
   import { Star } from 'lucide-svelte'
@@ -317,6 +318,16 @@
               ? ' ・ ' + hits + '手'
               : ''}
           </strong>
+        {/if}
+        {#if hits && search}
+          <button
+            on:click={() => {
+              remember()
+              practice('履歴の検索結果', toPractice(sorted))
+            }}
+          >
+            該当する手を連続で復習
+          </button>
         {/if}
         {#if selected}<button class="link" on:click={reset}>条件をすべて解除</button>{/if}
       </div>

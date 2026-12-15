@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { practice } from '../revisit/schedule'
   import { onDestroy } from 'svelte'
   import { call, online } from '../app'
   import { levels, type Active } from './api'
@@ -147,6 +148,16 @@
                 on:click={() => go(list[Math.floor(Math.random() * list.length)].index, true)}
               >
                 1問ランダムに解く
+              </button>
+              <button
+                disabled={running}
+                on:click={() =>
+                  practice(
+                    '局後検討で選んだ手',
+                    list.map((d) => ({ id: room.id, index: d.index, key: secret })),
+                  )}
+              >
+                この範囲を連続で復習
               </button>
             {/if}
           </div>

@@ -8,6 +8,7 @@
   import Editor from './Editor.svelte'
   import Drill from './Drill.svelte'
   import Families from './Families.svelte'
+  import Revisit from '../revisit/Revisit.svelte'
   import Planner from '../plans/Planner.svelte'
   import Arrange from './Arrange.svelte'
   import Recall from './Recall.svelte'
@@ -30,6 +31,7 @@
       'families',
       'arrange',
       'plan',
+      'revisit',
     ].includes(page) ||
     (['puzzles', 'review'].includes(page) && !!$route[2])
 </script>
@@ -54,6 +56,7 @@
           'families',
           'arrange',
           'plan',
+          'revisit',
         ].includes(page)}
         href="#/learn/solo"
       >
@@ -66,6 +69,7 @@
       {:else if page === 'editor'}<Editor bind:analyzing />
       {:else if page === 'drill'}<Drill />
       {:else if page === 'families'}<Families />
+      {:else if page === 'revisit'}<Revisit />
       {:else if page === 'plan'}<Planner />
       {:else if page === 'arrange'}<Arrange />
       {:else if page === 'recall'}<Recall />
