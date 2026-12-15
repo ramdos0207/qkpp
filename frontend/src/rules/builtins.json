@@ -141,6 +141,33 @@
     "wasm": "AGFzbQEAAAABEANgAAF/YAJ/fwF/YAF/AX8CFQICcWsDZ2V0AAECcWsFcGFyYW0AAgMDAgAABQQBAQACBxkDBXNldHVwAAIEcnVsZQADBm1lbW9yeQIACiwCJQEBf0EdQQAQAEEBayIAQQBIBEBBAA8LIABBEHRBABABQQh0cgsEAEEACw=="
   },
   {
+    "name": "残り枚数でドロー制限",
+    "params": [
+      {
+        "key": "drawLimit",
+        "kind": "integer",
+        "description": "この枚数以上はドロー不可",
+        "default": 11,
+        "min": 1,
+        "max": 128
+      }
+    ],
+    "hash": "bb47a0d7284f00b4e4a8bf531b6d9f9f35c3c76e1bc13f9b84a5cac4d2a3af6a",
+    "wasm": "AGFzbQEAAAABEANgAAF/YAJ/fwF/YAF/AX8CFQICcWsDZ2V0AAECcWsFcGFyYW0AAgMDAgAABQQBAQACBxoDBmZvcmJpZAACBHJ1bGUAAwZtZW1vcnkCAAoUAg0AQQBBABAAQQAQAU4LBABBAAs="
+  },
+  {
+    "name": "2対2で味方の手札だけ公開",
+    "params": [],
+    "hash": "769ee7559cdb365c12d0de4982ef482080b072eb81bbc02e1ce66aec6f05e98b",
+    "wasm": "AGFzbQEAAAABBQFgAAF/AwQDAAAABQQBAQACByMEBXNldHVwAAAHY29uY2VhbAABBHJ1bGUAAgZtZW1vcnkCAAoQAwQAQQQLBABBAgsEAEEACw=="
+  },
+  {
+    "name": "観戦者には手札を伏せる",
+    "params": [],
+    "hash": "5c7c749f065514d812c82224839ed8d9869c7083b52d1cb507be80e816ef13cd",
+    "wasm": "AGFzbQEAAAABCwJgAAF/YAJ/fwF/AgoBAnFrA2dldAABAwMCAAAFBAEBAAIHGwMHY29uY2VhbAABBHJ1bGUAAgZtZW1vcnkCAAoSAgsAQR9BABAAQQBICwQAQQAL"
+  },
+  {
     "name": "連続ジョーカー制限",
     "params": [
       {

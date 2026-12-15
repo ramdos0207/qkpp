@@ -273,7 +273,9 @@ impl Game {
         self.opening.setup.team
     }
     pub fn no_draw(&self) -> bool {
-        self.opening.setup.no_draw || decide(&self.settings, Policy::Draw, &[0, 0, 1]) == 0
+        self.opening.setup.no_draw
+            || decide(&self.settings, Policy::Draw, &[0, 0, 1]) == 0
+            || rules::forbidden(self, self.opening.setup.forbid) & 1 != 0
     }
 
     pub fn finished(&self) -> bool {
@@ -354,7 +356,7 @@ impl Game {
                     Policy::Draw,
                     &[
                         self.drew as i32,
-                        self.opening.setup.no_draw as i32,
+                        self.no_draw() as i32,
                         self.remaining() as i32,
                     ],
                 ) == 0 =>
@@ -543,7 +545,7 @@ impl Game {
                 self.extra_used as i32,
                 self.opening.setup.extra_actions,
             ],
-        )
+        ) & !rules::forbidden(self, self.opening.setup.forbid)
     }
 
     fn neighbor(&self, seat: usize) -> usize {
@@ -641,12 +643,17 @@ impl Game {
     pub(crate) fn redact(&self, seat: Option<usize>, reveal: bool) -> View {
         let visibility = decide(&self.settings, Policy::Visibility, &[reveal as i32]);
         let open = self.settings.open_hands && visibility >= 1;
+        let hidden = if open && !reveal {
+            rules::concealed(self, self.opening.setup.conceal, seat)
+        } else {
+            vec![]
+        };
         let hands = self
             .hands
             .iter()
             .enumerate()
             .map(|(i, h)| {
-                if reveal || open || Some(i) == seat {
+                if reveal || (open && !hidden.get(i).copied().unwrap_or(false)) || Some(i) == seat {
                     h.clone()
                 } else {
                     vec!["?".into(); h.len()]

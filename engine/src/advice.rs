@@ -684,7 +684,16 @@ impl Game {
 
     pub fn review(&self, index: usize) -> Review {
         let g = self.at(index);
-        let candidates = ranked(&g.bot_position(), 5)
+        let public = g.bot_position();
+        let visible_seats = public
+            .hands
+            .iter()
+            .enumerate()
+            .filter_map(|(seat, h)| {
+                (seat == g.turn || h.first().is_some_and(|c| c != "?")).then_some(seat)
+            })
+            .collect();
+        let candidates = ranked(&public, 5)
             .into_iter()
             .take(6)
             .map(|(_, c)| c)
@@ -734,6 +743,7 @@ impl Game {
             .cloned()
             .collect();
         Review {
+            visible_seats,
             view: g.redact(None, true),
             deck,
             win_rates,

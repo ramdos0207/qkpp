@@ -473,3 +473,99 @@ fn every_bundled_rule_validates_and_runs_on_the_authoritative_server() {
         }
     }
 }
+
+fn bundled(name: &str) -> Module {
+    let examples: Vec<Module> =
+        serde_json::from_str(include_str!("../../frontend/src/rules/builtins.json")).unwrap();
+    examples.into_iter().find(|m| m.name == name).unwrap()
+}
+
+#[test]
+fn privacy_rules_can_only_reduce_disclosure_and_preserve_review_perspective() {
+    let mut s = Settings {
+        modules: vec![bundled("2対2で味方の手札だけ公開")],
+        ..Settings::default()
+    };
+    let g = Game::new(s.clone(), 4, Some(1)).unwrap();
+    assert_eq!(g.review(0).visible_seats, vec![1]);
+    assert!(g.view(Some(1), 0).hands[3].iter().all(|c| c == "?"));
+    s.open_hands = true;
+    let mut g = Game::new(s.clone(), 4, Some(1)).unwrap();
+    assert_eq!(g.review(0).visible_seats, vec![1, 3]);
+    assert_eq!(g.review(0).view.hands, g.hands);
+    for i in 0..4 {
+        let v = g.view(Some(i), 0);
+        assert_eq!(v.hands[i], g.hands[i]);
+        assert_eq!(v.hands[(i + 2) % 4], g.hands[(i + 2) % 4]);
+        assert!(v.hands[(i + 1) % 4].iter().all(|c| c == "?"));
+        assert!(v.hands[(i + 3) % 4].iter().all(|c| c == "?"));
+    }
+    assert!(g.view(None, 0).hands.iter().flatten().all(|c| c == "?"));
+    g.act(1, Action::Pass).unwrap();
+    assert_eq!(g.review(1).visible_seats, vec![0, 2]);
+    g.act(3, Action::Leave).unwrap();
+    assert_eq!(g.view(None, 0).hands, g.hands);
+    s.modules = vec![bundled("観戦者には手札を伏せる")];
+    let g = pos(s);
+    assert_eq!(g.view(Some(0), 0).hands, g.hands);
+    assert!(g.view(None, 0).hands.iter().flatten().all(|c| c == "?"));
+}
+
+#[test]
+fn optional_hooks_fail_closed_and_never_expose_peer_cards() {
+    for body in ["unreachable", "i32.const 128", "(loop br 0) unreachable"] {
+        let mut s = configuration(&format!(
+            r#"
+            (func (export "rule")(result i32) i32.const 0)
+            (func (export "setup")(result i32) i32.const 96)
+            (func (export "conceal")(result i32) {body})
+            (func (export "forbid")(result i32) {body})
+        "#
+        ));
+        s.open_hands = true;
+        let mut g = Game::new(s, 2, Some(1)).unwrap();
+        assert_eq!(g.view(Some(1), 0).hands[1], g.hands[1]);
+        assert!(g.view(Some(1), 0).hands[0].iter().all(|c| c == "?"));
+        assert!(!g.view(Some(1), 0).can_discard);
+        assert_eq!(g.view(Some(1), 0).give_to, None);
+        assert!(g.no_draw());
+        assert!(g.act(1, Action::Draw).is_err());
+        g.act(1, Action::Pass).unwrap();
+    }
+}
+
+#[test]
+fn conditional_operation_controls_use_public_counts_and_turn_state() {
+    let mut s = Settings {
+        modules: vec![bundled("残り枚数でドロー制限"), bundled("1枚渡す・捨てる")],
+        ..Settings::default()
+    };
+    s.modules.extend(
+        configuration(
+            r#"
+      (import "qk" "get" (func $get (param i32 i32)(result i32)))
+      (func (export "rule")(result i32) i32.const 0)
+      (func (export "forbid")(result i32)
+        i32.const 6 i32.const 0 call $get
+        if (result i32) i32.const 32 else i32.const 64 end)
+    "#,
+        )
+        .modules,
+    );
+    let mut g = Game::new(s, 2, Some(0)).unwrap();
+    assert!(g.no_draw());
+    assert!(g.act(0, Action::Draw).is_err());
+    assert_eq!(g.view(None, 0).give_to, Some(1));
+    assert!(!g.view(None, 0).can_discard);
+    let c = g.hands[0][0].clone();
+    assert!(g.act(0, discard(&c)).is_err());
+    g.act(0, give(&c)).unwrap();
+    assert!(!g.no_draw());
+    g.act(0, Action::Draw).unwrap();
+    g.act(0, Action::Pass).unwrap();
+    assert!(g.view(None, 0).can_discard);
+    assert_eq!(g.view(None, 0).give_to, None);
+    assert!(g.act(1, give(&c)).is_err());
+    g.act(1, discard(&c)).unwrap();
+    assert!(g.no_draw());
+}

@@ -100,6 +100,8 @@ pub struct Candidate {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Review {
+    #[serde(default)]
+    pub visible_seats: Vec<usize>,
     pub view: View,
     pub deck: Vec<String>,
     pub candidates: Vec<Candidate>,

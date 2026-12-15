@@ -8,6 +8,9 @@ export interface Build {
   prior: number
   flags: number
   setup: number
+  forbidden: number
+  conceal: number
+  spectator: number
 }
 
 export async function build(
@@ -119,4 +122,21 @@ export function describeSetup(code: number): string {
   if (code & 64) effects.push('1枚捨てられる')
   if (extra) effects.push(seat + 'に' + extra + '枚追加')
   return effects.join('・')
+}
+
+export function describeRestriction(code: number): string {
+  const list = []
+  if (code & 1) list.push('ドロー')
+  if (code & 32) list.push('渡す')
+  if (code & 64) list.push('捨てる')
+  return list.join('・') + '不可'
+}
+
+export function describeConceal(code: number): string {
+  const list = []
+  if (code & 1) return '他の席の手札をすべて伏せる'
+  if (code & 2) list.push('味方以外')
+  if (code & 4) list.push('手番の人')
+  if (code >> 8) list.push('席' + (code >> 8))
+  return list.join('・') + 'の手札を伏せる'
 }

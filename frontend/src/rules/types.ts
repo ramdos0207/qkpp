@@ -117,6 +117,7 @@ export interface Candidate {
   reason: string
 }
 export interface Review {
+  visibleSeats?: number[]
   estimate?: string
   comment?: string
   view: View // position after index actions

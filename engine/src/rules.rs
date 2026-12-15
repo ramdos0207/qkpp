@@ -21,7 +21,7 @@ pub(crate) const END: i32 = 8192;
 
 #[derive(Default)]
 struct Facts {
-    slots: [i32; 28],
+    slots: [i32; 32],
     args: [i32; 5],
     cards: Vec<(i32, i32)>,
     params: Vec<i32>,
@@ -68,6 +68,8 @@ struct Runner {
     setup: Option<TypedFunc<(), i32>>,
     policy: Option<TypedFunc<(), i32>>,
     suggest: Option<TypedFunc<(), i32>>,
+    forbid: Option<TypedFunc<(), i32>>,
+    conceal: Option<TypedFunc<(), i32>>,
 }
 
 impl Runner {
@@ -153,12 +155,16 @@ impl Runner {
         let setup = optional("setup")?;
         let suggest = optional("suggest")?;
         let policy = optional("policy")?;
+        let forbid = optional("forbid")?;
+        let conceal = optional("conceal")?;
         Ok(Self {
             store,
             function,
             setup,
             policy,
             suggest,
+            forbid,
+            conceal,
         })
     }
 
@@ -279,6 +285,10 @@ pub(crate) struct Setup {
     pub previous: Vec<usize>,
     #[serde(default)]
     pub extra_actions: i32,
+    #[serde(default)]
+    pub forbid: u8,
+    #[serde(default)]
+    pub conceal: u8,
     pub reverse: bool,
     pub team: bool,
     pub first: Option<usize>,
@@ -292,8 +302,14 @@ pub(crate) fn setup(s: &Settings, players: usize, previous: &[usize]) -> Result<
         previous: previous.to_vec(),
         ..Setup::default()
     };
-    for m in &s.modules {
+    for (i, m) in s.modules.iter().enumerate() {
         let mut runner = custom(m)?;
+        if runner.forbid.is_some() {
+            opening.forbid |= 1 << i;
+        }
+        if runner.conceal.is_some() {
+            opening.conceal |= 1 << i;
+        }
         let Some(f) = runner.setup else { continue };
         let (params, lists) = s.arguments(m);
         let mut facts = Facts {
@@ -339,6 +355,101 @@ pub(crate) fn setup(s: &Settings, players: usize, previous: &[usize]) -> Result<
     Ok(opening)
 }
 
+// Inputs shared by conditional restrictions and candidate enumeration.
+// Only suggest() is additionally given the acting player's own cards.
+fn public_turn(game: &Game, m: &Module) -> Facts {
+    let (params, lists) = game.settings.arguments(m);
+    let mut facts = Facts {
+        params,
+        lists,
+        hand_sizes: game.hands.iter().map(|h| h.len() as i32).collect(),
+        ..Facts::default()
+    };
+    facts.ranking(game.previous());
+    let f = &mut facts.slots;
+    f[0] = game.hands[game.turn].len() as i32;
+    f[5] = game.revolution as i32;
+    f[6] = game.turn as i32;
+    f[7] = game.hands.len() as i32;
+    f[17] = game.drew as i32;
+    f[18] = game.remaining() as i32;
+    f[20] = game.settings.base as i32;
+    f[21] = game.log.len() as i32;
+    f[24] = game.single_jokers as i32;
+    if let Some(prev) = &game.field {
+        f[3] = prev.cards.len() as i32;
+        f[13] = (prev.value == "X") as i32;
+        f[22] = prev
+            .value
+            .parse()
+            .unwrap_or(if prev.value == "X" { 13 } else { -1 });
+        f[23] = prev.stair as i32;
+    }
+    facts
+}
+
+pub(crate) fn forbidden(game: &Game, modules: u8) -> i32 {
+    if modules == 0 {
+        return 0;
+    }
+    let mut mask = 0;
+    for (i, m) in game.settings.modules.iter().enumerate() {
+        if modules & (1 << i) == 0 {
+            continue;
+        }
+        let Ok(mut runner) = custom(m) else { return 97 };
+        let Some(f) = runner.forbid else { return 97 };
+        let Ok(code) = runner.execute(f, &mut public_turn(game, m)) else {
+            return 97;
+        };
+        if code & !97 != 0 {
+            return 97;
+        }
+        mask |= code;
+    }
+    mask
+}
+
+/// This is a strict reduction in visibility, invoked only for rooms that
+/// already allow open hands. Unknown flags or a guest trap hide all peers.
+pub(crate) fn concealed(game: &Game, modules: u8, viewer: Option<usize>) -> Vec<bool> {
+    if modules == 0 {
+        return vec![];
+    }
+    let mut hidden = vec![false; game.hands.len()];
+    for (i, m) in game.settings.modules.iter().enumerate() {
+        if modules & (1 << i) == 0 {
+            continue;
+        }
+        let code = (|| {
+            let mut runner = custom(m).ok()?;
+            let f = runner.conceal?;
+            let mut facts = public_turn(game, m);
+            facts.slots[31] = viewer.map_or(-1, |seat| seat as i32);
+            runner.execute(f, &mut facts).ok()
+        })()
+        .unwrap_or(1);
+        if code < 0 || code & 1 != 0 || code & 0xf8 != 0 || (code >> 8) as usize > game.hands.len()
+        {
+            return vec![true; game.hands.len()];
+        }
+        if code & 2 != 0 {
+            let Some(v) = viewer.filter(|_| game.team()) else {
+                return vec![true; game.hands.len()];
+            };
+            hidden[(v + 1) % 4] = true;
+            hidden[(v + 3) % 4] = true;
+        }
+        if code & 4 != 0 {
+            hidden[game.turn] = true;
+        }
+        if code >> 8 != 0 {
+            hidden[(code >> 8) as usize - 1] = true;
+        }
+    }
+    hidden
+}
+
 // Optional rank-pattern generators for variants with unusual legal hands.
 // A zero word terminates the list. Every proposed play is independently
 // reconstructed from the acting bot's real cards and validated as usual.
@@ -349,27 +460,11 @@ pub(crate) fn suggestions(game: &Game) -> Vec<Action> {
         for i in 0..8 {
             let Ok(mut runner) = custom(m) else { break };
             let Some(f) = runner.suggest else { break };
-            let (params, lists) = game.settings.arguments(m);
-            let mut facts = Facts {
-                params,
-                lists,
-                ..Facts::default()
-            };
+            let mut facts = public_turn(game, m);
             facts.cards = hand
                 .iter()
                 .map(|c| (rank(c) as i32, suit(c) as i32))
                 .collect();
-            facts.slots[0] = hand.len() as i32;
-            facts.slots[3] = game.field.as_ref().map_or(0, |v| v.cards.len() as i32);
-            facts.slots[5] = game.revolution as i32;
-            facts.slots[6] = game.turn as i32;
-            facts.slots[7] = game.hands.len() as i32;
-            facts.slots[20] = game.settings.base as i32;
-            facts.slots[22] = game
-                .field
-                .as_ref()
-                .map_or(0, |v| v.value.parse().unwrap_or(-1));
-            facts.ranking(game.previous());
             facts.slots[27] = i;
             let Ok(code) = runner.execute(f, &mut facts) else {
                 break;

@@ -1,7 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { call, go, toast, route } from '../app'
-  import { build, describe, describeSetup, examples, moduleOf, type Build } from './compiler'
+  import {
+    build,
+    describe,
+    describeSetup,
+    describeRestriction,
+    describeConceal,
+    examples,
+    moduleOf,
+    type Build,
+  } from './compiler'
   import { preset, presets, validateDraft, type Shared, type Settings, type Param } from './types'
   import Rules from './Rules.svelte'
   import Parameters from './Parameters.svelte'
@@ -296,6 +305,21 @@
                   <span>開始時</span><strong>{describeSetup(result.setup)}</strong>
                 </div>
               {/if}
+              {#if result.forbidden}
+                <div class="row">
+                  <span>手番</span><strong>{describeRestriction(result.forbidden)}</strong>
+                </div>
+              {/if}
+              {#if result.conceal}
+                <div class="row">
+                  <span>対局者</span><strong>{describeConceal(result.conceal)}</strong>
+                </div>
+              {/if}
+              {#if result.spectator}
+                <div class="row">
+                  <span>観戦者</span><strong>{describeConceal(result.spectator)}</strong>
+                </div>
+              {/if}
               <small class="muted number">SHA-256　{result.hash}</small>
             </div>
           {/if}
@@ -370,6 +394,19 @@
             </p>
             <p>
               チーム戦は4人で席1・3と席2・4に分かれます。どちらかが上がったら勝ち、1人でも退出したら負けです。
+            </p>
+          </details>
+          <details>
+            <summary>操作と手札の公開を制限する</summary>
+            <p>
+              <code>forbid()</code> はドロー1、渡す32、捨てる64を禁止します。この中の
+              <code>get(0, 0)</code> は手番の人の手札枚数です。
+            </p>
+            <p>
+              <code>conceal()</code>
+              でオープン戦の手札公開を制限できます。1は全員、2は味方以外、4は手番の人の札を伏せます。自分の手札は常に見えます。<code>
+                get(31, 0)
+              </code> は閲覧者の席番号で、観戦者なら-1です。
             </p>
           </details>
           <details>

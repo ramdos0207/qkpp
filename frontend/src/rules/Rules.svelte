@@ -98,6 +98,15 @@
   $: classic = config.preset === 'classic'
   $: changed = modified(config)
   $: invalid = validateDraft(config)
+  $: needsOpen =
+    !config.openHands &&
+    config.modules.some((m) =>
+      builtins.some(
+        (b) =>
+          b.hash === m.hash &&
+          ['2対2で味方の手札だけ公開', '観戦者には手札を伏せる'].includes(b.name),
+      ),
+    )
 </script>
 
 <section class="stack">
@@ -258,6 +267,9 @@
         <small class="muted">
           最大4つまで、上から順に判定します。名前の横の8文字はルールの版を示します。
         </small>
+      {/if}
+      {#if needsOpen}
+        <small>手札の限定公開を使うには、ルールの詳細で「オープン戦」を有効にしてください。</small>
       {/if}
       {#each parameterList(config) as p}
         {@const value = Object.hasOwn(config.params, p.key) ? config.params[p.key] : p.default}

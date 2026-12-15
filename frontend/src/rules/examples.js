@@ -211,6 +211,58 @@ export function rule(): i32 {
     test: 'QK',
   },
   {
+    name: '残り枚数でドロー制限',
+    source: `export function forbid(): i32 {
+  // 手番の人の手札が上限以上ならドロー不可
+  return get(0, 0) >= param(0) ? 1 : 0
+}
+
+export function rule(): i32 {
+  return 0
+}`,
+    params: [
+      {
+        key: 'drawLimit',
+        kind: 'integer',
+        description: 'この枚数以上はドロー不可',
+        default: 11,
+        min: 1,
+        max: 128,
+      },
+    ],
+    test: 'QK',
+  },
+  {
+    name: '2対2で味方の手札だけ公開',
+    source: `export function setup(): i32 {
+  return 4
+}
+
+// 待合室でオープン戦を有効にしてください。
+export function conceal(): i32 {
+  return 2
+}
+
+export function rule(): i32 {
+  return 0
+}`,
+    params: [],
+    test: 'QK',
+  },
+  {
+    name: '観戦者には手札を伏せる',
+    source: `export function conceal(): i32 {
+  // 待合室でオープン戦を有効にしてください。
+  return get(31, 0) < 0 ? 1 : 0
+}
+
+export function rule(): i32 {
+  return 0
+}`,
+    params: [],
+    test: 'QK',
+  },
+  {
     name: '連続ジョーカー制限',
     source: `export function rule(): i32 {
   if (get(12, 0) && get(24, 0) >= param(0)) return 128

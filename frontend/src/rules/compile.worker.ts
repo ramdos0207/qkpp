@@ -43,7 +43,7 @@ self.onmessage = async ({ data }) => {
       calls = 0
       const { instance } = await WebAssembly.instantiate(buffer, { qk })
       const rule = instance.exports[fn]
-      if (fn === 'setup' && !rule) return 0
+      if (fn !== 'rule' && !rule) return 0
       if (typeof rule !== 'function')
         throw new Error('export function rule(): i32 を定義してください。')
       const value = rule()
@@ -63,7 +63,34 @@ self.onmessage = async ({ data }) => {
     const setup = await run(bytes.buffer, 'setup')
     if ((setup & ~0x7fffff7f) !== 0 || ((setup >> 8) & 255) > 54)
       throw new Error('setup の返り値を確認してください。')
-    self.postMessage({ wasm: btoa(String.fromCharCode(...bytes)), hash, flags, prior, setup })
+    facts = {
+      0: 11,
+      3: data.facts[3],
+      7: 2,
+      13: data.facts[13],
+      16: [11, 11],
+      18: 32,
+      20: 10,
+      22: data.facts[22],
+      24: data.facts[24],
+    }
+    const forbidden = await run(bytes.buffer, 'forbid')
+    if ((forbidden & ~97) !== 0) throw new Error('forbid の返り値を確認してください。')
+    const conceal = await run(bytes.buffer, 'conceal')
+    facts[31] = -1
+    const spectator = await run(bytes.buffer, 'conceal')
+    if ([conceal, spectator].some((n) => n < 0 || (n & 248) !== 0))
+      throw new Error('conceal の返り値を確認してください。')
+    self.postMessage({
+      wasm: btoa(String.fromCharCode(...bytes)),
+      hash,
+      flags,
+      prior,
+      setup,
+      forbidden,
+      conceal,
+      spectator,
+    })
   } catch (e) {
     self.postMessage({ error: (e as Error).message + '\nソースとテスト用の札を確認してください。' })
   }
