@@ -5,6 +5,7 @@
   import { leaveSheet, returnToSheet, type SheetSelection } from './sheet-navigation'
   export let text: string
   export let title = ''
+  export let participant: string | null = null
   export let names: string[] = []
   export let source: Sheet | undefined = undefined
   export let correct: ((line: number) => void) | undefined = undefined
@@ -68,6 +69,7 @@
             text={result.text}
             title={title + (result.error ? ' 抜粋' : '')}
             source={result.error ? undefined : source}
+            {participant}
             resume={text === original ? arrival : undefined}
             {remember}
             {correct}

@@ -11,6 +11,7 @@
 
   export let text: string
   export let title: string
+  export let participant: string | null
   export let score: Score
   export let source: Sheet | undefined
   export let correct: ((line: number) => void) | undefined
@@ -19,7 +20,8 @@
   const kinds = ['すべての手', '出した札', '誤宣言', '合成数出し', 'ジョーカー', 'ドロー', '上がり']
   const seats = score.people
   const steps = score.steps
-  let who = resume?.who ?? -1
+  const mine = seats.findIndex((p) => p.name === participant)
+  let who = resume?.who ?? (steps.some((s) => s.seat === mine) ? mine : -1)
   let kind = resume?.kind ?? 0
   let cursor = resume?.cursor ?? 0
   let picker: HTMLSelectElement
@@ -88,7 +90,9 @@
       対局者
       <select bind:value={who}>
         <option value={-1}>全員</option>
-        {#each seats as p, i}<option value={i}>{p.name}</option>{/each}
+        {#each seats as p, i}<option value={i}>
+            {p.name}{i === mine ? '（自分）' : ''}
+          </option>{/each}
       </select>
     </label>
     <label class="field">

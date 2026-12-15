@@ -5,6 +5,7 @@
   import SheetReview from './SheetReview.svelte'
   import SheetLibrary from './SheetLibrary.svelte'
   import SheetGuide from './SheetGuide.svelte'
+  import SheetParty, { type Summary } from './SheetParty.svelte'
   import { keepCopy, ownerOf, sameSheet, replaceable } from './sheet-shelf'
   import { attachRecord, tablePath } from './sheet-navigation'
   type Sheet = {
@@ -18,7 +19,6 @@
     mine: boolean
     participant: string | null
   }
-  type Summary = { moves: number; numbers: [string, string][] }
   let owner = ownerOf($me)
   let sheet = draft(owner)
   let shared = draft('guest')
@@ -83,6 +83,24 @@
   $: if ($online && !$me.guest && $revision > 0) refresh($revision)
   $: active = rows.find((s) => s.id === $route[2])
   $: back = active ? tablePath(active.text, active.id) : tablePath(sheet.text)
+  $: saved = rows.find((s) => s.mine && s.text === sheet.text && s.offline === sheet.offline)
+  $: recipients = checkIds(sheet.members, $me.handle)
+  function checkIds(members: Record<string, string>, own: string) {
+    const byId = new Map<string, string>()
+    for (const [name, raw] of Object.entries(members)) {
+      if (typeof raw !== 'string') continue
+      const id = raw.trim().replace(/^@+/, '').toLowerCase()
+      if (!id) continue
+      if (byId.has(id))
+        return {
+          error: byId.get(id) + ' と ' + name + ' のIDが重複しています。',
+          count: 0,
+          addMe: false,
+        }
+      byId.set(id, name)
+    }
+    return { count: byId.size, addMe: !!own && !byId.has(own.toLowerCase()), error: '' }
+  }
   async function refresh(_n: number) {
     try {
       rows = await call('math.records')
@@ -101,7 +119,8 @@
           Object.hasOwn(sheet.members, name) ? sheet.members[name] : '',
         ]),
       )
-      selected = Object.keys(names).find((n) => n === $me.name) || Object.keys(names)[0]
+      const people = Object.keys(names)
+      selected = people.length === 1 ? people[0] : (people.find((n) => n === $me.name) ?? '')
     } catch (e) {
       error = (e as Error).message
     } finally {
@@ -160,7 +179,7 @@
     }
   }
   async function save() {
-    if (!names || loaded !== sheet.text) return
+    if (!names || loaded !== sheet.text || (sheet.offline ? !recipients.count : !selected)) return
     busy = true
     error = ''
     try {
@@ -188,6 +207,7 @@
     }
   }
   async function decide(id: string, approve: boolean) {
+    if (!approve && !confirm('記録への追加を見送りますか？後から承認できなくなります。')) return
     busy = true
     try {
       const { count } = await call('math.decide', { id, approve })
@@ -340,6 +360,16 @@
                         disabled={busy}
                         bind:value={sheet.members[name]}
                       />
+                      {#if recipients.addMe && !sheet.members[name]}
+                        <button
+                          class="link mine"
+                          disabled={busy}
+                          aria-label={name + ' に自分のIDを入れる'}
+                          on:click={() => (sheet.members[name] = $me.handle)}
+                        >
+                          自分のIDを入れる
+                        </button>
+                      {/if}
                     </td>
                   {/if}
                 </tr>
@@ -348,20 +378,38 @@
           </table>
         </div>
         {#if sheet.offline}
-          <p>入力したIDの参加者に記録の承認を依頼します。承認後に本人の図鑑に反映されます。</p>
+          {#if recipients.error}
+            <p role="alert" class="error">{recipients.error}</p>
+          {:else if recipients.count}
+            <p>
+              入力した{recipients.count}人に数譜全体を共有します。承認後に本人の図鑑に反映されます。
+            </p>
+          {:else}
+            <p>承認を依頼する参加者のIDを1人以上入力してください。空欄の人には送りません。</p>
+          {/if}
         {:else}
           <label class="field">
             自分の名前<select bind:value={selected} disabled={busy}>
+              <option disabled value="">数譜の中から選んでください</option>
               {#each Object.keys(names) as n}<option value={n}>{n}</option>{/each}
             </select>
           </label>
+          {#if selected}
+            <SheetParty name={selected} text={loaded} preview={names[selected]} />
+          {/if}
         {/if}
         <small class="muted">レートには影響しません。配札、パス、誤宣言は集計から除きます。</small>
         {#if $me.guest}
           <p><a href="#/user">登録またはログイン</a>すると保存できます。</p>
+        {:else if saved}
+          <p>同じ数譜を保存済みです。<a href={'#/math/import/' + saved.id}>登録した記録へ</a></p>
         {:else}
           <div>
-            <button class="primary" disabled={busy || !!line} on:click={save}>
+            <button
+              class="primary"
+              disabled={busy || !!line || (sheet.offline ? !recipients.count : !selected)}
+              on:click={save}
+            >
               {sheet.offline ? '承認を依頼' : '記録を保存'}
             </button>
           </div>
@@ -401,6 +449,7 @@
       {#key active.id}<SheetReview
           text={active.text}
           title={active.title}
+          participant={active.participant}
           path={'/math/import/' + encodeURIComponent(active.id)}
         />{/key}
       {#if active.offline}
@@ -410,16 +459,27 @@
           {/each}
         </div>
       {/if}
+      {#if active.participant && active.decisions[active.participant] !== 'declined'}
+        {#key active.id}
+          <SheetParty name={active.participant} text={active.text} />
+        {/key}
+        {#if active.decisions[active.participant] === 'pending'}
+          <small>
+            承認すると「{active.participant}」の手だけが対面の記録として自分の図鑑に加わります。レートには影響しません。
+          </small>
+          {#if !$online}<p>再接続後に承認できます。</p>{/if}
+        {/if}
+      {/if}
       <div class="row">
         {#if active.participant && active.decisions[active.participant] === 'pending'}
           <button
             class="primary"
-            disabled={busy}
+            disabled={busy || !$online}
             on:click={() => active && decide(active.id, true)}
           >
             {active.participant} として承認
           </button>
-          <button disabled={busy} on:click={() => active && decide(active.id, false)}>
+          <button disabled={busy || !$online} on:click={() => active && decide(active.id, false)}>
             見送る
           </button>
         {/if}
@@ -466,5 +526,9 @@
   }
   td input {
     min-width: 96px;
+  }
+  .mine {
+    margin-top: 8px;
+    font-size: var(--sm);
   }
 </style>
