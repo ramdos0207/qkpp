@@ -3,5 +3,55 @@ node = "24.21.0"
 rust = { version = "1.100.1", targets = "wasm32-unknown-unknown", components = "rustfmt,clippy" }
 clang = "23.1.7"
 
+[settings]
+task.run_auto_install = false
+
 [env]
 CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = "clang"
+
+[tasks.setup]
+description = "Install JavaScript and Rust dependencies"
+run = [
+  "npm --prefix frontend ci",
+  "npm --prefix rules ci",
+  "cargo fetch --locked",
+  "mise run wasm",
+]
+
+[tasks.wasm]
+description = "Build the shared number library for offline use"
+run = [
+  "cargo build --locked --release -p qk-math --target wasm32-unknown-unknown",
+  "cp target/wasm32-unknown-unknown/release/qk_math.wasm frontend/public/qk_math.wasm",
+]
+
+[tasks.rules]
+description = "Rebuild the official rules offline from AssemblyScript"
+run = "npm --prefix rules run build"
+
+[tasks.api]
+description = "Start the local game server"
+run = "cargo run --locked -p qk-server"
+
+[tasks.ui]
+description = "Start Vite on localhost"
+depends = ["wasm"]
+run = "npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort"
+
+[tasks.dev]
+description = "Run QK++ locally"
+depends = ["api", "ui"]
+
+[tasks.check]
+description = "Test the game, math, server and client"
+depends = ["wasm"]
+run = [
+  "npm --prefix rules test",
+  "cargo test --locked --workspace",
+  "npm --prefix frontend run check",
+  "npm --prefix frontend run build",
+]
+
+[tasks.e2e]
+description = "Test a running instance in Chromium"
+run = "npm --prefix frontend run test:e2e"

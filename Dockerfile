@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1
+FROM rust:1.100.1-bookworm AS rust
+WORKDIR /app
+COPY Cargo.toml Cargo.lock ./
+COPY math/Cargo.toml ./math/
+COPY engine/Cargo.toml ./engine/
+COPY backend/Cargo.toml ./backend/
+RUN mkdir -p math/src engine/src backend/src && touch math/src/lib.rs engine/src/lib.rs backend/src/main.rs && cargo fetch --locked
+COPY math/src ./math/src
+
+FROM rust AS server-build
+COPY engine/src ./engine/src
+COPY rules/official.wasm ./rules/
+COPY backend/src ./backend/src
+RUN --mount=type=cache,target=/app/target cargo build --release --locked -p qk-server -j 3 && cp target/release/qk-server /qk-server
+
+FROM debian:bookworm-slim AS backend
+COPY --from=server-build /qk-server /usr/local/bin/qk-server
+ENV QK_BIND=0.0.0.0:34157
+USER 65534:65534
+EXPOSE 34157
+CMD ["qk-server"]
+
+FROM rust AS wasm
+RUN rustup target add wasm32-unknown-unknown && cargo build --release --locked --target wasm32-unknown-unknown -p qk-math
+
+FROM node:24.21.0-bookworm-slim AS ui
+WORKDIR /app/frontend
+COPY frontend/package*.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY frontend/ ./
+COPY rules/official.wasm /app/rules/
+COPY --from=wasm /app/target/wasm32-unknown-unknown/release/qk_math.wasm public/qk_math.wasm
+RUN npm run build
+
+FROM nginx:stable-alpine AS frontend
+COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=ui /app/frontend/dist /usr/share/nginx/html
+EXPOSE 8080

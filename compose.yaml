@@ -1,0 +1,46 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: qkpp
+      POSTGRES_USER: qkpp
+      # There is no TCP listener. Only backend shares the local socket.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    command: ["postgres", "-c", "listen_addresses="]
+    network_mode: none
+    volumes:
+      - data:/var/lib/postgresql/data
+      - socket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "qkpp", "-d", "qkpp"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  backend:
+    build:
+      context: .
+      target: backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "host=/var/run/postgresql user=qkpp dbname=qkpp"
+      QK_BEHIND_PROXY: "1"
+      QK_ADMIN_ID: "${QK_ADMIN_ID:-}"
+      QK_SECURE_COOKIE: "${QK_SECURE_COOKIE:-0}"
+    volumes:
+      - socket:/var/run/postgresql:ro
+    restart: unless-stopped
+  frontend:
+    build:
+      context: .
+      target: frontend
+    depends_on:
+      - backend
+    ports:
+      - "${QK_LISTEN:-127.0.0.1}:${QK_PORT:-8080}:8080"
+    restart: unless-stopped
+volumes:
+  data:
+  socket:
