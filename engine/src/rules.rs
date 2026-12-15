@@ -61,6 +61,40 @@ struct Public {
     status: Vec<i32>,
     last: i32,
     factors: Vec<Factor>,
+    history: Vec<PublicPlay>,
+}
+
+// Keep only public cards that actually reached the table. A pass or a
+// failed declaration may close a trick, but cannot supply a card here.
+pub(crate) const HISTORY: usize = 8;
+struct PublicPlay {
+    seat: usize,
+    cards: Vec<(u8, u8)>,
+    age: i32,
+    revolution: bool,
+}
+
+impl PublicPlay {
+    fn recent(game: &Game) -> Vec<Self> {
+        let mut age = 0;
+        game.log
+            .iter()
+            .rev()
+            .filter_map(|m| {
+                age += i32::from(m.clear);
+                let Action::Play { cards, .. } = &m.action else {
+                    return None;
+                };
+                (!m.penalty).then(|| Self {
+                    seat: m.seat,
+                    cards: cards.iter().map(|c| (rank(c), suit(c))).collect(),
+                    age,
+                    revolution: m.revolution,
+                })
+            })
+            .take(HISTORY)
+            .collect()
+    }
 }
 
 impl Public {
@@ -92,6 +126,7 @@ impl Public {
             status,
             last,
             factors: factors.to_vec(),
+            history: PublicPlay::recent(game),
         })
     }
     fn get(&self, slot: i32, index: usize) -> i32 {
@@ -136,6 +171,15 @@ impl Public {
                 };
                 list.get(index & 65535).map_or(0, |c| card(c, slot >= 45))
             }
+            48 => self.history.get(index).map_or(0, |p| p.cards.len() as i32),
+            49 => self.history.get(index).map_or(0, |p| (p.seat + 1) as i32),
+            50 => self.history.get(index).map_or(0, |p| p.age),
+            51 | 52 => self
+                .history
+                .get(index >> 16)
+                .and_then(|p| p.cards.get(index & 65535))
+                .map_or(0, |&(r, s)| i32::from(if slot == 51 { r } else { s })),
+            53 => self.history.get(index).map_or(0, |p| p.revolution as i32),
             _ => 0,
         }
     }
@@ -161,7 +205,7 @@ impl Facts {
             29 => self.previous.get(index).copied().unwrap_or(0),
             30 => self.places.get(index).copied().unwrap_or(0),
             47 => self.penalty,
-            32..=46 => self.public.as_ref().map_or(0, |p| p.get(slot, index)),
+            32..=46 | 48..=53 => self.public.as_ref().map_or(0, |p| p.get(slot, index)),
             _ => self.slots.get(slot as usize).copied().unwrap_or(0),
         }
     }
@@ -940,7 +984,7 @@ impl Game {
         preview: bool,
     ) -> (Result<Verdict, String>, Vec<serde_json::Value>) {
         let mut trace = Vec::new();
-        let result = self.judge(0, action, preview, &mut trace);
+        let result = self.judge(self.turn, action, preview, &mut trace);
         (result, trace)
     }
 
@@ -1205,6 +1249,7 @@ pub(crate) fn inspect(
             .collect())
     };
     let mut game = Game::new(SystemRule::example_settings(&module), 2, Some(0))?;
+    game.turn = 0;
     let action = Action::Play {
         cards: suit_cards(cards)?,
         jokers: vec![],
@@ -1238,13 +1283,13 @@ pub(crate) fn inspect_turn(
     action: &Action,
     trace: bool,
 ) -> Result<serde_json::Value, String> {
-    let prior = game.judge(0, action, true, &mut ())?.flags;
+    let prior = game.judge(game.turn, action, true, &mut ())?.flags;
     game.settings.modules.push(module);
     game.settings.validate()?;
     let (result, steps) = if trace {
         game.traced(action, true)
     } else {
-        (game.judge(0, action, true, &mut ()), vec![])
+        (game.judge(game.turn, action, true, &mut ()), vec![])
     };
     let flags = result?.flags;
     let module = &game.settings.modules[0];
@@ -1297,7 +1342,9 @@ pub(crate) fn inspect_turn(
     if forbidden & !97 != 0 {
         return Err("forbid の返り値を確認してください。".into());
     }
-    let conceal = run(public_turn(&game, module), |r| r.conceal)?;
+    let mut seat_view = public_turn(&game, module);
+    seat_view.slots[31] = game.turn as i32;
+    let conceal = run(seat_view, |r| r.conceal)?;
     let mut spectator_view = public_turn(&game, module);
     spectator_view.slots[31] = -1;
     let spectator = run(spectator_view, |r| r.conceal)?;

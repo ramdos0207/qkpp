@@ -71,3 +71,59 @@ test("browser binary rejects changed bytes and stale moves without resetting the
   );
   assert.ok(Array.isArray(play("hints")));
 });
+
+test("editor history records a suit lock and its trick boundary", () => {
+  const play = table();
+  const module = modules.find((m) => m.name === "同じマークで縛り");
+  const sample = {
+    action: { type: "play", cards: ["7h"] },
+    field: { seat: 1, cards: ["5s"], value: "5" },
+    drew: false,
+    revolution: false,
+    hand: 3,
+    remaining: 5,
+    history: [
+      { seat: 0, cards: ["3s"] },
+      { seat: 1, cards: ["5s"] },
+    ],
+  };
+  const inspect = () => play("inspectTurn", { module, sample, players: 2 });
+  assert.equal(inspect().flags, 128);
+  const result = play("compare", {
+    settings: { modules: [module] },
+    players: 2,
+    samples: [sample],
+  });
+  assert.deepEqual(result[0].map((r) => r.flags), [1, 1, 128]);
+  sample.history[0].clear = true;
+  assert.equal(inspect().flags, 1);
+  sample.history[0].cards = ["?"];
+  assert.throws(inspect);
+  sample.history = Array(9).fill({ seat: 0, cards: ["2s"] });
+  assert.throws(inspect);
+});
+
+test("a nonzero sample seat owns the cards used in a history rule", () => {
+  const play = table();
+  const module = modules.find((m) => m.name === "前の場の札を封じる");
+  const sample = {
+    action: { type: "play", cards: ["5s"] },
+    turn: 1,
+    drew: false,
+    revolution: false,
+    hand: 1,
+    remaining: 5,
+    history: [{ seat: 0, cards: ["5h"], clear: true }],
+  };
+  for (const trace of [false, true]) {
+    const inspect = () =>
+      play("inspectTurn", { module, sample, players: 2, trace });
+    assert.equal(inspect().flags, 1);
+    sample.hand = 2;
+    assert.equal(inspect().flags, 128);
+    sample.hand = 1;
+    sample.turn = 2;
+    assert.throws(inspect);
+    sample.turn = 1;
+  }
+});

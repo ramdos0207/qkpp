@@ -300,5 +300,85 @@
     ],
     "hash": "9ddfba0f7c1334c0c16f7fe14d858fce55ca28946cfc840ee9b2cf9992c9901d",
     "wasm": "AGFzbQEAAAABEANgAn9/AX9gAX8Bf2AAAX8CFQICcWsDZ2V0AAACcWsFcGFyYW0AAQMCAQIFBAEBAAIHEQIEcnVsZQACBm1lbW9yeQIACoUBAYIBAQV/QQlBABAAQQFxRQRAQQAPC0EUQQAQACECA0BBAEEAEAAgA0oEQEEBIAMQACIAQQ5GBEAgASIAQQFqIQFBDyAAEAAhAAsgBEEBaiEEA0AgACACTgRAIAAgAm0hACAEQQFqIQQMAQsLIANBAWohAwwBCwtBgAFBAEEAEAEgBEgbCw=="
+  },
+  {
+    "name": "同じマークで縛り",
+    "params": [
+      {
+        "key": "lockMark",
+        "kind": "choice",
+        "description": "先頭でそろえるもの",
+        "default": 0,
+        "options": [
+          "同じスート",
+          "同じ色（赤・黒）"
+        ]
+      },
+      {
+        "key": "lockAfter",
+        "kind": "integer",
+        "description": "縛りを始める連続回数",
+        "min": 2,
+        "max": 8,
+        "default": 2
+      },
+      {
+        "key": "lockWild",
+        "kind": "boolean",
+        "description": "先頭のXを許可",
+        "default": 1
+      }
+    ],
+    "hash": "9e92b3bae16ddda52e13b2b0f67837dd315df3d37435abf22dd2b797cde6dde9",
+    "wasm": "AGFzbQEAAAABEANgAX8Bf2ACf38Bf2AAAX8CFQICcWsDZ2V0AAECcWsFcGFyYW0AAAMDAgACBQQBAQACBxECBHJ1bGUAAwZtZW1vcnkCAAqnAQIhACAARUEAEAFFcgRAIAAPC0EBQQIgAEEDRiAAQQJGchsLggEBAn9BA0EAEABFBEBBAA8LQTRBABAAEAIiAUUEQEEADwsDQEEBEAEgAEoEQEEyIAAQAAR/QQEFQTQgAEEQdBAAEAIgAUcLBEBBAA8LIABBAWohAAwBCwtBAhABBH9BAUEAEABBDkYFQQALBEBBAA8LQYABQQBBAkEAEAAQAiABRxsL"
+  },
+  {
+    "name": "一手だけ札を禁止",
+    "params": [
+      {
+        "key": "blockTrigger",
+        "kind": "cards",
+        "description": "禁止を始める札",
+        "default": 1024
+      },
+      {
+        "key": "blockNext",
+        "kind": "cards",
+        "description": "次の手で使えない札",
+        "default": 7168
+      },
+      {
+        "key": "blockCarry",
+        "kind": "boolean",
+        "description": "場が流れても有効",
+        "default": 0
+      }
+    ],
+    "hash": "aaf4657e4767a4a5afb628ecea06512b9ba3adde0b1a7fc8d62d5490142cbd58",
+    "wasm": "AGFzbQEAAAABEANgAX8Bf2ACf38Bf2AAAX8CFQICcWsFcGFyYW0AAAJxawNnZXQAAQMCAQIFBAEBAAIHEQIEcnVsZQACBm1lbW9yeQIACoQBAYEBAQN/QQIQAAR/QQAFQTJBABABCwRAQQAPCwNAQTBBABABIABKBEBBASACQQAQAEEBQTMgABABQQFrdHEbIQIgAEEBaiEADAELCyACBEADQEEAQQAQASABSgRAQQEQAEEBQQEgARABQQFrdHEEQEGAAQ8LIAFBAWohAQwBCwsLQQAL"
+  },
+  {
+    "name": "前の場の札を封じる",
+    "params": [
+      {
+        "key": "sealPart",
+        "kind": "choice",
+        "description": "前の場の最後の手で参照する札",
+        "default": 2,
+        "options": [
+          "先頭だけ",
+          "末尾だけ",
+          "含まれるすべての種類"
+        ]
+      },
+      {
+        "key": "sealFinish",
+        "kind": "boolean",
+        "description": "手札を全部出すときは許可",
+        "default": 1
+      }
+    ],
+    "hash": "220185e0ad17666eb27b6718fc870def89f7ca3cb59da8bbc4c2131fdc093f67",
+    "wasm": "AGFzbQEAAAABEANgAn9/AX9gAX8Bf2AAAX8CFQICcWsDZ2V0AAACcWsFcGFyYW0AAQMCAQIFBAEBAAIHEQIEcnVsZQACBm1lbW9yeQIACrwBAbkBAQR/QQNBABAABH9BAQVBMkEAEABBAUcLBEBBAA8LQQEQAQR/QRNBABAAQRBBBkEAEAAQAEYFQQALBEBBAA8LQTBBABAAIQIDQCAAIAJIBEACQEEAEAFFIABBAEdxDQBBABABQQFGIAAgAkEBa0dxDQAgA0EBQTMgABAAdHIhAwsgAEEBaiEADAELCwNAQQBBABAAIAFKBEAgA0EBQQEgARAAdHEEQEGAAQ8LIAFBAWohAQwBCwtBAAs="
   }
 ]

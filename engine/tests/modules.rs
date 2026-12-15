@@ -1178,3 +1178,6 @@ fn exchange_order_changes_only_the_scoring_of_exchanged_ranks() {
 
 #[path = "modules/variants.rs"]
 mod variants;
+
+#[path = "modules/history.rs"]
+mod history;

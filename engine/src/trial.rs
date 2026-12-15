@@ -20,12 +20,40 @@ struct Sample {
     drew: bool,
     hand: usize,
     remaining: usize,
+    #[serde(default)]
+    turn: usize,
+    #[serde(default)]
+    history: Vec<PastPlay>,
+}
+
+/// Editor-only reconstruction of public history. These entries do not
+/// replay the underlying turns or modify the independently supplied field.
+#[derive(Deserialize)]
+struct PastPlay {
+    cards: Vec<String>,
+    seat: usize,
+    #[serde(default)]
+    clear: bool,
+    #[serde(default)]
+    revolution: bool,
 }
 
 impl Sample {
     fn position(&self, settings: &Settings, players: usize) -> Result<Game, String> {
         if !(2..=16).contains(&players) {
             return Err("試し対局の人数は2〜16人です。".into());
+        }
+        if self.turn >= players {
+            return Err("指定した人数に含まれる手番の席を選んでください。".into());
+        }
+        if self.history.len() > crate::rules::HISTORY
+            || self.history.iter().any(|p| {
+                p.seat >= players
+                    || !(1..=128).contains(&p.cards.len())
+                    || !p.cards.iter().all(|c| crate::cards::valid(c))
+            })
+        {
+            return Err("履歴は直近8手までです。各手の席と1〜128枚の札を確認してください。".into());
         }
         let used = self.action.used();
         if !matches!(self.action, Action::Play { .. })
@@ -36,17 +64,34 @@ impl Sample {
             return Err("試す札が手札に収まるように枚数を調整してください。".into());
         }
         let mut hands = vec![vec!["As".to_string(); settings.hand_size]; players];
-        hands[0] = used.iter().map(|c| (*c).clone()).collect();
-        hands[0].resize(self.hand, "As".to_string());
+        hands[self.turn] = used.iter().map(|c| (*c).clone()).collect();
+        hands[self.turn].resize(self.hand, "As".to_string());
         let mut game = Game::position(
             settings.clone(),
             hands,
             vec!["As".to_string(); self.remaining],
             self.field.clone(),
-            0,
+            self.turn,
             self.revolution,
         )?;
         game.drew = self.drew;
+        game.log
+            .extend(self.history.iter().map(|p| crate::MoveRecord {
+                seat: p.seat,
+                give_to: None,
+                action: Action::Play {
+                    cards: p.cards.clone(),
+                    jokers: vec![],
+                    factors: vec![],
+                },
+                value: String::new(),
+                penalty: false,
+                drawn: vec![],
+                clear: p.clear,
+                revolution: p.revolution,
+                out: false,
+                text: String::new(),
+            }));
         Ok(game)
     }
 
@@ -57,7 +102,7 @@ impl Sample {
         let (judged, steps) = if trace {
             game.traced(&self.action, false)
         } else {
-            (game.evaluate(0, &self.action), vec![])
+            (game.evaluate(self.turn, &self.action), vec![])
         };
         let mut result = match judged {
             Ok(v) => json!({

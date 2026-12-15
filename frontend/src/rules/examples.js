@@ -461,4 +461,96 @@ export function rule(): i32 {
     ],
     test: 'QK',
   },
+  {
+    name: '同じマークで縛り',
+    source: `// 同じ場で、指定した回数だけ先頭のスートや色がそろうと縛りになります。
+function mark(suit: i32): i32 {
+  if (!param(0) || !suit) return suit
+  return suit == 2 || suit == 3 ? 1 : 2
+}
+
+export function rule(): i32 {
+  if (!get(3, 0)) return 0
+  const required = mark(get(52, 0))
+  if (!required) return 0
+  for (let k = 0; k < param(1); k++) {
+    if (get(50, k) != 0 || mark(get(52, k << 16)) != required) return 0
+  }
+  if (param(2) && get(1, 0) == 14) return 0
+  return mark(get(2, 0)) == required ? 0 : 128
+}`,
+    params: [
+      {
+        key: 'lockMark',
+        kind: 'choice',
+        description: '先頭でそろえるもの',
+        default: 0,
+        options: ['同じスート', '同じ色（赤・黒）'],
+      },
+      {
+        key: 'lockAfter',
+        kind: 'integer',
+        description: '縛りを始める連続回数',
+        min: 2,
+        max: 8,
+        default: 2,
+      },
+      { key: 'lockWild', kind: 'boolean', description: '先頭のXを許可', default: 1 },
+    ],
+    test: '7',
+  },
+  {
+    name: '一手だけ札を禁止',
+    source: `// 直前にJを含む札が出たら、その次に出す札だけに制限を付けます。
+// 間にパスやドローがあっても、最後に受理された手を参照します。
+export function rule(): i32 {
+  if (!param(2) && get(50, 0)) return 0
+  let active = false
+  for (let i = 0; i < get(48, 0); i++) {
+    if (param(0) & (1 << (get(51, i) - 1))) active = true
+  }
+  if (active) {
+    for (let i = 0; i < get(0, 0); i++) {
+      if (param(1) & (1 << (get(1, i) - 1))) return 128
+    }
+  }
+  return 0
+}`,
+    params: [
+      { key: 'blockTrigger', kind: 'cards', description: '禁止を始める札', default: 1024 },
+      { key: 'blockNext', kind: 'cards', description: '次の手で使えない札', default: 7168 },
+      { key: 'blockCarry', kind: 'boolean', description: '場が流れても有効', default: 0 },
+    ],
+    test: 'QK',
+  },
+  {
+    name: '前の場の札を封じる',
+    source: `// 新しい場を開く1手だけ、前の場の最後の札と同じランクを禁止します。
+export function rule(): i32 {
+  if (get(3, 0) || get(50, 0) != 1) return 0
+  if (param(1) && get(19, 0) == get(16, get(6, 0))) return 0
+  const n = get(48, 0)
+  let mask = 0
+  for (let i = 0; i < n; i++) {
+    if (param(0) == 0 && i != 0) continue
+    if (param(0) == 1 && i != n - 1) continue
+    mask |= 1 << get(51, i)
+  }
+  for (let i = 0; i < get(0, 0); i++) {
+    if (mask & (1 << get(1, i))) return 128
+  }
+  return 0
+}`,
+    params: [
+      {
+        key: 'sealPart',
+        kind: 'choice',
+        description: '前の場の最後の手で参照する札',
+        default: 2,
+        options: ['先頭だけ', '末尾だけ', '含まれるすべての種類'],
+      },
+      { key: 'sealFinish', kind: 'boolean', description: '手札を全部出すときは許可', default: 1 },
+    ],
+    test: '5',
+  },
 ]
