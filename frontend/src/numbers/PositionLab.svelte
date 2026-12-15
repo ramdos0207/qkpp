@@ -10,7 +10,7 @@
   import { levels, type Position, type Send } from '../play/api'
   import { eventLabel } from '../play/draft'
   import { presets, type Review } from '../rules/types'
-  import { puzzleNotation, type Proof } from './learn'
+  import { puzzleNotation } from './learn'
   import {
     PositionLab,
     excerpt,
@@ -20,12 +20,14 @@
     snapshot,
     activeRoom,
     type Line,
+    type Plan,
   } from './position-lab'
-  import { zoneName } from './position'
+  import { zoneName, type Recording } from './position'
 
   export let setup: Position
   export let initialLevel: number
-  export let plan: Proof | undefined
+  export let plan: Plan | undefined
+  export let saveRecording: (record: Recording, name: string) => void
   export let intended: string
   export let close: () => void
   export let save: (value: Position, index: number) => void
@@ -49,6 +51,9 @@
   let banner = ''
   let serial = 1
   let pendingSave = false
+  let recordName = ''
+  let recordError = ''
+  let recordOpen = false
   let toHere = false
   let slot = 0
   const { settings } = setup
@@ -85,7 +90,7 @@
     })
     if (ok && checked) {
       end = checked
-      store(checked, '検証手順')
+      store(checked, plan?.saved ? '保存した手順' : '検証手順')
       panel = '手順'
     }
   }
@@ -94,6 +99,19 @@
     if (!snippet || extended.length > 1000 || intended.includes(snippet)) return
     intended = extended
     toast('編集中の解説に追記しました。編集に戻って下書きを保存できます。')
+  }
+
+  function keepLine() {
+    if (!end?.log.length || busy) return
+    recordError = ''
+    try {
+      saveRecording({ log: end.log, cursor }, recordName.trim())
+      toast('手順と再生位置を別の下書きに保存しました。')
+      recordName = ''
+      recordOpen = false
+    } catch (e) {
+      recordError = (e as Error).message
+    }
   }
 
   // Retain the future when stepping backwards. Only after a different move
@@ -374,6 +392,20 @@
             {/each}
           </div>
           {#if maximum}
+            <details bind:open={recordOpen}>
+              <summary>手順ごと下書きに保存</summary>
+              <div class="stack inset">
+                <p>
+                  初期の配置とルールから{maximum}手目までを保存します。次回は{cursor}手目から検討を続けられます。
+                </p>
+                <label class="field">
+                  下書き名（任意）
+                  <input maxlength="60" bind:value={recordName} />
+                </label>
+                <button disabled={busy} on:click={keepLine}>この手順を別の下書きに保存</button>
+                {#if recordError}<small class="error" role="alert">{recordError}</small>{/if}
+              </div>
+            </details>
             <details>
               <summary>手順を解説に使う</summary>
               <div class="stack inset">

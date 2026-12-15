@@ -10,12 +10,22 @@
   import PositionCards from './PositionCards.svelte'
   import PositionCut from './PositionCut.svelte'
   import PositionLab from './PositionLab.svelte'
-  import { countCards, defaults, fromReplay, position, type Draft, type Content } from './position'
+  import {
+    countCards,
+    defaults,
+    fromReplay,
+    position,
+    type Draft,
+    type Content,
+    type Recording,
+  } from './position'
+  import { storedPlan, type Plan } from './position-lab'
   import Solution from './Solution.svelte'
   import { takePosition } from './api'
   import PositionDrafts from './PositionDrafts.svelte'
   import PositionShare from './PositionShare.svelte'
   import {
+    attached,
     drafts,
     normalizeDraft,
     preserve,
@@ -48,7 +58,8 @@
   let ruleChoices = false
   let priorRules: Settings | undefined
   let trial: Position | undefined
-  let plan: Proof | undefined
+  let plan: Plan | undefined
+  let resumeButton: HTMLButtonElement
   let trialButton: HTMLButtonElement
   let proofButton: HTMLButtonElement
   let launchError = ''
@@ -85,6 +96,8 @@
   })
   $: custom = modified(current.settings)
   $: analyzing = !!trial
+  $: original = saved.find((d) => d.id === source?.id && d.at === source?.at)
+  $: recording = attached(original, current)
   $: count = countCards(current)
   $: issues = [
     custom && '公式プリセットへの切り替え',
@@ -103,7 +116,7 @@
     ruleChoices = false
     launchError = error = ''
   }
-  function analyze(verifiedLine?: Proof) {
+  function analyze(verifiedLine?: Plan) {
     launchError = ''
     try {
       trial = structuredClone(position(current))
@@ -116,7 +129,8 @@
   async function closeTrial() {
     trial = undefined
     await tick()
-    if (plan) proofButton?.focus()
+    if (plan?.saved) resumeButton?.focus()
+    else if (plan) proofButton?.focus()
     else trialButton?.focus()
     plan = undefined
   }
@@ -127,13 +141,22 @@
     data.collection = current.collection
     saved = saveDraft(key, data).entries
   }
+  function saveRecording(line: Recording, name: string) {
+    const suffix = '　' + line.log.length + '手'
+    const title = name || (current.title || '検討').slice(0, 60 - suffix.length) + suffix
+    saved = saveDraft(key, { ...current, title }, undefined, line).entries
+  }
 
   function save(auto = false) {
     try {
-      const { entry, entries, forked } = saveDraft(key, current, source)
+      const { entry, entries, forked, stale } = saveDraft(key, current, source)
       saved = entries
       source = { id: entry.id, at: entry.at }
-      info = forked ? '別の画面で下書きが変わったため、新しい下書きに保存しました。' : ''
+      info = stale
+        ? '別の画面で下書きが変わったため、新しい下書きに保存しました。'
+        : forked
+          ? '元の手順を残して別の下書きに保存しました。'
+          : ''
       storageError = ''
       if (!auto) toast(info || '下書きをこの端末に保存しました。')
       return true
@@ -169,7 +192,7 @@
     const data = normalizeDraft(structuredClone(item?.data ?? current), level)
     data.title = (data.title || '無題').slice(0, 56) + 'の複製'
     try {
-      const result = saveDraft(key, data)
+      const result = saveDraft(key, data, undefined, item ? item.recording : recording)
       saved = result.entries
       open(result.entry)
       toast('下書きを複製して開きました。')
@@ -191,7 +214,7 @@
   function restoreDeleted() {
     if (!removed) return
     try {
-      saved = saveDraft(key, removed.data).entries
+      saved = saveDraft(key, removed.data, undefined, removed.recording).entries
       removed = undefined
       storageError = ''
     } catch (e) {
@@ -265,6 +288,7 @@
     initialLevel={current.level}
     {plan}
     bind:intended={current.intended}
+    {saveRecording}
     close={closeTrial}
     save={saveTrial}
   />
@@ -370,12 +394,28 @@
       <div class="page">
         <section class="stack">
           <h3>この端末で検討</h3>
-          <p>全員の手札と山札を見ながら手を試せます。手順を戻して、別の手と比較できます。</p>
-          <div>
-            <button bind:this={trialButton} class="primary" on:click={() => analyze()}>
+          <p>
+            全員の手札と山札を見ながら手を試せます。別の手と比較し、「手順」から下書きに残せます。
+          </p>
+          <div class="row">
+            {#if recording}
+              <button
+                bind:this={resumeButton}
+                class="primary"
+                on:click={() => recording && analyze(storedPlan(recording))}
+              >
+                検討を再開（{recording.cursor} / {recording.log.length}手）
+              </button>
+            {/if}
+            <button bind:this={trialButton} class:primary={!recording} on:click={() => analyze()}>
               ここから手を試す
             </button>
           </div>
+          {#if original?.recording && !recording}
+            <small class="muted">
+              ルールか配置が変わりました。保存すると元の手順を残して別の下書きになります。
+            </small>
+          {/if}
         </section>
         {#if launchError}<p class="error" role="alert">{launchError}</p>{/if}
         <section class="panel stack">

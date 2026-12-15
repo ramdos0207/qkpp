@@ -1,6 +1,6 @@
 import { cached, remember } from '../app'
 import { preset, presets } from '../rules/types'
-import { defaults, type Content, type Draft } from './position'
+import { defaults, position, type Content, type Draft, type Recording } from './position'
 
 // Re-open layouts from before bot settings and parameter lists were saved.
 // This storage is never an interchange format. See position-share for imports.
@@ -37,19 +37,49 @@ function write(key: string, entries: Draft[]) {
   return entries
 }
 
-export function saveDraft(key: string, data: Content, source?: Pick<Draft, 'id' | 'at'>) {
+// A line belongs to the exact initial position, independently of title,
+// explanation, or bot level. Changing the deal creates a separate draft.
+export function attached(draft: Draft | undefined, value: Content) {
+  if (!draft?.recording) return
+  try {
+    const { log, cursor } = draft.recording
+    if (
+      !Array.isArray(log) ||
+      !log.length ||
+      log.length > 512 ||
+      !log.every((m) => m?.action?.type)
+    )
+      return
+    if (!Number.isInteger(cursor) || cursor < 0 || cursor > log.length) return
+    if (JSON.stringify(position(draft.data)) === JSON.stringify(position(value)))
+      return draft.recording
+  } catch {
+    // A half-edited layout can be saved even when not playable yet.
+  }
+}
+
+export function saveDraft(
+  key: string,
+  data: Content,
+  source?: Pick<Draft, 'id' | 'at'>,
+  recording?: Recording,
+) {
   const list = drafts(key)
   const latest = list.find((d) => d.id === source?.id)
   // Another tab changed (or removed) this draft. Preserve both edits.
-  const forked = !!source && source.at !== latest?.at
+  const stale = !!source && source.at !== latest?.at
+  const keep = stale ? undefined : attached(latest, data)
+  const forked = stale || (!!latest?.recording && !keep)
   const entry: Draft = {
     id: source && !forked ? source.id : id(),
     data: structuredClone(data),
+    recording: structuredClone(recording ?? keep),
     at: Math.max(Date.now(), (latest?.at ?? 0) + 1),
   }
   return {
     entry,
     forked,
+    stale,
     entries: write(key, [entry, ...list.filter((d) => d.id !== entry.id)]),
   }
 }

@@ -6,7 +6,13 @@ import { eventLabel } from '../play/draft'
 import type { Active, Position } from '../play/api'
 import type { MoveRecord, Review, View } from '../rules/types'
 import { puzzleNotation, type Proof } from './learn'
-import { zoneName } from './position'
+import { zoneName, type Recording } from './position'
+
+export type Plan = Pick<Proof, 'line' | 'winner' | 'winning'> & { saved?: Recording }
+
+export function storedPlan(saved: Recording): Plan {
+  return { line: saved.log.map((m) => m.action), winner: null, winning: [], saved }
+}
 
 export type Line = {
   log: MoveRecord[]
@@ -98,7 +104,7 @@ export class PositionLab {
     await this.ask('position', { ...start, seed: 57 })
   }
 
-  async replay(proof: Proof, progress: (n: number) => void) {
+  async replay(proof: Plan, progress: (n: number) => void) {
     for (const [index, action] of proof.line.entries()) {
       await this.ask('action', { index, action })
       progress(index + 1)
@@ -109,7 +115,11 @@ export class PositionLab {
       (proof.winner !== null && end.winner !== proof.winner)
     )
       throw new Error('検証結果を再現できません。編集に戻り、局面を検証し直してください。')
-    await this.ask('seek', { index: 0 })
+    if (proof.saved && JSON.stringify(end.log) !== JSON.stringify(proof.saved.log))
+      throw new Error(
+        '保存した手順と再生結果が異なります。編集に戻って初期配置から試してください。',
+      )
+    await this.ask('seek', { index: proof.saved?.cursor ?? 0 })
     return end
   }
 

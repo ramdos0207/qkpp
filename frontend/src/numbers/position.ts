@@ -1,5 +1,5 @@
 import type { Position } from '../play/api'
-import { preset, validateDraft, type Settings } from '../rules/types'
+import { preset, validateDraft, type MoveRecord, type Settings } from '../rules/types'
 import { ranks } from './notation'
 
 export type Zone = number | 'field' | 'deck'
@@ -20,7 +20,8 @@ export type Content = Placement & {
   intended: string
   level: number
 }
-export type Draft = { id: string; data: Content; at: number }
+export type Recording = { log: MoveRecord[]; cursor: number }
+export type Draft = { id: string; data: Content; at: number; recording?: Recording }
 export type Slot = { card: string; declaration?: string }
 
 export function defaults(level = 2): Content {

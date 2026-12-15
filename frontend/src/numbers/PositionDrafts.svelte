@@ -65,6 +65,9 @@
               {d.title || '無題'}
             </button>
             {#if current === entry.id}<span class="tag">編集中</span>{/if}
+            {#if entry.recording?.log?.length}
+              <span class="tag">手順{entry.recording.log.length}手</span>
+            {/if}
           </div>
           <small class="muted">
             {d.collection ? d.collection + '　' : ''}{presets[d.settings.preset]}{modified(
