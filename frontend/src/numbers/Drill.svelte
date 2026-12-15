@@ -8,6 +8,7 @@
   import { mark } from './api'
   import { addPractice, practiceLimit, readPractice, removePractice } from './practice'
   import { familyLink, withHole } from './families'
+  import { arrangeHand, arrangeLink } from './arrange'
 
   const pool = Array.from(ranks.slice(0, -1))
   const two = pool.flatMap((first) => Array.from('A379JK', (last) => first + last))
@@ -303,6 +304,7 @@
             {#if withHole(card)}
               <a href={familyLink(withHole(card))}>最後の札を変えて練習</a>
             {/if}
+            {#if arrangeHand(card)}<a href={arrangeLink(card)}>同じ札を並べ替える</a>{/if}
           </div>
         </div>
       {:else}

@@ -3,6 +3,7 @@
   import { prefs, numberInfo } from '../app'
   import { spelling, teachingText, withHole, tip, type Family } from './families'
   import FamilyCause from './FamilyCause.svelte'
+  import { arrangeHand, arrangeLink } from './arrange'
   import PracticeAdd from './PracticeAdd.svelte'
   export let task: Family
   export let found: string[]
@@ -90,6 +91,9 @@
       <div class="row">
         <button class="link" on:click={() => numberInfo(selected.number)}>図鑑で見る</button>
         <PracticeAdd input={selected.cards} />
+        {#if arrangeHand(selected.cards)}<a href={arrangeLink(selected.cards)}>
+            同じ札を並べ替える
+          </a>{/if}
       </div>
       <div class="cards scroll" role="group" aria-label="別の位置を選ぶ">
         {#each selected.cards as c, i}

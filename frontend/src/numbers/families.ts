@@ -171,7 +171,7 @@ export function submitted(group: Family, action: Action) {
 
 // Called only for known composites. A multiple of 7, 11 or 13 may itself
 // equal that prime for short answers, which would not be a counterexample.
-export function explanation(member: Member) {
+export function explanation(member: Pick<Member, 'number' | 'prime'>) {
   if (member.prime) return ''
   const n = member.number
   if (n === '57') return '57 = 3 × 19。標準では場を流せますが、素数ではありません。'

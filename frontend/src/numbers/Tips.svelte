@@ -82,6 +82,7 @@
   </p>
   <div class="row">
     <a href="#/learn/families/82_">82で始まる素数を練習</a>
+    <a href="#/learn/arrange/467">4・6・7を並べ替える</a>
     <a href="#/learn/puzzles/detour">誤宣言を使う詰め</a>
     <a href="#/learn/drill">素数の暗記練習</a>
   </div>

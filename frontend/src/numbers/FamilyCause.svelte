@@ -3,7 +3,7 @@
   import { compute } from './compute'
   import { factors } from './notation'
   import { explanation, type Member } from './families'
-  export let member: Member
+  export let member: Pick<Member, 'number' | 'prime'>
   const reason = explanation(member)
   let detail = ''
   onMount(async () => {

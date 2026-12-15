@@ -5,6 +5,7 @@
   import { digits, formula, label } from './notation'
   import { leftover, type Result } from './recall'
   import { familyLink, withHole } from './families'
+  import { arrangeHand, arrangeLink } from './arrange'
 
   export let result: Result
   export let options: string[]
@@ -92,6 +93,7 @@
       <button class="link" on:click={() => numberInfo(value)}>図鑑で見る</button>
       {#key left}<PracticeAdd input={left} />{/key}
       {#if withHole(left)}<a href={familyLink(withHole(left))}>最後の札を変えて練習</a>{/if}
+      {#if arrangeHand(left)}<a href={arrangeLink(left)}>同じ札を並べ替える</a>{/if}
     </div>
   </div>
 </section>

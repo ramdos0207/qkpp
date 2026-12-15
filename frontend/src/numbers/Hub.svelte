@@ -66,6 +66,7 @@
       <div class="row">
         <a href="#/learn/tutorial">遊び方を学ぶ</a><a href="#/learn/drill">暗記練習</a>
         <a href="#/learn/families">1枚ずつ変えて覚える</a>
+        <a href="#/learn/arrange">同じ札を並べ替える</a>
         <a href="#/learn/recall">手札から出す練習</a>
         <a href="#/learn/compose">ルールを組む練習</a>
       </div>
@@ -108,6 +109,7 @@
       <h2>知っている素数を増やす</h2>
       <a href="#/learn/drill">暗記練習</a>
       <a href="#/learn/families">1枚ずつ変えて覚える</a>
+      <a href="#/learn/arrange">同じ札を並べ替える</a>
       <a href="#/learn/recall">手札から出す練習</a>
       <a href="#/learn/editor">局面から指し直す</a>
     </div>
