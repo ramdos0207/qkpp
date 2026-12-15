@@ -333,6 +333,84 @@ mod tests {
     }
 
     #[test]
+    fn guest_ratings_are_provisional_until_same_day_registration() {
+        let _lock = LOCK.lock().unwrap();
+        let (mut db, uid) = setup();
+        db.users.get_mut(&uid).unwrap().handle.clear();
+        let puzzle = json!({"id":"single","restart":true});
+        let run = write(&mut db, &uid, "learn.start", &puzzle).unwrap();
+        let win = step(&mut db, &uid, &run, json!({"type":"play","cards":["J"]}));
+        assert_eq!(win["won"], true);
+        let delta = win["delta"].as_i64().unwrap() as i32;
+        assert!(delta > 0);
+        // More retries than the review list can hold must neither erase the
+        // first result nor grant credit a second time.
+        for _ in 0..25 {
+            let run = write(&mut db, &uid, "learn.start", &puzzle).unwrap();
+            let retry = write(&mut db, &uid, "learn.reveal", &run).unwrap();
+            assert_eq!(retry["delta"], 0);
+        }
+        let mut db: Db = serde_json::from_slice(&serde_json::to_vec(&db).unwrap()).unwrap();
+        let guest = read(&db, &uid, "learn.catalog", &json!({})).unwrap();
+        assert_eq!(guest["rating"], 1200 + delta);
+        assert_eq!(guest["solved"], 1);
+        assert_eq!(guest["recent"].as_array().unwrap().len(), 24);
+        assert_eq!(crate::learning::ranking(&db), json!([]));
+        let p = &db.learning.puzzles.items["single"];
+        let initial = p.rating;
+        assert_eq!((p.attempts, p.solves), (0, 0));
+        db.users.get_mut(&uid).unwrap().handle = "member".into();
+        crate::learning::transfer(&mut db, &uid);
+        let p = &db.learning.puzzles.items["single"];
+        assert_eq!((p.attempts, p.solves, p.rating), (1, 1, initial - delta));
+        let member = &crate::learning::ranking(&db)[0];
+        assert_eq!(member["solved"], 1);
+        assert_eq!(member["rating"], 1200 + delta);
+        let retry = write(&mut db, &uid, "learn.start", &puzzle).unwrap();
+        assert_eq!(
+            write(&mut db, &uid, "learn.reveal", &retry).unwrap()["delta"],
+            0
+        );
+        assert_eq!(db.learning.puzzles.items["single"].attempts, 1);
+    }
+
+    #[test]
+    fn registration_drops_stale_guest_puzzles_and_keeps_new_results() {
+        let (mut db, uid) = setup();
+        db.users.get_mut(&uid).unwrap().handle.clear();
+        let yesterday = json!({"id":"cut"});
+        let run = write(&mut db, &uid, "learn.start", &yesterday).unwrap();
+        let loss = write(&mut db, &uid, "learn.reveal", &run).unwrap();
+        db.learning
+            .puzzles
+            .students
+            .get_mut(&uid)
+            .unwrap()
+            .guest_day = Some(crate::day(now()) - 1);
+        let stale = json!({"id":"cut","record":loss["nonce"]});
+        assert!(read(&db, &uid, "learn.puzzle", &stale).is_err());
+        let fresh = read(&db, &uid, "learn.catalog", &json!({})).unwrap();
+        assert_eq!(fresh["rating"], 1200);
+        assert_eq!(fresh["recent"], json!([]));
+        let mut immediately = db.clone();
+        immediately.users.get_mut(&uid).unwrap().handle = "member".into();
+        crate::learning::transfer(&mut immediately, &uid);
+        assert!(read(&immediately, &uid, "learn.puzzle", &yesterday).is_err());
+        assert_eq!(crate::learning::ranking(&immediately), json!([]));
+
+        let today = write(&mut db, &uid, "learn.start", &json!({"id":"single"})).unwrap();
+        let new = write(&mut db, &uid, "learn.reveal", &today).unwrap();
+        db.users.get_mut(&uid).unwrap().handle = "member".into();
+        crate::learning::transfer(&mut db, &uid);
+        assert!(read(&db, &uid, "learn.puzzle", &stale).is_err());
+        let catalog = read(&db, &uid, "learn.catalog", &json!({})).unwrap();
+        assert_eq!(catalog["rating"], 1200 + new["delta"].as_i64().unwrap());
+        assert_eq!(catalog["recent"].as_array().unwrap().len(), 1);
+        assert_eq!(db.learning.puzzles.items["cut"].attempts, 0);
+        assert_eq!(db.learning.puzzles.items["single"].attempts, 1);
+    }
+
+    #[test]
     fn compare_the_actual_move_then_retry_without_rating_again() {
         let _lock = LOCK.lock().unwrap();
         let (mut db, uid) = setup();

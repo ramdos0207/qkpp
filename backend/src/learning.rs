@@ -20,6 +20,14 @@ pub fn ranking(db: &Db) -> Value {
     puzzles::ranking(db)
 }
 
+/// Registration reuses the guest's UID. Only the current JST day's results
+/// may acquire a public name. On-site records already require an account.
+pub fn transfer(db: &mut Db, uid: &str) {
+    let today = crate::day(crate::now());
+    db.learning.puzzles.transfer(uid, today);
+    db.learning.race.transfer(uid, today);
+}
+
 pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
     match op {
         "math.inbox" | "math.records" | "math.preview" | "math.cast" | "math.screen" => {

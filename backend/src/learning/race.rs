@@ -31,6 +31,23 @@ struct Score {
     at: i64,
 }
 
+impl Races {
+    pub(super) fn transfer(&mut self, uid: &str, today: i64) {
+        for board in self.scores.values_mut() {
+            if board.get(uid).is_some_and(|s| day(s.at) != today) {
+                board.remove(uid);
+            }
+        }
+        if self
+            .runs
+            .get(uid)
+            .is_some_and(|r| r.key != "time" && day(r.start) != today)
+        {
+            self.runs.remove(uid);
+        }
+    }
+}
+
 fn key(daily: bool, at: i64) -> String {
     if daily {
         format!("daily-{}", day(at))
@@ -169,7 +186,13 @@ pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
             at: now,
         };
         let board = db.learning.race.scores.entry(which).or_default();
-        if board.get(uid).is_none_or(|s| score.time < s.time) {
+        // Yesterday's guest personal best must not hide a slower performance
+        // that is eligible for transfer today. Members keep their all-time PB.
+        let guest = !db.users.get(uid).is_some_and(|u| u.registered());
+        if board
+            .get(uid)
+            .is_none_or(|s| score.time < s.time || guest && day(s.at) != day(now))
+        {
             board.insert(uid.to_string(), score);
             payload["record"] = json!(true);
         }
@@ -185,6 +208,78 @@ pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn guest_only_brings_todays_daily_and_personal_best() {
+        let mut db = Db::default();
+        let uid = "runner";
+        let at = now();
+        let old = at - 86_400_000;
+        db.users.insert(
+            uid.into(),
+            crate::User {
+                id: uid.into(),
+                ..Default::default()
+            },
+        );
+        let daily = key(true, at);
+        let previous = key(true, old);
+        for (board, when) in [("time", old), (&previous, old), (&daily, at)] {
+            db.learning
+                .race
+                .scores
+                .entry(board.into())
+                .or_default()
+                .insert(
+                    uid.into(),
+                    Score {
+                        time: 10,
+                        steps: 1,
+                        at: when,
+                    },
+                );
+        }
+        assert_eq!(scores(&db, &json!({})).unwrap(), json!([]));
+        let mut immediately = db.clone();
+        immediately.users.get_mut(uid).unwrap().handle = "member".into();
+        crate::learning::transfer(&mut immediately, uid);
+        assert_eq!(scores(&immediately, &json!({})).unwrap(), json!([]));
+        assert_eq!(
+            scores(&immediately, &json!({"daily":true})).unwrap()[0]["handle"],
+            "member"
+        );
+        assert!(!immediately.learning.race.scores[&previous].contains_key(uid));
+
+        // A slower finish today is still the first eligible score. Members
+        // retain their earlier best across days under the same conditions.
+        let play = json!({"id":"run","step":0,"action":{"type":"play","cards":["J"]}});
+        let finish = |db: &mut Db| {
+            db.learning.race.runs.insert(
+                uid.into(),
+                Run {
+                    id: "run".into(),
+                    key: "time".into(),
+                    start: at - 5000,
+                    penalty: 0,
+                    hand: vec!["J".into()],
+                    extra: vec![],
+                    log: vec![],
+                },
+            );
+            write(db, uid, "learn.play", &play).unwrap()
+        };
+        let mut member = db.clone();
+        member.users.get_mut(uid).unwrap().handle = "old".into();
+        assert_eq!(finish(&mut member)["record"], false);
+        let result = finish(&mut db);
+        assert_eq!(result["record"], true);
+        db.users.get_mut(uid).unwrap().handle = "member".into();
+        crate::learning::transfer(&mut db, uid);
+        assert_eq!(
+            scores(&db, &json!({})).unwrap()[0]["time"],
+            result["elapsed"]
+        );
+    }
+
     #[test]
     fn same_daily_deal() {
         for seed in 0..100 {

@@ -85,6 +85,27 @@ fn person(db: &mut Db, user: &str) {
     );
 }
 
+#[test]
+fn guest_must_register_before_entering_an_event() {
+    for onsite in [false, true] {
+        let (mut db, event) = setup(1, 0, "league", onsite);
+        let data = json!({"id":event, "enter":true});
+        db.users.insert(
+            "guest".into(),
+            crate::User {
+                id: "guest".into(),
+                ..Default::default()
+            },
+        );
+        assert!(write(&mut db, "guest", "events.enter", &data).is_err());
+        person(&mut db, "guest");
+        crate::learning::transfer(&mut db, "guest");
+        assert!(db.events.list[0].entries.is_empty());
+        write(&mut db, "guest", "events.enter", &data).unwrap();
+        assert_eq!(db.events.list[0].entries, ["guest"]);
+    }
+}
+
 fn setup(team_size: usize, clubs: usize, mode: &str, onsite: bool) -> (Db, String) {
     let mut db = Db::default();
     person(&mut db, "host");

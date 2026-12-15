@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { call, jstDay, online, route } from '../app'
+  import { call, jstDay, me, online, route } from '../app'
   import { presets } from '../rules/types'
   import type { Catalog, Puzzle } from './learn'
   import History from './History.svelte'
@@ -94,6 +94,14 @@
     <p>
       両者の手札と山札が見える局面から、最善を尽くすCPUに勝つと正解です。問題ごとの最初の勝敗でレートが変わります。
     </p>
+    {#if $me.guest}
+      <small>
+        ゲストの成績と解答履歴は日本時間の当日分のみです。
+        <a href="#/user/register">
+          今日中に登録
+        </a>すると記録を引き継ぎ、成績が順位表の対象になります。
+      </small>
+    {/if}
     <nav class="tabs" aria-label="作品の絞り込み">
       {#each [['all', 'すべて'], ['new', '未クリア'], ['solved', 'クリア済み'], ['official', '公式'], ['mine', '自作']] as [key, label]}
         <button

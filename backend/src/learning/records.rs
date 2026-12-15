@@ -367,6 +367,38 @@ pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
 mod tests {
     use super::*;
     #[test]
+    fn guest_cannot_preload_an_on_site_record_for_later_publication() {
+        let mut db = Db::default();
+        let uid = "referee";
+        db.users.insert(
+            uid.into(),
+            crate::User {
+                id: uid.into(),
+                ..Default::default()
+            },
+        );
+        let sheet = json!({"text":"A:QK","members":{"A":"member"}});
+        assert!(write(&mut db, uid, "math.record", &sheet).is_err());
+        assert!(
+            write(
+                &mut db,
+                uid,
+                "math.import",
+                &json!({"text":"A:QK","name":"A"})
+            )
+            .is_err()
+        );
+        db.users.get_mut(uid).unwrap().handle = "member".into();
+        crate::learning::transfer(&mut db, uid);
+        assert!(db.learning.records.sheets.is_empty());
+        write(&mut db, uid, "math.record", &sheet).unwrap();
+        assert_eq!(
+            db.learning.records.sheets[0].parties["A"].decision,
+            "pending"
+        );
+    }
+
+    #[test]
     fn parsed_and_checked() {
         let scores =
             summarize("a:(XQK)\nb:(82)\na:D(5)QK\nb:9T7,P(422)\na:QX|X=K#\nb:6=2*3\na:8=2^3\nb:%")

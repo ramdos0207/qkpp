@@ -141,7 +141,9 @@
       </table>
     {:else}<p class="muted">まだ記録がありません。</p>{/if}
     {#if $me.guest}<small>
-        <a href="#/user">登録またはログイン</a>すると順位表に載ります。
+        日本時間の0時までに<a href="#/user/register">
+          新規登録
+        </a>すると、今日の自己ベストが順位表の対象になります。
       </small>{/if}
   {/if}
 </section>

@@ -41,6 +41,12 @@ struct Student {
     solved: HashSet<String>,
     #[serde(default)]
     history: VecDeque<review::Record>,
+    // Guest history is private and provisional until registration. Rating
+    // changes need a separate ledger as the review list drops older attempts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    guest_day: Option<i64>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pending: HashMap<String, i32>,
 }
 
 impl Default for Student {
@@ -50,6 +56,8 @@ impl Default for Student {
             attempted: Default::default(),
             solved: Default::default(),
             history: VecDeque::new(),
+            guest_day: None,
+            pending: HashMap::new(),
         }
     }
 }
@@ -104,6 +112,38 @@ impl Default for Puzzles {
             attempts: Default::default(),
         }
     }
+}
+
+impl Puzzles {
+    fn expire_guest(&mut self, uid: &str, today: i64) {
+        // A guest can continue an unfinished puzzle after midnight. Completed
+        // attempts (including legacy rows without a date) cannot be reopened.
+        if self.students.get(uid).and_then(|s| s.guest_day) != Some(today) {
+            self.students.remove(uid);
+            if self.attempts.get(uid).is_some_and(Attempt::done) {
+                self.attempts.remove(uid);
+            }
+        }
+    }
+
+    pub(super) fn transfer(&mut self, uid: &str, today: i64) {
+        self.expire_guest(uid, today);
+        if let Some(s) = self.students.get_mut(uid) {
+            for (id, delta) in s.pending.drain() {
+                if let Some(p) = self.items.get_mut(&id) {
+                    p.rating -= delta;
+                    p.attempts += 1;
+                    p.solves += u32::from(s.solved.contains(&id));
+                }
+            }
+        }
+    }
+}
+
+fn student<'a>(db: &'a Db, uid: &str) -> Option<&'a Student> {
+    db.learning.puzzles.students.get(uid).filter(|s| {
+        db.users.get(uid).is_some_and(|u| u.registered()) || s.guest_day == Some(day(now()))
+    })
 }
 
 impl Attempt {
@@ -188,7 +228,7 @@ fn result(uid: &str, data: &Value) -> Result<Option<Outcome>, String> {
     job.result.clone().transpose()
 }
 
-fn info(db: &Db, uid: &str, p: &Puzzle) -> Value {
+fn info(db: &Db, uid: &str, p: &Puzzle, student: Option<&Student>) -> Value {
     let author = db.users.get(&p.author);
     let name = if p.author.is_empty() {
         "QK++"
@@ -197,7 +237,6 @@ fn info(db: &Db, uid: &str, p: &Puzzle) -> Value {
     };
     let average = (!p.votes.is_empty())
         .then(|| p.votes.values().map(|&x| x as u32).sum::<u32>() as f64 / p.votes.len() as f64);
-    let student = db.learning.puzzles.students.get(uid);
     json!({"id":p.id,"title":p.title,"author":name,"handle":author.map(|u|&u.handle),"official":p.author.is_empty(),
         "mine":p.author==uid,"collection":p.collection,"preset":p.position.settings.preset,"rating":p.rating,
         "attempts":p.attempts,"solves":p.solves,"average":average,"votes":p.votes.len(),"vote":p.votes.get(uid),
@@ -207,7 +246,7 @@ fn info(db: &Db, uid: &str, p: &Puzzle) -> Value {
 fn state(db: &Db, uid: &str, run: &Attempt) -> Reply {
     let p = &db.learning.puzzles.items[&run.puzzle];
     let g = &run.game;
-    let mut body = json!({"puzzle":info(db,uid,p),"hands":g.hands,"deck":g.deck,"discard":g.discard,
+    let mut body = json!({"puzzle":info(db,uid,p,student(db,uid)),"hands":g.hands,"deck":g.deck,"discard":g.discard,
         "field":g.field,"drew":g.drew,"revolution":g.revolution,"log":g.log,"nonce":run.nonce,
         "finished":run.done(),"won":run.won(),"gaveUp":run.gave_up,"delta":run.delta,"study":run.study});
     if let Some(hint) = official::hint(&p.id) {
@@ -233,16 +272,24 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             let today = official
                 .get(day(now()) as usize % official.len().max(1))
                 .map(|p| &p.id);
-            let student = store.students.get(uid);
+            let student = student(db, uid);
             let rows = store
                 .items
                 .values()
-                .map(|p| info(db, uid, p))
+                .map(|p| info(db, uid, p, student))
                 .collect::<Vec<_>>();
             Ok(
                 json!({"today":today,"rating":student.map_or(1200,|s|s.rating),"items":rows,
                 "solved":student.map_or(0,|s|s.solved.len()),"recent":student.map(Student::recent).unwrap_or_default()}),
             )
+        }
+        "learn.analyze" | "learn.puzzle"
+            if (data.get("record").is_some()
+                || store.attempts.get(uid).is_some_and(Attempt::done))
+                && store.students.contains_key(uid)
+                && student(db, uid).is_none() =>
+        {
+            Err("ゲストの解答履歴は日本時間の当日分のみです。問題を開き直してください。".into())
         }
         "learn.analyze" => store.analyze(uid, data),
         "learn.puzzle" if data.get("record").is_some() => {
@@ -287,29 +334,38 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
     }
 }
 
-fn finish(db: &mut Db, uid: &str, run: &mut Attempt) {
+fn finish(db: &mut Db, uid: &str, run: &mut Attempt, guest_day: Option<i64>) {
     let store = &mut db.learning.puzzles;
     let p = store.items.get_mut(&run.puzzle).unwrap();
     let student = store.students.entry(uid.to_string()).or_default();
+    student.guest_day = guest_day;
     let first = student.attempted.insert(p.id.clone());
     if first {
-        p.attempts += 1;
         if uid != p.author {
             let expected = 1.0 / (1.0 + 10f64.powf((p.rating - student.rating) as f64 / 400.0));
             let actual = if run.won() { 1.0 } else { 0.0 };
             run.delta = (32.0 * (actual - expected)).round() as i32;
-            p.rating -= run.delta;
             student.rating += run.delta;
         }
+        if guest_day.is_some() {
+            student.pending.insert(p.id.clone(), run.delta);
+        } else {
+            p.rating -= run.delta;
+            p.attempts += 1;
+        }
     }
-    if run.won() && student.solved.insert(p.id.clone()) {
+    if run.won() && student.solved.insert(p.id.clone()) && guest_day.is_none() {
         p.solves += 1
     }
     student.archive(run);
 }
 
 pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
+    let guest_day = (!db.users.get(uid).is_some_and(|u| u.registered())).then(|| day(now()));
     let store = &mut db.learning.puzzles;
+    if let Some(today) = guest_day {
+        store.expire_guest(uid, today);
+    }
     match op {
         "learn.bookmark" => store.bookmark(uid, data),
         "learn.start" if data.get("record").is_some() => {
@@ -387,7 +443,7 @@ pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
                 }
             }
             if run.done() {
-                finish(db, uid, &mut run)
+                finish(db, uid, &mut run, guest_day)
             }
             db.learning
                 .puzzles
