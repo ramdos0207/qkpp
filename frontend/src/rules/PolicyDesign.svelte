@@ -53,7 +53,7 @@
 
 <div class="stack">
   <label class="field">
-    配札・進行のひな形
+    配札・進行・組のひな形
     <select
       value={id}
       disabled={busy}
@@ -86,7 +86,7 @@
     {#if summary}
       <div>
         <strong>設定例</strong>
-        <p class="num">{summary}</p>
+        <p class="number">{summary}</p>
       </div>
     {/if}
   </div>
@@ -105,7 +105,7 @@
   .panel {
     gap: 12px;
   }
-  .num,
+  .number,
   pre,
   code {
     font-size: var(--sm);

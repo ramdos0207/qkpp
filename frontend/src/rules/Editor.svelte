@@ -790,7 +790,7 @@
           }
         }}
       >
-        配札・進行で作る
+        設定で作る
       </button>
       <button
         class:active={section === 'code' && !designer}
@@ -1133,7 +1133,7 @@
             </div>
             {#if result && valid}
               <div class="panel stack" role="status">
-                {#if !designer}
+                {#if !designer || result.policy == null}
                   <div class="row"><span>公式</span><strong>{describe(result.prior)}</strong></div>
                   <div class="row">
                     <span>{replacement ? '差し替え後' : '追加後'}</span><strong class="accent">
@@ -1298,7 +1298,7 @@
               </details>
             {/if}
           {:else if designer}
-            <h2>配札・進行を変える</h2>
+            <h2>配札・進行・組を変える</h2>
             <ol>
               <li>変更したい内容をひな形から選び、初期値を設定します。</li>
               <li>「設定を試す」で実際の判定結果を確認します。</li>
@@ -1312,7 +1312,7 @@
             </p>
           {:else if section === 'code'}
             <h2>ルールの書き方</h2>
-            {#if replacement && policies[replacement]}
+            {#if replacement && policies[replacement] && !['classicGroups', 'stairs'].includes(replacement)}
               <p>
                 この差し替えでは <code>policy()</code>
                 が配札や進行を決めます。コード先頭に入力と返り値の範囲を記載しています。<code>

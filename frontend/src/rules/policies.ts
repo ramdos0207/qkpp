@@ -46,6 +46,72 @@ function recipe(
 }
 
 export const policies: Partial<Record<SystemRule, PolicyRecipe>> = {
+  classicGroups: {
+    name: '組の条件と札の強さを変える',
+    detail:
+      '同じ数字の組について、出せる枚数、Xの使い方、札の強さを設定します。合わない札は階段の判定に進みます。',
+    params: [
+      choice('pairRank', '通常時の強さ（弱い順）', ['3〜K・A・2・X', 'A〜K・X', '2〜K・A・X'], 1),
+      count('pairLimit', '同じ数字を出せる上限', 4, 1, 128),
+      choice('pairX', '組でのXの扱い', [
+        'ほかの数字の代わりに使える',
+        'Xだけの組なら使える',
+        '1枚出しだけ認める',
+      ]),
+    ],
+    sample: '5s5h',
+    source: `// 同じ数字の組。130を返すと、階段を使えるときはその判定に進む。
+export function rule(): i32 {
+  const n = get(0, 0)
+  if (n > param(1)) return 130
+  let r = 0, xs = 0
+  for (let i = 0; i < n; i++) {
+    const card = get(1, i)
+    if (card == 14) { xs++; continue }
+    if (r && r != card) return 130
+    r = card
+  }
+  if (xs > 0 && ((param(2) == 1 && r) || (param(2) == 2 && n != 1))) return 130
+  const start = param(0) == 0 ? 3 : param(0)
+  const power = r == 0 ? 13 : (r + 13 - start) % 13
+  return 1 | (power << 16)
+}`,
+  },
+  stairs: {
+    name: '階段の条件を決める',
+    detail:
+      '同じスートに限るか、何枚から認めるか、Xで間を埋められるかを決めます。通常時の強さは同じ数字の組とそろえてください。',
+    params: [
+      choice('pairRank', '通常時の強さ（弱い順）', ['3〜K・A・2・X', 'A〜K・X', '2〜K・A・X']),
+      count('stairMin', '最小枚数', 3, 2, 13),
+      choice('stairSuit', 'スートの条件', ['同じスートだけ', '同じ色だけ', '混ぜてもよい'], 2),
+      count('stairX', '使えるXの上限', 1, 0, 13),
+    ],
+    sample: '6s7h8c',
+    source: `// 同じ数字の組にできなかった手について連続性を判定する。
+export function rule(): i32 {
+  if ((get(25,0) & 255) != 130) return get(23,0) ? 130 : 0
+  const n = get(0,0)
+  if (n < param(1) || n > 13 || (get(3,0) && !get(23,0))) return 130
+  const first = param(0) == 0 ? 3 : param(0)
+  let suit = 0, seen = 0, lo = 13, hi = 0, xs = 0
+  for (let i = 0; i < n; i++) {
+    const r = get(1,i)
+    if (r == 14) { xs++; continue }
+    const rank = (r + 13 - first) % 13
+    let s = get(2,i)
+    if (param(2) == 1) s = s == 2 || s == 3 ? 2 : 1
+    if (!suit) suit = s
+    if ((param(2) < 2 && s != suit) || (seen & (1 << rank))) return 130
+    seen |= 1 << rank
+    lo = min(lo, rank)
+    hi = max(hi, rank)
+  }
+  if (!seen || xs > param(3) || hi - lo >= n) return 130
+  const low = get(5,0) ? max(0, hi - n + 1) : min(lo, 13 - n)
+  return 1 | ((low | 16) << 16)
+}`,
+  },
   dealAll: recipe(
     '配札を調整する',
     '配札の方法を選びます。増減後の手札は1〜54枚です。全札配りでは追加枚数のハンデは使えません。',
