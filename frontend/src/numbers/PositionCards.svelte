@@ -1,0 +1,406 @@
+<script lang="ts">
+  import { Undo2, Redo2, ArrowLeft, ArrowRight } from 'lucide-svelte'
+  import { prefs } from '../app'
+  import Card from '../Card.svelte'
+  import { ranks, label } from './notation'
+  import {
+    countCards,
+    editZone,
+    fieldNumber,
+    parse,
+    raw,
+    relocate,
+    replaceZone,
+    slots,
+    zones,
+    zoneName,
+    type Content,
+    type Placement,
+    type Zone,
+    type Place,
+  } from './position'
+
+  export let value: Content
+  const suits = [
+    ['', '指定なし'],
+    ['s', 'スペード'],
+    ['h', 'ハート'],
+    ['d', 'ダイヤ'],
+    ['c', 'クラブ'],
+  ]
+  let suit = ''
+  let target: Zone = 0
+  let source: Zone = 0
+  let destination: Zone = 'deck'
+  let picked: number[] = []
+  let editing: Zone | null = null
+  let undo: Placement[] = []
+  let redo: Placement[] = []
+  let notice = ''
+  let error = ''
+  $: places = zones(value)
+  $: total = countCards(value)
+  $: display = fieldNumber(value)
+  $: table = parse(value.field)
+  $: showXs = table.length > 1 && table.includes('X') && value.settings.preset !== 'classic'
+  const prompt = (zone: Zone, own: number) =>
+    typeof zone === 'number'
+      ? (zone === own ? '自分' : 'CPU') + 'の手札（' + zoneName(zone) + '）'
+      : zone === 'deck'
+        ? '山札（左から引く順）'
+        : '場にある札'
+
+  function snapshot(): Placement {
+    const { hands, deck, field, turn, seat, own, revolution, jokers } = value
+    return { hands: hands.slice(), deck, field, turn, seat, own, revolution, jokers }
+  }
+  function change(next: Partial<Placement>, message = '', batch = false) {
+    if (!batch) undo = [snapshot(), ...undo.slice(0, 49)]
+    redo = []
+    apply(next, message)
+  }
+  function apply(next: Partial<Placement>, message: string) {
+    value = { ...value, ...next }
+    if (typeof target === 'number' && target >= value.hands.length) target = 0
+    picked = []
+    error = ''
+    notice = message
+  }
+  function restore(forward: boolean) {
+    const queue = forward ? redo : undo
+    if (!queue.length) return
+    if (forward) {
+      undo = [snapshot(), ...undo]
+      redo = redo.slice(1)
+    } else {
+      redo = [snapshot(), ...redo]
+      undo = undo.slice(1)
+    }
+    apply(queue[0], forward ? '変更をやり直しました。' : '1つ前の配置に戻しました。')
+  }
+  function edit(zone: Zone, text: string) {
+    change(editZone(value, zone, text), '', editing === zone)
+    editing = zone
+  }
+  function select(zone: Zone, i: number) {
+    error = notice = ''
+    if (source !== zone || !picked.length) {
+      source = zone
+      destination = zone === 'deck' ? value.turn : 'deck'
+      picked = []
+    }
+    picked = picked.includes(i) ? picked.filter((n) => n !== i) : [...picked, i]
+  }
+  function add(rank: string) {
+    try {
+      const cards = slots(value, target)
+      const card = rank + (rank === 'X' ? '' : suit)
+      change(
+        replaceZone(value, target, [...cards, { card }]),
+        zoneName(target) + 'に追加しました。',
+      )
+    } catch (e) {
+      error = (e as Error).message
+    }
+  }
+  function move(to: Zone | null, place: Place = 'last') {
+    try {
+      const output = relocate(value, source, picked, to, place)
+      const count = picked.length + '枚'
+      change(
+        output.layout,
+        to === source
+          ? '並びを変更しました。'
+          : to === null
+            ? count + 'を削除しました。'
+            : zoneName(to) + 'に' + count + 'を移しました。',
+      )
+      if (to === source) picked = output.picked
+    } catch (e) {
+      error = (e as Error).message
+    }
+  }
+  function setTurn(turn: number) {
+    change({ turn, seat: value.seat === turn ? value.turn : value.seat })
+  }
+  // Renumber the two seats together with the field's owner, player and turn.
+  function swap() {
+    change(
+      {
+        hands: [value.hands[1], value.hands[0]],
+        seat: 1 - value.seat,
+        turn: 1 - value.turn,
+        own: 1 - value.own,
+      },
+      '第1席と第2席を入れ替えました。',
+    )
+    if (typeof target === 'number') target = 1 - target
+  }
+  function removeSeat() {
+    const hands = value.hands.slice(0, -1)
+    const turn = value.turn >= hands.length ? 0 : value.turn
+    const seat = value.seat >= hands.length || value.seat === turn ? (turn ? 0 : 1) : value.seat
+    change(
+      { hands, turn, seat, own: value.own >= hands.length ? 0 : value.own },
+      '最後の席を外しました。',
+    )
+  }
+</script>
+
+<section class="stack">
+  <div class="spread">
+    <h3>札の配置　<span class="number">計{total}枚</span></h3>
+    <div class="row">
+      <button disabled={!undo.length} on:click={() => restore(false)} title="札の配置を1つ戻す">
+        <Undo2 size={16} aria-hidden="true" />元に戻す
+      </button>
+      <button disabled={!redo.length} on:click={() => restore(true)}>
+        <Redo2 size={16} aria-hidden="true" />やり直す
+      </button>
+    </div>
+  </div>
+  <details class="palette" open>
+    <summary>札を選んで追加</summary>
+    <div class="stack">
+      <div class="form-grid">
+        <label class="field">
+          追加先
+          <select bind:value={target}>
+            {#each places as z}<option value={z}>{zoneName(z)}</option>{/each}
+          </select>
+        </label>
+        <label class="field">
+          スート
+          <select bind:value={suit}>
+            {#each suits as [key, name]}<option value={key}>{name}</option>{/each}
+          </select>
+        </label>
+      </div>
+      <div class="row rank-list">
+        {#each ranks as c}
+          <button
+            class="bare"
+            on:click={() => add(c)}
+            aria-label={zoneName(target) +
+              'に' +
+              (c === 'X' ? 'ジョーカー' : label(c, $prefs.notation === 'numbers')) +
+              'を追加'}
+          >
+            <Card card={c + (c === 'X' ? '' : suit)} size={40} />
+          </button>
+        {/each}
+      </div>
+    </div>
+  </details>
+  <small class="muted">
+    直接入力は A・2〜9・T・J・Q・K・X、スートは末尾に s・h・d・c
+    を付けます。配置した札を選ぶと、選んだ順で移動できます。
+  </small>
+  {#if notice}<small role="status">{notice}</small>{/if}
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+
+  {#each places as zone (zone)}
+    {@const text = raw(value, zone)}
+    {@const cards = parse(text)}
+    {@const active = picked.length > 0 && source === zone}
+    <div class="zone" class:active>
+      <div class="spread">
+        <label for={'cards-' + zone}>{prompt(zone, value.own)}</label>
+        <div class="row">
+          {#if value.turn === zone}<b class="accent">手番</b>{/if}
+          {#if zone === 'field' && display}<strong class="number">{display}</strong>{/if}
+          <small class="number">{cards.length}枚</small>
+        </div>
+      </div>
+      <input
+        id={'cards-' + zone}
+        maxlength={zone === 'deck' ? 4096 : 768}
+        class="number"
+        spellcheck="false"
+        value={text}
+        placeholder={zone === 'field' ? '空欄で空の場' : zone === 'deck' ? '例　23' : '例　573'}
+        on:focus={() => (target = zone)}
+        on:input={(e) => edit(zone, e.currentTarget.value)}
+        on:blur={() => (editing = null)}
+      />
+      {#if text.trim() && !cards.length}
+        <small class="error">札を読めません。10〜13には T・J・Q・K を使ってください。</small>
+      {:else if cards.length}
+        <div class="row cards" role="group" aria-label={zoneName(zone) + 'の札'}>
+          {#each cards as card, i}
+            {@const selected = active && picked.includes(i)}
+            <button
+              class="bare"
+              on:click={() => select(zone, i)}
+              aria-pressed={selected}
+              title={zoneName(zone) + 'の' + (i + 1) + '枚目'}
+            >
+              <Card {card} size={44} {selected} />
+              {#if selected}<span class="number order">{picked.indexOf(i) + 1}</span>{/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
+      {#if active}
+        <div class="tools stack">
+          <div class="spread">
+            <b>{picked.length}枚選択中</b>
+            <div class="row">
+              <button class="link" on:click={() => (picked = cards.map((_, j) => j))}>
+                全選択
+              </button>
+              <button class="link" on:click={() => (picked = [])}>選択を解除</button>
+            </div>
+          </div>
+          <div class="row">
+            <button on:click={() => move(source, 'first')}>先頭へ</button>
+            <button aria-label="1つ前へ" on:click={() => move(source, 'before')}>
+              <ArrowLeft size={16} />
+            </button>
+            <button aria-label="1つ後ろへ" on:click={() => move(source, 'after')}>
+              <ArrowRight size={16} />
+            </button>
+            <button on:click={() => move(source)}>末尾へ</button>
+          </div>
+          <div class="row move">
+            <label class="field">
+              移動先
+              <select bind:value={destination}>
+                {#each places.filter((z) => z !== source) as z}<option value={z}>
+                    {zoneName(z)}
+                  </option>{/each}
+              </select>
+            </label>
+            <button class="primary" on:click={() => move(destination)}>移す</button>
+            {#if destination === 'deck'}<button on:click={() => move(destination, 'first')}>
+                先頭に移す
+              </button>{/if}
+            <button class="danger" on:click={() => move(null)}>削除</button>
+          </div>
+        </div>
+      {/if}
+    </div>
+  {/each}
+
+  {#if showXs}
+    <label class="field">
+      X の値（左からカンマ区切り）
+      <input
+        value={value.jokers}
+        placeholder="例　0,13"
+        on:input={(e) => change({ jokers: e.currentTarget.value })}
+      />
+    </label>
+    {#if !display}<small class="error">
+        Xの値を0〜13で指定してください。先頭は0にできません。
+      </small>{/if}
+  {/if}
+  <div class="form-grid">
+    <label class="field">
+      手番
+      <select value={value.turn} on:change={(e) => setTurn(Number(e.currentTarget.value))}>
+        {#each value.hands as _, i}<option value={i}>{zoneName(i)}</option>{/each}
+      </select>
+    </label>
+    {#if value.field}
+      <label class="field">
+        最後に出した席
+        <select
+          value={value.seat}
+          on:change={(e) => change({ seat: Number(e.currentTarget.value) })}
+        >
+          {#each value.hands as _, i}<option value={i} disabled={i === value.turn}>
+              {zoneName(i)}
+            </option>{/each}
+        </select>
+      </label>
+    {/if}
+    <label class="check">
+      <input
+        type="checkbox"
+        checked={value.revolution}
+        on:change={(e) => change({ revolution: e.currentTarget.checked })}
+      />革命中
+    </label>
+  </div>
+  <div class="row">
+    <button on:click={() => change({ hands: [...value.hands, ''] })}>席を追加</button>
+    {#if value.hands.length > 2}
+      <button on:click={removeSeat}>最後の席を外す</button>
+    {:else}
+      <button on:click={swap}>席を入れ替える</button>
+    {/if}
+    <button
+      class="link"
+      on:click={() =>
+        change(
+          { hands: value.hands.map(() => ''), deck: '', field: '', jokers: '' },
+          '札をすべて外しました。',
+        )}
+    >
+      札をすべて外す
+    </button>
+  </div>
+</section>
+
+<style>
+  .palette {
+    background: var(--surface);
+    padding: 12px 16px;
+    border-radius: var(--large-radius);
+  }
+  .palette .stack {
+    padding-top: 12px;
+  }
+  .rank-list,
+  .cards {
+    gap: 4px;
+  }
+  .rank-list button {
+    padding: 0;
+  }
+  .zone {
+    display: grid;
+    gap: 8px;
+  }
+  .zone > .spread label {
+    font-weight: 700;
+  }
+  .cards {
+    padding-top: 8px;
+    max-height: 224px;
+    overflow-y: auto;
+  }
+  .cards button {
+    position: relative;
+  }
+  .order {
+    position: absolute;
+    right: 0;
+    bottom: 4px;
+    padding: 0 4px;
+    font-size: var(--xs);
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    border-radius: var(--radius);
+  }
+  .tools {
+    background: var(--surface);
+    padding: 12px;
+    gap: 12px;
+    border-radius: var(--large-radius);
+  }
+  .tools button:not(.link) {
+    padding: 8px 12px;
+  }
+  .move {
+    align-items: end;
+  }
+  .move label {
+    flex: 1;
+    min-width: 88px;
+  }
+  .zone.active .cards {
+    padding-bottom: 4px;
+  }
+</style>
