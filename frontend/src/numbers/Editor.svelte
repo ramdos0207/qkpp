@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { tick } from 'svelte'
-  import { cached, remember, go, route, toast, me, call, dateText } from '../app'
+  import { onMount, tick } from 'svelte'
+  import { cached, go, route, toast, me, call } from '../app'
   import { presets, preset, modified, type Settings, type Preset } from '../rules/types'
   import Rules from '../rules/Rules.svelte'
   import RuleDetails from '../play/RuleDetails.svelte'
@@ -10,11 +10,28 @@
   import PositionLab from './PositionLab.svelte'
   import { countCards, defaults, fromReplay, position, type Draft, type Content } from './position'
   import Solution from './Solution.svelte'
+  import { takePosition } from './api'
+  import PositionDrafts from './PositionDrafts.svelte'
+  import PositionShare from './PositionShare.svelte'
+  import {
+    drafts,
+    normalizeDraft,
+    preserve,
+    removeDraft,
+    resume,
+    saveDraft,
+    type Editing,
+  } from './position-drafts'
 
-  const key = 'drafts.' + ($me.id || 'guest')
-  let saved: Draft[] = cached(key, [])
-  let draftId = ''
+  const owner = $me.id || 'guest'
+  const key = 'drafts.' + owner
+  let saved = drafts(key)
   const level = cached('level', 2)
+  const restored = resume(owner, level)
+  let source = restored?.source
+  let previous: Editing | undefined
+  let removed: Draft | undefined
+  let info = restored ? 'このタブで編集中の局面を復元しました。' : ''
   let layoutId = 0
   let busy = false
   let error = ''
@@ -22,7 +39,7 @@
   let proof: Proof | undefined
   let ticket = ''
   let verified = ''
-  let current = defaults(level)
+  let current = restored?.data ?? defaults(level)
   let ruleChoices = false
   let priorRules: Settings | undefined
   let trial: Position | undefined
@@ -30,11 +47,35 @@
   let launchError = ''
   if ($route[2] === 'replay') {
     try {
-      current = fromReplay(JSON.parse(sessionStorage.getItem('qk.edit') || 'null'), level)
+      const pending = takePosition(owner)
+      if (pending) {
+        if (restored) previous = restored
+        current = fromReplay(pending, level)
+        source = undefined
+        info =
+          '元の手番を自分の席にして開きました。ドロー・パス済みなどの途中経過は引き継ぎません。'
+      } else if (!restored) {
+        error = 'このタブに元の局面がありません。リプレイから開き直してください。'
+      }
     } catch {
       error = '元の局面が見つかりません。リプレイから開き直してください。'
     }
   }
+  function checkpoint() {
+    preserve(owner, { data: current, source })
+  }
+  onMount(() => {
+    function refresh(event: StorageEvent) {
+      if (event.key === 'qk.' + key || event.key === null) saved = drafts(key)
+    }
+    window.addEventListener('storage', refresh)
+    window.addEventListener('pagehide', checkpoint)
+    return () => {
+      checkpoint()
+      window.removeEventListener('storage', refresh)
+      window.removeEventListener('pagehide', checkpoint)
+    }
+  })
   $: custom = modified(current.settings)
   $: count = countCards(current)
   $: issues = [
@@ -70,51 +111,74 @@
   }
   function saveTrial(value: Position, index: number) {
     const data = fromReplay(value, current.level)
-    data.title = (current.title || '検討') + '　' + index + '手目'
+    const suffix = '　' + index + '手目'
+    data.title = (current.title || '検討').slice(0, 60 - suffix.length) + suffix
     data.collection = current.collection
-    const entry = { id: crypto.randomUUID(), data, at: Date.now() }
-    const updated = [entry, ...saved].slice(0, 50)
-    if (!remember(key, updated))
-      throw new Error('下書きに保存できません。端末の空き容量を確認してください。')
-    saved = updated
+    saved = saveDraft(key, data).entries
   }
 
   function save(auto = false) {
-    const value: Draft = {
-      id: draftId || crypto.randomUUID(),
-      data: structuredClone(current),
-      at: Date.now(),
-    }
-    const updated = [value, ...saved.filter((d) => d.id !== value.id)].slice(0, 50)
-    if (!remember(key, updated)) {
-      storageError = '下書きを保存できません。画面を閉じずに端末の保存領域を確認してください。'
+    try {
+      const { entry, entries, forked } = saveDraft(key, current, source)
+      saved = entries
+      source = { id: entry.id, at: entry.at }
+      info = forked ? '別の画面で下書きが変わったため、新しい下書きに保存しました。' : ''
+      storageError = ''
+      if (!auto) toast(info || '下書きをこの端末に保存しました。')
+      return true
+    } catch (e) {
+      storageError = (e as Error).message
       return false
     }
-    saved = updated
-    draftId = value.id
-    storageError = ''
-    if (!auto) toast('下書きをこの端末に保存しました。')
-    return true
   }
-  function open(item?: Draft) {
-    current = { ...defaults(level), ...(item && structuredClone(item.data)) }
+  function setWorking(next: Editing, message = '') {
+    previous = { data: structuredClone(current), source }
+    current = normalizeDraft(structuredClone(next.data), level)
+    source = next.source
+    info = message
     layoutId++
     ruleChoices = false
     priorRules = undefined
     launchError = ''
-    draftId = item?.id || ''
     ticket = verified = error = storageError = ''
     proof = undefined
   }
-  function remove(item: Draft) {
-    const updated = saved.filter((d) => d.id !== item.id)
-    if (!remember(key, updated)) {
-      storageError = '下書きを削除できません。端末の保存領域を確認してください。'
-      return
+  function open(item?: Draft) {
+    if (item) setWorking({ data: item.data, source: { id: item.id, at: item.at } })
+    else setWorking({ data: defaults(level) })
+  }
+  function duplicate(item?: Draft) {
+    const data = normalizeDraft(structuredClone(item?.data ?? current), level)
+    data.title = (data.title || '無題').slice(0, 56) + 'の複製'
+    try {
+      const result = saveDraft(key, data)
+      saved = result.entries
+      open(result.entry)
+      toast('下書きを複製して開きました。')
+    } catch (e) {
+      storageError = (e as Error).message
     }
-    saved = updated
-    storageError = ''
-    if (item.id === draftId) draftId = ''
+  }
+  function remove(item: Draft) {
+    try {
+      saved = removeDraft(key, item)
+      removed = item
+      storageError = ''
+      if (item.id === source?.id) source = undefined
+    } catch (e) {
+      saved = drafts(key)
+      storageError = (e as Error).message
+    }
+  }
+  function restoreDeleted() {
+    if (!removed) return
+    try {
+      saved = saveDraft(key, removed.data).entries
+      removed = undefined
+      storageError = ''
+    } catch (e) {
+      storageError = (e as Error).message
+    }
   }
   async function verify() {
     error = ''
@@ -189,19 +253,42 @@
         <button on:click={() => save()} disabled={busy}>下書きに保存</button>
       </div>
     </div>
+    <div class="row options">
+      <label class="field title">
+        題名<input maxlength="60" disabled={busy} bind:value={current.title} placeholder="無題" />
+      </label>
+      {#if source}<button on:click={() => duplicate()} disabled={busy}>複製して開く</button>{/if}
+      {#if previous}<button
+          class="link"
+          disabled={busy}
+          on:click={() => previous && setWorking(previous)}
+        >
+          前の編集に戻る
+        </button>{/if}
+    </div>
+    {#if info}<small class="muted" role="status">{info}</small>{/if}
     {#if saved.length}
-      <details>
-        <summary>この端末の下書き（{saved.length}件）</summary>
-        {#each saved as entry}
-          <div class="spread draft">
-            <button class="link" disabled={busy} on:click={() => open(entry)}>
-              {entry.data.title || '無題'}　{dateText(entry.at)}
-            </button>
-            <button disabled={busy} on:click={() => remove(entry)}>削除</button>
-          </div>
-        {/each}
-      </details>
+      <PositionDrafts
+        {busy}
+        entries={saved}
+        current={source?.id || ''}
+        load={open}
+        {duplicate}
+        {remove}
+      />
     {/if}
+    {#if removed}
+      <div class="row">
+        <small>「{removed.data.title || '無題'}」を削除しました。</small>
+        <button class="link" disabled={busy} on:click={restoreDeleted}>元に戻す</button>
+        <button class="link" on:click={() => (removed = undefined)}>閉じる</button>
+      </div>
+    {/if}
+    <PositionShare
+      {current}
+      {busy}
+      accept={(data) => setWorking({ data }, '読み込んだ配置を開きました。')}
+    />
     {#if storageError}<p class="error" role="alert">{storageError}</p>{/if}
     <fieldset class="columns" disabled={busy} aria-label="局面と作品の設定">
       <section class="stack">
@@ -283,7 +370,7 @@
           {#if issues.length}
             <p>検証には、{issues.join('、')}が必要です。今の局面も下書きに保存できます。</p>
           {/if}
-          <label class="field">題名<input maxlength="60" bind:value={current.title} /></label>
+
           <label class="field">
             作品集（任意）<input maxlength="40" bind:value={current.collection} />
           </label>
@@ -326,9 +413,12 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 32px;
   }
-  .draft {
-    border-bottom: 2px solid var(--line);
-    padding: 8px 0;
+  .options {
+    align-items: end;
+  }
+  .title {
+    flex: 1;
+    min-width: min(100%, 200px);
   }
   @media (max-width: 767px) {
     .columns {
