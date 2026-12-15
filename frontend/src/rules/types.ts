@@ -93,6 +93,7 @@ export interface MoveRecord {
   text: string // score sheet fragment, no name
 }
 export interface View {
+  singleJokers?: number
   giveTo?: number | null
   canDiscard?: boolean
   noDraw?: boolean

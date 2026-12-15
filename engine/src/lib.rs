@@ -85,6 +85,8 @@ pub struct MoveRecord {
 #[serde(rename_all = "camelCase")]
 pub struct View {
     #[serde(default)]
+    pub single_jokers: usize,
+    #[serde(default)]
     pub give_to: Option<usize>,
     #[serde(default)]
     pub can_discard: bool,

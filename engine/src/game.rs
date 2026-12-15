@@ -254,6 +254,7 @@ impl Game {
                     factors: vec![],
                 },
             )?;
+            game.single_jokers = usize::from(v.field.value == "X");
             game.field = Some(v.field.clone());
             game.opening.field = Some(v.field);
         }
@@ -270,14 +271,14 @@ impl Game {
             revolution: opening.revolution,
             reverse: opening.setup.reverse,
             extra_used: false,
-            opening,
             drew: false,
             discard: VecDeque::new(),
             rank: vec![],
             left: vec![],
             passed: vec![],
             log: vec![],
-            single_jokers: 0,
+            single_jokers: usize::from(opening.field.as_ref().is_some_and(|f| f.value == "X")),
+            opening,
             pile: vec![],
 
             effects: vec![],
@@ -477,6 +478,11 @@ impl Game {
                     (action == Action::Leave) as i32,
                 ],
             );
+            // An immediate cut still moves the table to the discard pile
+            // on a winning play. Ending the game alone is not a cut.
+            if end != 0 && decide(&self.settings, Policy::Clear, &[flags, 0]) != 0 {
+                clear = self.clear_table().is_some();
+            }
             if end == 2 {
                 self.rank = if action == Action::Leave {
                     vec![(seat + 1) % 4, (seat + 3) % 4, (seat + 2) % 4, seat]
@@ -508,17 +514,12 @@ impl Game {
                     decide(&self.settings, Policy::Clear, &[flags, complete as i32]) != 0
                 });
                 if clear {
-                    let f = self.field.take().unwrap();
-                    self.discard.extend(self.pile.drain(..));
-                    self.discard.extend(f.cards);
-                    self.passed.clear();
-                    self.turn = if self.active(f.seat) {
-                        f.seat
+                    let lead = self.clear_table().expect("a cut has a field");
+                    self.turn = if self.active(lead) {
+                        lead
                     } else {
-                        self.next(f.seat)
+                        self.next(lead)
                     };
-                    self.drew = false;
-                    self.extra_used = false;
                 } else if seat == self.turn {
                     self.turn = self.next(seat);
                     if order & 4 != 0 && order & 1 == 0 {
@@ -541,6 +542,16 @@ impl Game {
         row.text = row.notation();
         self.log.push(row);
         self.effects.push(flags);
+    }
+
+    fn clear_table(&mut self) -> Option<usize> {
+        let field = self.field.take()?;
+        self.discard.extend(self.pile.drain(..));
+        self.discard.extend(field.cards);
+        self.passed.clear();
+        self.drew = false;
+        self.extra_used = false;
+        Some(field.seat)
     }
 
     fn pass(&mut self, seat: usize) {
@@ -651,6 +662,7 @@ impl Game {
             || view.hands[seat].is_empty()
             || view.hands[seat].iter().any(|c| !valid(c))
             || view.remaining > max_cards
+            || view.single_jokers > view.log.len().saturating_add(1)
             || view
                 .rank
                 .iter()
@@ -684,13 +696,18 @@ impl Game {
                 row.text = row.notation();
             }
         }
-        let single_jokers = view
+        // Views created before the counter was added have only the log.
+        // A position can also start on a lone X, before the first record.
+        let logged = view
             .log
             .iter()
             .rev()
             .filter(|r| !r.penalty && matches!(r.action, Action::Play { .. }))
             .take_while(|r| r.value == "X")
             .count();
+        let single_jokers = view.single_jokers.max(logged).max(usize::from(
+            view.field.as_ref().is_some_and(|f| f.value == "X"),
+        ));
         let setup = rules::Setup {
             no_draw: view.no_draw,
             reverse: view.reverse,
@@ -785,6 +802,7 @@ impl Game {
         }
         let extra = self.additional();
         View {
+            single_jokers: self.single_jokers,
             give_to: (extra & 32 != 0).then(|| self.neighbor(self.turn)),
             can_discard: extra & 64 != 0,
             team: self.team(),

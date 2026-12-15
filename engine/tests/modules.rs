@@ -800,3 +800,64 @@ fn factor_operands_have_separate_ranks_and_suits_for_rule_authors() {
     .unwrap();
     assert_eq!(g.rank, [0, 1]);
 }
+
+#[test]
+fn a_position_starting_on_x_has_the_same_streak_in_game_bot_and_replay() {
+    let settings = Settings {
+        modules: vec![bundled("連続ジョーカー制限")],
+        ..Settings::default()
+    };
+    let mut g = Game::position(
+        settings.clone(),
+        vec![vec!["X".into(), "X".into(), "4".into()], vec!["K".into()]],
+        vec![],
+        Some(qk_engine::Field {
+            seat: 1,
+            cards: vec!["X".into()],
+            jokers: vec![],
+            value: "X".into(),
+            stair: false,
+        }),
+        0,
+        false,
+    )
+    .unwrap();
+    assert_eq!(g.review(0).view.single_jokers, 1);
+    g.act(0, play("X")).unwrap();
+    assert!(g.log[0].clear);
+    assert_eq!(g.review(1).view.single_jokers, 2);
+    let bot = Game::from_public(settings, g.view(Some(0), 0), &[]).unwrap();
+    assert!(!bot.candidates().contains(&play("X")));
+    assert!(!g.review(1).candidates.iter().any(|c| c.action == play("X")));
+    assert!(g.act(0, play("X")).is_err());
+}
+
+#[test]
+fn named_rules_can_add_and_remove_a_winning_cut() {
+    for (cards, change, cut) in [("3", 256, true), ("57", 16384, false)] {
+        let s = configuration(&format!(
+            r#"(func (export "rule") (result i32) i32.const {change})"#
+        ));
+        let hand = cards.chars().map(|c| c.to_string()).collect::<Vec<_>>();
+        let mut g = Game::position(
+            s,
+            vec![hand.clone(), vec!["4".into()]],
+            vec![],
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        g.act(
+            0,
+            Action::Play {
+                cards: hand,
+                jokers: vec![],
+                factors: vec![],
+            },
+        )
+        .unwrap();
+        assert_eq!(g.log[0].clear, cut);
+        assert_eq!(g.review(1).view.field.is_none(), cut);
+    }
+}

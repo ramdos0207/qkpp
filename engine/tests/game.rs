@@ -282,3 +282,64 @@ fn public_input_is_actor_specific_and_never_contains_future_cards() {
     g.act(1, Action::Leave).unwrap();
     assert!(Game::from_public(s, g.view(Some(0), 0), &[]).is_err());
 }
+
+#[test]
+fn a_winning_immediate_cut_also_clears_the_replay_and_discard_pile() {
+    for (cards, action) in [("57", play("57")), ("X7", play_x("X7", &[5]))] {
+        let mut g = pos(&[cards, "4"], "");
+        g.act(0, action).unwrap();
+        assert!(g.finished());
+        assert!(g.log[0].clear && g.log[0].out);
+        assert!(g.field.is_none());
+        assert_eq!(g.discard.iter().cloned().collect::<Vec<_>>(), list(cards));
+        let review = g.review(1);
+        assert!(review.view.field.is_none() && review.view.log[0].clear);
+        assert_eq!(review.deck, list(cards));
+    }
+    let mut g = pos(&["X4", "X"], "");
+    g.act(0, play("X")).unwrap();
+    g.act(1, play("X")).unwrap();
+    assert!(g.finished() && g.log[1].clear && g.log[1].out);
+    assert_eq!(g.review(2).deck, list("XX"));
+    assert!(g.field.is_none());
+
+    let mut g = pos(&["57", "3", "4"], "");
+    g.act(0, play("57")).unwrap();
+    assert!(g.log[0].clear && !g.finished());
+    assert_eq!(g.rank, [0]);
+    assert_eq!(g.turn, 1);
+}
+
+#[test]
+fn qk_and_revolution_are_not_cuts_and_special_numbers_with_factors_are_ordinary() {
+    for (cards, expected, revolution) in [("QK", "1213", false), ("A729", "1729", true)] {
+        let mut g = pos(&[cards, "K"], "");
+        g.act(0, play(cards)).unwrap();
+        assert!(g.finished() && !g.log[0].penalty && !g.log[0].clear);
+        assert_eq!(g.field.unwrap().value, expected);
+        assert_eq!(g.revolution, revolution);
+    }
+    for (left, rhs) in [("57", vec!["3", "A9"]), ("A729", vec!["7", "K", "A9"])] {
+        let cards = left.to_owned() + &rhs.concat() + "4";
+        let mut g = pos(&[&cards, "K"], "");
+        let action = Action::Play {
+            cards: list(left),
+            jokers: vec![],
+            factors: rhs
+                .iter()
+                .map(|p| Factor {
+                    cards: list(p),
+                    exponent: vec![],
+                })
+                .collect(),
+        };
+        g.act(0, action).unwrap();
+        assert!(!g.log[0].penalty && !g.log[0].clear && !g.revolution);
+        assert_eq!(g.field.unwrap().cards, list(left));
+        assert_eq!(g.turn, 1);
+        assert_eq!(
+            g.discard.iter().cloned().collect::<Vec<_>>(),
+            list(&rhs.concat())
+        );
+    }
+}
