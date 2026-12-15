@@ -51,6 +51,10 @@ test('official setup and recycling decisions', () => {
   assert.equal(policy(6,[],{0:1}),0)
   assert.equal(policy(12,[0]),2)
   assert.equal(policy(12,[4]),4)
+  assert.equal(policy(13,[3]),0)
+  assert.equal(policy(13,[1]),11)
+  assert.equal(policy(13,[2]),12)
+  assert.equal(policy(13,[14]),13)
 })
 
 test('table effects, safe visibility and optional actions', () => {

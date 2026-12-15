@@ -98,6 +98,8 @@ export function policy():i32 {
       return arg(0)>1 && !arg(1) ? arg(2)&96 : 0
     case 12: // Joker count: an explicit X entry overrides the default.
       return arg(0) ? arg(0) : param(12)
+    case 13: // Ranking for the rematch exchange.
+      return strength(arg(0))
   }
   return 0
 }

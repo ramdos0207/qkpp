@@ -45,11 +45,25 @@ pub struct Game {
 
 impl Game {
     pub fn new(settings: Settings, players: usize, first: Option<usize>) -> Result<Self, String> {
+        Self::new_round(settings, players, first, &[])
+    }
+
+    /// Start a rematch with the previous ranking as public rule input.
+    /// Entries are zero-based seat indices, in finishing order.
+    pub fn new_round(
+        settings: Settings,
+        players: usize,
+        first: Option<usize>,
+        previous: &[usize],
+    ) -> Result<Self, String> {
         settings.validate()?;
         if players < 2 || first.is_some_and(|i| i >= players) {
             return Err("人数または先手が不正です。2人以上で席を確認してください。".into());
         }
-        let setup = rules::setup(&settings, players)?;
+        if !previous.is_empty() && !complete_ranking(players, previous) {
+            return Err("前局の順位が不正です。参加者と席順を確認してください。".into());
+        }
+        let setup = rules::setup(&settings, players, previous)?;
         let deck = settings.make_deck()?;
         let size = decide(&settings, Policy::HandSize, &[]) as usize;
         let base = players
@@ -117,7 +131,7 @@ impl Game {
             .or(first)
             .unwrap_or_else(|| rng.gen_range(0..players));
         turn = first_seat(&settings, &hands, turn);
-        Ok(Self::open(
+        let mut game = Self::open(
             settings,
             Opening {
                 hands,
@@ -128,28 +142,39 @@ impl Game {
                 seed: rng.gen(),
                 setup,
             },
-        ))
+        );
+        if game.settings.preset == "classic" && !previous.is_empty() {
+            game.exchange(previous)?;
+        }
+        Ok(game)
+    }
+
+    pub(crate) fn previous(&self) -> &[usize] {
+        &self.opening.setup.previous
     }
 
     pub fn exchange(&mut self, previous: &[usize]) -> Result<(), String> {
-        let mut seats = previous.to_vec();
-        seats.sort_unstable();
         if self.settings.preset != "classic"
             || !self.log.is_empty()
-            || seats != (0..self.hands.len()).collect::<Vec<_>>()
+            || !complete_ranking(self.hands.len(), previous)
         {
             return Err("交換できません。前局と同じ席順で普通の大富豪を始めてください。".into());
         }
-        for h in &mut self.hands {
-            h.sort_by_key(|c| if c == "X" { 13 } else { (rank(c) + 10) % 13 });
+        self.opening.setup.previous = previous.to_vec();
+        let mut strength = [0; 15];
+        for (i, cell) in strength.iter_mut().enumerate().skip(1) {
+            *cell = decide(&self.settings, Policy::Strength, &[i as i32]);
         }
-        for i in 0..seats.len() / 2 {
+        for h in &mut self.hands {
+            h.sort_by_key(|c| strength[rank(c) as usize]);
+        }
+        for i in 0..previous.len() / 2 {
             let a = previous[i];
-            let b = previous[seats.len() - 1 - i];
+            let b = previous[previous.len() - 1 - i];
             let n = (decide(
                 &self.settings,
                 Policy::Exchange,
-                &[i as i32, seats.len() as i32],
+                &[i as i32, previous.len() as i32],
             ) as usize)
                 .min(self.hands[a].len())
                 .min(self.hands[b].len());
@@ -187,7 +212,7 @@ impl Game {
                 "手札か山札が不正です。各席に1〜128枚の札を配り、手番を選んでください。".into(),
             );
         }
-        let setup = rules::setup(&settings, hands.len())?;
+        let setup = rules::setup(&settings, hands.len(), &[])?;
         let mut game = Self::open(
             settings,
             Opening {
@@ -681,6 +706,16 @@ impl Game {
         }
         lines.join("\n")
     }
+}
+
+fn complete_ranking(players: usize, previous: &[usize]) -> bool {
+    if players != previous.len() {
+        return false;
+    }
+    let mut seen = vec![false; players];
+    previous
+        .iter()
+        .all(|&seat| seat < players && !std::mem::replace(&mut seen[seat], true))
 }
 
 fn first_seat(settings: &Settings, hands: &[Hand], fallback: usize) -> usize {

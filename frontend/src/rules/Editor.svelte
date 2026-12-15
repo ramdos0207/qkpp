@@ -373,6 +373,12 @@
             </p>
           </details>
           <details>
+            <summary>前局の順位</summary>
+            <p>
+              連戦では <code>get(29, 0)</code> が前局1位の席番号、<code>get(30, i)</code> が席 i の前局順位です。返る値は1から始まり、前局がなければ0です。
+            </p>
+          </details>
+          <details>
             <summary>botへの候補手</summary>
             <p>
               <code>suggest()</code> で最大8通りの札を提案できます。<code>get(27, 0)</code>

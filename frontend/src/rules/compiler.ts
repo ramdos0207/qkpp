@@ -167,6 +167,29 @@ export function rule(): i32 {
     test: 'AA3',
   },
   {
+    name: '前局の勝者にハンデ',
+    source: `export function setup(): i32 {
+  const winner = get(29, 0) - 1
+  if (winner < 0) return 0
+  return (winner << 16) | (param(0) << 8)
+}
+
+export function rule(): i32 {
+  return 0
+}`,
+    params: [
+      {
+        key: 'winnerExtra',
+        kind: 'integer',
+        description: '前局の勝者に追加する枚数',
+        default: 2,
+        min: 0,
+        max: 54,
+      },
+    ],
+    test: 'QK',
+  },
+  {
     name: '連続ジョーカー制限',
     source: `export function rule(): i32 {
   if (get(12, 0) && get(24, 0) >= param(0)) return 128

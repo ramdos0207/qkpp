@@ -28,9 +28,19 @@ struct Facts {
     lists: Vec<Vec<u8>>,
     values: Vec<i32>,
     hand_sizes: Vec<i32>,
+    previous: Vec<i32>,
+    places: Vec<i32>,
 }
 
 impl Facts {
+    fn ranking(&mut self, previous: &[usize]) {
+        self.places.resize(previous.len(), 0);
+        for (i, &seat) in previous.iter().enumerate() {
+            self.previous.push(seat as i32 + 1);
+            self.places[seat] = i as i32 + 1;
+        }
+    }
+
     fn get(&self, slot: i32, i: i32) -> i32 {
         let index = i as usize;
         match slot {
@@ -39,6 +49,8 @@ impl Facts {
             15 => self.values.get(index).copied().unwrap_or(0),
             16 => self.hand_sizes.get(index).copied().unwrap_or(0),
             28 => self.args.get(index).copied().unwrap_or(0),
+            29 => self.previous.get(index).copied().unwrap_or(0),
+            30 => self.places.get(index).copied().unwrap_or(0),
             _ => self.slots.get(slot as usize).copied().unwrap_or(0),
         }
     }
@@ -192,6 +204,7 @@ pub(crate) enum Policy {
     End,
     Extra,
     Jokers,
+    Strength,
 }
 
 pub(crate) fn decide(s: &Settings, query: Policy, args: &[i32]) -> i32 {
@@ -263,6 +276,8 @@ pub(crate) fn validate(m: &Module) -> Result<(), String> {
 pub(crate) struct Setup {
     pub no_draw: bool,
     #[serde(default)]
+    pub previous: Vec<usize>,
+    #[serde(default)]
     pub extra_actions: i32,
     pub reverse: bool,
     pub team: bool,
@@ -271,9 +286,10 @@ pub(crate) struct Setup {
     pub no_joker: Vec<usize>,
 }
 
-pub(crate) fn setup(s: &Settings, players: usize) -> Result<Setup, String> {
+pub(crate) fn setup(s: &Settings, players: usize, previous: &[usize]) -> Result<Setup, String> {
     let mut opening = Setup {
-        no_draw: s.preset == "classic",
+        no_draw: decide(s, Policy::Draw, &[0, 0, 1]) == 0,
+        previous: previous.to_vec(),
         ..Setup::default()
     };
     for m in &s.modules {
@@ -285,6 +301,7 @@ pub(crate) fn setup(s: &Settings, players: usize) -> Result<Setup, String> {
             lists,
             ..Facts::default()
         };
+        facts.ranking(previous);
         facts.slots[7] = players as i32;
         facts.slots[20] = s.base as i32;
         facts.slots[26] = s.hand_size as i32;
@@ -352,6 +369,7 @@ pub(crate) fn suggestions(game: &Game) -> Vec<Action> {
                 .field
                 .as_ref()
                 .map_or(0, |v| v.value.parse().unwrap_or(-1));
+            facts.ranking(game.previous());
             facts.slots[27] = i;
             let Ok(code) = runner.execute(f, &mut facts) else {
                 break;
@@ -425,6 +443,7 @@ impl Game {
             return Err("ジョーカーの枚数と宣言を合わせてください。".into());
         }
         let mut facts = Facts::default();
+        facts.ranking(self.previous());
         let allowed = mask(s);
         facts.params = vec![
             classic as i32,

@@ -365,3 +365,65 @@ fn deck_key_shares_the_effective_deck_with_the_deal() {
     s.lists.insert("deck".into(), "4*A".into());
     assert!(s.validate().is_err());
 }
+
+#[test]
+fn rematch_rules_receive_the_last_result_without_mutable_guest_state() {
+    let s = configuration(
+        r#"
+      (import "qk" "get" (func $get (param i32 i32) (result i32)))
+      (func (export "setup") (result i32)
+        i32.const 29 i32.const 0 call $get i32.eqz
+        if (result i32) i32.const 0
+        else
+           i32.const 29 i32.const 0 call $get i32.const 1 i32.sub
+           i32.const 16 i32.shl i32.const 528 i32.or
+        end)
+      (func (export "rule") (result i32)
+        i32.const 30 i32.const 6 i32.const 0 call $get call $get i32.const 1 i32.eq
+        if (result i32) i32.const 128 else i32.const 0 end)
+    "#,
+    );
+    let g = Game::new_round(s.clone(), 3, Some(0), &[]).unwrap();
+    assert_eq!(g.turn, 0);
+    assert_eq!(g.hands[2].len(), 11);
+    let mut g = Game::new_round(s.clone(), 3, Some(0), &[2, 0, 1]).unwrap();
+    assert_eq!(g.turn, 2);
+    assert_eq!(g.hands[2].len(), 13);
+    let a = play(&g.hands[2][0]);
+    assert!(g.act(2, a).is_err());
+    assert!(g.bot_position().candidates().is_empty());
+    g.act(2, Action::Pass).unwrap();
+    assert_eq!(g.turn, 0);
+    let a = play(&g.hands[0][0]);
+    g.act(0, a).unwrap();
+    for order in [vec![1, 0], vec![0, 0, 2], vec![0, 2, 3]] {
+        assert!(Game::new_round(s.clone(), 3, None, &order).is_err());
+    }
+}
+
+#[test]
+fn classic_rematch_exchanges_cards_and_recalculates_the_lead() {
+    let mut g = Game::position(
+        Settings::preset("classic"),
+        [
+            ["3d", "4s", "5s"],
+            ["5c", "6s", "7c"],
+            ["3c", "8s", "9s"],
+            ["X", "2h", "Ac"],
+        ]
+        .map(|s| s.map(String::from).to_vec())
+        .to_vec(),
+        vec![],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    g.exchange(&[0, 1, 2, 3]).unwrap();
+    assert_eq!(g.hands[0], vec!["5s", "2h", "X"]);
+    assert_eq!(g.hands[3], vec!["Ac", "3d", "4s"]);
+    assert_eq!(g.hands[1], vec!["6s", "7c", "9s"]);
+    assert_eq!(g.hands[2], vec!["3c", "8s", "5c"]);
+    assert_eq!(g.turn, 3);
+    assert_eq!(g.review(0).view.hands, g.hands);
+}
