@@ -1,10 +1,10 @@
 import { defineConfig } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 
-const proxy = { '/api': {target: process.env.QK_BACKEND || 'http://127.0.0.1:3000', ws:true} }
+const proxy = { '/api': { target: process.env.QK_BACKEND || 'http://127.0.0.1:3000', ws: true } }
 export default defineConfig({
-  plugins:[svelte()],
-  server:{proxy},
-  preview:{proxy},
-  build: {target:'es2022'}
+  plugins: [svelte()],
+  server: { proxy },
+  preview: { proxy },
+  build: { target: 'es2022' },
 })
