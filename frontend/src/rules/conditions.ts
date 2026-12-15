@@ -1,0 +1,376 @@
+import { validateParams, type Param } from './types'
+
+export const ranks = 'A23456789TJQKX'
+
+type Measure = 'integer' | 'cards' | 'suit' | 'switch' | 'list'
+interface Subject {
+  group: string
+  label: string
+  helper?: string
+  kind: Measure
+  expr: string
+  initial?: number
+  min?: number
+  max?: number
+}
+
+const group = (
+  group: string,
+  kind: Measure,
+  label: string,
+  expr: string,
+  initial?: number,
+  max?: number,
+  min?: number,
+) => ({ group, kind, label, expr, initial, min, max })
+const count = (label: string, expr: string, initial = 3) =>
+  group('枚数', 'integer', label, expr, initial, 128)
+const flag = (groupName: string, label: string, expr: string) =>
+  group(groupName, 'switch', label, expr)
+const anyCard = (label: string, expr: string) => group('出す札', 'cards', label, expr, 64)
+
+export const subjects = {
+  sequence: group('出す札', 'list', '札の並び', ''),
+  first: anyCard('先頭の札', 'has($, get(1, 0))'),
+  last: anyCard('末尾の札', 'has($, get(1, get(0, 0) - 1))'),
+  contains: anyCard('選んだ札を1枚以上含む', 'matching($) > 0'),
+  only: anyCard('選んだ札だけを使う', 'matching($) == get(0, 0)'),
+  suit: group('出す札', 'suit', '先頭のスート', 'get(2, 0) == $', 1),
+  flush: flag('出す札', 'すべて同じスート', 'flush()'),
+  singleX: flag('出す札', 'Xの1枚出し', 'get(12, 0) != 0'),
+  equalEnds: flag('出す札', '先頭と末尾が同じ札', 'get(1, 0) == get(1, get(0, 0) - 1)'),
+  played: count('出す枚数', 'get(0, 0)'),
+  used: count('式を含む枚数', 'get(19, 0)'),
+  hand: count('手番の人の手札', 'get(16, get(6, 0))', 5),
+  after: count('出したあとに残る手札', 'get(16, get(6, 0)) - get(19, 0)', 1),
+  field: count('場の枚数', 'get(3, 0)', 0),
+  pile: group('枚数', 'integer', '引ける枚数', 'get(18, 0)', 5, 99999),
+  faces: count('T・J・Q・Kの枚数', 'matching(7680)', 2),
+  wild: count('宣言したXの枚数', 'get(10, 0)', 1),
+  even: flag('枚数', '出す枚数が偶数', 'get(0, 0) % 2 == 0'),
+  number: group('数と式', 'integer', '出す数（10進換算）', 'get(8, 0)', 1213, 2147483647, 1),
+  prime: flag('数と式', '素数', '(get(9, 0) & 1) != 0'),
+  composite: flag('数と式', '合成数', '(get(9, 0) & 4) != 0'),
+  twin: flag(
+    '数と式',
+    '双子素数の片方',
+    '(get(9, 0) & 1) != 0 && (primeOffset(-2) == 1 || primeOffset(2) == 1)',
+  ),
+  formula: flag('数と式', '因数式を付けた', 'get(11, 0) != 0'),
+  valid: flag('数と式', '因数式が正しい', 'get(14, 0) != 0'),
+  free: flag('場と進行', '場が空いている', 'get(3, 0) == 0'),
+  sameCount: flag('場と進行', '場と同じ枚数', 'get(3, 0) == get(0, 0)'),
+  sameFirst: flag('場と進行', '場の先頭と同じ数字', 'get(3, 0) > 0 && get(32, 0) == get(1, 0)'),
+  sameSuit: flag('場と進行', '場の先頭と同じスート', 'get(2, 0) != 0 && get(33, 0) == get(2, 0)'),
+  onX: flag('場と進行', '場がX', 'get(13, 0) != 0'),
+  revolution: flag('場と進行', '革命中', 'get(5, 0) != 0'),
+  drawn: flag('場と進行', 'ドロー済み', 'get(17, 0) != 0'),
+  opening: flag('場と進行', '対局の最初の操作', 'get(21, 0) == 0'),
+  players: group('場と進行', 'integer', '対局人数', 'get(7, 0)', 4, 99999, 2),
+  accepted: flag('直前の判定', '受理されている', '(get(25, 0) & 255) == 1'),
+  penalty: flag('直前の判定', '誤宣言になっている', '(get(25, 0) & 255) == 2'),
+  cut: flag('直前の判定', '場流しが付いている', '(get(25, 0) & 256) != 0'),
+} satisfies Record<string, Subject>
+
+export type Topic = keyof typeof subjects
+export const topics = Object.keys(subjects) as Topic[]
+export const groups = [...new Set(topics.map((k) => subjects[k].group))]
+export type Term = {
+  topic: Topic
+  op: 'eq' | 'gte' | 'lte' | 'ne'
+  value: number
+  cards: string
+  key: string
+}
+export type Decision = { verdict: number; effects: number }
+export type Branch = { any: boolean; terms: Term[]; then: Decision }
+export type Program = { branches: Branch[]; otherwise: Decision; setup: number; penalty: number }
+
+export const verdicts = [
+  [0, '判定を引き継ぐ'],
+  [1, '受理する'],
+  [2, '誤宣言にする'],
+  [128, '出せなくする'],
+] as const
+export const effects = [
+  [256, '場を流す'],
+  [512, '革命を起こす'],
+  [1024, '逆回りにする'],
+  [2048, '1人飛ばす'],
+  [4096, '続けて出す'],
+  [8192, 'ここで終局'],
+  [16384, '前の効果を取り消す'],
+] as const
+export const startOptions = [
+  [1, 'ドローなし'],
+  [2, '逆回りで開始'],
+  [4, '2対2のチーム戦'],
+  [32, '1枚渡せる'],
+  [64, '1枚捨てられる'],
+] as const
+
+export function term(topic: Topic = 'played'): Term {
+  return { topic, op: 'eq', value: subjects[topic].initial ?? 0, cards: 'QK', key: '' }
+}
+export function branch(topic: Topic = 'sequence', effect = 256, verdict = 0): Branch {
+  return { any: false, terms: [term(topic)], then: { verdict, effects: effect } }
+}
+function example(
+  name: string,
+  sample: string,
+  first: Branch,
+  otherwise = 0,
+  setup = 0,
+  field = '',
+) {
+  const program: Program = {
+    branches: [first],
+    otherwise: { verdict: otherwise, effects: 0 },
+    setup,
+    penalty: -1,
+  }
+  return { name, sample, field, program }
+}
+export const patterns = [
+  example('QKで場を流す', 'QK', branch()),
+  example('7で終わる素数で革命', '47', {
+    ...branch('last', 512),
+    terms: [term('last'), term('prime')],
+  }),
+  example('3枚までの速攻戦', 'KJQJ', {
+    ...branch('played', 0, 128),
+    terms: [{ ...term(), op: 'gte', value: 4 }],
+  }),
+  example('全出しでは合成数も許可', '6', {
+    ...branch('after', 0, 1),
+    terms: [{ ...term('after'), value: 0 }, term('composite'), term('penalty')],
+  }),
+  example('Xの1枚出しは禁止', 'X', branch('singleX', 0, 128)),
+  example(
+    '場の先頭と同じスートで返す',
+    '23',
+    {
+      ...branch('sameSuit', 0, 128),
+      terms: [
+        { ...term('free'), op: 'ne' },
+        { ...term('sameSuit'), op: 'ne' },
+      ],
+    },
+    0,
+    0,
+    'A3',
+  ),
+  example('正しい式で終局', '6', branch('valid', 8192)),
+  example('偶数枚で逆回りとスキップ', 'QK', branch('even', 1024 | 2048)),
+  example('絵札だけで続けて出す', 'KJQJ', {
+    ...branch('only', 4096),
+    terms: [{ ...term('only'), value: 7680 }],
+  }),
+  example('双子素数だけの2対2', '59', branch('twin', 0), 128, 4),
+]
+
+const functions = {
+  has: `function has(mask: i32, r: i32): bool {
+  return (mask & (1 << (r - 1))) != 0
+}`,
+  matching: `function matching(mask: i32): i32 {
+  let total = 0
+  for (let i = 0; i < get(0, 0); i++) {
+    if (has(mask, get(1, i))) total++
+  }
+  return total
+}`,
+  flush: `function flush(): bool {
+  let first = get(2, 0)
+  if (first == 0) return false
+  for (let i = 1; i < get(0, 0); i++) {
+    if (get(2, i) != first) return false
+  }
+  return true
+}`,
+  sequence: `function sequence(key: i32): bool {
+  if (get(0, 0) != param(key)) return false
+  for (let i = 0; i < get(0, 0); i++) {
+    if (get(1, i) != card(key, i)) return false
+  }
+  return true
+}`,
+}
+const operators = { eq: '==', ne: '!=', gte: '>=', lte: '<=' }
+const marker = '// QK++ conditions v1 '
+
+function decision(d: Decision) {
+  if (
+    !verdicts.some(([code]) => code === d.verdict) ||
+    !Number.isInteger(d.effects) ||
+    d.effects < 0 ||
+    d.effects > 0x7f00 ||
+    d.effects % 256
+  )
+    throw new Error('判定と効果を選び直してください。')
+  return d.verdict === 2 || d.verdict === 128 ? d.verdict : d.verdict | d.effects
+}
+
+function generate(program: Program) {
+  if (
+    program.branches.length < 1 ||
+    program.branches.length > 5 ||
+    !Number.isInteger(program.setup) ||
+    program.setup < 0 ||
+    (program.setup & 103) !== program.setup ||
+    !Number.isInteger(program.penalty) ||
+    program.penalty < -1 ||
+    program.penalty > 54
+  )
+    throw new Error('開始時の設定・誤宣言の枚数を確認してください。')
+  const params: Param[] = []
+  const used = new Set<keyof typeof functions>()
+  let twin = 0
+  function condition(t: Term) {
+    if (
+      !Object.hasOwn(subjects, t.topic) ||
+      !Object.hasOwn(operators, t.op) ||
+      typeof t.cards !== 'string' ||
+      typeof t.key !== 'string' ||
+      !Number.isInteger(t.value)
+    )
+      throw new Error('条件と値を確認してください。')
+    const spec: Subject = subjects[t.topic]
+    const { kind, label } = spec
+    let expr = spec.expr
+    if (t.topic === 'twin' && ++twin > 1)
+      throw new Error('双子素数の判定は1つのルールで1回までです。')
+    if (kind === 'cards' && (t.value < 1 || t.value > 16383))
+      throw new Error('「' + label + '」の札を1つ以上選んでください。')
+    if (kind === 'suit' && (t.value < 1 || t.value > 4)) throw new Error('スートを選んでください。')
+    if (kind === 'integer' && (t.value < (spec.min ?? 0) || t.value > (spec.max ?? 128)))
+      throw new Error(
+        '「' +
+          label +
+          '」は' +
+          (spec.min ?? 0) +
+          '〜' +
+          (spec.max ?? 128) +
+          'の整数を指定してください。',
+      )
+    if (kind === 'list' && !/^[A2-9TJQKX]{1,16}$/.test(t.cards))
+      throw new Error('札の並びは A〜K、X を使って1〜16枚で指定してください。')
+    let operand = String(t.value)
+    if (t.key) {
+      if (kind === 'switch' || kind === 'suit')
+        throw new Error('この条件は待合室で変更できません。')
+      const item: Param = {
+        key: t.key,
+        description: label,
+        kind,
+        default: kind === 'list' ? 0 : t.value,
+      }
+      if (kind === 'integer') {
+        item.min = spec.min ?? 0
+        item.max = spec.max ?? 128
+      }
+      if (kind === 'list') item.list = Array.from(t.cards).join(',')
+      operand = 'param(' + params.length + ')'
+      params.push(item)
+    }
+    if (kind === 'integer') {
+      expr += ' ' + operators[t.op] + ' ' + operand
+      if (t.topic === 'number') expr = 'get(8, 0) > 0 && ' + expr
+      return '(' + expr + ')'
+    }
+    if (kind === 'list') {
+      if (t.key) {
+        used.add('sequence')
+        expr = 'sequence(' + (params.length - 1) + ')'
+      } else {
+        const checks = Array.from(
+          t.cards,
+          (c, i) => 'get(1, ' + i + ') == ' + (ranks.indexOf(c) + 1),
+        )
+        expr = 'get(0, 0) == ' + t.cards.length + ' && ' + checks.join(' && ')
+      }
+    }
+    if (expr.includes('has(') || expr.includes('matching(')) used.add('has')
+    if (expr.includes('matching(')) used.add('matching')
+    if (expr.includes('flush(')) used.add('flush')
+    return (t.op === 'ne' ? '!' : '') + '(' + expr.replace('$', operand) + ')'
+  }
+  const rows = program.branches.map((b) => {
+    if (!Array.isArray(b.terms) || b.terms.length < 1 || b.terms.length > 4)
+      throw new Error('1つの分岐につき条件は1〜4件です。')
+    const checks = b.terms.map(condition).join(b.any ? ' || ' : ' && ')
+    return '  if (' + checks + ') return ' + decision(b.then)
+  })
+  if (params.length > 8) throw new Error('待合室で変更できる項目は1つのルールで8個までです。')
+  const invalid = validateParams(params)
+  if (invalid) throw new Error(invalid)
+  const code = [
+    ...Array.from(used).map((k) => functions[k]),
+    'export function rule(): i32 {\n' +
+      rows.join('\n') +
+      '\n  return ' +
+      decision(program.otherwise) +
+      '\n}',
+  ]
+  if (program.setup) code.push('export function setup(): i32 { return ' + program.setup + ' }')
+  if (program.penalty >= 0)
+    code.push('export function penalty(): i32 { return ' + program.penalty + ' }')
+  const text = code.join('\n\n')
+  const source = marker + JSON.stringify(program) + '\n' + text
+  if (new TextEncoder().encode(source).length > 8192)
+    throw new Error('ルールが長すぎます。条件を減らすか、別のルールに分けてください。')
+  return { source, params, text, error: '' }
+}
+
+export function generateProgram(program: Program) {
+  try {
+    return generate(program)
+  } catch (e) {
+    return { source: '', params: [], text: '', error: (e as Error).message }
+  }
+}
+
+// A shared source can be hand-written. The comment is only an editing hint.
+// Open a form only when every byte of generated source is reproducible.
+export function readProgram(source: string): Program | undefined {
+  if (!source.startsWith(marker)) return
+  try {
+    const program = JSON.parse(source.slice(marker.length, source.indexOf('\n'))) as Program
+    if (generate(program).source === source) return program
+  } catch {
+    /* Still readable in the code editor. */
+  }
+}
+
+export function describeDecision(result: Decision) {
+  const label = verdicts.find(([v]) => v === result.verdict)?.[1] ?? ''
+  const actions =
+    result.verdict < 2 ? effects.filter(([v]) => v & result.effects).map(([, name]) => name) : []
+  return [label, ...actions].join('・')
+}
+export function describeTerm(t: Term) {
+  const { label, kind } = subjects[t.topic]
+  if (kind === 'integer') {
+    return (
+      label + 'が' + (t.value ?? '未設定') + { eq: '', gte: '以上', lte: '以下', ne: '以外' }[t.op]
+    )
+  }
+  const selected = Array.from(ranks)
+    .filter((_, i) => t.value & (1 << i))
+    .join('・')
+  const value =
+    kind === 'cards'
+      ? selected || '未選択'
+      : kind === 'list'
+        ? t.cards || '未入力'
+        : kind === 'suit'
+          ? ['', '♠', '♥', '♦', '♣'][t.value]
+          : ''
+  const prefix =
+    kind === 'cards' && ['only', 'contains'].includes(t.topic)
+      ? label.replace('選んだ札', value)
+      : value
+        ? label + 'が' + value
+        : label
+  return prefix + (t.op === 'ne' ? '以外' : '')
+}

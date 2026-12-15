@@ -4,6 +4,15 @@
   import { drafts, saveDraft, removeDraft, type Draft } from './drafts'
   import { takeLaunch } from './launch'
   import {
+    patterns,
+    generateProgram,
+    readProgram,
+    describeTerm,
+    describeDecision,
+    startOptions,
+  } from './conditions'
+  import Builder from './Builder.svelte'
+  import {
     build,
     describe,
     describeSetup,
@@ -78,7 +87,7 @@
     '指数の札のスート',
     '現在のペナルティ枚数（penalty）',
   ]
-  type Section = 'list' | 'preset' | 'code' | 'drafts'
+  type Section = 'list' | 'preset' | 'code' | 'drafts' | 'builder'
   let section: Section = 'list'
   let trial: { name: string; settings: Settings; seats: number } | undefined
   let saved: Shared[] = []
@@ -90,6 +99,11 @@
   let name = ''
   let presetName = ''
   let codeName = ''
+  let visualName = patterns[0].name
+  let visualExample = 0
+  let program = structuredClone(patterns[0].program)
+  let visualHand = [patterns[0].sample, patterns[0].field]
+  let codeHand = ['KJQJ', '']
   let seatCount = 2
   let local: Draft[] = []
   let sample = 'KJQJ'
@@ -104,7 +118,11 @@
   let dest = ''
   $: local = drafts($me.id)
   $: updating = local.some((d) => d.name === name.trim())
-  $: fingerprint = JSON.stringify([source, params, sample, field])
+  $: creating = section === 'code' || section === 'builder'
+  $: generated = generateProgram(program)
+  $: activeSource = section === 'builder' ? generated.source : source
+  $: activeParams = section === 'builder' ? generated.params : params
+  $: fingerprint = JSON.stringify([activeSource, activeParams, sample, field])
   $: valid = !!result && compiled === fingerprint
   $: rows = saved.filter(
     (r) =>
@@ -145,17 +163,51 @@
   function show(next: Section) {
     if (busy) return
     if (section === 'preset') presetName = name
-    if (section === 'code') codeName = name
+    if (section === 'code') {
+      codeName = name
+      codeHand = [sample, field]
+    }
+    if (section === 'builder') {
+      visualName = name
+      visualHand = [sample, field]
+    }
     section = next
     failure = ''
     confirm = ''
     if (next === 'preset') name = presetName
     if (next === 'code') {
       name = codeName
+      sample = codeHand[0]
+      field = codeHand[1]
       if (selected === -1 && !source && !params.length && !codeName) applyExample(0)
+    }
+    if (next === 'builder') {
+      name = visualName
+      sample = visualHand[0]
+      field = visualHand[1]
     }
     if (next === 'drafts') local = drafts($me.id)
     if (next === 'list' && $route[1]) go('/rules')
+  }
+  function usePattern(i: number) {
+    const item = patterns[i]
+    visualExample = i
+    program = structuredClone(item.program)
+    name = item.name
+    sample = item.sample
+    field = item.field
+    failure = ''
+  }
+  function convertToCode() {
+    if (busy || generated.error) return
+    show('code')
+    source = generated.text
+    params = structuredClone(generated.params)
+    name = visualName
+    sample = visualHand[0]
+    field = visualHand[1]
+    selected = -1
+    result = undefined
   }
   function keep() {
     if (!name.trim()) {
@@ -166,7 +218,9 @@
       const project: Draft['project'] =
         section === 'preset'
           ? { kind: 'preset', settings: config }
-          : { kind: 'code', editor: { source, params, sample, field } }
+          : section === 'builder'
+            ? { kind: 'builder', program, sample, field }
+            : { kind: 'code', editor: { source, params, sample, field } }
       saveDraft($me.id, { name: name.trim(), at: Date.now(), project })
       local = drafts($me.id)
       failure = ''
@@ -182,6 +236,11 @@
     if (project.kind === 'preset') {
       config = project.settings
       seatCount = 2
+    } else if (project.kind === 'builder') {
+      program = project.program
+      sample = project.sample
+      field = project.field
+      visualExample = -1
     } else {
       source = project.editor.source
       params = project.editor.params
@@ -227,10 +286,19 @@
   }
   function edit(r: Shared) {
     if (r.source && r.settings.modules.length === 1) {
-      show('code')
-      source = r.source
-      params = structuredClone(r.settings.modules[0].params)
-      selected = -1
+      const decoded = readProgram(r.source)
+      if (decoded) {
+        show('builder')
+        program = decoded
+        visualExample = -1
+        sample = 'QK'
+        field = ''
+      } else {
+        show('code')
+        source = r.source
+        params = structuredClone(r.settings.modules[0].params)
+        selected = -1
+      }
       result = undefined
     } else {
       show('preset')
@@ -245,7 +313,7 @@
     result = undefined
     const key = fingerprint
     try {
-      result = await build(source, params, sample, field)
+      result = await build(activeSource, activeParams, sample, field)
       compiled = key
     } catch (e) {
       failure = (e as Error).message
@@ -255,11 +323,11 @@
   }
   function preview(item?: Shared) {
     if (busy) return
-    const code = !item && section === 'code'
+    const code = !item && (section === 'code' || section === 'builder')
     const settings = item
       ? item.settings
       : code && valid
-        ? { ...preset(), modules: [moduleOf(name.trim() || '試し判定', params, result!)] }
+        ? { ...preset(), modules: [moduleOf(name.trim() || '試し判定', activeParams, result!)] }
         : config
     const error = validateDraft(settings)
     if (error) {
@@ -278,7 +346,7 @@
       failure = '名前を入力してください。'
       return
     }
-    if (section === 'code' && !valid) {
+    if (creating && !valid) {
       failure = '公開前にビルドして判定を確認してください。'
       return
     }
@@ -292,11 +360,11 @@
       const settings =
         section === 'preset'
           ? config
-          : { ...preset(), modules: [moduleOf(name.trim(), params, result!)] }
+          : { ...preset(), modules: [moduleOf(name.trim(), activeParams, result!)] }
       const { id } = await call<{ id: string }>('rules.save', {
         settings,
         name: name.trim(),
-        source: section === 'code' ? source : '',
+        source: creating ? activeSource : '',
       })
       dest = id
       toast('公開しました。待合室のルールから選べます。')
@@ -353,6 +421,9 @@
       <button class:active={section === 'preset'} on:click={() => show('preset')}>
         プリセットを組む
       </button>
+      <button class:active={section === 'builder'} on:click={() => show('builder')}>
+        条件で作る
+      </button>
       <button class:active={section === 'code'} on:click={() => show('code')}>ルールを作る</button>
     </div>
     {#if section === 'drafts'}
@@ -364,7 +435,11 @@
           <div class="spread">
             <h3>{d.name}</h3>
             <small class="muted">
-              {d.project.kind === 'preset' ? 'プリセット' : '名前付きルール'}　{dateText(d.at)}
+              {d.project.kind === 'preset'
+                ? 'プリセット'
+                : d.project.kind === 'builder'
+                  ? '条件で作ったルール'
+                  : '名前付きルール'}　{dateText(d.at)}
             </small>
           </div>
           <div class="row">
@@ -403,8 +478,9 @@
           {#if !saved.length}
             <h2>共有ルールはまだありません</h2>
             <p>公式ルールの配札や特殊役を変更して、対局に使えるプリセットを公開できます。</p>
-            <div>
+            <div class="row">
               <button class="primary" on:click={() => show('preset')}>プリセットを組む</button>
+              <button on:click={() => show('builder')}>札と効果を選んで作る</button>
             </div>
           {:else}
             <p>条件に合う作品がありません。検索条件を変更してください。</p>
@@ -432,7 +508,13 @@
                 </small>
               {/each}
               <div class="row">
-                <button on:click={() => edit(r)}>{r.source ? 'ソースを見る' : '詳細を見る'}</button>
+                <button on:click={() => edit(r)}>
+                  {r.source
+                    ? readProgram(r.source)
+                      ? '条件を見る'
+                      : 'ソースを見る'
+                    : '詳細を見る'}
+                </button>
                 {#if r.source && r.settings.modules.length === 1}<button
                     on:click={() => combine(r.settings.modules[0])}
                   >
@@ -461,22 +543,37 @@
           {#if section === 'preset'}
             <Rules bind:config expanded />
           {:else}
-            <label class="field">
-              ひな形
-              <select
-                value={selected}
-                on:change={(e) => applyExample(Number(e.currentTarget.value))}
-              >
-                {#if selected === -1}<option value={-1}>編集中のルール</option>{/if}
-                {#each examples as item, i}<option value={i}>{item.name}</option>{/each}
-              </select>
-            </label>
-            <label class="field">
-              AssemblyScript
-              <textarea bind:value={source} rows="9" spellcheck="false" autocapitalize="off"
-              ></textarea>
-            </label>
-            <Parameters bind:params />
+            {#if section === 'builder'}
+              <label class="field">
+                条件のひな形
+                <select
+                  value={visualExample}
+                  on:change={(e) => usePattern(Number(e.currentTarget.value))}
+                >
+                  {#if visualExample === -1}<option value={-1}>編集中の条件</option>{/if}
+                  {#each patterns as item, i}<option value={i}>{item.name}</option>{/each}
+                </select>
+              </label>
+              <Builder bind:program />
+              {#if generated.error}<p class="error" role="alert">{generated.error}</p>{/if}
+            {:else}
+              <label class="field">
+                ひな形
+                <select
+                  value={selected}
+                  on:change={(e) => applyExample(Number(e.currentTarget.value))}
+                >
+                  {#if selected === -1}<option value={-1}>編集中のルール</option>{/if}
+                  {#each examples as item, i}<option value={i}>{item.name}</option>{/each}
+                </select>
+              </label>
+              <label class="field">
+                AssemblyScript
+                <textarea bind:value={source} rows="9" spellcheck="false" autocapitalize="off"
+                ></textarea>
+              </label>
+              <Parameters bind:params />
+            {/if}
             <h2>手元で試す</h2>
             <div class="form-grid">
               <label class="field">
@@ -490,8 +587,16 @@
               標準ルールの2人対局で、A〜Kの札をスペードとして試します。Xは1枚出しだけ使えます。判定には設定の既定値を使います。
             </small>
             <div>
-              <button class="primary" on:click={test} disabled={busy}>
-                {busy && !valid ? 'ビルド中…' : 'ビルドして判定'}
+              <button
+                class="primary"
+                on:click={test}
+                disabled={busy || (section === 'builder' && !!generated.error)}
+              >
+                {busy && !valid
+                  ? 'ビルド中…'
+                  : section === 'builder'
+                    ? '条件を試す'
+                    : 'ビルドして判定'}
               </button>
             </div>
             {#if result && valid}
@@ -526,15 +631,12 @@
           {/if}
           <hr />
           <label class="field">
-            {section === 'code' ? 'ルール名' : 'プリセット名'}<input
-              maxlength="40"
-              bind:value={name}
-            />
+            {creating ? 'ルール名' : 'プリセット名'}<input maxlength="40" bind:value={name} />
           </label>
           <small class="muted">
-            作者名と設定{section === 'code'
+            公開すると作者名と設定{creating
               ? '・ソースコード'
-              : ''}を全員に公開します。個人情報や秘密の情報は含めないでください。
+              : ''}が全員に表示されます。個人情報や秘密の情報は含めないでください。
           </small>
           {#if failure}<pre class="error" role="alert">{failure}</pre>{/if}
           <div class="row">
@@ -543,18 +645,18 @@
             </button>
             <button
               class="primary"
-              disabled={busy || !name.trim() || (section === 'code' && !valid)}
+              disabled={busy || !name.trim() || (creating && !valid)}
               on:click={save}
             >
               {saved.some((r) => r.name === name.trim() && r.own) ? '同名の作品を更新' : '公開する'}
             </button>
-            <button disabled={busy || (section === 'code' && !valid)} on:click={() => preview()}>
+            <button disabled={busy || (creating && !valid)} on:click={() => preview()}>
               試し対局
             </button>
-            {#if section === 'code' && valid && result}
+            {#if creating && valid && result}
               <button
                 disabled={busy || !name.trim()}
-                on:click={() => combine(moduleOf(name.trim(), params, result!))}
+                on:click={() => combine(moduleOf(name.trim(), activeParams, result!))}
               >
                 プリセットに追加
               </button>
@@ -563,7 +665,44 @@
           </div>
         </div>
         <aside class="panel stack">
-          {#if section === 'code'}
+          {#if section === 'builder'}
+            <h2>判定の順序</h2>
+            {#each program.branches as block, i}
+              <div>
+                <strong>
+                  {i + 1}　{block.terms.map(describeTerm).join(block.any ? ' または ' : ' かつ ')}
+                </strong>
+                <p>{describeDecision(block.then)}</p>
+              </div>
+            {/each}
+            <div>
+              <strong>それ以外</strong>
+              <p>{describeDecision(program.otherwise)}</p>
+            </div>
+            {#if program.setup}
+              <strong>対局開始時</strong>
+              <p>
+                {startOptions
+                  .filter(([bit]) => bit & program.setup)
+                  .map(([, name]) => name)
+                  .join('・')}
+              </p>
+            {/if}
+            {#if program.penalty >= 0}<p>誤宣言で引く枚数　{program.penalty}枚</p>{/if}
+            <hr />
+            <p>「条件を試す」で判定後に、公開せずに編集中のプリセットへ追加できます。</p>
+            <p class="muted">
+              対局中の判定には、ここで選んだ条件から生成するAssemblyScriptを使います。
+            </p>
+            {#if !generated.error}
+              <details>
+                <summary>生成したコード</summary>
+                <pre>{generated.text}</pre>
+                <p>コードで編集する場合は、編集中のコードを先に下書きに保存してください。</p>
+                <button disabled={busy} on:click={convertToCode}>コードの編集欄にコピー</button>
+              </details>
+            {/if}
+          {:else if section === 'code'}
             <h2>ルールの書き方</h2>
             <p>札を出すたびに <code>rule()</code> を実行します。すべての入出力は整数です。</p>
             <details>
@@ -631,6 +770,9 @@
             </details>
             <details>
               <summary>場の札と因数式</summary>
+              <p>
+                素数大富豪の公式設定では、Xの1枚出しで直ちに場が流れます。連続回数は次にX以外を出すまで続きます。
+              </p>
               <p>
                 <code>get(32, i)</code> は場の i 番目の札、<code>get(33, i)</code> はそのスートです。「同じ数字かスートで返す」のひな形で試せます。
               </p>

@@ -1,5 +1,6 @@
 import { cached, remember } from '../app'
 import type { Param, Settings } from './types'
+import type { Program } from './conditions'
 
 export type Maker = {
   source: string
@@ -10,7 +11,10 @@ export type Maker = {
 export type Draft = {
   name: string
   at: number
-  project: { kind: 'preset'; settings: Settings } | { kind: 'code'; editor: Maker }
+  project:
+    | { kind: 'preset'; settings: Settings }
+    | { kind: 'code'; editor: Maker }
+    | { kind: 'builder'; program: Program; sample: string; field: string }
 }
 
 const key = (id: string) => 'rules.drafts.v1.' + id

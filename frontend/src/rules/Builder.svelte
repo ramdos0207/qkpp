@@ -1,0 +1,143 @@
+<script lang="ts">
+  import { ArrowDown, ArrowUp, Copy, Trash2 } from 'lucide-svelte'
+  import Condition from './Condition.svelte'
+  import Decision from './Decision.svelte'
+  import { branch, term, describeDecision, startOptions, type Program } from './conditions'
+  export let program: Program
+
+  function move(from: number, to: number) {
+    const updated = [...program.branches]
+    updated.splice(to, 0, ...updated.splice(from, 1))
+    program.branches = updated
+  }
+  function duplicate(i: number) {
+    const updated = [...program.branches]
+    updated.splice(i + 1, 0, structuredClone(updated[i]))
+    program.branches = updated
+  }
+</script>
+
+<div class="stack">
+  <p class="muted">札を出したとき、上から順に調べて最初に一致した条件の効果を使います。</p>
+  {#each program.branches as block, i}
+    <section class="stack">
+      <div class="spread">
+        <h3>分岐 <span class="num">{i + 1}</span></h3>
+        <div class="row">
+          {#if program.branches.length > 1}
+            <button
+              class="icon"
+              disabled={!i}
+              aria-label={'分岐' + (i + 1) + 'を上へ'}
+              on:click={() => move(i, i - 1)}
+            >
+              <ArrowUp size={16} />
+            </button>
+            <button
+              class="icon"
+              disabled={i === program.branches.length - 1}
+              aria-label={'分岐' + (i + 1) + 'を下へ'}
+              on:click={() => move(i, i + 1)}
+            >
+              <ArrowDown size={16} />
+            </button>
+            <button
+              class="icon"
+              aria-label={'分岐' + (i + 1) + 'を削除'}
+              on:click={() => (program.branches = program.branches.filter((_, j) => j !== i))}
+            >
+              <Trash2 size={16} />
+            </button>
+          {/if}
+          {#if program.branches.length < 5}
+            <button
+              title="分岐を複製"
+              aria-label={'分岐' + (i + 1) + 'を複製'}
+              class="icon"
+              on:click={() => duplicate(i)}
+            >
+              <Copy size={16} />
+            </button>
+          {/if}
+        </div>
+      </div>
+      {#if block.terms.length > 1}
+        <select aria-label={'分岐' + (i + 1) + 'の判定方法'} bind:value={block.any}>
+          <option value={false}>すべての条件に合う</option>
+          <option value={true}>どれか1つに合う</option>
+        </select>
+      {/if}
+      {#each block.terms as _, j}
+        <Condition
+          index={j + 1}
+          bind:condition={block.terms[j]}
+          remove={block.terms.length > 1
+            ? () => (block.terms = block.terms.filter((_, k) => k !== j))
+            : undefined}
+        />
+      {/each}
+      {#if block.terms.length < 4}
+        <div>
+          <button on:click={() => (block.terms = [...block.terms, term()])}>条件を追加</button>
+        </div>
+      {/if}
+      <Decision bind:outcome={block.then} label="一致したら" />
+    </section>
+  {/each}
+  {#if program.branches.length < 5}
+    <div>
+      <button on:click={() => (program.branches = [...program.branches, branch('prime', 0)])}>
+        別の場合を追加
+      </button>
+    </div>
+  {/if}
+  <details>
+    <summary>
+      どれにも一致しないとき　<small class="muted">{describeDecision(program.otherwise)}</small>
+    </summary>
+    <div class="inner"><Decision bind:outcome={program.otherwise} label="それ以外は" /></div>
+  </details>
+  <details>
+    <summary>対局開始時の設定・誤宣言の枚数</summary>
+    <div class="inner stack">
+      <div class="row">
+        {#each startOptions as [bit, name]}
+          <label class="check">
+            <input
+              type="checkbox"
+              checked={!!(program.setup & bit)}
+              on:change={() => (program.setup ^= bit)}
+            />{name}
+          </label>
+        {/each}
+      </div>
+      <label class="field">
+        誤宣言で引く枚数
+        <input type="number" min="-1" max="54" bind:value={program.penalty} />
+        <small class="muted">-1で直前の設定を引き継ぎます。</small>
+      </label>
+      {#if program.setup & 4}<small class="muted">
+          チーム戦には4人が必要です。席1と3、席2と4が味方です。
+        </small>{/if}
+    </div>
+  </details>
+</div>
+
+<style>
+  section {
+    padding: 16px;
+    background: var(--surface);
+    border-radius: var(--large-radius);
+  }
+  .inner {
+    padding: 12px 0;
+  }
+  small,
+  .muted {
+    font-size: var(--sm);
+    font-weight: 400;
+  }
+  h3 {
+    color: var(--accent);
+  }
+</style>
