@@ -106,6 +106,27 @@ test('daily deal is playable and identical in isolated sessions', async ({ brows
   }
 })
 
+test('the daily challenge turns over at JST midnight without interrupting time trials', async ({
+  page,
+}) => {
+  // Only the browser clock changes here. The real server-side rollover is
+  // checked separately by the midnight browser suite.
+  await page.clock.install({ time: new Date('2026-06-01T23:59:00+09:00') })
+  await page.goto('/#/learn/daily')
+  await button(page, '開始').click()
+  await expect(page.locator('main button[aria-pressed]')).toHaveCount(11)
+  await page.clock.fastForward(65000)
+  await expect(page.getByText(/日本時間の0時を過ぎたため挑戦を終了/)).toBeVisible()
+  await expect(button(page, '開始')).toBeVisible()
+  await page.goto('/#/learn/time')
+  await button(page, '開始').click()
+  await expect(page.locator('main button[aria-pressed]')).toHaveCount(11)
+  await page.clock.fastForward(86400000)
+  await expect(page.locator('main button[aria-pressed]')).toHaveCount(11)
+  await button(page, '引く ＋3秒').click()
+  await expect(page.locator('main button[aria-pressed]')).toHaveCount(12)
+})
+
 test('verifies the editor, solves as a human and saves unverified drafts', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/learn/editor')

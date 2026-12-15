@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { call, me, route, sound } from '../app'
+  import { call, jstDay, me, online, route, sound } from '../app'
   import { type Score, type Run, elapsed } from './learn'
   import type { Action } from '../rules/types'
   import Hand from './Hand.svelte'
@@ -13,24 +13,45 @@
   let error = ''
   let scores: Score[] = []
   let givingUp = false
+  let currentDay = $jstDay
+  let notice = ''
+  let revision = 0
   async function ranking() {
+    const request = ++revision
     try {
-      scores = await call<Score[]>('learn.scores', { daily })
+      const next = await call<Score[]>('learn.scores', { daily })
+      if (request === revision) scores = next
     } catch {}
   }
+  function rollover(day: number) {
+    currentDay = day
+    revision++
+    notice = run?.hand.length
+      ? '日本時間の0時を過ぎたため挑戦を終了しました。途中の記録は登録されません。今日の配札で始めてください。'
+      : '日本時間の0時を過ぎたため、配札と順位表が新しくなりました。'
+    run = undefined
+    scores = []
+    givingUp = false
+    error = ''
+  }
+  $: if (daily && currentDay !== $jstDay) rollover($jstDay)
+  $: if ($online && (!daily || currentDay === $jstDay)) void ranking()
   onMount(() => {
-    void ranking()
     const timer = window.setInterval(() => {
       if (run?.hand.length) time = run.elapsed + performance.now() - sync
     }, 50)
     return () => clearInterval(timer)
   })
   async function submit(action?: Action) {
+    const day = $jstDay
     busy = true
     error = ''
+    notice = ''
     try {
       const op = !action ? 'learn.race' : action.type === 'draw' ? 'learn.draw' : 'learn.play'
-      run = await call<Run>(op, { id: run?.id, step: run?.step, action, daily })
+      const next = await call<Run>(op, { id: run?.id, step: run?.step, action, daily })
+      if (daily && day !== $jstDay) return
+      run = next
       sync = performance.now()
       time = run.elapsed
       givingUp = false
@@ -39,7 +60,7 @@
         await ranking()
       } else if (run.mistake) sound('error')
     } catch (e) {
-      error = (e as Error).message
+      if (!daily || day === $jstDay) error = (e as Error).message
     } finally {
       busy = false
     }
@@ -51,6 +72,7 @@
     <h2>{daily ? 'デイリーチャレンジ' : 'タイムアタック'}</h2>
     <a href="#/learn/solo">ひとりで遊ぶ</a>
   </div>
+  {#if notice}<p role="status">{notice}</p>{/if}
   {#if !run}
     <div class="stack panel">
       <h3>{daily ? '今日の11枚' : 'ランダムな11枚'}</h3>

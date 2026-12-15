@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
-  import { call } from '../app'
+  import { call, jstDay, online } from '../app'
   import { presets } from '../rules/types'
   import type { Catalog } from './learn'
 
@@ -10,14 +9,17 @@
   let category = ''
   let error = ''
   let query = ''
-  async function load() {
+  async function load(day: number) {
     try {
-      catalog = await call('learn.catalog')
+      const next = await call<Catalog>('learn.catalog')
+      if (day !== $jstDay) return
+      catalog = next
+      error = ''
     } catch (e) {
-      error = (e as Error).message
+      if (day === $jstDay) error = (e as Error).message
     }
   }
-  onMount(() => void load())
+  $: if ($online) void load($jstDay)
   $: groups = [
     ...new Set(
       (catalog?.items ?? [])
@@ -88,6 +90,7 @@
             <tr>
               <td>
                 <a href={'#/learn/puzzles/' + p.id}><strong>{p.title}</strong></a>
+                {#if p.id === catalog.today}<span class="tag">今日の問題</span>{/if}
                 {#if p.solved}<span class="tag">正解</span>{/if}
                 <br /><small class="muted">
                   {p.author}{p.collection ? ' ・ ' + p.collection : ''}{p.preset === 'standard'
@@ -103,6 +106,6 @@
     {:else}<p class="muted">該当する作品がありません。条件を変えてください。</p>{/if}
   {:else if error}
     <p role="alert" class="error">{error}</p>
-    <div><button on:click={load}>再読み込み</button></div>
+    <div><button on:click={() => load($jstDay)}>再読み込み</button></div>
   {:else}<p>作品を読み込んでいます。</p>{/if}
 </div>

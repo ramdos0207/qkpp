@@ -31,9 +31,9 @@ struct Score {
     at: i64,
 }
 
-fn key(daily: bool) -> String {
+fn key(daily: bool, at: i64) -> String {
     if daily {
-        format!("daily-{}", day(now()))
+        format!("daily-{}", day(at))
     } else {
         "time".to_string()
     }
@@ -69,7 +69,7 @@ fn deal(mut rng: StdRng) -> (Vec<String>, Vec<String>) {
 }
 
 pub(super) fn scores(db: &Db, data: &Value) -> Reply {
-    let name = key(data["daily"] == true);
+    let name = key(data["daily"] == true, now());
     let mut scores:Vec<_>=db.learning.race.scores.get(&name).into_iter().flatten().filter_map(|(uid,s)|{
         let user=db.users.get(uid).filter(|u|u.registered())?;
         Some(json!({"name":user.name,"handle":user.handle,"time":s.time,"steps":s.steps,"at":s.at}))
@@ -81,10 +81,12 @@ pub(super) fn scores(db: &Db, data: &Value) -> Reply {
 
 pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
     let daily = data["daily"] == true;
-    let which = key(daily);
+    // A request straddling midnight must not deal one day's cards while
+    // registering the run against a different day.
+    let now = now();
+    let which = key(daily, now);
     let mut play = None;
     let mut mistake = false;
-    let now = now();
     if op == "learn.race" {
         let seed = if daily {
             day(now) as u64 ^ 0x514b_2b2b
