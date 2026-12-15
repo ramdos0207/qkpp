@@ -74,7 +74,7 @@
   } from './types'
   import Rules from './Rules.svelte'
   import Parameters from './Parameters.svelte'
-  import Trial from './Trial.svelte'
+  import Trial, { type TrialDeal } from './Trial.svelte'
   import Comparison from './Comparison.svelte'
   import {
     firstSuite,
@@ -103,6 +103,7 @@
   let trial:
     | { name: string; settings: Settings; seats: number; entry?: Scenario; autoStart?: boolean }
     | undefined
+  let previousDeal: TrialDeal | undefined
   let parked: typeof trial
   let scrollTrial = 0
   $: paused = !!trial && parked === trial
@@ -970,6 +971,7 @@
   {#key trial}
     <Trial
       {...trial}
+      bind:previousDeal
       {paused}
       addCase={comparable ? pauseTrial : undefined}
       close={() => pauseTrial()}

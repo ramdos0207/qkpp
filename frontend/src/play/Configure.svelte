@@ -3,7 +3,7 @@
   import { Redo2, Undo2, X } from 'lucide-svelte'
   import { me } from '../app'
   import Rules from '../rules/Rules.svelte'
-  import Trial from '../rules/Trial.svelte'
+  import Trial, { type TrialDeal } from '../rules/Trial.svelte'
   import { modified, hasRule, presetLabel, validateDraft, type Settings } from '../rules/types'
   import { accessLabels, type Room, type Config } from './api'
   import ClockPicker from './ClockPicker.svelte'
@@ -36,6 +36,7 @@
     ? 'ルールを読み込みました。設定を保存すると、この部屋の参加者・観戦者がルールを確認できるようになります。'
     : ''
   let trial: { settings: Settings; seats: number } | undefined
+  let previousDeal: TrialDeal | undefined
   let testButton: HTMLButtonElement
   let lastScroll = 0
   onMount(() => modal.showModal())
@@ -134,6 +135,7 @@
   function resetDraft() {
     draft = structuredClone(room.config)
     ruleHistory = new RuleHistory(room.config.settings)
+    previousDeal = undefined
     restored = ''
     notice = ''
     formVersion++
@@ -197,6 +199,7 @@
   {#if trial}
     <div class="practice">
       <Trial
+        bind:previousDeal
         settings={trial.settings}
         name={presetLabel(trial.settings) + '（保存前）'}
         seats={trial.seats}

@@ -1,8 +1,20 @@
+<script module lang="ts">
+  // Remember only the input conditions. Cards, edits and public-hand
+  // overrides are specific to the trial that created them.
+  export interface TrialDeal {
+    players: number
+    first: number | null
+    seed: number
+    level: number
+  }
+</script>
+
 <script lang="ts">
   import { onMount, tick } from 'svelte'
   import { ArrowLeft, CornerUpLeft, CornerUpRight } from 'lucide-svelte'
   import { levels, type Active, type Send } from '../play/api'
   import { localTable } from '../play/local'
+  import { seating } from '../play/setup'
   import { editPosition } from '../numbers/api'
   import Hand from '../play/Hand.svelte'
   import Surface from '../play/Surface.svelte'
@@ -28,6 +40,7 @@
   export let autoStart = false
   export let close: () => void
   export let paused = false
+  export let previousDeal: TrialDeal | undefined = undefined
   export let addCase: ((sample: Scenario, players: number) => void) | undefined = undefined
 
   interface Report {
@@ -46,6 +59,7 @@
   let seed = 57
   let first: number | null = null
   let level = 3
+  let rememberLevel = false
   let openHands = settings.openHands
   let activeSettings = settings
   let busy = false
@@ -67,6 +81,26 @@
   $: lastPlay = room?.view.log.map((m) => m.action.type).lastIndexOf('play') ?? -1
   $: furthest = report?.length ?? length
   $: if (first !== null && first >= players) first = null
+  $: repeat = previousDeal ? adaptDeal(previousDeal, settings) : undefined
+
+  function adaptDeal(deal: TrialDeal, config: Settings) {
+    const count = seating(config, deal.players, [], 16).seats
+    const automatic =
+      hasRule(config, 'diamondStart') || (deal.first !== null && deal.first >= count)
+    return { ...deal, players: count, first: automatic ? null : deal.first }
+  }
+  function repeatDeal() {
+    if (busy || !repeat) return
+    players = repeat.players
+    first = repeat.first
+    seed = repeat.seed
+    level = repeat.level
+    start()
+  }
+  function selectLevel(event: Event) {
+    level = Number((event.currentTarget as HTMLSelectElement).value)
+    if (rememberLevel && previousDeal) previousDeal = { ...previousDeal, level }
+  }
 
   onMount(() => {
     header.focus()
@@ -137,6 +171,8 @@
       const next = await request<Report>(op, data)
       if (op === 'start') {
         activeSettings = { ...settings, openHands }
+        previousDeal = { players, seed, first, level }
+        rememberLevel = true
         options = false
       }
       if (op === 'next') seed = next.seed
@@ -181,6 +217,7 @@
         ? { index: next.view.log.length, action: declaration(layout.proposal, settings).action }
         : undefined
       activeSettings = cfg
+      rememberLevel = false
       report = next
       options = false
       copied = false
@@ -267,6 +304,19 @@
     </div>
     {#if options}
       <form class="panel stack" on:submit|preventDefault={start}>
+        {#if !report && !manual && repeat}
+          <div class="spread reuse">
+            <small>
+              配札番号{repeat.seed}・{repeat.players}人・{repeat.first === null
+                ? '先手自動'
+                : '席' + (repeat.first + 1) + 'が先手'}・{levels[repeat.level]}bot
+              {#if repeat.players !== previousDeal?.players}（チーム戦は4人）{/if}
+            </small>
+            <button type="button" disabled={busy} on:click={repeatDeal}>
+              前の配札条件で開始
+            </button>
+          </div>
+        {/if}
         <div class="row">
           <label class="check">
             <input type="radio" bind:group={manual} value={false} disabled={busy} />配札番号で配る
@@ -324,7 +374,9 @@
             </button>
           </details>
         {:else}
-          <p class="muted">同じ配札番号で局面を再現できます。先手はルールの指定が優先されます。</p>
+          <p class="muted">
+            同じ条件なら配札番号で手札を再現できます。配り方や先手は今回のルールが優先されます。
+          </p>
         {/if}
         <div class="row">
           <button class="primary" type="submit" disabled={busy}>
@@ -405,7 +457,7 @@
           {/if}
           {#if !view.finished}
             <div class="row">
-              <select aria-label="botの強さ" bind:value={level} disabled={busy}>
+              <select aria-label="botの強さ" value={level} on:change={selectLevel} disabled={busy}>
                 {#each levels.slice(1) as title, i}<option value={i + 1}>{title}</option>{/each}
               </select>
               <button disabled={busy} on:click={() => send('auto', { level, count: 1 })}>
@@ -518,6 +570,13 @@
 {/if}
 
 <style>
+  .reuse {
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .reuse small {
+    flex: 1 1 200px;
+  }
   .judgment {
     gap: 8px;
     background: var(--bg);
