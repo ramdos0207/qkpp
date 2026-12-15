@@ -1,5 +1,6 @@
 <script lang="ts">
   import { route, me, numberInfo, dateText, toast } from '../app'
+  import { verdict } from '../numbers/notation'
   import { query } from '../query'
   import { numeric, sources, type Book } from './model'
   import Sky from './Sky.svelte'
@@ -24,10 +25,11 @@
     !['all', 'primes', 'composites', 'hnp', 'discoveries', 'play', 'miss'].includes(filter)
   )
     filter = 'all'
+  $: digits = search.normalize('NFKC').trim()
   $: found = book?.entries.filter((e) => e.hnp).length || 0
   $: visible = (book?.entries || [])
     .filter((e) => {
-      if (!e.number.includes(search)) return false
+      if (!e.number.includes(digits)) return false
       switch (filter) {
         case 'all':
           return true
@@ -38,7 +40,7 @@
         case 'primes':
           return e.prime
         case 'composites':
-          return !e.prime
+          return verdict(e.number, e.prime) === '合成数'
         case 'missed':
           return e.prime && e.kinds.includes('seen') && !e.kinds.includes('play')
         default:
@@ -55,11 +57,11 @@
             : b.last - a.last,
     )
   function find() {
-    if (!/^([2-9]|[1-9][0-9]{1,63})$/.test(search)) {
-      toast('2以上の整数を64桁以内で入力してください。', true)
+    if (!/^(0|[1-9][0-9]{0,511})$/.test(digits)) {
+      toast('0以上の整数を512桁以内で入力してください。', true)
       return
     }
-    numberInfo(search, subject)
+    numberInfo(digits, subject)
   }
 </script>
 
@@ -137,7 +139,7 @@
           <input
             bind:value={search}
             inputmode="numeric"
-            maxlength="64"
+            maxlength="512"
             placeholder="数で絞り込み"
             aria-label="数で絞り込み"
           />
@@ -172,7 +174,7 @@
           {#each visible.slice(0, limit) as e (e.number)}
             <button class="item stack" on:click={() => numberInfo(e.number, subject)}>
               <div class="spread">
-                <span class:accent={e.prime}>{e.prime ? '素数' : '合成数'}</span>
+                <span class:accent={e.prime}>{verdict(e.number, e.prime)}</span>
                 {#if e.discovery}<span class="tag new">新種発見</span>{:else if e.hnp}<span
                     class="tag hnp"
                   >
