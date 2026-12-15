@@ -21,15 +21,20 @@ if (!assets.includes('/qk_math.wasm')) throw new Error('Build qk_math.wasm first
 if (!assets.includes('/qk_engine.wasm'))
   throw new Error('Build qk_engine.wasm first. See README.md.')
 const hash = createHash('sha256')
-for (const file of assets) hash.update(file).update(await readFile(dir + file))
+const integrity = {}
+for (const file of assets) {
+  const bytes = await readFile(dir + file)
+  hash.update(file).update(bytes)
+  integrity[file] = 'sha256-' + createHash('sha256').update(bytes).digest('base64')
+}
 const worker = await readFile(new URL('sw.js', import.meta.url), 'utf8')
 const key = 'qkpp-' + hash.update(worker).digest('hex').slice(0, 16)
 await writeFile(
   dir + 'sw.js',
   'const version=' +
     JSON.stringify(key) +
-    ';\nconst files=' +
-    JSON.stringify(assets) +
+    ';\nconst integrity=' +
+    JSON.stringify(integrity) +
     ';\n' +
     worker,
 )

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OfflineReady from '../OfflineReady.svelte'
   import { onMount } from 'svelte'
   import { Maximize, Minimize } from 'lucide-svelte'
   import { cached, remember, online, call, route, go, toast, sound, type Identity } from '../app'
@@ -555,6 +556,7 @@
       {/if}
     </div>
   </details>
+  <OfflineReady />
   {#if log.length}
     <h2>数譜　{log.length}手</h2>
     <pre class="panel number">{text}</pre>

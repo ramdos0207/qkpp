@@ -1931,6 +1931,10 @@ components:
             - {type: integer, minimum: 0}
             - {type: 'null'}
         canDiscard: {type: boolean}
+        singleJokers:
+          type: integer
+          minimum: 0
+          description: ジョーカーを1枚で出した連続回数。局面指定時に場にあるジョーカーを含みます。
     Candidate:
       type: object
       required: [action, value, text, reason]

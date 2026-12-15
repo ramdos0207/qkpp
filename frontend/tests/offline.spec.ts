@@ -26,3 +26,40 @@ test('after one visit, a cold offline reload can judge a number and run the cloc
     await context.setOffline(false)
   }
 })
+
+test('venue readiness checks cache contents and repairs a missing judge module', async ({
+  context,
+  page,
+}) => {
+  test.skip(process.env.QK_PWA !== '1', 'Requires npm run build and a production preview')
+  await page.goto('/#/math/live')
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready
+  })
+  const ready = page.getByText('必要なファイルはすべて保存されています。')
+  await page.getByText('通信がない会場で使う').click()
+  await expect(ready).toBeVisible()
+  const removed = await page.evaluate(async () => {
+    const names = (await caches.keys()).filter((k) => k.startsWith('qkpp-'))
+    const cache = await caches.open(names[0])
+    if ((await cache.keys()).some((request) => new URL(request.url).pathname.startsWith('/api/')))
+      throw Error('Personal data in offline cache')
+    return cache.delete('/qk_math.wasm')
+  })
+  expect(removed).toBe(true)
+  await page.getByRole('button', { name: '保存状況を確認' }).click()
+  await expect(page.getByText('保存されていないファイルが1件あります。')).toBeVisible()
+  await page.getByRole('button', { name: '不足分を保存' }).click()
+  await expect(ready).toBeVisible()
+  await context.setOffline(true)
+  try {
+    await page.reload()
+    await page.getByText('通信がない会場で使う').click()
+    await expect(ready).toBeVisible()
+    await page.getByLabel('宣言された数または式').fill('57')
+    await page.locator('main').getByRole('button', { name: '判定する', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '合成数', exact: true })).toBeVisible()
+  } finally {
+    await context.setOffline(false)
+  }
+})
