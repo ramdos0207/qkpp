@@ -71,7 +71,7 @@
         {/each}
       </section>
     {/if}
-    <RuleDetails {settings} showChanges={false} />
+    <RuleDetails {settings} {against} showChanges={false} />
     <slot />
   </div>
 </dialog>

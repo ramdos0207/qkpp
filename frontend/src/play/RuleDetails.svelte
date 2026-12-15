@@ -1,5 +1,14 @@
 <script lang="ts">
-  import { hasRule, isClassic, isRaw, preset, systemRules, type Settings } from '../rules/types'
+  import {
+    hasRule,
+    isClassic,
+    isRaw,
+    preset,
+    systemRules,
+    type Preset,
+    type Settings,
+  } from '../rules/types'
+  import RuleSheet from './RuleSheet.svelte'
   import { allowedKinds, cardsOnly, penaltyText, replaced, ruleLabel } from './mode'
   import {
     closing,
@@ -16,6 +25,7 @@
   } from './setup'
 
   export let settings: Settings
+  export let against: Preset | undefined = undefined
   export let showChanges = true
 
   $: pack = deck(settings)
@@ -143,6 +153,7 @@
     </div>
   {/each}
 </details>
+<RuleSheet {settings} {against} />
 
 <style>
   details {

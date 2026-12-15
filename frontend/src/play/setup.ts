@@ -18,8 +18,14 @@ import {
 
 // A player can name a module freely. Only describe the effects of a bundled
 // rule when its validated Wasm hash AND parameter declarations match.
-const known = new Map((builtins as Module[]).map((mod) => [moduleKey(mod), mod.name]))
-export const builtinName = (mod: Module) => known.get(moduleKey(mod))
+const known = new Map(
+  (builtins as Module[]).map((mod) => [
+    moduleKey(mod),
+    { name: mod.name, labels: mod.params.map((param) => param.description) },
+  ]),
+)
+export const builtinRule = (mod: Module) => known.get(moduleKey(mod))
+export const builtinName = (mod: Module) => builtinRule(mod)?.name
 const ranks = 'A23456789TJQKX'
 const refill = { fifo: '古い順', shuffle: 'シャッフル', none: '補充なし' }
 
