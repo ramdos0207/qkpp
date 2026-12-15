@@ -46,7 +46,9 @@
   let ruleChoices = false
   let priorRules: Settings | undefined
   let trial: Position | undefined
+  let plan: Proof | undefined
   let trialButton: HTMLButtonElement
+  let proofButton: HTMLButtonElement
   let launchError = ''
   if ($route[2] === 'replay') {
     try {
@@ -98,10 +100,11 @@
     ruleChoices = false
     launchError = error = ''
   }
-  function analyze() {
+  function analyze(verifiedLine?: Proof) {
     launchError = ''
     try {
       trial = structuredClone(position(current))
+      plan = verifiedLine
       window.scrollTo(0, 0)
     } catch (e) {
       launchError = (e as Error).message
@@ -110,7 +113,9 @@
   async function closeTrial() {
     trial = undefined
     await tick()
-    trialButton?.focus()
+    if (plan) proofButton?.focus()
+    else trialButton?.focus()
+    plan = undefined
   }
   function saveTrial(value: Position, index: number) {
     const data = fromReplay(value, current.level)
@@ -245,7 +250,14 @@
 </script>
 
 {#if trial}
-  <PositionLab setup={trial} initialLevel={current.level} close={closeTrial} save={saveTrial} />
+  <PositionLab
+    setup={trial}
+    initialLevel={current.level}
+    {plan}
+    bind:intended={current.intended}
+    close={closeTrial}
+    save={saveTrial}
+  />
 {/if}
 <div hidden={!!trial}>
   <div class="stack">
@@ -350,7 +362,7 @@
           <h3>この端末で検討</h3>
           <p>全員の手札と山札を見ながら手を試せます。手順を戻して、別の手と比較できます。</p>
           <div>
-            <button bind:this={trialButton} class="primary" on:click={analyze}>
+            <button bind:this={trialButton} class="primary" on:click={() => analyze()}>
               ここから手を試す
             </button>
           </div>
@@ -392,7 +404,22 @@
           {#if same && proof}
             {#if proof.winner === 0}
               <strong class="accent">必勝手順を確認しました。</strong>
-              <Solution {proof} classic={current.settings.preset === 'classic'} />
+            {:else}
+              <p class="warning">
+                {proof.winner === null ? '双方に必勝手順はありません。' : '必勝手順はありません。'}
+                {#if !storageError}下書きに保存しました。{/if}札を変えてみましょう。
+              </p>
+            {/if}
+            <Solution {proof} classic={current.settings.preset === 'classic'} />
+            {#if proof.line.length > 0 && proof.line.length <= 512}
+              <button bind:this={proofButton} on:click={() => analyze(proof)}>
+                検証手順を卓で見る
+              </button>
+              <small class="muted">
+                各席の着手をたどり、別の手を試したり、手順を解説に追記したりできます。
+              </small>
+            {/if}
+            {#if proof.winner === 0}
               {#if $me.guest}
                 <p>公開には<a href="#/user">登録またはログイン</a>が必要です。</p>
               {:else}
@@ -400,12 +427,6 @@
                   作者名付きで公開
                 </button>
               {/if}
-            {:else}
-              <p class="warning">
-                {proof.winner === null ? '双方に必勝手順はありません。' : '必勝手順はありません。'}
-                {#if !storageError}下書きに保存しました。{/if}札を変えてみましょう。
-              </p>
-              <Solution {proof} classic={current.settings.preset === 'classic'} />
             {/if}
           {/if}
           <button class:primary={!same || proof?.winner !== 0} on:click={verify} disabled={busy}>

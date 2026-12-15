@@ -10,8 +10,10 @@
   import { levels, type Position, type Send } from '../play/api'
   import { eventLabel } from '../play/draft'
   import { presets, type Review } from '../rules/types'
+  import { puzzleNotation, type Proof } from './learn'
   import {
     PositionLab,
+    excerpt,
     label,
     line,
     splitPoint,
@@ -23,6 +25,8 @@
 
   export let setup: Position
   export let initialLevel: number
+  export let plan: Proof | undefined
+  export let intended: string
   export let close: () => void
   export let save: (value: Position, index: number) => void
 
@@ -45,23 +49,52 @@
   let banner = ''
   let serial = 1
   let pendingSave = false
+  let toHere = false
   let slot = 0
   const { settings } = setup
   const classic = settings.preset === 'classic'
+  const winning = Array.from(
+    new Map(plan?.winning.map((a) => [puzzleNotation(a, classic), a] as const)).entries(),
+  )
   $: room = current ? activeRoom(current.view, setup) : null
   $: cursor = current?.view.log.length ?? 0
   $: maximum = end?.log.length ?? 0
   $: if (!busy) slot = cursor
   $: last = current?.view.log.at(-1)
+  $: upcoming = end?.log[cursor]
+  $: if (!cursor) toHere = false
+  $: snippet = excerpt((toHere ? current?.view.log : end?.log) || [], classic)
+  $: extended = intended + (intended ? '\n' : '') + snippet
 
   onMount(() => {
     heading.focus()
-    void change(() => active.start(setup))
+    void start()
     return () => {
       stopped = true
       active.close()
     }
   })
+  async function start() {
+    let checked: Line | undefined
+    const ok = await change(async () => {
+      await active.start(setup)
+      if (plan) {
+        const size = plan.line.length
+        checked = await active.replay(plan, (n) => (progress = n + ' / ' + size + '手を再現中…'))
+      }
+    })
+    if (ok && checked) {
+      end = checked
+      store(checked, '検証手順')
+      panel = '手順'
+    }
+  }
+
+  function append() {
+    if (!snippet || extended.length > 1000 || intended.includes(snippet)) return
+    intended = extended
+    toast('編集中の解説に追記しました。編集に戻って下書きを保存できます。')
+  }
 
   // Retain the future when stepping backwards. Only after a different move
   // succeeds do we split off the old line and put it on the comparison list.
@@ -95,11 +128,16 @@
       const updated = await active.ask<Review>('analyze')
       const previous = end
       const newLine = line(updated)
+      const shared = previous ? splitPoint(newLine.log, previous.log) : 0
       if (restored) {
         end = restored
-      } else if (previous && splitPoint(newLine.log, previous.log) < previous.log.length) {
-        store(previous)
-        end = newLine
+      } else if (previous && shared < previous.log.length) {
+        // Replaying the next step by hand keeps the rest of the line.
+        if (shared === newLine.log.length) end = previous
+        else {
+          if (!branches.some((b) => sameLine(previous, b.end))) store(previous)
+          end = newLine
+        }
       } else end = newLine
       current = updated
       return true
@@ -178,6 +216,11 @@
           最初に戻す
         </button>
       </div>
+      {#if upcoming}
+        <small>
+          次の手　{zoneName(upcoming.seat)}　<span class="number">{label(upcoming, classic)}</span>
+        </small>
+      {/if}
       {#if !view.finished}
         <div class="spread">
           <h3>{zoneName(view.turn)}の手札</h3>
@@ -213,7 +256,7 @@
       {#if last}
         <div class="row">
           <strong>{cursor}手目　{zoneName(last.seat)}</strong>
-          <span class="number">{label(last)}</span>
+          <span class="number">{label(last, classic)}</span>
           {#if last.action.type === 'play'}<small>{eventLabel(last)}</small>{/if}
         </div>
       {/if}
@@ -290,6 +333,19 @@
             {/key}
           {/if}
         {:else if panel === '手順'}
+          {#if !cursor && winning.length > 1}
+            <details>
+              <summary>勝ち初手を試す（{winning.length}手）</summary>
+              <p class="muted">選んだ1手だけを指します。元の検証手順は「比較」に残ります。</p>
+              <div class="row inset">
+                {#each winning as [text, action]}
+                  <button disabled={busy} on:click={() => send('action', { index: 0, action })}>
+                    {text}
+                  </button>
+                {/each}
+              </div>
+            </details>
+          {/if}
           <label class="stack seek">
             <b>再生位置　{slot}手目</b>
             <input
@@ -308,7 +364,7 @@
             {#each end.log as move, i}
               <button disabled={busy} class:here={cursor === i + 1} on:click={() => seek(i + 1)}>
                 <small class="num">{i + 1}　{zoneName(move.seat)}</small>
-                <span class="number">{label(move)}</span>
+                <span class="number">{label(move, classic)}</span>
                 {#if move.action.type === 'play' && eventLabel(move)}<small
                     class:error={move.penalty}
                   >
@@ -317,6 +373,33 @@
               </button>
             {/each}
           </div>
+          {#if maximum}
+            <details>
+              <summary>手順を解説に使う</summary>
+              <div class="stack inset">
+                {#if cursor > 0 && cursor < maximum}
+                  <label class="check">
+                    <input type="checkbox" bind:checked={toHere} />現在の{cursor}手目まで
+                  </label>
+                {/if}
+                <p class="preview number">{snippet}</p>
+                <small>
+                  この手順を想定手順・解説の末尾に足します。公開すると解答後に読めます。
+                </small>
+                {#if intended.includes(snippet)}
+                  <small role="status">この手順は解説に含まれています。</small>
+                {:else if extended.length > 1000}
+                  <small class="error">
+                    解説の上限を{extended.length - 1000}文字超えます。手順を短くしてください。
+                  </small>
+                {:else}
+                  <button disabled={busy} on:click={append}>
+                    解説に追記（計{extended.length}文字）
+                  </button>
+                {/if}
+              </div>
+            </details>
+          {/if}
         {:else}
           <p>戻って別の手を指すと、元の手順をここに残します。編集に戻るまで12件を比較できます。</p>
           <form class="row" on:submit|preventDefault={keep}>
@@ -339,7 +422,7 @@
               </div>
               {#if different}
                 <span class="number">
-                  {first + 1}手目　{zoneName(different.seat)}　{label(different)}
+                  {first + 1}手目　{zoneName(different.seat)}　{label(different, classic)}
                 </span>
               {:else if first === cursor}<small>現在と同じ局面です。</small>
               {:else}<small>現在の手順の途中です。</small>{/if}
@@ -412,6 +495,11 @@
   }
   .inset {
     padding-top: 12px;
+  }
+  .preview {
+    white-space: pre-wrap;
+    max-height: 240px;
+    overflow: auto;
   }
   .seek {
     gap: 4px;

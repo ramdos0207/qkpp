@@ -2,8 +2,10 @@
 // Only the trusted engine is instantiated by the browser. Named rules stay
 // in its interpreter. No moves, cards, room IDs or account data go online.
 import { localTable } from '../play/local'
+import { eventLabel } from '../play/draft'
 import type { Active, Position } from '../play/api'
 import type { MoveRecord, Review, View } from '../rules/types'
+import { puzzleNotation, type Proof } from './learn'
 import { zoneName } from './position'
 
 export type Line = {
@@ -31,13 +33,29 @@ export function splitPoint(a: MoveRecord[], b: MoveRecord[]) {
   return count
 }
 
-export function label(move: MoveRecord) {
+export function label(move: MoveRecord, classic = false) {
   const a = move.action
   if (a.type === 'draw') return move.drawn.join('') + 'を引く'
   if (a.type === 'pass') return 'パス'
   if (a.type === 'give') return a.cards?.join('') + 'を渡す'
   if (a.type === 'discard') return a.cards?.join('') + 'を捨てる'
+  if (classic && a.type === 'play') return puzzleNotation(a, true)
   return move.text
+}
+
+// Consecutive actions may belong to the same person (draw, cut, etc.).
+// Infer neither the actor nor the cards drawn from the action number.
+export function excerpt(log: MoveRecord[], classic: boolean) {
+  return log
+    .map((m, i) => {
+      const play = m.action.type === 'play'
+      const action = play ? puzzleNotation(m.action, classic) : label(m, classic)
+      const event = play ? eventLabel(m) : ''
+      const drawn = m.penalty && m.drawn.length ? '　' + m.drawn.join(' ') : ''
+      const effect = event ? '（' + event + drawn + '）' : ''
+      return i + 1 + '手目　' + zoneName(m.seat) + '　' + action + effect
+    })
+    .join('\n')
 }
 
 export class PositionLab {
@@ -78,6 +96,21 @@ export class PositionLab {
 
   async start(start: Position) {
     await this.ask('position', { ...start, seed: 57 })
+  }
+
+  async replay(proof: Proof, progress: (n: number) => void) {
+    for (const [index, action] of proof.line.entries()) {
+      await this.ask('action', { index, action })
+      progress(index + 1)
+    }
+    const end = line(await this.ask<Review>('analyze'))
+    if (
+      end.log.length !== proof.line.length ||
+      (proof.winner !== null && end.winner !== proof.winner)
+    )
+      throw new Error('検証結果を再現できません。編集に戻り、局面を検証し直してください。')
+    await this.ask('seek', { index: 0 })
+    return end
   }
 
   async follow(current: MoveRecord[], target: MoveRecord[], progress: (n: number) => void) {
