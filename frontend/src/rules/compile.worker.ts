@@ -16,7 +16,7 @@ self.onmessage = async ({ data }) => {
     })
     if (result.error)
       throw new Error(
-        'コンパイルに失敗しました。先頭4行は組み込み宣言です。\n' +
+        `コンパイルに失敗しました。先頭${imports.trim().split('\n').length}行は組み込み宣言です。\n` +
           result.stderr.toString().slice(0, 2000),
       )
     if (!bytes.length || bytes.byteLength > 12288)

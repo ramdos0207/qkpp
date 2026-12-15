@@ -613,3 +613,190 @@ fn branches_keep_opening_setup_and_exact_extra_operation_history() {
     assert!(!h.view(None, 0).can_discard);
     assert_eq!(h.view(None, 0).give_to, None);
 }
+
+#[test]
+fn adjacent_prime_queries_cover_ten_digits_with_a_fixed_budget() {
+    // 3456789311 and 3456789313 are both prime and do not fit an i32.
+    let cards = "34567893J"
+        .chars()
+        .map(|c| c.to_string())
+        .collect::<Vec<_>>();
+    let s = Settings {
+        modules: vec![bundled("双子素数縛り")],
+        ..Settings::default()
+    };
+    let mut game = Game::position(
+        s,
+        vec![cards.clone(), vec!["A".into()]],
+        vec![],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    game.act(
+        0,
+        Action::Play {
+            cards,
+            jokers: vec![],
+            factors: vec![],
+        },
+    )
+    .unwrap();
+    assert_eq!(game.rank, [0, 1]);
+    assert_eq!(game.log[0].value, "3456789311");
+
+    let mut game = pos(configuration(
+        r#"
+      (import "qk" "primeOffset" (func $p (param i32) (result i32)))
+      (func (export "rule") (result i32)
+        i32.const 2 call $p drop i32.const -2 call $p drop i32.const 4 call $p)
+    "#,
+    ));
+    assert!(game.act(0, play("3")).is_err());
+    assert!(game.log.is_empty());
+}
+
+#[test]
+fn suit_rule_reads_only_the_table_and_can_select_a_specific_copy_for_bots() {
+    let s = Settings {
+        modules: vec![bundled("同じ数字かスートで返す")],
+        ..Settings::default()
+    };
+    let mut g = Game::position(
+        s,
+        vec![
+            vec!["2h".into(), "2s".into(), "4h".into()],
+            vec!["5s".into(), "A".into()],
+        ],
+        vec![],
+        None,
+        1,
+        false,
+    )
+    .unwrap();
+    g.act(1, play("5s")).unwrap();
+    assert!(g.act(0, play("2h")).is_err());
+    let bot = Game::from_public(g.settings.clone(), g.view(Some(0), 0), &[]).unwrap();
+    assert_eq!(bot.candidates(), vec![play("2s")]);
+    let (a, _) = bot.bot(5);
+    assert_eq!(a, play("2s"));
+    g.act(0, a).unwrap();
+    assert_eq!(g.hands[0], ["2h", "4h"]);
+}
+
+#[test]
+fn malformed_physical_suggestions_do_not_duplicate_cards() {
+    let g = pos(configuration(
+        r#"
+      (func (export "rule") (result i32) i32.const 1)
+      (func (export "suggestIndices") (result i32) i32.const 257)
+    "#,
+    ));
+    for action in g.candidates() {
+        let mut copy = g.clone();
+        copy.act(0, action).unwrap();
+    }
+}
+
+#[test]
+fn custom_penalties_compose_and_replay_without_reexecuting_guest_code() {
+    let add = configuration(
+        r#"
+      (import "qk" "get" (func $get (param i32 i32) (result i32)))
+      (func (export "rule") (result i32) i32.const 0)
+      (func (export "penalty") (result i32) i32.const 47 i32.const 0 call $get i32.const 3 i32.add)
+    "#,
+    );
+    let mut s = Settings::default();
+    s.modules.extend(add.modules);
+    s.modules.push(bundled("誤宣言で半分引く"));
+    let mut g = Game::position(
+        s,
+        vec![vec!["4".into()], vec!["2".into()]],
+        vec!["7".into(), "8".into(), "J".into()],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    g.act(0, play("4")).unwrap();
+    assert!(g.log[0].penalty);
+    assert_eq!(g.log[0].drawn, ["7", "8"]);
+    let hands = g.hands.clone();
+    g.act(1, play("2")).unwrap();
+    assert!(g.finished());
+    assert_eq!(g.review(1).view.hands, hands);
+    assert_eq!(g.branch(1).unwrap().hands, hands);
+    assert_eq!(g.review(1).deck, ["J"]);
+}
+
+#[test]
+fn invalid_penalties_fail_before_mutation_and_correct_plays_skip_the_hook() {
+    for body in [
+        "i32.const 55",
+        "i32.const -2",
+        "unreachable",
+        "(loop br 0) unreachable",
+    ] {
+        let mut g = pos(configuration(&format!(
+            r#"
+          (func (export "rule") (result i32) i32.const 0)
+          (func (export "penalty") (result i32) {body})
+        "#
+        )));
+        assert!(g.act(0, play("4")).is_err());
+        assert!(g.log.is_empty());
+        g.act(0, play("3")).unwrap();
+        assert_eq!(g.hands[0], ["4"]);
+    }
+}
+
+#[test]
+fn factor_operands_have_separate_ranks_and_suits_for_rule_authors() {
+    // 24 = 3 * 2^3, including the two cards in factor index 1.
+    let s = configuration(
+        r#"
+      (import "qk" "get" (func $get (param i32 i32) (result i32)))
+      (func (export "rule") (result i32)
+        i32.const 40 i32.const 0 call $get i32.const 2 i32.eq
+        i32.const 41 i32.const 1 call $get i32.const 1 i32.eq i32.and
+        i32.const 42 i32.const 1 call $get i32.const 1 i32.eq i32.and
+        i32.const 43 i32.const 65536 call $get i32.const 2 i32.eq i32.and
+        i32.const 44 i32.const 65536 call $get i32.const 3 i32.eq i32.and
+        i32.const 45 i32.const 65536 call $get i32.const 4 i32.eq i32.and
+        i32.const 46 i32.const 65536 call $get i32.const 3 i32.eq i32.and
+        if (result i32) i32.const 0 else i32.const 128 end)
+    "#,
+    );
+    let hand = ["2s", "4s", "3h", "2c", "3d"].map(str::to_string);
+    let mut g = Game::position(
+        s,
+        vec![hand.to_vec(), vec!["4".into()]],
+        vec![],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    assert!(g.act(0, play("2s")).is_err());
+    g.act(
+        0,
+        Action::Play {
+            cards: hand[..2].to_vec(),
+            jokers: vec![],
+            factors: vec![
+                qk_engine::Factor {
+                    cards: vec!["3h".into()],
+                    exponent: vec![],
+                },
+                qk_engine::Factor {
+                    cards: vec!["2c".into()],
+                    exponent: vec!["3d".into()],
+                },
+            ],
+        },
+    )
+    .unwrap();
+    assert_eq!(g.rank, [0, 1]);
+}

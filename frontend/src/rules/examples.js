@@ -4,6 +4,7 @@ export const imports = `@external("qk","get") declare function get(slot: i32, in
 @external("qk","param") declare function param(index: i32): i32
 @external("qk","prime") declare function prime(n: i32): i32
 @external("qk","card") declare function card(index: i32, pos:i32): i32
+@external("qk","primeOffset") declare function primeOffset(delta:i32): i32
 `
 
 export const compilerArgs = [
@@ -52,9 +53,8 @@ export const examples = [
   {
     name: '双子素数縛り',
     source: `export function rule(): i32 {
-  const n = get(8, 0)
-  if (n < 2 || n > 2147483645) return 128
-  if (prime(n - 2) || prime(n + 2)) return 0
+  if ((get(9, 0) & 1) == 0) return 128
+  if (primeOffset(-2) == 1 || primeOffset(2) == 1) return 0
   return 128
 }`,
     params: [],
@@ -279,5 +279,44 @@ export function rule(): i32 {
       },
     ],
     test: 'X',
+  },
+  {
+    name: '同じ数字かスートで返す',
+    source: `function matches(index: i32): bool {
+  if (get(3, 0) == 0) return true
+  const r = get(1, index)
+  const suit = get(2, index)
+  // Xは何にでも重ねられ、Xの上には何でも出せます。
+  if (r == 14 || get(32, 0) == 14) return true
+  return r == get(32, 0) || (suit != 0 && suit == get(33, 0))
+}
+
+export function rule(): i32 {
+  if (get(0, 0) != 1 || get(11, 0) || !matches(0)) return 128
+  return 1 | 16384
+}
+
+export function suggestIndices(): i32 {
+  let left = get(27, 0)
+  for (let i = 0; i < min(255, get(0, 0)); ++i) {
+    if (matches(i) && left-- == 0) return i + 1
+  }
+  return 0
+}`,
+    params: [],
+    test: '4',
+  },
+  {
+    name: '誤宣言で半分引く',
+    source: `export function rule(): i32 {
+  return 0
+}
+
+export function penalty(): i32 {
+  // それまでのペナルティを半分にし、小数点以下を切り上げます。
+  return min(54, (get(47, 0) + 1) / 2)
+}`,
+    params: [],
+    test: '468',
   },
 ]

@@ -36,7 +36,7 @@ pub struct Game {
     pub log: Vec<MoveRecord>,
     pub(crate) single_jokers: usize,
     pub(crate) pile: Vec<String>,
-    reverse: bool,
+    pub(crate) reverse: bool,
     #[serde(default)]
     extra_used: bool,
     opening: Opening,
@@ -398,7 +398,8 @@ impl Game {
             value = v.field.value.clone();
             let used = action.used();
             if penalty {
-                let count = decide(&self.settings, Policy::Penalty, &[used.len() as i32]) as usize;
+                flags = v.flags & rules::PENALTY_MASK;
+                let count = rules::penalty_size(&self.settings, flags, used.len());
                 drawn = self.draw(seat, count);
                 self.pass(seat);
             } else {

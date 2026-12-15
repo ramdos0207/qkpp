@@ -2,7 +2,7 @@
 //! interpreter state, clock, private hands or draw pile enter the sandbox.
 use crate::{
     cards::{assemble, expression, letter, number, rank, suit},
-    Action, Field, Game, Module, Settings,
+    Action, Factor, Field, Game, Module, Settings,
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use num_bigint::BigUint;
@@ -18,6 +18,17 @@ const FUEL: u64 = 40_000;
 pub(crate) const CLEAR: i32 = 256;
 pub(crate) const FLIP: i32 = 512;
 pub(crate) const END: i32 = 8192;
+// Guest return values never reach these bits. Persist the resolved override
+// in the private replay stream alongside the public play flags.
+pub(crate) const PENALTY_MASK: i32 = 255 << 21;
+pub(crate) fn penalty_size(s: &Settings, flags: i32, used: usize) -> usize {
+    let resolved = (flags & PENALTY_MASK) >> 21;
+    if resolved != 0 {
+        (resolved - 1) as usize
+    } else {
+        decide(s, Policy::Penalty, &[used as i32]) as usize
+    }
+}
 
 #[derive(Default)]
 struct Facts {
@@ -30,6 +41,98 @@ struct Facts {
     hand_sizes: Vec<i32>,
     previous: Vec<i32>,
     places: Vec<i32>,
+    public: Option<Box<Public>>,
+    value: Option<u128>,
+    penalty: i32,
+}
+
+// The live table and the masked bot input have exactly these public facts
+// in common. Never hand a user module a reference to the game itself.
+struct Public {
+    field: Option<Field>,
+    reverse: bool,
+    team: bool,
+    status: Vec<i32>,
+    last: i32,
+    factors: Vec<Factor>,
+}
+
+impl Public {
+    fn from(game: &Game, factors: &[Factor]) -> Box<Self> {
+        let mut status = vec![0; game.hands.len()];
+        for &i in &game.passed {
+            status[i] = -1
+        }
+        for (place, &i) in game.rank.iter().enumerate() {
+            status[i] = (place + 1) as i32
+        }
+        for &i in &game.left {
+            status[i] = -2
+        }
+        let last = game.log.last().map_or(0, |m| match m.action {
+            Action::Draw => 1,
+            Action::Play { .. } if m.penalty => 8,
+            Action::Play { .. } => 2,
+            Action::Pass => 3,
+            Action::Timeout => 4,
+            Action::Leave => 5,
+            Action::Give { .. } => 6,
+            Action::Discard { .. } => 7,
+        });
+        Box::new(Self {
+            field: game.field.clone(),
+            reverse: game.reverse,
+            team: game.team(),
+            status,
+            last,
+            factors: factors.to_vec(),
+        })
+    }
+    fn get(&self, slot: i32, index: usize) -> i32 {
+        let card = |c: &String, is_suit: bool| {
+            if is_suit {
+                suit(c) as i32
+            } else {
+                rank(c) as i32
+            }
+        };
+        match slot {
+            32 | 33 => self
+                .field
+                .as_ref()
+                .and_then(|f| f.cards.get(index))
+                .map_or(0, |c| card(c, slot == 33)),
+            34 => self
+                .field
+                .as_ref()
+                .and_then(|f| f.jokers.get(index))
+                .copied()
+                .unwrap_or(0) as i32,
+            35 => self.field.as_ref().map_or(0, |f| (f.seat + 1) as i32),
+            36 => self.reverse as i32,
+            37 => self.team as i32,
+            38 => self.status.get(index).copied().unwrap_or(0),
+            39 => self.last,
+            40 => self.factors.len() as i32,
+            41 => self.factors.get(index).map_or(0, |f| f.cards.len() as i32),
+            42 => self
+                .factors
+                .get(index)
+                .map_or(0, |f| f.exponent.len() as i32),
+            43..=46 => {
+                let Some(f) = self.factors.get(index >> 16) else {
+                    return 0;
+                };
+                let list = if slot == 43 || slot == 45 {
+                    &f.cards
+                } else {
+                    &f.exponent
+                };
+                list.get(index & 65535).map_or(0, |c| card(c, slot >= 45))
+            }
+            _ => 0,
+        }
+    }
 }
 
 impl Facts {
@@ -51,6 +154,8 @@ impl Facts {
             28 => self.args.get(index).copied().unwrap_or(0),
             29 => self.previous.get(index).copied().unwrap_or(0),
             30 => self.places.get(index).copied().unwrap_or(0),
+            47 => self.penalty,
+            32..=46 => self.public.as_ref().map_or(0, |p| p.get(slot, index)),
             _ => self.slots.get(slot as usize).copied().unwrap_or(0),
         }
     }
@@ -60,6 +165,7 @@ struct Context {
     limits: StoreLimits,
     facts: Facts,
     prime_calls: usize,
+    offset_calls: usize,
 }
 
 struct Runner {
@@ -68,6 +174,8 @@ struct Runner {
     setup: Option<TypedFunc<(), i32>>,
     policy: Option<TypedFunc<(), i32>>,
     suggest: Option<TypedFunc<(), i32>>,
+    suggest_indices: Option<TypedFunc<(), i32>>,
+    penalty: Option<TypedFunc<(), i32>>,
     forbid: Option<TypedFunc<(), i32>>,
     conceal: Option<TypedFunc<(), i32>>,
 }
@@ -124,6 +232,29 @@ impl Runner {
                 Ok((n >= 2 && qk_math::prime_u64(n as u64)) as i32)
             },
         )?;
+        // Adjacent primes around the declaration itself may have more than
+        // 32 bits. Permit two bounded tests, with no arbitrary bigint input.
+        linker.func_wrap(
+            "qk",
+            "primeOffset",
+            |mut c: Caller<'_, Context>, delta: i32| -> Result<i32, wasmi::Error> {
+                c.data_mut().offset_calls += 1;
+                if c.data().offset_calls > 2 {
+                    return Err(wasmi::Error::new("primeOffset call limit"));
+                }
+                let Some(value) = c.data().facts.value else {
+                    return Ok(-1);
+                };
+                let Some(n) = value.checked_add_signed(i128::from(delta)) else {
+                    return Ok(if delta < 0 { 0 } else { -1 });
+                };
+                Ok(if let Ok(n) = u64::try_from(n) {
+                    qk_math::prime_u64(n)
+                } else {
+                    qk_math::is_prime(&n.into())
+                } as i32)
+            },
+        )?;
         let limits = StoreLimitsBuilder::new()
             .memory_size(131072)
             .table_elements(256)
@@ -138,6 +269,7 @@ impl Runner {
                 limits,
                 facts: Facts::default(),
                 prime_calls: 0,
+                offset_calls: 0,
             },
         );
         store.limiter(|ctx| &mut ctx.limits);
@@ -154,6 +286,8 @@ impl Runner {
         };
         let setup = optional("setup")?;
         let suggest = optional("suggest")?;
+        let suggest_indices = optional("suggestIndices")?;
+        let penalty = optional("penalty")?;
         let policy = optional("policy")?;
         let forbid = optional("forbid")?;
         let conceal = optional("conceal")?;
@@ -163,6 +297,8 @@ impl Runner {
             setup,
             policy,
             suggest,
+            suggest_indices,
+            penalty,
             forbid,
             conceal,
         })
@@ -173,6 +309,8 @@ impl Runner {
     }
     fn execute(&mut self, function: TypedFunc<(), i32>, facts: &mut Facts) -> Result<i32, String> {
         self.store.set_fuel(FUEL).map_err(|_| BAD)?;
+        self.store.data_mut().prime_calls = 0;
+        self.store.data_mut().offset_calls = 0;
         std::mem::swap(facts, &mut self.store.data_mut().facts);
         let result = function
             .call(&mut self.store, ())
@@ -363,6 +501,7 @@ fn public_turn(game: &Game, m: &Module) -> Facts {
         params,
         lists,
         hand_sizes: game.hands.iter().map(|h| h.len() as i32).collect(),
+        public: Some(Public::from(game, &[])),
         ..Facts::default()
     };
     facts.ranking(game.previous());
@@ -459,7 +598,10 @@ pub(crate) fn suggestions(game: &Game) -> Vec<Action> {
     for m in &game.settings.modules {
         for i in 0..8 {
             let Ok(mut runner) = custom(m) else { break };
-            let Some(f) = runner.suggest else { break };
+            let indices = runner.suggest_indices.is_some();
+            let Some(f) = runner.suggest_indices.or(runner.suggest) else {
+                break;
+            };
             let mut facts = public_turn(game, m);
             facts.cards = hand
                 .iter()
@@ -471,6 +613,12 @@ pub(crate) fn suggestions(game: &Game) -> Vec<Action> {
             };
             if code == 0 {
                 break;
+            }
+            if indices {
+                if let Some(action) = suggested_indices(hand, code) {
+                    out.push(action);
+                }
+                continue;
             }
             let mut pattern = String::new();
             for j in (0..8).rev() {
@@ -485,6 +633,25 @@ pub(crate) fn suggestions(game: &Game) -> Vec<Action> {
         }
     }
     out
+}
+
+// Packed bytes identify physical cards of a particular suit. Reject an
+// unknown index or a repeated position without affecting other proposals.
+fn suggested_indices(hand: &[String], code: i32) -> Option<Action> {
+    let mut used = Vec::new();
+    let mut cards = Vec::new();
+    for index in code.to_be_bytes().into_iter().filter(|i| *i != 0) {
+        if used.contains(&index) {
+            return None;
+        }
+        used.push(index);
+        cards.push(hand.get(usize::from(index - 1))?.clone());
+    }
+    (!cards.is_empty()).then_some(Action::Play {
+        cards,
+        jokers: vec![],
+        factors: vec![],
+    })
 }
 
 pub(crate) struct Verdict {
@@ -599,14 +766,25 @@ impl Game {
         f[20] = s.base as i32;
         f[21] = self.log.len() as i32;
         f[24] = self.single_jokers as i32;
+        if !s.modules.is_empty() {
+            facts.public = Some(Public::from(self, factors));
+            if !classic && !solo {
+                facts.value = n.to_u128();
+            }
+        }
         let mut flags = CORE.with(|core| {
             let mut core = core.borrow_mut();
             core.as_mut().map_err(|e| e.clone())?.run(&mut facts)
         })?;
+        let mut penalties = Vec::new();
         for m in &s.modules {
             facts.slots[25] = flags;
             (facts.params, facts.lists) = s.arguments(m);
-            let change = custom(m)?.run(&mut facts)?;
+            let mut runner = custom(m)?;
+            if runner.penalty.is_some() {
+                penalties.push(m);
+            }
+            let change = runner.run(&mut facts)?;
             let verdict = change & 255;
             if !matches!(verdict, 0 | 1 | 2 | 128) || !(0..32768).contains(&change) {
                 return Err(BAD.into());
@@ -642,6 +820,27 @@ impl Game {
             }
             131 => return Err("合成数出しは使えません。因数を外してください。".into()),
             _ => return Err(BAD.into()),
+        }
+        if flags & 255 == 2 && !penalties.is_empty() {
+            facts.slots[25] = flags;
+            facts.penalty = decide(s, Policy::Penalty, &[facts.slots[19]]);
+            for m in penalties {
+                let mut runner = custom(m)?;
+                let f = runner.penalty.ok_or(BAD)?;
+                (facts.params, facts.lists) = s.arguments(m);
+                let amount = runner.execute(f, &mut facts)?;
+                if amount == -1 {
+                    continue;
+                }
+                if !(0..=54).contains(&amount) {
+                    return Err(format!(
+                        "「{}」のペナルティは0〜54枚か変更なしの-1を指定してください。",
+                        m.name
+                    ));
+                }
+                facts.penalty = amount;
+                flags = (flags & !PENALTY_MASK) | ((amount + 1) << 21);
+            }
         }
         let value = if solo {
             "X".into()

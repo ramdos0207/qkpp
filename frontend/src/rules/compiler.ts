@@ -58,7 +58,10 @@ export async function build(
 
 export function describe(code: number): string {
   const verdict = code & 255
-  if (verdict === 2) return '誤宣言'
+  if (verdict === 2) {
+    const penalty = (code >>> 21) & 255
+    return penalty ? '誤宣言・' + (penalty - 1) + '枚' : '誤宣言'
+  }
   if (verdict !== 1) return '出せません'
   const effects = ['受理']
   for (const [i, effect] of [
