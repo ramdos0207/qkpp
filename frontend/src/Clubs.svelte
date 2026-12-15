@@ -3,6 +3,7 @@
   import { query, mutate } from './query'
   import { create, enterRoom, roomEntry, roomName, type Lobby } from './play/api'
   import Avatar from './Avatar.svelte'
+  import Share from './play/Share.svelte'
   import { Plus } from 'lucide-svelte'
 
   const modes = { open: '自由参加', request: '承認制', closed: '募集停止' }
@@ -189,7 +190,10 @@
         </div>
       </div>
       <p>{club.description}</p>
-      <small>管理者　{club.owner.name}　・　{modes[club.admission]}</small>
+      <div class="spread">
+        <small>管理者　{club.owner.name}　・　{modes[club.admission]}</small>
+        <Share path={'/clubs/' + club.id} label="クラブリンク" share />
+      </div>
     </section>
     {#if mine && club.pending?.length}
       <section class="stack" aria-label="参加申請">

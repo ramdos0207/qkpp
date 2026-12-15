@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Copy } from 'lucide-svelte'
-  import { me, toast } from '../app'
+  import { me } from '../app'
+  import Share from '../play/Share.svelte'
   import { query, mutate } from '../query'
   import { downloadCalendar } from './calendar'
   import { labels, tablePath, type EventDetail } from './model'
@@ -40,14 +40,6 @@
     if (response && op === 'advance') panel = 'matches'
     saving = false
   }
-  async function share() {
-    try {
-      await navigator.clipboard.writeText(location.href)
-      toast('大会リンクをコピーしました。')
-    } catch {
-      toast('コピーできません。アドレス欄からリンクをコピーしてください。', true)
-    }
-  }
   function advance(event: EventDetail) {
     const prompt = event.round
       ? '次の回戦の組み合わせを決めますか？'
@@ -70,7 +62,7 @@
         {#if open}
           <button on:click={() => current && downloadCalendar(current)}>カレンダーに保存</button>
         {/if}
-        <button on:click={share}><Copy size={16} />大会リンク</button>
+        <Share path={'/events/' + id} label="大会リンク" share />
       </div>
     </div>
     {#if current.about}<p class="about">{current.about}</p>{/if}
