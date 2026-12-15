@@ -122,6 +122,9 @@ fn compare(
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Command {
+    Validate {
+        settings: Box<Settings>,
+    },
     Inspect {
         module: Box<crate::Module>,
         cards: Vec<u8>,
@@ -196,6 +199,12 @@ impl Trial {
 
     fn execute(slot: &mut Option<Self>, input: &[u8]) -> Result<Value, String> {
         let op = serde_json::from_slice(input).map_err(|_| "試し対局の入力を確認してください。")?;
+        if let Command::Validate { settings } = op {
+            // Import checks the wire format, module hashes and signatures
+            // without creating a table or invoking any supplied rule hook.
+            settings.validate()?;
+            return Ok(json!(settings));
+        }
         if let Command::Inspect {
             module,
             cards,
@@ -269,6 +278,7 @@ impl Trial {
             let trial = slot.as_mut().ok_or("試し対局を開始してください。")?;
             match op {
                 Command::Start { .. }
+                | Command::Validate { .. }
                 | Command::Inspect { .. }
                 | Command::InspectTurn { .. }
                 | Command::Position { .. }
@@ -399,6 +409,21 @@ mod tests {
 
     fn send(table: &mut Option<Trial>, command: Value) -> Result<Value, String> {
         Trial::execute(table, command.to_string().as_bytes())
+    }
+
+    #[test]
+    fn validate_normalizes_settings_without_opening_a_trial() {
+        let mut table = None;
+        let settings = send(
+            &mut table,
+            json!({"op":"validate","settings":{"systemRules":[],"unknown":"extra"}}),
+        )
+        .unwrap();
+        assert_eq!(settings["systemRules"], json!([]));
+        assert_eq!(settings["base"], 10);
+        assert!(settings.get("unknown").is_none());
+        assert!(send(&mut table, json!({"op":"validate","settings":{"base":1}})).is_err());
+        assert!(table.is_none());
     }
 
     #[test]
