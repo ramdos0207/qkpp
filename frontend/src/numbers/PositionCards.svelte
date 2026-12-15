@@ -5,6 +5,7 @@
   import { ranks, label } from './notation'
   import {
     countCards,
+    clearsOnJoker,
     editZone,
     fieldNumber,
     parse,
@@ -294,6 +295,22 @@
     {#if !display}<small class="error">
         Xの値を0〜13で指定してください。先頭は0にできません。
       </small>{/if}
+  {/if}
+  {#if clearsOnJoker(value)}
+    <div class="stack panel">
+      <p>ジョーカーを1枚で出すと、相手の手番を挟まずに場が流れます。</p>
+      <div>
+        <button
+          on:click={() =>
+            change(
+              { field: '', jokers: '', turn: value.seat, seat: value.turn },
+              '場を流しました。',
+            )}
+        >
+          場を流して出した席の手番にする
+        </button>
+      </div>
+    </div>
   {/if}
   <div class="form-grid">
     <label class="field">

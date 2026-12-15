@@ -249,7 +249,13 @@
       if (!raw) throw new Error('数が空です。数字または札を入力してください。')
       if (raw === 'X') {
         setReading(
-          { number: 'X', verdict: 'ジョーカー', detail: '1枚出し', prime: false, mistake: false },
+          {
+            number: 'X',
+            verdict: 'ジョーカー',
+            detail: '1枚出しで場流し',
+            prime: false,
+            mistake: false,
+          },
           line,
           false,
         )
@@ -300,7 +306,7 @@
       resumeOnRecord = recording && wasRunning
       if (!recording && wasRunning)
         next(
-          frame.reading.number === '57' && !expression.includes('=') && !mistake
+          ['57', 'X'].includes(frame.reading.number) && !expression.includes('=') && !mistake
             ? frame.seat
             : undefined,
         )
@@ -346,7 +352,12 @@
         tail.map((x) => '|' + x).join('') +
         (award && !mistake ? '#' : '')
     log = [...log, { line, seat: frame.seat, values: [...frame.values] }]
-    const cut = !pass && !body.includes('=') && frame.reading.number === '57' && !mistake && !award
+    const cut =
+      !pass &&
+      !body.includes('=') &&
+      ['57', 'X'].includes(frame.reading.number) &&
+      !mistake &&
+      !award
     const finished = line.endsWith('#') ? [...places, frame.seat] : places
     record = draw = penalties = ''
     mistake = award = false

@@ -322,6 +322,15 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             let mut position: Position = serde_json::from_value(data["position"].clone())
                 .map_err(|_| "局面が不正です。札と場を確認してください。")?;
             let game = position.game()?;
+            // A single joker clears immediately. Older saved games still
+            // need to reopen, but no new work may start on that field.
+            if game.settings.preset != "classic"
+                && game.field.as_ref().is_some_and(|f| f.value == "X")
+            {
+                return Err(
+                    "Xの1枚出しはすぐに場が流れます。場を空にして手番を選び直してください。".into(),
+                );
+            }
             // Store exactly the field evaluated by the engine. Editors may
             // omit the value or send a stale staircase flag from a replay.
             position.field.clone_from(&game.field);

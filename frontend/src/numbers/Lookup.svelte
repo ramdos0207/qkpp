@@ -334,7 +334,7 @@
       {#if hand.partial}<p class="warning">
           探索の上限に達しました。大きい札から見つかった候補を表示しています。
         </p>{/if}
-      {#if hand.joker}<p>ジョーカー1枚でも出せます。</p>{/if}
+      {#if hand.joker}<p>ジョーカー1枚でも出せます。出すとすぐに場が流れます。</p>{/if}
       {#if shown.length}
         <small class="muted">数ごとに1通りの例を表示します。</small>
         <table>

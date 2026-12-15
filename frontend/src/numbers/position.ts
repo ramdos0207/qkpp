@@ -206,6 +206,8 @@ export function position(value: Content): Position {
     return cards
   })
   const cards = row(value, 'field')
+  if (clearsOnJoker(value))
+    throw new Error('Xの1枚出しはすぐに場が流れます。場を空にし、次の手番を指定してください。')
   const deck = row(value, 'deck')
   if (deck.length > 1024 || cards.length > 128)
     throw new Error('山札は1024枚、場は128枚までにしてください。')
@@ -223,4 +225,14 @@ export function position(value: Content): Position {
       ? { cards, seat: value.seat, jokers: fieldValues(value, cards), value: '', stair: false }
       : null,
   }
+}
+
+export function clearsOnJoker(value: Content) {
+  const cards = parse(value.field)
+  return (
+    value.settings.preset !== 'classic' &&
+    !value.settings.modules.length &&
+    cards.length === 1 &&
+    cards[0] === 'X'
+  )
 }
