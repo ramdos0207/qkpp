@@ -4,6 +4,8 @@
   import { drafts } from './drafts'
   import Composition from './Composition.svelte'
   import { library, assemble, type Entry } from './library'
+  import PresetMerge from './PresetMerge.svelte'
+  import type { Sources } from './sources'
   import PickRules from './PickRules.svelte'
   import { description } from './composition'
   import Deck from './Deck.svelte'
@@ -37,6 +39,7 @@
   export let editModule: ((m: Module) => void) | undefined = undefined
   export let editable: Set<string> = new Set()
   export let customize: ((id: SystemRule, visual?: boolean) => void) | undefined = undefined
+  export let importSources: ((s: Sources) => void) | undefined = undefined
   export let takeStored: ((entries: Entry[]) => void) | undefined = undefined
   let picker: PickRules
   let shared: Shared[] = []
@@ -220,6 +223,7 @@
       <small class="error">{error}</small><button on:click={load}>再読み込み</button>
     </div>{/if}
   <p class="muted">{description(config)}</p>
+  <PresetMerge bind:config {shared} {importSources} />
   <Composition bind:this={parts} bind:config {expanded} {customize} />
   <details bind:this={configPanel} bind:open={details}>
     <summary>ルールの詳細</summary>

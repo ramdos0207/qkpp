@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ArrowDown, ArrowUp, Copy, Trash2 } from 'lucide-svelte'
+  import ExtraDraw from './ExtraDraw.svelte'
   import Condition from './Condition.svelte'
   import Decision from './Decision.svelte'
   import { systemRules } from './types'
@@ -116,6 +117,7 @@
     </summary>
     <div class="inner"><Decision bind:outcome={program.otherwise} label="それ以外は" /></div>
   </details>
+  {#if !program.replaces || program.extra}<ExtraDraw bind:program />{/if}
   <details>
     <summary>対局開始時の設定・誤宣言の枚数</summary>
     <div class="inner stack">

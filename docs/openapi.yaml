@@ -2766,7 +2766,7 @@ components:
         mistake: {type: boolean}
     ScreenFrame:
       type: object
-      description: valuesは各席に残されたミリ秒数。表示は最新の公開判定と時計だけです。
+      description: valuesは各席に残されたミリ秒数です。記録係は場と革命の状態、上がった席の順番も送れます。名前・手札・数譜は送りません。
       required: [values, seat, running, reading]
       properties:
         values:
@@ -2775,6 +2775,20 @@ components:
         seat: {type: integer, minimum: 0}
         running: {type: boolean}
         reading: {$ref: '#/components/schemas/Reading'}
+        score:
+          type: object
+          description: 記録係モードで現在の場を特定できるときのみ。空の場ではcountは0でvalueは空文字です。
+          required: [count, value, revolution, places]
+          properties:
+            count: {type: integer, minimum: 0, maximum: 128}
+            value: {type: string, pattern: '^([1-9][0-9]{0,255})?$'}
+            revolution: {type: boolean}
+            places:
+              type: array
+              description: 0始まりの席番号を上がった順に記載します。最後に残った人は含みません。
+              maxItems: 128
+              uniqueItems: true
+              items: {type: integer, minimum: 0, maximum: 127}
     SheetSummary:
       type: object
       description: numbersは値と札の文字列の組です。

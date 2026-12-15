@@ -8,7 +8,7 @@
 
   let onlyChanged = false
   const changed = (step: PartStep) =>
-    !step.skipped && (step.before !== step.after || step.penalty != null)
+    !step.skipped && (step.before !== step.after || step.penalty != null || step.drawTo != null)
   function decision(code: number) {
     switch (code & 255) {
       case 0:
@@ -58,6 +58,10 @@
                 </div>
                 {#if step.skipped}
                   <span>適用なし</span>
+                {:else if step.drawTo != null}
+                  <strong class="num">
+                    席{step.drawTo + 1}に追加ドロー　{step.drawCount ?? 0}枚
+                  </strong>
                 {:else if step.penalty != null}
                   <strong class="num">{step.penalty}枚引く</strong>
                 {:else if step.before === step.after}

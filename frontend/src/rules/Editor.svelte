@@ -39,6 +39,8 @@
   import { conditionExample } from './recipes'
   import Actor from './Actor.svelte'
   import PastPlays from './PastPlays.svelte'
+  import { extraDrawLabel } from '../play/draft'
+  import { recipientText } from './draw-for'
   import Builder from './Builder.svelte'
   import {
     build,
@@ -339,6 +341,10 @@
     program = structuredClone(item.program)
     context = initialContext(program.setup & 4 ? 4 : 2)
     context.all = item.name === '全出しでは合成数も許可'
+    if (program.extra?.who === 'last') {
+      context.hand = 4
+      context.history = [{ text: '2', seat: 1, clear: true, revolution: false }]
+    }
     const topic = program.branches[0].terms[0].topic
     if (topic === 'priorSuitRun')
       context.history = [
@@ -1306,6 +1312,7 @@
               {editModule}
               {editable}
               {takeStored}
+              importSources={(add) => (sources = { ...sources, ...add })}
             />
             {#if config.modules.length}
               <div class="row">
@@ -1484,6 +1491,7 @@
                     </strong>
                   </div>
                 {/if}
+                {#if result.drawTo != null}<strong>{extraDrawLabel(result)}</strong>{/if}
                 {#if result.setup}
                   <div class="row">
                     <span>開始時</span><strong>{describeSetup(result.setup)}</strong>
@@ -1645,6 +1653,17 @@
               <strong>それ以外</strong>
               <p>{describeDecision(program.otherwise)}</p>
             </div>
+            {#if program.extra}
+              <div>
+                <strong>追加ドロー</strong>
+                {#if program.extra.terms.length}<p>
+                    {program.extra.terms
+                      .map(describeTerm)
+                      .join(program.extra.any ? ' または ' : ' かつ ')}
+                  </p>{/if}
+                <p>{recipientText(program.extra)}</p>
+              </div>
+            {/if}
             {#if program.setup}
               <strong>対局開始時</strong>
               <p>
@@ -1785,6 +1804,18 @@
                 因数と指数の札は、因数の番号を16ビット左にずらして札の位置を足します。例えば <code>
                   get(43, 1 &lt;&lt; 16)
                 </code> は2つ目の因数の先頭札です。
+              </p>
+            </details>
+            <details>
+              <summary>追加ドロー</summary>
+              <p>
+                追加のルールは受理後に <code>drawFor()</code>
+                でほかの参加者1人に札を引かせられます。<code>get(25, 0)</code> は最終判定です。
+              </p>
+              <p>
+                返り値は <code>
+                  ((seat+1) &lt;&lt; 8) | count
+                </code>。席は0始まり、枚数は1〜4です。0なら前の指定を維持し、-1なら取り消します。自分や存在しない席は指定できません。
               </p>
             </details>
             <details>

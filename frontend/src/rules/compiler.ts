@@ -1,8 +1,8 @@
-import { type Module, type Param, type SystemRule, validateParams } from './types'
+import { type DrawEffect, type Module, type Param, type SystemRule, validateParams } from './types'
 import type { sample } from './samples'
 export { examples } from './examples.js'
 
-export interface PartStep {
+export interface PartStep extends DrawEffect {
   id?: SystemRule
   module?: number
   before: number
@@ -12,7 +12,7 @@ export interface PartStep {
   penalty?: number
 }
 
-export interface Build {
+export interface Build extends DrawEffect {
   replaces?: SystemRule
   policy?: number | null
   trace?: PartStep[]

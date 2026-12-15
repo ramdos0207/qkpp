@@ -1,5 +1,6 @@
 import { validateParams, type Param, type SystemRule } from './types'
 
+import { effectCode, type Extra } from './draw-for'
 import { unitsCheck } from './units'
 
 export const conditionTargets: SystemRule[] = [
@@ -164,6 +165,7 @@ export type Term = {
 export type Decision = { verdict: number; effects: number }
 export type Branch = { any: boolean; terms: Term[]; then: Decision }
 export type Program = {
+  extra?: Extra
   replaces?: SystemRule
   branches: Branch[]
   otherwise: Decision
@@ -287,8 +289,34 @@ export const patterns = [
       { ...term('contains'), value: 7168 },
     ],
   }),
+  extraPattern('末尾が7なら隣の人が2枚引く', '47', {
+    who: 'next',
+    amount: 2,
+    key: 'drawCount',
+    any: false,
+    terms: [term('last')],
+  }),
+  extraPattern('合成数出しで手札の少ない人が1枚引く', '6=2*3', {
+    who: 'lowest',
+    amount: 1,
+    key: 'drawCount',
+    any: false,
+    terms: [term('valid'), term('formula')],
+  }),
+  extraPattern('手札を2枚にしたら前の人が引く', '23', {
+    who: 'last',
+    amount: 1,
+    key: '',
+    any: false,
+    terms: [{ ...term('after'), value: 2 }],
+  }),
 ]
 
+function extraPattern(name: string, sample: string, extra: Extra) {
+  const first = example(name, sample, branch('accepted', 0))
+  first.program.extra = extra
+  return first
+}
 const functions = {
   priorHas: `function priorHas(k:i32, mask:i32):bool {
   for (let i=0; i<get(48,k); i++) {
@@ -484,6 +512,11 @@ function generate(program: Program) {
     const checks = b.terms.map(condition).join(b.any ? ' || ' : ' && ')
     return '  if (' + checks + ') return ' + decision(b.then)
   })
+  if (program.replaces && program.extra)
+    throw new Error(
+      '追加ドローを使うには、適用する場所を「基本ルールの判定後に追加」にしてください。',
+    )
+  const extra = program.extra ? effectCode(program.extra, params, condition) : ''
   if (params.length > 8) throw new Error('待合室で変更できる項目は1つのルールで8個までです。')
   const invalid = validateParams(params)
   if (invalid) throw new Error(invalid)
@@ -498,6 +531,7 @@ function generate(program: Program) {
   if (program.setup) code.push('export function setup(): i32 { return ' + program.setup + ' }')
   if (program.penalty >= 0)
     code.push('export function penalty(): i32 { return ' + program.penalty + ' }')
+  if (extra) code.push(extra)
   const text = code.join('\n\n')
   const source = marker + JSON.stringify(program) + '\n' + text
   if (new TextEncoder().encode(source).length > 8192)

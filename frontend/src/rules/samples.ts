@@ -1,6 +1,6 @@
-import { draft, readPlay } from '../play/draft'
+import { extraDrawLabel, draft, readPlay } from '../play/draft'
 import { describe, type PartStep } from './compiler'
-import { isClassic, isRaw, type Field, type Settings } from './types'
+import { isClassic, isRaw, type DrawEffect, type Field, type Settings } from './types'
 
 export type Prior = { text: string; seat: number; clear: boolean; revolution: boolean }
 export type Scenario = {
@@ -28,7 +28,7 @@ export interface Suite {
   scenarios: Scenario[]
 }
 
-export type Result = {
+export type Result = DrawEffect & {
   trace?: PartStep[]
   flags: number
   error?: string
@@ -218,12 +218,13 @@ export const wants = [
   ['skip', '1人飛ばす'],
   ['again', '連続手番'],
   ['end', '終局'],
+  ['extra', '追加ドロー'],
 ] as const
 
 export function describeResult(r: Result) {
   if (r.error) return '局面エラー'
   if ((r.flags & 255) === 2) return '誤宣言・' + r.penalty + '枚'
-  return describe(r.flags)
+  return [describe(r.flags), extraDrawLabel(r)].filter(Boolean).join('・')
 }
 
 export function meets(result: Result, want: string) {
@@ -234,6 +235,7 @@ export function meets(result: Result, want: string) {
   if (want === 'reject') return verdict === 128
   if (want === 'penalty') return verdict === 2
   if (verdict !== 1) return false
+  if (want === 'extra') return result.drawTo != null
   if (want === 'accept') return true
   const bit = wants.findIndex(([key]) => key === want) - 3
   return bit >= 0 && !!(result.flags & (want === 'cut' ? 256 | 4096 : 256 << bit))
