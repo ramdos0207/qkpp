@@ -328,7 +328,7 @@
       </section>
       <section class="stack">
         <h3>詰めの作品を作る</h3>
-        <small class="muted">2人で合計9枚まで。公式ルールで第1席の手番にしてください。</small>
+        <small class="muted">2人で合計16枚まで。公式ルールで第1席の手番にしてください。</small>
         <label class="field">題名<input maxlength="60" bind:value={current.title} /></label>
         <label class="field">
           作品集（任意）<input maxlength="40" bind:value={current.collection} />

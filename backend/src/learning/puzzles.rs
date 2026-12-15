@@ -71,9 +71,9 @@ impl Position {
         let count = self.hands.iter().map(Vec::len).sum::<usize>()
             + self.deck.len()
             + self.field.as_ref().map_or(0, |f| f.cards.len());
-        if !self.settings.official() || self.hands.len() != 2 || self.turn != 0 || count > 9 {
+        if !self.settings.official() || self.hands.len() != 2 || self.turn != 0 || count > 16 {
             return Err(
-                "詰めは2人用、合計9枚以内です。公式プリセットで自分の手番にしてください。".into(),
+                "詰めは2人用、合計16枚以内です。公式プリセットで自分の手番にしてください。".into(),
             );
         }
         Game::position(

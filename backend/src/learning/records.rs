@@ -105,7 +105,7 @@ fn rank(s: &str) -> Option<u8> {
 fn parse_move(input: &str) -> Result<Option<(String, String)>, String> {
     let invalid = "札か宣言が不正です。数譜形式を確認してください。";
     let raw = input.trim_end_matches('#').trim();
-    if raw.is_empty() || matches!(raw, "% " | "%TIMEOUT" | "%") {
+    if raw.is_empty() || matches!(raw, "%LEAVE" | "%TIMEOUT" | "%") {
         return Ok(None);
     }
     if let Some(cards) = raw.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
@@ -124,7 +124,7 @@ fn parse_move(input: &str) -> Result<Option<(String, String)>, String> {
     } else {
         raw
     };
-    if raw.is_empty() || matches!(raw, "%TIMEOUT" | "%") {
+    if raw.is_empty() || matches!(raw, "%LEAVE" | "%TIMEOUT" | "%") {
         return Ok(None);
     }
     let (raw, penalty) = if let Some((left, right)) = raw.split_once(",P(") {
@@ -377,5 +377,8 @@ mod tests {
         assert!(summarize("a:XX|X=0|X=1").is_err());
         assert!(summarize("a:Q=3*4").unwrap()["a"].numbers.is_empty());
         assert!(summarize("a:１").is_err());
+        let ignored = summarize("a:% leave\na:D(5)% leave\na:4,P()\na:% timeout").unwrap();
+        assert_eq!(ignored["a"].moves, 4);
+        assert!(ignored["a"].numbers.is_empty());
     }
 }
