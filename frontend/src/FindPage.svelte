@@ -1,0 +1,153 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  export let close: () => void
+  import { Search, X, ArrowRight } from 'lucide-svelte'
+  import { prefs, route } from './app'
+  import { searchLinks, selectedLinks } from './destinations'
+  let dialog: HTMLDialogElement
+  let input: HTMLInputElement
+  let list: HTMLElement
+  let filter = ''
+  let current = 0
+  let query = ''
+  $: links = selectedLinks($prefs.homeLinks)
+  $: top = filter.trim() ? [] : links
+  $: matches = [...top, ...searchLinks(filter).filter((d) => !top.includes(d))]
+  $: active = matches[current]
+  $: number = /^[0-9ATJQK]{1,120}$/.test(query)
+  $: query = filter.normalize('NFKC').replace(/\s+/g, '').toUpperCase()
+  const start = $route
+  $: if ($route !== start && dialog?.open) dialog.close()
+  onMount(() => {
+    dialog.showModal()
+    input.focus()
+  })
+  function key(event: KeyboardEvent) {
+    if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return
+    if (event.key === 'Enter') {
+      const link = list.querySelector<HTMLAnchorElement>('#page-' + current)
+      if (link) {
+        event.preventDefault()
+        link.click()
+      }
+      return
+    }
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key) || !matches.length) return
+    event.preventDefault()
+    const length = matches.length + (number ? 1 : 0)
+    current = (current + length + (event.key === 'ArrowDown' ? 1 : -1)) % length
+    const target = list.querySelector<HTMLElement>('#page-' + current)
+    target?.scrollIntoView({ block: 'nearest' })
+  }
+</script>
+
+<dialog bind:this={dialog} aria-labelledby="finder-title" on:close={close}>
+  <div class="spread">
+    <h2 id="finder-title">機能を探す</h2>
+    <button class="bare" aria-label="閉じる" on:click={() => dialog.close()}>
+      <X size={20} />
+    </button>
+  </div>
+  <div class="search">
+    <Search size={20} />
+    <input
+      type="search"
+      maxlength="120"
+      bind:this={input}
+      aria-label="機能名やキーワード"
+      placeholder="例　数譜、革命、暗記"
+      autocomplete="off"
+      bind:value={filter}
+      on:input={() => {
+        current = 0
+        list.scrollTop = 0
+      }}
+      on:keydown={key}
+    />
+  </div>
+  <nav bind:this={list} aria-label="移動先">
+    {#each matches as item, i}
+      {#if !filter.trim() && (!i || i === top.length || (i > top.length && matches[i - 1].group !== item.group))}
+        <h3>{i < top.length ? 'よく使う機能' : item.group}</h3>
+      {/if}
+      <a
+        class:chosen={current === i}
+        id={'page-' + i}
+        href={'#/' + item.path}
+        on:click={() => dialog.close()}
+      >
+        <span>{item.name}</span>
+        {#if filter.trim()}<small class="muted">{item.group}</small>{/if}
+        <ArrowRight size={16} />
+      </a>
+    {:else}
+      {#if !number}<p>見つかりませんでした。別の言葉でお試しください。</p>{/if}
+    {/each}
+    {#if number}
+      <a
+        href={'#/math/lookup/' + query}
+        class:chosen={current === matches.length}
+        id={'page-' + matches.length}
+        on:click={() => dialog.close()}
+      >
+        <span>「{query}」を素数判定</span><ArrowRight size={16} />
+      </a>
+    {/if}
+  </nav>
+  <small class="muted" role="status">
+    {active ? active.name : number ? '素数判定' : ''}　{matches.length + (number ? 1 : 0)}件　
+    ↑↓で選択　Enterで開く
+  </small>
+</dialog>
+
+<style>
+  dialog {
+    width: min(560px, 94vw);
+    padding: 16px;
+    max-height: 90dvh;
+  }
+  .search {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-block: 12px;
+  }
+  input {
+    min-width: 0;
+    flex: 1;
+  }
+  nav {
+    max-height: min(52dvh, 480px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    margin-bottom: 12px;
+  }
+  h3 {
+    font-size: var(--sm);
+    margin-block: 12px 4px;
+  }
+  a {
+    padding: 8px 12px;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-radius: var(--radius);
+    color: var(--text);
+    text-decoration: none;
+    font-size: var(--sm);
+  }
+  a.chosen,
+  a:hover,
+  a:focus-visible {
+    color: var(--accent);
+    background: var(--surface);
+  }
+  span {
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  a :global(svg) {
+    flex: none;
+  }
+</style>

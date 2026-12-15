@@ -1,6 +1,8 @@
 <script lang="ts">
   import { ArrowRight, ChevronRight, Plus, Search } from 'lucide-svelte'
-  import { me, online, revision, go, toast, cached, remember } from './app'
+  import { me, prefs, online, revision, go, toast, cached, remember } from './app'
+  import { linkDefaults, selectedLinks } from './destinations'
+  import { preset, presets } from './rules/types'
   import {
     type Summary,
     type Lobby,
@@ -9,6 +11,7 @@
     enterRoom,
     levels,
     quickBot,
+    solo,
     roomName,
     clockLabel,
   } from './play/api'
@@ -68,8 +71,13 @@
   }
   function bot() {
     remember('level', level)
-    void run(() => quickBot(level))
+    void run(() =>
+      $prefs.botPreset === 'standard' && $prefs.botSeats === 2
+        ? quickBot(level)
+        : solo(preset($prefs.botPreset), level, $prefs.botSeats),
+    )
   }
+  $: links = selectedLinks($prefs.homeLinks)
   $: rooms = [...lobby.rooms].sort((a, b) => priority(b) - priority(a))
   function priority(r: Summary) {
     return r.myTurn ? 5 : r.joined ? 4 : r.invited ? 3 : roomEntry(r).action === 'join' ? 2 : 1
@@ -143,7 +151,7 @@
       </div>
       {#if rooms.length}
         <div>
-          {#each rooms.slice(0, 10) as room (room.id)}
+          {#each rooms.slice(0, $prefs.homeRooms) as room (room.id)}
             {@const entry = roomEntry(room)}
             <div class="room">
               <div>
@@ -173,7 +181,9 @@
               </button>
             </div>
           {/each}
-          {#if rooms.length > 10}<a href="#/play">ほか{rooms.length - 10}室を見る</a>{/if}
+          {#if rooms.length > $prefs.homeRooms}<a href="#/play">
+              ほか{rooms.length - $prefs.homeRooms}室を見る
+            </a>{/if}
         </div>
       {:else}
         <div class="vacant">
@@ -188,7 +198,11 @@
     <section class="robot panel spread">
       <div>
         <h2>botと対局</h2>
-        <small class="muted">標準ルール・時間無制限</small>
+        <small class="muted">
+          {$prefs.botPreset === 'standard'
+            ? '標準ルール'
+            : presets[$prefs.botPreset]}・{$prefs.botSeats}人・時間無制限
+        </small>
       </div>
       <div class="row">
         <select bind:value={level} aria-label="botの強さ">
@@ -197,10 +211,15 @@
         <button disabled={!$online || busy} on:click={bot}>対局開始</button>
       </div>
     </section>
-    <nav class="shortcuts" aria-label="対局関連">
-      <a href="#/events">大会<ChevronRight size={16} /></a>
-      <a href="#/history">対局履歴<ChevronRight size={16} /></a>
-      <a href="#/rules">名前付きルール<ChevronRight size={16} /></a>
+    <nav
+      class="shortcuts"
+      class:custom={$prefs.homeLinks !== linkDefaults}
+      aria-label="よく使う機能"
+    >
+      {#each links as link}
+        <a href={'#/' + link.path}>{link.name}<ChevronRight size={16} /></a>
+      {/each}
+      <div><a class="edit" href="#/settings/home">ホームを編集</a></div>
     </nav>
   </div>
   <aside>
@@ -446,18 +465,31 @@
   }
   .shortcuts {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 8px;
   }
   .shortcuts a {
     padding: 8px 16px;
     border-left: 2px solid var(--line);
     font-size: var(--sm);
   }
-  .shortcuts a:first-child {
+  .shortcuts a:nth-child(3n + 1) {
     padding-left: 0;
     border: none;
   }
   .shortcuts a:last-child {
+    padding-right: 0;
+  }
+  .shortcuts div {
+    grid-column: 1/-1;
+    display: flex;
+    justify-content: end;
+  }
+  .shortcuts a.edit {
+    font-size: var(--sm);
+    color: var(--muted);
+    font-weight: 400;
+    border: none;
     padding-right: 0;
   }
   .line {
@@ -571,8 +603,11 @@
     .shortcuts {
       order: 5;
     }
+    .shortcuts.custom {
+      order: 3;
+    }
     .shortcuts {
-      grid-template-columns: auto auto auto;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
     .shortcuts a {
       padding-inline: 8px;

@@ -1,4 +1,11 @@
+import { linkDefaults, selectedLinks } from './destinations'
+import { presets, type Preset } from './rules/types'
 export type Preferences = {
+  homeLinks: string
+  homeRooms: number
+  botPreset: Preset
+  botSeats: number
+  findShortcut: boolean
   tableDensity: 'auto' | 'compact' | 'regular'
   hideChat: boolean
   dragSort: boolean
@@ -44,6 +51,11 @@ export type Preferences = {
   cardSize: number
 }
 export const defaults: Preferences = {
+  homeLinks: linkDefaults,
+  homeRooms: 10,
+  botPreset: 'standard',
+  botSeats: 2,
+  findShortcut: true,
   tableDensity: 'auto',
   hideChat: false,
   dragSort: true,
@@ -114,6 +126,14 @@ export function normalize(data: Partial<Preferences>) {
   if (!['study', 'table', 'evening'].includes(p.musicTheme)) p.musicTheme = defaults.musicTheme
   if (!['letters', 'numbers'].includes(p.notation)) p.notation = defaults.notation
   if (!['asc', 'desc', 'suit', 'manual'].includes(p.sort)) p.sort = defaults.sort
+  p.homeLinks =
+    selectedLinks(p.homeLinks)
+      .map((entry) => entry.path)
+      .join(',') || linkDefaults
+  if (![3, 5, 10, 15, 20].includes(p.homeRooms)) p.homeRooms = defaults.homeRooms
+  if (!Object.hasOwn(presets, p.botPreset)) p.botPreset = defaults.botPreset
+  if (!Number.isInteger(p.botSeats) || p.botSeats < 2 || p.botSeats > 16)
+    p.botSeats = defaults.botSeats
   return p
 }
 export function luminance(color: string) {

@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { Bell, Settings, X, Menu, UserRound } from 'lucide-svelte'
+  import { Bell, Settings, X, Menu, UserRound, Search } from 'lucide-svelte'
   import {
     banner,
     route,
+    prefs,
     me,
     online,
     ready,
@@ -14,6 +15,7 @@
   import Avatar from './Avatar.svelte'
   import Home from './Home.svelte'
   import NumberDialog from './NumberDialog.svelte'
+  import FindPage from './FindPage.svelte'
 
   const play = () => import('./play/Play.svelte')
   const numbers = () => import('./numbers/Numbers.svelte')
@@ -50,6 +52,11 @@
     ['notices', '通知'],
   ]
   let menu = false
+  let searching = false
+  function findPage() {
+    close()
+    searching = true
+  }
   $: section = $route[0]
   $: active = ['room', 'watch', 'replay', 'events', 'history', 'rules'].includes(section)
     ? 'play'
@@ -66,12 +73,28 @@
   }
   function handleKey(event: KeyboardEvent) {
     if (event.key === 'Escape') close()
+    if (
+      !overlay &&
+      $prefs.findShortcut &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      !event.defaultPrevented &&
+      !event.isComposing &&
+      event.key.toLowerCase() === 'k' &&
+      !document.querySelector('dialog[open]') &&
+      !(event.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable="true"]')
+    ) {
+      event.preventDefault()
+      findPage()
+    }
   }
 </script>
 
 <svelte:head><title>{section ? title + ' | QK++' : 'QK++ | 素数大富豪'}</title></svelte:head>
 <svelte:window on:hashchange={close} on:keydown={handleKey} />
 {#if !overlay}
+  {#if searching}<FindPage close={() => (searching = false)} />{/if}
   <a
     href="#content"
     class="skip"
@@ -91,6 +114,14 @@
           </a>{/each}
       </nav>
       <div class="account">
+        <button
+          class="bare search-pages"
+          aria-label="機能を探す"
+          title={$prefs.findShortcut ? '機能を探す（Ctrl / ⌘ + K）' : '機能を探す'}
+          on:click={findPage}
+        >
+          <Search size={20} />
+        </button>
         <a
           href="#/notices"
           class="action"
@@ -121,6 +152,7 @@
     </div>
     {#if menu}
       <nav class="mobile shell drawer" aria-label="メニュー">
+        <button class="link" on:click={findPage}><Search size={16} />機能を探す</button>
         {#each [...nav, ...extras] as [path, label]}<a
             href={'#/' + path}
             on:click={close}
@@ -384,6 +416,9 @@
     top: 8px;
   }
   @media (max-width: 767px) {
+    .search-pages {
+      display: none;
+    }
     .shell {
       padding-inline: 16px;
     }

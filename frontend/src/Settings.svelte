@@ -19,6 +19,8 @@
   import { levels } from './play/api'
   import Card from './Card.svelte'
   import Updates from './Updates.svelte'
+  import HomeSettings from './HomeSettings.svelte'
+  import { selectedLinks } from './destinations'
   let initial = { ...$prefs }
   let form: Preferences = { ...initial }
   let loaded = false
@@ -27,12 +29,14 @@
   const options = [
     ['controls', '操作'],
     ['display', '表示'],
+    ['home', 'ホーム'],
     ['sound', '音'],
     ['notices', '通知'],
     ['a11y', 'アクセシビリティ'],
     ['backup', '書き出し・読み込み'],
   ] as const
   let panel: string = options.find(([key]) => key === $route[1])?.[0] || options[0][0]
+  $: panel = options.find(([key]) => key === $route[1])?.[0] || options[0][0]
   const keys = [
     ['playKey', '出す'],
     ['passKey', 'パス'],
@@ -207,7 +211,9 @@
   </div>
   <div class="layout">
     <div class="page">
-      {#if panel === 'controls'}
+      {#if panel === 'home'}
+        <HomeSettings bind:form />
+      {:else if panel === 'controls'}
         <label class="spread">
           <b>札の並べ替え</b>
           <select bind:value={form.sort}>
@@ -452,20 +458,29 @@
       {/if}
     </div>
     <aside class="stack panel">
-      <h2>表示例</h2>
-      <div class="row">
-        {#each ['Qs', 'Kh', '7d', 'Tc'] as card}<Card
-            {card}
-            size={Math.round((48 * form.cardSize) / 100)}
-          />{/each}
-      </div>
-      <div>
-        <h2 class="num accent">1213</h2>
-        <p>QとKで作れる素数です。</p>
-      </div>
-      <div class="row">
-        <span class="example">出す</span><span class="example marker">手番</span>
-      </div>
+      {#if panel === 'home'}
+        <h2>ホームでの順番</h2>
+        {#each selectedLinks(form.homeLinks) as link, i}
+          <div class="row"><b class="accent num">{i + 1}</b>{link.name}</div>
+        {/each}
+        <small>「設定を保存」でホームに反映します。</small>
+        <a href="#/">ホームを見る</a>
+      {:else}
+        <h2>表示例</h2>
+        <div class="row">
+          {#each ['Qs', 'Kh', '7d', 'Tc'] as card}<Card
+              {card}
+              size={Math.round((48 * form.cardSize) / 100)}
+            />{/each}
+        </div>
+        <div>
+          <h2 class="num accent">1213</h2>
+          <p>QとKで作れる素数です。</p>
+        </div>
+        <div class="row">
+          <span class="example">出す</span><span class="example marker">手番</span>
+        </div>
+      {/if}
     </aside>
   </div>
   <hr />
