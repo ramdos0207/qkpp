@@ -757,10 +757,12 @@ pub(crate) fn concealed(game: &Game, modules: u32, viewer: Option<usize>) -> Vec
 // A zero word terminates the list. Every proposed play is independently
 // reconstructed from the acting bot's real cards and validated as usual.
 pub(crate) fn suggestions(game: &Game) -> Vec<Action> {
-    let mut out = vec![];
+    // Give each module its first proposal before taking any second one.
+    // All proposals are still ownership-checked and judged normally.
+    let mut rounds: [Vec<Action>; 8] = Default::default();
     let hand = &game.hands[game.turn];
     for m in &game.settings.modules {
-        for i in 0..8 {
+        for (i, out) in rounds.iter_mut().enumerate() {
             let Ok(mut runner) = custom(m) else { break };
             let indices = runner.suggest_indices.is_some();
             let Some(f) = runner.suggest_indices.or(runner.suggest) else {
@@ -771,7 +773,7 @@ pub(crate) fn suggestions(game: &Game) -> Vec<Action> {
                 .iter()
                 .map(|c| (rank(c) as i32, suit(c) as i32))
                 .collect();
-            facts.slots[27] = i;
+            facts.slots[27] = i as i32;
             let Ok(code) = runner.execute(f, &mut facts) else {
                 break;
             };
@@ -796,7 +798,7 @@ pub(crate) fn suggestions(game: &Game) -> Vec<Action> {
             }
         }
     }
-    out
+    rounds.into_iter().flatten().collect()
 }
 
 // Packed bytes identify physical cards of a particular suit. Reject an

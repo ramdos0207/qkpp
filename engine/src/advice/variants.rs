@@ -362,7 +362,7 @@ pub(super) fn shortlist(g: &Game, level: u8, mut known: Vec<Action>) -> Vec<Acti
     };
     complete.extend(probe.iter().filter(|a| width(a) == hand.len()).cloned());
     let mut hints = configured(g);
-    let mut suggested = if custom {
+    let suggested = if custom {
         crate::rules::suggestions(g)
     } else {
         Vec::new()
@@ -374,7 +374,6 @@ pub(super) fn shortlist(g: &Game, level: u8, mut known: Vec<Action>) -> Vec<Acti
         })
     };
     sort(&mut hints);
-    sort(&mut suggested);
     // Feed the bounded evaluator in rounds. A long list of suggestions,
     // or many permutations of a single high prime, cannot starve every
     // singleton or an exact-width reply under a narrow house rule.
@@ -396,7 +395,11 @@ pub(super) fn shortlist(g: &Game, level: u8, mut known: Vec<Action>) -> Vec<Acti
     let semi = !classic && crate::rules::classification(s).1;
     while results.len() < cap {
         let before = results.len();
-        for bucket in &mut buckets {
+        for (i, bucket) in buckets.iter_mut().enumerate() {
+            // Preserve the full eight suggestions of a single module.
+            // With several modules, additional suggestions share rounds
+            // with ordinary plays rather than exhausting all 28 slots.
+            let mut quota = if before == 0 && i == 0 { 8 } else { 1 };
             for mut a in bucket.by_ref() {
                 let w = width(&a);
                 if w == 0
@@ -408,7 +411,10 @@ pub(super) fn shortlist(g: &Game, level: u8, mut known: Vec<Action>) -> Vec<Acti
                 declare(s, g.revolution, &mut a);
                 if seen.insert(a.clone()) && (!semi || cheap_semiprime(&a, s)) {
                     results.push(a);
-                    break;
+                    quota -= 1;
+                    if quota == 0 || results.len() == cap {
+                        break;
+                    }
                 }
             }
             if results.len() == cap {

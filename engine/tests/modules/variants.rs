@@ -386,3 +386,26 @@ fn a_special_target_can_split_between_multi_digit_cards_in_binary() {
     assert_eq!(g.log[0].value, "57");
     assert!(g.log[0].clear && g.finished());
 }
+
+#[test]
+fn the_eighth_named_suggestion_gets_a_turn_even_with_many_ordinary_plays() {
+    let mut s = configuration(
+        r#"
+        (import "qk" "get" (func $g (param i32 i32)(result i32)))
+        (func (export "suggest") (result i32) (local $i i32)
+            i32.const 27 i32.const 0 call $g local.tee $i i32.const 7 i32.eq
+            if (result i32) i32.const 0x42813 else i32.const 0x12345 local.get $i i32.add end)
+        (func (export "rule") (result i32)
+            i32.const 0 i32.const 0 call $g i32.const 5 i32.eq
+            i32.const 1 i32.const 0 call $g i32.const 4 i32.eq i32.and
+            i32.const 1 i32.const 1 call $g i32.const 2 i32.eq i32.and
+            i32.const 1 i32.const 2 call $g i32.const 8 i32.eq i32.and
+            if (result i32) i32.const 1 else i32.const 128 end)
+    "#,
+    );
+    s.system_rules = Some(vec![]);
+    let mut g = variant_table(s, "A 2 3 4 5 6 7 8 9 T J Q K", "");
+    let a = g.bot_position().bot(1).0;
+    assert_eq!(a.notation(), "428A3");
+    g.act(0, a).unwrap();
+}
