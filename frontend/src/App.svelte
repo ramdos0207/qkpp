@@ -21,6 +21,7 @@
   const numbers = () => import('./numbers/Numbers.svelte')
   const routes: Record<string, () => Promise<{ default: import('svelte').Component }>> = {
     play,
+    guide: () => import('./Guide.svelte'),
     room: play,
     watch: play,
     overlay: play,
@@ -43,6 +44,7 @@
     ['learn', '学習'],
   ]
   const extras = [
+    ['guide', '使い方'],
     ['history', '対局履歴'],
     ['events', '大会'],
     ['rules', '名前付きルール'],
@@ -202,6 +204,7 @@
       <a class="logo" href="#/">QK<span>++</span></a>
       <nav aria-label="関連ページ">
         <a href="#/learn/tutorial">遊び方</a>
+        <a href="#/guide">使い方</a>
         <a href="#/events">大会</a>
         <a href="#/history">対局履歴</a>
         <a href="#/rules">名前付きルール</a>
