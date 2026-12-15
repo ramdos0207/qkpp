@@ -5,6 +5,7 @@
     ready,
     defaults,
     type Preferences,
+    type Me,
     normalize,
     call,
     toast,
@@ -50,11 +51,33 @@
     ['tertiary', '目印の色'],
   ] as const
   const swatches = ['#047d2a', '#16624d', '#0c5696', '#573f85', '#a12e40', '#262b29']
-  $: if ($ready && !loaded) {
-    loaded = true
-    initial = { ...$prefs }
-    form = { ...initial }
+  let owner = ''
+  function sync(user: Me) {
+    if (!loaded || user.id !== owner) {
+      loaded = true
+      owner = user.id
+      initial = { ...$prefs }
+      form = { ...initial }
+      return
+    }
+    if (user.guest || saving) return
+    const incoming = normalize(user.prefs ?? {})
+    if (JSON.stringify(incoming) === JSON.stringify(initial)) return
+    // Preserve only this tab's pending changes. Unedited controls follow the
+    // saved account settings even if another device changed them while open.
+    const merged = { ...incoming }
+    let pending = false
+    for (const key of Object.keys(initial) as (keyof Preferences)[]) {
+      if (form[key] !== initial[key]) {
+        Object.assign(merged, { [key]: form[key] })
+        pending = true
+      }
+    }
+    initial = incoming
+    form = merged
+    if (pending) toast('別の端末で設定が変わりました。編集中の項目はそのままです。')
   }
+  $: if ($ready) sync($me)
   $: if (loaded) prefs.set(normalize(form))
   $: changed = JSON.stringify(initial) !== JSON.stringify(form)
   onDestroy(() => {

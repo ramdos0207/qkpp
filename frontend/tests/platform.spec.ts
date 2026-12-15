@@ -96,6 +96,19 @@ test('account settings sync, privacy works, follows become friends and clubs can
     await expect(page.getByText('設定を保存しました。')).toBeVisible()
     await login(device, a)
     await expect(device.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await device.goto('/#/settings')
+    await button(device, '表示').click()
+    await device.getByRole('combobox', { name: '札の表記', exact: true }).selectOption('numbers')
+    await page.getByRole('combobox', { name: 'テーマ', exact: true }).selectOption('light')
+    await button(page, '設定を保存').click()
+    await expect(device.locator('html')).toHaveAttribute('data-theme', 'light')
+    await expect(device.getByRole('combobox', { name: '札の表記', exact: true })).toHaveValue(
+      'numbers',
+    )
+    await button(device, '設定を保存').click()
+    await expect(page.getByRole('combobox', { name: '札の表記', exact: true })).toHaveValue(
+      'numbers',
+    )
     await page.goto('/#/user/privacy')
     await page.getByRole('combobox', { name: 'プロフィール', exact: true }).selectOption('friends')
     await button(page, '保存').click()

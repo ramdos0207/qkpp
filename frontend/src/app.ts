@@ -265,9 +265,14 @@ export function call<T = any>(op: string, data: object = {}): Promise<T> {
 let lastNotice = ''
 function updateMe(user: Me, initial = false) {
   const prev = get(me)
-  me.set(user)
-  if (user.id !== prev.id || initial)
+  if (
+    user.id !== prev.id ||
+    user.guest !== prev.guest ||
+    (!user.guest && JSON.stringify(user.prefs) !== JSON.stringify(prev.prefs))
+  )
     prefs.set(normalize(user.guest ? cached('prefs', {}) : (user.prefs ?? {})))
+  if (initial || user.id !== prev.id) lastNotice = ''
+  me.set(user)
   const n = user.lastNotice
   if (n) {
     const p = get(prefs)
@@ -293,15 +298,18 @@ function updateMe(user: Me, initial = false) {
     lastNotice = n.id
   }
 }
-let refreshTimer: number
+let refreshTimer: number | undefined
 function refresh() {
-  clearTimeout(refreshTimer)
+  // Trailing-only debounce can starve the table on a busy site.
+  if (refreshTimer !== undefined) return
   refreshTimer = window.setTimeout(() => {
+    refreshTimer = undefined
+    if (!get(online)) return
     revision.update((n) => n + 1)
     call<Me>('me')
       .then((user) => updateMe(user))
       .catch(() => {})
-  }, 40)
+  }, 120)
 }
 function retry() {
   online.set(false)

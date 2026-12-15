@@ -1,28 +1,27 @@
 import { readable } from 'svelte/store'
+import { queueRefresh } from './play/refresh'
 import { call, online, revision, toast } from './app'
 
 export type Result<T> = { data?: T; error?: string }
 export function query<T = any>(op: string, params: object = {}) {
   return readable<Result<T>>({}, (set) => {
-    let serial = 0
     let started = false
     let current: Result<T> = {}
-    async function reload() {
+    const queue = queueRefresh(async () => {
       if (!started) return
-      const token = ++serial
       try {
         const data = await call<T>(op, params)
-        if (token === serial) set((current = { data }))
+        if (queue.active) set((current = { data }))
       } catch (e) {
-        if (token === serial) set((current = { data: current.data, error: (e as Error).message }))
+        if (queue.active) set((current = { data: current.data, error: (e as Error).message }))
       }
-    }
+    })
     const connection = online.subscribe((status) => {
       started = status
     })
-    const change = revision.subscribe(reload)
+    const change = revision.subscribe(queue.load)
     return () => {
-      serial++
+      queue.stop()
       connection()
       change()
     }
