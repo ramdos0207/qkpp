@@ -63,7 +63,7 @@ export function effectCode(effect: Extra, params: Param[], test: (term: Term) =>
     const adjacent = who === 'next' || who === 'previous'
     lines.push(
       '  let size=get(7,0)',
-      '  let dir=get(36,0)!=0 ? ' + (forward ? '-1:1' : '1:-1'),
+      '  let dir=(get(36,0) ^ ((get(25,0)>>10)&1))!=0 ? ' + (forward ? '-1:1' : '1:-1'),
       '  let seat=-1',
       '  for (let i=1; i<size; i++) {',
       '    let j=(actor+size+i*dir)%size',
