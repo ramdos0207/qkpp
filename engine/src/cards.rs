@@ -167,3 +167,43 @@ impl MoveRecord {
         s
     }
 }
+
+// Turn a memorized pattern into a concrete play without consulting any
+// hidden information. Spend real ranks before assigning a wildcard.
+pub(crate) fn assemble(hand: &[String], pattern: &str) -> Option<Action> {
+    let (left, right) = pattern.split_once('=').unwrap_or((pattern, ""));
+    let mut h: Vec<_> = hand.iter().collect();
+    let mut jokers = vec![];
+    let mut take = |part: &str| -> Option<Vec<String>> {
+        part.chars()
+            .map(|ch| {
+                let i = h.iter().position(|c| c.starts_with(ch)).or_else(|| {
+                    let pos = h.iter().position(|c| *c == "X")?;
+                    jokers.push("0A23456789TJQK".find(ch)? as u8);
+                    Some(pos)
+                })?;
+                Some(h.swap_remove(i).clone())
+            })
+            .collect()
+    };
+    let cards = take(left)?;
+    let factors = right
+        .split('*')
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            let (p, e) = s.split_once('^').unwrap_or((s, ""));
+            Some(Factor {
+                cards: take(p)?,
+                exponent: take(e)?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    if cards.len() == 1 && cards[0] == "X" && factors.is_empty() {
+        jokers.clear();
+    }
+    Some(Action::Play {
+        cards,
+        jokers,
+        factors,
+    })
+}

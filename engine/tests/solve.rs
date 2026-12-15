@@ -1,0 +1,66 @@
+use qk_engine::{Action, Game, Settings};
+
+fn pos(a: &str, b: &str, deck: &str) -> Game {
+    let h = |s: &str| s.chars().map(|c| c.to_string()).collect();
+    Game::position(
+        Settings::default(),
+        vec![h(a), h(b)],
+        h(deck),
+        None,
+        0,
+        false,
+    )
+    .unwrap()
+}
+#[test]
+fn immediate_prime_factor_and_draw() {
+    let g = pos("623", "5", "");
+    let s = g.solve().unwrap();
+    assert_eq!(s.winner, Some(0));
+    assert!(s.winning.iter().any(|a| a.notation() == "6=2*3"));
+    assert!(s.winning.iter().any(|a| a.notation() == "263"));
+    let s = pos("4", "2", "3").solve().unwrap();
+    assert_eq!(s.line.len(), 2);
+    assert_eq!(s.best, Action::Draw);
+    assert_eq!(s.winner, Some(0));
+}
+#[test]
+fn cycle_and_forced_loss() {
+    let s = pos("4", "6", "").solve().unwrap();
+    assert_eq!(s.winner, None);
+    let s = pos("4", "7", "").solve().unwrap();
+    assert_eq!(s.winner, Some(1));
+    assert_eq!(s.line.len(), 2);
+}
+#[test]
+fn precise_small_graphs() {
+    for (a, b, d) in [
+        ("57A", "2", ""),
+        ("25", "46", ""),
+        ("97", "4", ""),
+        ("448", "6", ""),
+        ("4", "A", "23"),
+        ("8A34", "5", ""),
+        ("QK", "X", ""),
+    ] {
+        let mut g = pos(a, b, d);
+        let s = g.solve().unwrap();
+        eprintln!(
+            "{a}/{b}/{d}: {:?} {:?}",
+            s.winner,
+            s.line.iter().map(Action::notation).collect::<Vec<_>>()
+        );
+        for m in s.line {
+            g.act(g.turn, m).unwrap();
+        }
+        assert_eq!(g.rank.first().copied(), s.winner);
+    }
+}
+#[test]
+fn forced_57_and_large_composite() {
+    let s = pos("573", "K", "").solve().unwrap();
+    assert_eq!(s.best.notation(), "57");
+    let s = pos("327682A5", "K", "").solve().unwrap();
+    assert!(s.winning.iter().any(|a| a.notation() == "32768=2^A5"));
+    assert!(s.winning.iter().any(|a| a.notation() == "8762523A"));
+}
