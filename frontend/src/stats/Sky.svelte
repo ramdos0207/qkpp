@@ -150,12 +150,12 @@
     <div class="panel stack">
       {#if group.length}
         <div class="spread">
-          <button aria-label="前の素数" on:click={() => step(-1)}>前へ</button><b
+          <button aria-label="前へ（前の素数）" on:click={() => step(-1)}>前へ</button><b
             class="num"
             aria-live="polite"
           >
             {selected}
-          </b><button aria-label="次の素数" on:click={() => step(1)}>次へ</button>
+          </b><button aria-label="次へ（次の素数）" on:click={() => step(1)}>次へ</button>
         </div>
         <button class="primary" on:click={() => numberInfo(selected, subject)}>図鑑で見る</button>
       {:else}<p>範囲内に該当する星はありません。縮小するか、表示する星を変えてください。</p>{/if}

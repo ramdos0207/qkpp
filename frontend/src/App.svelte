@@ -93,7 +93,7 @@
         {#if $me.guest}
           <a class="signin" href="#/user/login"><UserRound size={20} />ログイン</a>
         {:else}
-          <a href="#/user" class="profile">
+          <a href="#/user" class="profile" aria-label={$me.name + 'のプロフィール'}>
             <Avatar user={$me} size={32} /><span>{$me.name}</span>
           </a>
         {/if}
@@ -195,7 +195,7 @@
   .top,
   .foot {
     display: flex;
-    gap: clamp(16px, 4vw, 48px);
+    gap: clamp(12px, calc(8vw - 3rem), 48px);
     align-items: center;
   }
   .top {
@@ -219,7 +219,7 @@
   }
   .wide {
     display: flex;
-    gap: clamp(12px, 2.5vw, 32px);
+    gap: clamp(12px, calc(4vw - 1rem), 32px);
     align-self: stretch;
     margin-bottom: -2px;
   }
@@ -258,12 +258,13 @@
   .signin,
   .profile {
     font-size: var(--sm);
-    margin-left: 12px;
+    margin-left: clamp(0px, calc(4vw - 1.5rem), 12px);
     white-space: nowrap;
     min-width: 0;
   }
   .signin {
-    padding: 8px 16px;
+    padding: 8px clamp(8px, calc(5vw - 1.5rem), 16px);
+    flex-shrink: 0;
     border: 2px solid var(--line);
     border-radius: var(--radius);
   }

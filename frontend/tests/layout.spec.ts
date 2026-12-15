@@ -1,0 +1,87 @@
+import { test, expect } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+
+const paths = [
+  '',
+  'play',
+  'math',
+  'math/lookup/1213',
+  'math/live',
+  'math/import',
+  'stats',
+  'stats/sky',
+  'stats/numbers',
+  'stats/leaders',
+  'stats/awards',
+  'stats/certificate',
+  'learn',
+  'learn/tutorial',
+  'learn/puzzles',
+  'learn/puzzles/cut',
+  'learn/editor',
+  'learn/drill',
+  'learn/solo',
+  'learn/daily',
+  'learn/time',
+  'settings',
+  'rules',
+  'history',
+  'history/archive',
+  'events',
+  'clubs',
+  'user/login',
+  'user/register',
+  'user/search',
+  'notices',
+]
+
+for (const [width, textSize, theme] of [
+  [360, 100, 'light'],
+  [768, 100, 'dark'],
+  [360, 140, 'dark'],
+  [768, 140, 'light'],
+  [1280, 100, 'light'],
+] as const) {
+  test(`site-wide accessibility at ${width}px and ${textSize}% (${theme})`, async ({ page }) => {
+    test.setTimeout(180000)
+    await page.setViewportSize({ width, height: 820 })
+    await page.addInitScript((data) => localStorage.setItem('qk.prefs', JSON.stringify(data)), {
+      textSize,
+      theme,
+    })
+    const issues = new Set<string>()
+    page.on('pageerror', (error) => issues.add('Runtime error: ' + error.message))
+    for (const path of paths) {
+      await page.goto('/#/' + path)
+      const heading = page.locator('main h1').first()
+      await heading.waitFor()
+      await page.evaluate(() => document.fonts.ready)
+      await page.waitForTimeout(100)
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
+        const parts = await page.evaluate(() =>
+          [...document.querySelectorAll('body *')]
+            .filter(
+              (el) =>
+                el.getBoundingClientRect().right > innerWidth + 1 && !el.closest('svg,.scroll'),
+            )
+            .slice(0, 4)
+            .map((el) => [el.tagName, el.className, el.getBoundingClientRect().right.toFixed(1)]),
+        )
+        issues.add(path + ' ' + JSON.stringify(parts))
+      }
+      if (textSize === 100 && width !== 1280) {
+        const results = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+          .analyze()
+        for (const issue of results.violations) {
+          const nodes = issue.nodes
+            .slice(0, 2)
+            .map((n) => n.target + ' ' + n.failureSummary?.split('\n').at(-1))
+          issues.add(path + ' ' + issue.id + ' ' + nodes.join(' / '))
+        }
+      }
+    }
+    expect([...issues]).toEqual([])
+  })
+}

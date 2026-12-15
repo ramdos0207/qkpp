@@ -69,7 +69,7 @@
       <button
         type="button"
         {disabled}
-        aria-label="累乗"
+        aria-label="xⁿ（累乗）"
         on:mousedown|preventDefault
         on:click={() => press('^')}
       >
