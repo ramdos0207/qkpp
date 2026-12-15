@@ -80,7 +80,11 @@ fn details(db: &Db, uid: &str, data: &Value) -> Reply {
         .rev()
         .filter(|g| play::public(db, &g.id))
     {
-        for h in g.hands.iter().filter(|h| h.number == value && !h.penalty) {
+        for h in g
+            .hands
+            .iter()
+            .filter(|h| h.number == value && !h.penalty && h.number != "X")
+        {
             let person = if g.ranked || visible(db, uid, &h.uid, "history") {
                 at_match(db, &h.uid, g.at)
             } else {
@@ -263,7 +267,9 @@ fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
             } else {
                 1
             };
-            *freq[group].entry(&h.number).or_default() += 1;
+            if h.number != "X" && (h.penalty || !matches!(h.number.as_str(), "0" | "1")) {
+                *freq[group].entry(&h.number).or_default() += 1;
+            }
             let entry = tactic.entry(h.cards.len()).or_default();
             entry.2 += 1;
             if h.penalty {
@@ -273,7 +279,7 @@ fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
             for (kind, used) in [
                 ("cut57", h.cut),
                 ("revolution", h.revolution),
-                ("joker", h.cards.contains('X')),
+                ("joker", h.used_joker || h.cards.contains('X')),
                 ("factors", h.factors),
                 ("afterDraw", h.after_draw),
                 ("out", h.out),
@@ -315,7 +321,9 @@ fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
                 _ => continue,
             };
             supplemental[index] += 1;
-            *freq[usize::from(!e.prime)].entry(&e.number).or_default() += 1;
+            if !matches!(e.number.as_str(), "0" | "1") {
+                *freq[usize::from(!e.prime)].entry(&e.number).or_default() += 1;
+            }
         }
     }
     let lists = freq.map(|f| {

@@ -63,6 +63,16 @@ pub(crate) fn expression(
     jokers: &mut &[u8],
     base: u32,
 ) -> Result<bool, String> {
+    evaluate_expression(n, factors, jokers, base, |_, _| {})
+}
+
+fn evaluate_expression(
+    n: &BigUint,
+    factors: &[Factor],
+    jokers: &mut &[u8],
+    base: u32,
+    mut visit: impl FnMut(&BigUint, &Factor),
+) -> Result<bool, String> {
     let mut product = BigUint::one();
     let mut correct = !factors.is_empty();
     for factor in factors {
@@ -81,6 +91,7 @@ pub(crate) fn expression(
             correct = false;
         }
         if correct {
+            visit(&p, factor);
             product *= p.pow(exp);
             if product > *n {
                 correct = false;
@@ -149,6 +160,38 @@ impl Action {
 }
 
 impl MoveRecord {
+    /// Distinct prime bases in a valid declaration, with their card recipes.
+    /// Reuse the exact expression parser so wildcards in exponents and on the
+    /// left consume their assigned values in the same order as during play.
+    pub fn declared_factors(&self, base: u32) -> Vec<(String, String)> {
+        let Action::Play {
+            cards,
+            jokers,
+            factors,
+        } = &self.action
+        else {
+            return vec![];
+        };
+        if self.penalty || factors.is_empty() || !(2..=36).contains(&base) {
+            return vec![];
+        }
+        let mut wild = jokers.as_slice();
+        let Ok(n) = number(cards, &mut wild, base) else {
+            return vec![];
+        };
+        let mut result = vec![];
+        let valid = evaluate_expression(&n, factors, &mut wild, base, |p, factor| {
+            let value = p.to_string();
+            if !result.iter().any(|(other, _)| other == &value) {
+                result.push((value, chars(&factor.cards)));
+            }
+        });
+        if valid != Ok(true) || !wild.is_empty() {
+            return vec![];
+        }
+        result
+    }
+
     pub(crate) fn notation(&self) -> String {
         let drawn: String = self
             .drawn

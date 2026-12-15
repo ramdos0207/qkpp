@@ -64,6 +64,8 @@ struct Hand {
     penalty: bool,
     out: bool,
     factors: bool,
+    #[serde(default)]
+    used_joker: bool,
     revolution: bool,
     #[serde(default)]
     cut: bool,
@@ -335,11 +337,16 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
     let mut outcomes = json!({});
     let mut revolution = false;
     for (i, m) in game.log.iter().enumerate() {
-        let Action::Play { cards, factors, .. } = &m.action else {
+        let Action::Play {
+            cards,
+            factors,
+            jokers,
+        } = &m.action
+        else {
             continue;
         };
         plays += 1;
-        if game.settings.preset == "classic" || m.value.is_empty() || m.value == "X" {
+        if game.settings.preset == "classic" || m.value.is_empty() {
             continue;
         }
         let uid = &players[m.seat];
@@ -355,6 +362,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
             penalty: m.penalty,
             out: m.out,
             factors: !factors.is_empty(),
+            used_joker: !jokers.is_empty() || m.value == "X",
             revolution: m.revolution != revolution && m.value == "1729",
             cut: m.clear && m.value == "57" && factors.is_empty() && game.settings.cut57,
             after_draw: i > 0
@@ -363,6 +371,12 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
             step,
         });
         revolution = m.revolution;
+        if m.value == "X" {
+            continue;
+        }
+        for (value, cards) in m.declared_factors(game.settings.base) {
+            encounter(db, uid, "factor", &value, &cards, &link);
+        }
         for user in players {
             let kind = if user == uid {
                 if m.penalty { "miss" } else { "play" }
@@ -541,6 +555,111 @@ mod tests {
         let reloaded: Db = serde_json::from_slice(&serde_json::to_vec(&db).unwrap()).unwrap();
         let result = read(&reloaded, "alice", "stats.book", &json!({})).unwrap();
         assert_eq!(result["entries"][0]["recipes"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn declared_factors_and_jokers_have_distinct_statistical_roles() {
+        use qk_engine::Factor;
+        let mut db = Db::default();
+        let players = ["alice".to_string(), "bob".to_string()];
+        for p in &players {
+            add(&mut db, p);
+        }
+        let mut game = Game::position(
+            Settings::default(),
+            vec![vec!["6".into(), "X".into(), "3".into()], vec!["7".into()]],
+            vec![],
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        game.act(
+            0,
+            Action::Play {
+                cards: vec!["6".into()],
+                jokers: vec![2],
+                factors: ["X", "3"]
+                    .map(|card| Factor {
+                        cards: vec![card.into()],
+                        ..Default::default()
+                    })
+                    .to_vec(),
+            },
+        )
+        .unwrap();
+        assert!(game.finished());
+        finish(&mut db, "factors", &game, &players, false);
+        assert_eq!(profile(&db, "alice")["count"], 0);
+        assert!(db.stats.first.is_empty());
+        let log = logs(&db, "alice");
+        assert_eq!(
+            log.iter()
+                .map(|e| (e.number.as_str(), e.kind.as_str(), e.cards.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("2", "factor", "X"),
+                ("3", "factor", "3"),
+                ("6", "play", "6")
+            ]
+        );
+        assert_eq!(logs(&db, "bob").len(), 1);
+        let mut game = Game::position(
+            Settings::default(),
+            vec![vec!["X".into()], vec!["7".into()]],
+            vec![],
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        game.act(0, single("X")).unwrap();
+        finish(&mut db, "solo", &game, &players, false);
+        let stats = read(&db, "alice", "stats.numbers", &json!({})).unwrap();
+        assert_eq!(stats["strategy"]["joker"], json!([2, 2, 2]));
+        assert_eq!(stats["strategy"]["out"], json!([2, 2, 2]));
+        assert_eq!(stats["lists"], json!([[], [["6", 1]], []]));
+        assert_eq!(logs(&db, "alice").len(), 3);
+    }
+
+    #[test]
+    fn declared_factor_recipes_respect_radix_and_wildcard_exponents() {
+        // In base 16, AX (X=0) represents 16, and 2^X (X=4) equals 16.
+        let mut game = Game::position(
+            Settings {
+                base: 16,
+                ..Default::default()
+            },
+            vec![
+                vec!["A".into(), "X".into(), "2".into(), "X".into()],
+                vec!["3".into()],
+            ],
+            vec![],
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        game.act(
+            0,
+            Action::Play {
+                cards: vec!["A".into(), "X".into()],
+                jokers: vec![0, 4],
+                factors: vec![qk_engine::Factor {
+                    cards: vec!["2".into()],
+                    exponent: vec!["X".into()],
+                }],
+            },
+        )
+        .unwrap();
+        let mut record = game.log.pop().unwrap();
+        assert_eq!(
+            record.declared_factors(16),
+            [("2".to_string(), "2".to_string())]
+        );
+        assert!(record.declared_factors(10).is_empty());
+        record.penalty = true;
+        assert!(record.declared_factors(16).is_empty());
     }
 
     #[test]
