@@ -1,0 +1,120 @@
+import { expect, test, type Page } from '@playwright/test'
+
+function button(page: Page, name: string) {
+  return page.getByRole('button', { name, exact: true })
+}
+async function leave(page: Page) {
+  page.once('dialog', (dialog) => dialog.accept())
+  await button(page, '途中退出').click()
+  await expect(page.getByRole('heading', { name: '対局結果', exact: true })).toBeVisible()
+}
+async function room(page: Page) {
+  await page.goto('/#/play')
+  await button(page, '部屋を作る').click()
+  await button(page, '設定を変更').click()
+  const modal = page.getByRole('dialog')
+  await modal.getByLabel('先手').selectOption({ index: 1 })
+  return modal
+}
+async function noOverflow(page: Page) {
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0)
+}
+
+test('Two guests can join, chat, reconnect, watch safely and rematch', async ({
+  page,
+  browser,
+}) => {
+  const guest = await browser.newPage({ viewport: { width: 360, height: 780 } })
+  const stream = await page.context().newPage()
+  try {
+    const settings = await room(page)
+    await settings.getByLabel('時計').selectOption('fischer')
+    await button(page, '設定を保存').click()
+    await expect(settings).toBeHidden()
+    await guest.goto(page.url())
+    await guest.getByLabel('ゲスト名').fill('テスト対局者')
+    await button(guest, '参加する').click()
+    await button(guest, '準備完了').waitFor()
+    await noOverflow(guest)
+    await guest.getByLabel('メッセージ', { exact: true }).fill('よろしくお願いします')
+    await button(guest, '送信').click()
+    await expect(page.getByRole('log')).toContainText('よろしくお願いします')
+    await button(guest, '準備完了').click()
+    await button(page, '対局開始').click()
+    await expect(page.getByRole('timer')).toBeVisible()
+    await button(page, '引く').click()
+    await expect(button(page, 'ドロー済み')).toBeDisabled()
+    await expect(guest.getByRole('log', { name: '対局中の数譜' })).toContainText('D(?)')
+    await page.reload()
+    await expect(button(page, 'ドロー済み')).toBeDisabled()
+    await stream.goto(page.url().replace('/room/', '/overlay/'))
+    await expect(stream.getByText('場は空です')).toBeVisible()
+    await expect(stream.getByRole('heading', { name: /手札/ })).toHaveCount(0)
+    await expect(stream.getByRole('log')).toHaveCount(0)
+    await button(page, 'パス').click()
+    await expect(button(guest, '引く')).toBeEnabled()
+    await noOverflow(guest)
+    await leave(guest)
+    await button(page, '再戦').click()
+    await expect(button(page, '対局開始')).toBeDisabled()
+    await button(guest, '再戦の部屋へ').click()
+    await button(guest, '準備完了').click()
+    await expect(button(page, '対局開始')).toBeEnabled()
+    await button(guest, '退室').click()
+    await button(page, '退室').click()
+  } finally {
+    await guest.close()
+    await stream.close()
+  }
+})
+
+test('Jokers can form a complete factorization, replay and share the result', async ({ page }) => {
+  const config = await room(page)
+  await config.getByText('ルールの詳細').click()
+  await config.getByLabel(/配札/).fill('3')
+  await config.getByLabel(/1組の札のリスト/).fill('6*X')
+  await button(page, '設定を保存').click()
+  await expect(config).toBeHidden()
+  await button(page, 'botを追加').click()
+  await button(page, '対局開始').click()
+  const cards = page.getByRole('button', { name: 'ジョーカー', pressed: false })
+  await expect(cards).toHaveCount(3)
+  await cards.first().click()
+  await button(page, '分解する').click()
+  await cards.first().click()
+  await button(page, '×').click()
+  await cards.first().click()
+  await page.getByLabel('1枚目のX').selectOption({ label: '6' })
+  await page.getByLabel('2枚目のX').selectOption({ label: '2' })
+  await page.getByLabel('3枚目のX').selectOption({ label: '3' })
+  await button(page, '出す').click()
+  await expect(page.getByRole('heading', { name: '対局結果' })).toBeVisible()
+  const score = page.waitForEvent('download')
+  await button(page, '数譜を保存').click()
+  const download = await score
+  const chunks = []
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk)
+  expect(Buffer.concat(chunks).toString()).toContain('X=X*X|X=6|X=2|X=3#')
+  const image = page.waitForEvent('download')
+  await button(page, '結果画像を保存').click()
+  expect((await image).suggestedFilename()).toMatch(/\.png$/)
+  await page.getByRole('link', { name: '局後検討' }).click()
+  await button(page, '最後へ').click()
+  await expect(button(page, '1手進む')).toBeDisabled()
+  await page.setViewportSize({ width: 360, height: 780 })
+  await noOverflow(page)
+  await button(page, '最初へ').click()
+  await expect(button(page, '1手進む')).toBeEnabled()
+  await noOverflow(page)
+})
+
+test('A bot acts after a pass and the hand remains playable', async ({ page }) => {
+  await page.goto('/#/play')
+  await button(page, '入門botと対局').click()
+  await button(page, 'パス').click()
+  await expect(button(page, 'パス')).toBeEnabled({ timeout: 15000 })
+  await expect(page.getByRole('log', { name: '対局中の数譜' })).toContainText('bot')
+  await leave(page)
+})
