@@ -186,6 +186,11 @@ setInterval(() => {
 
 type Reply = { id: number; ok: boolean; error?: string; data: any; changed?: boolean }
 let socket: WebSocket | undefined
+let generation = 0
+let handshake: number | undefined
+let probe: number | undefined
+let lastFrame = 0
+let paused = false
 let connecting = false,
   reconnectTimer: number,
   delay = 500,
@@ -196,7 +201,8 @@ const pending = new Map<
 >()
 export function call<T = any>(op: string, data: object = {}): Promise<T> {
   return new Promise((resolve, reject) => {
-    if (!socket || socket.readyState !== WebSocket.OPEN) {
+    const ws = socket
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
       reject(new Error('接続していません。通信が戻ってからお試しください。'))
       return
     }
@@ -204,10 +210,15 @@ export function call<T = any>(op: string, data: object = {}): Promise<T> {
     const payload = JSON.stringify({ id, op, data })
     const timer = window.setTimeout(() => {
       pending.delete(id)
-      reject(new Error('応答がありません。接続を確認して画面を更新してください。'))
+      reject(new Error('応答がありません。再接続後に操作結果を確認してください。'))
+      if (ws === socket) disconnect()
     }, 30000)
     pending.set(id, { resolve, reject, timer })
-    socket.send(payload)
+    try {
+      ws.send(payload)
+    } catch {
+      disconnect()
+    }
   })
 }
 let lastNotice = ''
@@ -295,11 +306,26 @@ function refresh() {
   }, 120)
 }
 checkDay()
-function retry() {
+// Never replay writes automatically. An absent reply can mean a committed
+// move whose acknowledgement was lost. Refresh the table on a new socket.
+function disconnect() {
+  generation++
+  clearTimeout(reconnectTimer)
+  clearTimeout(handshake)
+  clearTimeout(probe)
+  probe = undefined
+  const ws = socket
+  socket = undefined
+  ws?.close()
+  for (const task of pending.values()) {
+    clearTimeout(task.timer)
+    task.reject(new Error('接続が切れました。再接続後に状態を確認してください。'))
+  }
+  pending.clear()
   online.set(false)
   connecting = false
   ready.set(true)
-  clearTimeout(reconnectTimer)
+  if (paused) return
   reconnectTimer = window.setTimeout(connect, delay)
   delay = Math.min(delay * 1.6, 15000)
 }
@@ -317,25 +343,24 @@ export async function account(action: string, fields: object = {}) {
   return reply.data as Me
 }
 export async function connect() {
-  if (
-    connecting ||
-    socket?.readyState === WebSocket.OPEN ||
-    socket?.readyState === WebSocket.CLOSING
-  )
-    return
+  if (paused || connecting || socket) return
   connecting = true
+  const attempt = ++generation
   clearTimeout(reconnectTimer)
   try {
     const user = await account('start')
+    if (generation !== attempt) return
     updateMe(user, true)
     const ws = (socket = new WebSocket(
       (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/ws',
     ))
-    const timer = window.setTimeout(() => {
-      if (ws.readyState === WebSocket.CONNECTING) ws.close()
+    handshake = window.setTimeout(() => {
+      if (ws === socket && ws.readyState !== WebSocket.OPEN) disconnect()
     }, 10000)
     ws.onopen = () => {
-      clearTimeout(timer)
+      if (ws !== socket) return
+      clearTimeout(handshake)
+      lastFrame = performance.now()
       delay = 500
       connecting = false
       online.set(true)
@@ -343,6 +368,8 @@ export async function connect() {
       refresh()
     }
     ws.onmessage = ({ data }) => {
+      if (ws !== socket) return
+      lastFrame = performance.now()
       const message: Reply = JSON.parse(data)
       if (message.changed) {
         refresh()
@@ -356,29 +383,63 @@ export async function connect() {
       else task.reject(new Error(message.error))
     }
     ws.onclose = () => {
-      clearTimeout(timer)
-      if (ws !== socket) return
-      for (const task of pending.values()) {
-        clearTimeout(task.timer)
-        task.reject(new Error('接続が切れました。再接続後に状態を確認してください。'))
-      }
-      pending.clear()
-      retry()
+      if (ws === socket) disconnect()
     }
   } catch {
-    retry()
+    if (generation === attempt) disconnect()
   }
 }
-window.addEventListener('online', connect)
-window.addEventListener('pageshow', connect)
-window.addEventListener('pagehide', () => socket?.close())
+
+// A suspended phone can wake up with an OPEN socket on an expired route.
+// Ask the server before relying on it, without repeating any player action.
+function verifyConnection() {
+  const ws = socket
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    if (ws && ws.readyState >= WebSocket.CLOSING) disconnect()
+    void connect()
+    return
+  }
+  if (probe !== undefined) return
+  probe = window.setTimeout(() => {
+    if (socket === ws) disconnect()
+  }, 7000)
+  call<Me>('me')
+    .then((user) => {
+      if (socket !== ws) return
+      clearTimeout(probe)
+      probe = undefined
+      updateMe(user)
+      revision.update((n) => n + 1)
+    })
+    .catch(() => {
+      if (socket === ws) disconnect()
+    })
+}
+window.addEventListener('offline', disconnect)
+window.addEventListener('online', verifyConnection)
+window.addEventListener('pageshow', () => {
+  paused = false
+  verifyConnection()
+})
+window.addEventListener('pagehide', () => {
+  paused = true
+  disconnect()
+})
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
     checkDay()
-    if (get(online)) refresh()
-    else void connect()
+    verifyConnection()
   }
 })
+window.setInterval(() => {
+  if (
+    !document.hidden &&
+    get(online) &&
+    performance.now() - lastFrame > 15000 &&
+    ['room', 'watch', 'overlay'].includes(get(route)[0])
+  )
+    verifyConnection()
+}, 10000)
 export const dateText = (ms: number, short = false) =>
   new Intl.DateTimeFormat('ja-JP', {
     year: short ? undefined : 'numeric',
