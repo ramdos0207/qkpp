@@ -93,8 +93,9 @@ export function cached<T>(key: string, fallback: T): T {
 export function remember(key: string, data: unknown) {
   try {
     localStorage.setItem('qk.' + key, JSON.stringify(data))
+    return true
   } catch {
-    /* Private browsing */
+    return false
   }
 }
 export const prefs = writable<Preferences>(normalize(cached('prefs', {})))

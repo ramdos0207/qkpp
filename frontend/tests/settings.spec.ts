@@ -90,3 +90,20 @@ test('guest settings preview, file round trip and 360px at enlarged size', async
   await button('通知').click()
   await expect(page.getByLabel('開始', { exact: true })).toHaveValue('23:00')
 })
+
+test('a blocked guest store does not claim settings were saved', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'qk.prefs') throw new DOMException('Quota', 'QuotaExceededError')
+      original.call(this, key, value)
+    }
+  })
+  await page.goto('/#/settings/display')
+  await page.getByRole('combobox', { name: 'テーマ', exact: true }).selectOption('dark')
+  const save = page.getByRole('button', { name: '設定を保存', exact: true })
+  await save.click()
+  await expect(page.locator('main')).toContainText('設定を保存できませんでした。')
+  await expect(save).toBeEnabled()
+  await expect(page.locator('main')).toContainText('未保存')
+})

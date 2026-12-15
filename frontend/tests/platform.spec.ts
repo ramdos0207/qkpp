@@ -477,3 +477,37 @@ test('club managers can review applications without showing applicants in the pu
     await applicant.close()
   }
 })
+
+test('edits while a preference save is pending survive acknowledgement', async ({ page }) => {
+  let forward: (() => void) | undefined
+  let hold = true
+  await page.routeWebSocket('**/api/ws', (route) => {
+    const server = route.connectToServer()
+    route.onMessage((frame) => {
+      if (hold && typeof frame === 'string' && JSON.parse(frame).op === 'prefs.save') {
+        hold = false
+        forward = () => server.send(frame)
+      } else server.send(frame)
+    })
+  })
+  await register(page)
+  await page.goto('/#/settings')
+  await button(page, '表示').click()
+  await page.getByRole('combobox', { name: 'テーマ', exact: true }).selectOption('dark')
+  await button(page, '設定を保存').click()
+  await expect.poll(() => !!forward).toBe(true)
+  const notation = page.getByRole('combobox', { name: '札の表記', exact: true })
+  await notation.selectOption('numbers')
+  forward!()
+  await expect(
+    page.getByText('送信した設定を保存しました。その後の変更は未保存です。'),
+  ).toBeVisible()
+  await expect(notation).toHaveValue('numbers')
+  await expect(button(page, '設定を保存')).toBeEnabled()
+  await button(page, '設定を保存').click()
+  await expect(page.getByText('設定を保存しました。')).toBeVisible()
+  await page.reload()
+  await button(page, '表示').click()
+  await expect(notation).toHaveValue('numbers')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+})

@@ -58,6 +58,14 @@
   ] as const
   const swatches = ['#047d2a', '#16624d', '#0c5696', '#573f85', '#a12e40', '#262b29']
   let owner = ''
+  let active = true
+  function mergeDraft(base: Preferences, draft: Preferences, incoming: Preferences) {
+    const merged = { ...incoming }
+    for (const key of Object.keys(base) as (keyof Preferences)[]) {
+      if (draft[key] !== base[key]) Object.assign(merged, { [key]: draft[key] })
+    }
+    return merged
+  }
   function sync(user: Me) {
     if (!loaded || user.id !== owner) {
       loaded = true
@@ -71,14 +79,8 @@
     if (JSON.stringify(incoming) === JSON.stringify(initial)) return
     // Preserve only this tab's pending changes. Unedited controls follow the
     // saved account settings even if another device changed them while open.
-    const merged = { ...incoming }
-    let pending = false
-    for (const key of Object.keys(initial) as (keyof Preferences)[]) {
-      if (form[key] !== initial[key]) {
-        Object.assign(merged, { [key]: form[key] })
-        pending = true
-      }
-    }
+    const merged = mergeDraft(initial, form, incoming)
+    const pending = JSON.stringify(merged) !== JSON.stringify(incoming)
     initial = incoming
     form = merged
     if (pending) toast('別の端末で設定が変わりました。編集中の項目はそのままです。')
@@ -87,7 +89,8 @@
   $: if (loaded) prefs.set(normalize(form))
   $: changed = JSON.stringify(initial) !== JSON.stringify(form)
   onDestroy(() => {
-    if (loaded) prefs.set(initial)
+    active = false
+    if (loaded && $me.id === owner) prefs.set(initial)
   })
   function shortcut(e: KeyboardEvent, k: (typeof keys)[number][0]) {
     if (e.key === 'Tab' || e.key === 'Shift') return
@@ -152,16 +155,33 @@
     }
     error = ''
     saving = true
-    const value = normalize(form)
+    const submitted = { ...form }
+    const value = normalize(submitted)
+    const identity = $me.id
     try {
-      if ($me.guest) remember('prefs', value)
-      else {
+      if ($me.guest) {
+        if (!remember('prefs', value))
+          throw Error(
+            '設定を保存できませんでした。端末の空き容量とブラウザの保存権限を確認してください。',
+          )
+      } else {
         await call('prefs.save', value)
+        if ($me.id !== identity) return
         me.update((user) => ({ ...user, prefs: value }))
       }
-      form = { ...value }
+      if (!active) {
+        prefs.set(value)
+        return
+      }
+      // Edits made while the socket was waiting for acknowledgement
+      // are a new draft. Only the acknowledged snapshot becomes saved.
+      form = mergeDraft(submitted, form, value)
       initial = value
-      toast('設定を保存しました。')
+      toast(
+        JSON.stringify(form) === JSON.stringify(initial)
+          ? '設定を保存しました。'
+          : '送信した設定を保存しました。その後の変更は未保存です。',
+      )
     } catch (e) {
       error = (e as Error).message
     } finally {
