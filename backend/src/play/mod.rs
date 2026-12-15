@@ -626,6 +626,7 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
             || matches!(
                 op,
                 "play.seat"
+                    | "play.bot"
                     | "play.remove"
                     | "play.start"
                     | "play.config"
@@ -699,7 +700,13 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                         room.reset_series();
                     }
                     "play.bot" => {
-                        room.add_bots([parse(&data["level"])?])?;
+                        let count: usize = data.get("count").map(parse).transpose()?.unwrap_or(1);
+                        if !(1..=15).contains(&count) {
+                            return Err(
+                                "一度に追加できるbotは1〜15人です。人数を確認してください。".into(),
+                            );
+                        }
+                        room.add_bots(std::iter::repeat_n(parse(&data["level"])?, count))?;
                         room.validate_players(db)?;
                         room.reset_series();
                     }

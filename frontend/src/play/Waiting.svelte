@@ -16,6 +16,7 @@
   import Share from './Share.svelte'
   import RuleDetails from './RuleDetails.svelte'
   import SetupChanges from './SetupChanges.svelte'
+  import SwapSeats from './SwapSeats.svelte'
   import { openRuleEditor } from '../rules/launch'
   import { hasRule } from '../rules/types'
   import { moduleName, openHandsNotice, ruleNames, seating } from './setup'
@@ -31,6 +32,7 @@
   let imported = takePlay(room.id)
   let configuring = !!imported
   let level = 2
+  let count = 1
   let title = ''
   let templates: Template[] = []
   let chosen = ''
@@ -70,6 +72,19 @@
   $: path = '/room/' + room.id + (key ? '/' + key : '')
   $: settings = cfg.settings
   $: plan = seating(settings, room.players.length, room.previous, cfg.capacity)
+  $: openSeats = cfg.capacity ? Math.max(0, cfg.capacity - room.players.length) : 15
+  $: batch = Math.min(15, openSeats, plan.team ? Math.max(0, 4 - room.players.length) : 15)
+  $: if (count > Math.max(batch, 1) || !count) count = 1
+  $: prior = new Map(room.previous.map((seat, i) => [seat, i + 1]))
+  async function addBots() {
+    if (busy || !batch || count > batch) return
+    if (
+      room.round > 1 &&
+      !confirm('参加者を追加すると連戦が終了し、通算成績がリセットされます。続けますか？')
+    )
+      return
+    if (await send('bot', { level, count })) count = 1
+  }
   function openRules(mode: 'edit' | 'trial') {
     if (busy) return
     if (
@@ -170,15 +185,23 @@
             {room.players.length}{cfg.capacity ? ' / ' + cfg.capacity : ''}人
           </span>
         </h2>
-        {#if owner && !full}
+        {#if owner && batch}
           <div class="row">
             <select class="level" aria-label="botの強さ" bind:value={level}>
               {#each levels.slice(1) as text, i}<option value={i + 1}>{text}</option>{/each}
             </select>
-            <button disabled={busy} on:click={() => send('bot', { level })}>botを追加</button>
+            {#if batch > 1}
+              <select class="level" aria-label="追加するbotの人数" bind:value={count}>
+                {#each Array(batch) as _, i}<option value={i + 1}>{i + 1}人</option>{/each}
+              </select>
+            {/if}
+            <button disabled={busy} on:click={addBots}>botを追加</button>
           </div>
         {/if}
       </div>
+      {#if owner && room.players.length > 2}
+        <SwapSeats {room} {busy} {send} team={plan.team} />
+      {/if}
       <ol>
         {#each room.players as p, i (p.uid)}
           <li>
@@ -206,6 +229,9 @@
               {#if plan.extra.get(i)}<small>配札＋{plan.extra.get(i)}枚</small>{/if}
               {#if plan.noX.has(i)}<small>Xなし</small>{/if}
               {#if room.round > 1}
+                {#if prior.has(i) && !plan.team}<small class="muted num">
+                    前局{prior.get(i)}位
+                  </small>{/if}
                 <small class="muted num">通算{p.wins}勝</small>
               {/if}
             </div>
@@ -236,11 +262,14 @@
                   disabled={busy || p.uid === mine?.uid}
                   on:click={() => {
                     if (
-                      p.level ||
+                      (p.level && room.round === 1) ||
                       confirm(
                         p.name +
                           'さんを部屋から外しますか？' +
-                          (cfg.access === 'private' ? '招待リンクも更新されます。' : ''),
+                          (cfg.access === 'private' && !p.level
+                            ? '招待リンクも更新されます。'
+                            : '') +
+                          (room.round > 1 ? '連戦が終了し、通算成績がリセットされます。' : ''),
                       )
                     )
                       void send('remove', { seat: i })

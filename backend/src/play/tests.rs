@@ -102,6 +102,30 @@ fn editor_settings_open_a_private_room_or_a_complete_bot_game_in_one_step() {
 }
 
 #[test]
+fn adding_bots_is_atomic_and_respects_current_seats() {
+    let (mut db, id) = setup();
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":{"capacity":4}}),
+    )
+    .unwrap();
+    let rev = db.play.rooms[&id].setup_revision;
+    let request = |count: usize| json!({"id":id, "level":2, "count":count, "setupRevision":rev});
+    for count in [0, 4, 16] {
+        assert!(write(&mut db, "alice", "play.bot", &request(count)).is_err());
+        assert_eq!(db.play.rooms[&id].players.len(), 1);
+        assert_eq!(db.play.rooms[&id].setup_revision, rev);
+    }
+    write(&mut db, "alice", "play.bot", &request(2)).unwrap();
+    assert!(write(&mut db, "alice", "play.bot", &request(1)).is_err());
+    let room = &db.play.rooms[&id];
+    assert_eq!(room.players.len(), 3);
+    assert_ne!(room.players[1].uid, room.players[2].uid);
+}
+
+#[test]
 fn waiting_room_departure_cannot_forfeit_a_just_started_rated_game() {
     let (mut db, id) = setup();
     let waiting = json!({"id": id, "expectedPhase": "waiting"});

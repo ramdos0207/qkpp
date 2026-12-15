@@ -288,7 +288,13 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     ...room,
     config: { clock: { mode: 'none', seconds: 0, increment: 0 }, first: 0 },
   })
-  await owner('play.bot', { ...room, level: 1 })
+  const botRevision = (await owner('play.room', room)).setupRevision
+  const bots = { ...room, level: 1, count: 3, setupRevision: botRevision }
+  await owner('play.bot', bots)
+  await owner('play.bot', bots, false)
+  assert.equal((await owner('play.room', room)).players.length, 4)
+  await owner('play.remove', { ...room, seat: 3 })
+  await owner('play.remove', { ...room, seat: 2 })
   await owner('play.saveTemplate', { ...room, name: 'demo' })
   const [tpl] = await owner('play.templates')
   await owner('play.remove', { ...room, seat: 1 })
