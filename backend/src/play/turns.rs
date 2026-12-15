@@ -180,26 +180,38 @@ pub(super) fn tick_at(db: &mut Db, now: i64) -> bool {
         }
         let level = room.players[game.turn].level;
         if room.timer.expired(now) {
-            moves.push((id.clone(), game.turn, Action::Timeout));
+            moves.push((id.clone(), game.turn, None));
         } else if level > 0
             && let Some(action) = bot::poll(&mut room.bot, game, level, now)
         {
-            moves.push((id.clone(), game.turn, action));
+            moves.push((id.clone(), game.turn, Some(action)));
         }
     }
     let mut changed = db.play.rooms.len() != before;
     for (id, seat, action) in moves {
-        let mut room = db.play.rooms[&id].clone();
-        let timeout = matches!(action, Action::Timeout);
-        if room.act(db, seat, action, now).is_ok()
-            || (!timeout && room.act(db, seat, Action::Pass, now).is_ok())
-        {
-            changed = true;
-            if timeout && !room.done() && room.abandoned(db) {
-                room.paused = true;
+        if let Some(action) = action {
+            // Run the identical JSON command, player and revision checks as a
+            // WebSocket peer, without creating a second privileged move path.
+            let room = &db.play.rooms[&id];
+            let uid = room.players[seat].uid.clone();
+            let index = room.game.as_ref().unwrap().log.len();
+            for proposed in [action, Action::Pass] {
+                let data = serde_json::json!({"id":id, "index":index, "action":proposed});
+                if super::write_at(db, &uid, "play.action", &data, now).is_ok() {
+                    changed = true;
+                    break;
+                }
+            }
+        } else {
+            let mut room = db.play.rooms[&id].clone();
+            if room.act(db, seat, Action::Timeout, now).is_ok() {
+                changed = true;
+                if !room.done() && room.abandoned(db) {
+                    room.paused = true;
+                }
+                db.play.rooms.insert(id, room);
             }
         }
-        db.play.rooms.insert(id, room);
     }
     changed
 }

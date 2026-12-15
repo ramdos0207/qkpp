@@ -290,3 +290,53 @@ fn template_is_personal_and_waiting_hosts_can_reconnect_during_grace_period() {
     let state = read(&db, "alice", "play.room", &room).unwrap();
     assert_eq!(state["players"][1]["level"], 3);
 }
+
+#[test]
+fn bot_dispatch_uses_real_clock_gate_and_survives_state_persistence() {
+    let (mut db, id) = setup();
+    write(&mut db, "alice", "play.bot", &json!({"id":id,"level":2})).unwrap();
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":{"first":1}}),
+    )
+    .unwrap();
+    write(&mut db, "alice", "play.start", &json!({"id":id})).unwrap();
+    let t = db.play.rooms[&id].timer.since;
+    assert!(!tick_at(&mut db, t)); // queue the decision but do not play yet
+    let mut restored: Db = serde_json::from_slice(&serde_json::to_vec(&db).unwrap()).unwrap();
+    assert!(!tick_at(&mut restored, t));
+    assert!(!tick_at(&mut restored, t + 10));
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !tick_at(&mut restored, t + 10_000) {
+        assert!(std::time::Instant::now() < limit);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let room = read(&restored, "alice", "play.room", &json!({"id":id})).unwrap();
+    assert_eq!(room["view"]["log"][0]["seat"], 1);
+    assert_ne!(room["view"]["log"][0]["action"]["type"], "timeout");
+}
+
+#[test]
+fn event_forfeit_only_cancels_unstarted_tournament_rooms() {
+    let (mut db, casual) = setup();
+    assert!(cancel_tournament(&mut db, &casual).is_err());
+    let players = vec!["alice".to_string(), "bob".to_string()];
+    let waiting = tournament(&mut db, &players, "standard").unwrap();
+    cancel_tournament(&mut db, &waiting).unwrap();
+    assert!(!db.play.rooms.contains_key(&waiting));
+    let active = tournament(&mut db, &players, "standard").unwrap();
+    for uid in players {
+        write(
+            &mut db,
+            &uid,
+            "play.ready",
+            &json!({"id":active,"ready":true}),
+        )
+        .unwrap();
+    }
+    assert!(cancel_tournament(&mut db, &active).is_err());
+    write(&mut db, "alice", "play.leave", &json!({"id":active})).unwrap();
+    assert!(cancel_tournament(&mut db, &active).is_err());
+}

@@ -55,7 +55,7 @@ pub fn poll(slot: &mut Option<Job>, game: &Game, level: u8, now: i64) -> Option<
         if workers()
             .try_send(Request {
                 job: job.clone(),
-                game: game.clone(),
+                game: game.bot_position(),
                 level,
             })
             .is_ok()

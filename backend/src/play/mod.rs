@@ -133,6 +133,21 @@ fn insert(db: &mut Db, room: Room) -> Reply {
     Ok(answer)
 }
 
+/// Tournament cancellation is only available to the event organizer through
+/// the event module. Never erase a live game or a historical replay.
+pub fn cancel_tournament(db: &mut Db, room: &str) -> Result<(), String> {
+    let target = db
+        .play
+        .rooms
+        .get(room)
+        .ok_or("大会卓が見つかりません。組み合わせを確認してください。")?;
+    if !target.tournament || target.game.is_some() {
+        return Err("待合室にいる大会卓だけが対象です。卓の状態を確認してください。".into());
+    }
+    db.play.rooms.remove(room);
+    Ok(())
+}
+
 pub fn tournament(db: &mut Db, players: &[String], preset: &str) -> Result<String, String> {
     if players.len() < 2 {
         return Err("参加者が不足しています。2人以上で組み合わせを作ってください。".into());
@@ -371,7 +386,10 @@ impl Room {
 }
 
 pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
-    let now = now();
+    write_at(db, uid, op, data, now())
+}
+
+fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
     match op {
         "play.create" => return new_room(db, uid, data, now),
         "play.solo" | "play.practice" => return solo(db, uid, data, op == "play.practice", now),
