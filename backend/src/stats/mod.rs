@@ -135,11 +135,22 @@ fn games<'a>(db: &'a Db, uid: &'a str) -> impl DoubleEndedIterator<Item = &'a Ma
         .filter(move |g| day(g.at) >= first_day && g.players.iter().any(|x| x == uid))
 }
 fn logs<'a>(db: &'a Db, uid: &str) -> &'a [Encounter] {
-    db.stats
+    let entries = db
+        .stats
         .logs
         .get(uid)
         .map(|rows| rows.as_slice())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if db
+        .users
+        .get(uid)
+        .is_some_and(|user| user.handle.is_empty() && !user.deleted)
+    {
+        let today = day(now());
+        &entries[entries.partition_point(|e| day(e.at) < today)..]
+    } else {
+        entries
+    }
 }
 pub fn club_rating(db: &Db, uid: &str) -> i64 {
     db.stats
@@ -456,5 +467,64 @@ mod tests {
         let reloaded: Db = serde_json::from_slice(&serde_json::to_vec(&db).unwrap()).unwrap();
         let result = read(&reloaded, "alice", "stats.book", &json!({})).unwrap();
         assert_eq!(result["entries"][0]["recipes"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn custom_decks_and_bots_discover_without_changing_ratings() {
+        let mut db = Db::default();
+        add(&mut db, "member");
+        let settings = Settings {
+            hand_size: 2,
+            deck: "4*Q,4*K,4*7".into(),
+            ..Default::default()
+        };
+        let mut g = Game::position(
+            settings,
+            vec![vec!["Q".into(), "K".into()], vec!["7".into()]],
+            vec![],
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        g.act(
+            0,
+            Action::Play {
+                cards: vec!["Q".into(), "K".into()],
+                jokers: vec![],
+                factors: vec![],
+            },
+        )
+        .unwrap();
+        let result = finish(
+            &mut db,
+            "custom",
+            &g,
+            &["member".into(), "bot:入門bot".into()],
+            true,
+        );
+        assert_eq!(result["member"]["hnp"], json!(["1213"]));
+        assert_eq!(result["member"]["discoveries"], json!(["1213"]));
+        assert_eq!(profile(&db, "member")["ratedGames"], 0);
+        assert!(!db.stats.logs.contains_key("bot:入門bot"));
+    }
+
+    #[test]
+    fn guest_temporary_records_reset_at_midnight_and_do_not_grant_progress() {
+        let mut db = Db::default();
+        add(&mut db, "guest");
+        db.users.get_mut("guest").unwrap().handle.clear();
+        encounter(&mut db, "guest", "play", "23", "23", "/replay/g/1");
+        db.stats.logs.get_mut("guest").unwrap()[0].at -= 86_400_000;
+        encounter(&mut db, "guest", "play", "47", "47", "/replay/g/2");
+        let book = read(&db, "guest", "stats.book", &json!({})).unwrap();
+        assert_eq!(book["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(book["total"], book["missing"].as_array().unwrap().len());
+        assert_eq!(logs(&db, "guest").len(), 1);
+        db.users.get_mut("guest").unwrap().handle = "member".into();
+        transfer(&mut db, "guest");
+        assert!(logs(&db, "guest")[0].hnp);
+        assert!(!db.stats.first.contains_key("23"));
+        assert_eq!(db.stats.first.get("47").unwrap(), "guest");
     }
 }

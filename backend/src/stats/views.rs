@@ -100,18 +100,16 @@ fn book(db: &Db, uid: &str, data: &Value) -> Reply {
     let mut entries = HashMap::new();
     let mut pairs = two_cards();
     let total = pairs.len();
-    for (user, log) in db.stats.logs.iter() {
+    for user in db.stats.logs.keys() {
         if !all && person != user {
             continue;
         }
-        for e in log.iter() {
-            if all
-                && (!matches!(e.kind.as_str(), "play" | "miss")
-                    || !db
-                        .users
-                        .get(user)
-                        .is_some_and(|u| u.registered() || u.deleted))
-            {
+        let confirmed = db
+            .users
+            .get(user)
+            .is_some_and(|u| u.registered() || u.deleted);
+        for e in logs(db, user) {
+            if all && (!matches!(e.kind.as_str(), "play" | "miss") || !confirmed) {
                 continue;
             }
             if !all
@@ -132,7 +130,7 @@ fn book(db: &Db, uid: &str, data: &Value) -> Reply {
             entry.kinds.insert(e.kind.as_str());
             if !e.cards.is_empty() && e.kind == "play" {
                 entry.recipes.insert(e.cards.as_str());
-                if e.cards.len() == 2 && !e.cards.contains('X') && e.prime {
+                if confirmed && e.cards.len() == 2 && !e.cards.contains('X') && e.prime {
                     pairs.remove(&e.number);
                 }
             }
@@ -173,7 +171,12 @@ fn history(db: &Db, uid: &str, data: &Value) -> Reply {
                 continue;
             }
         } else {
-            if !g.players.iter().any(|p| p == owner) || day(g.at) < day(db.users[owner].created) {
+            let limit = if db.users[owner].registered() {
+                day(db.users[owner].created)
+            } else {
+                day(now())
+            };
+            if !g.players.iter().any(|p| p == owner) || day(g.at) < limit {
                 continue;
             }
             if owner != uid && !g.ranked && (!public || !visible(db, uid, owner, "history")) {
@@ -199,8 +202,13 @@ fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
     let mut freq: [HashMap<&str, usize>; 3] = Default::default();
     let mut tactic: HashMap<usize, (usize, usize, usize, usize)> = HashMap::new();
     let (mut count, mut wins) = (0, 0);
+    let limit = if db.users[uid].registered() {
+        day(db.users[uid].created)
+    } else {
+        day(now())
+    };
     for g in db.stats.games.iter() {
-        if !all && !g.players.iter().any(|u| u == uid)
+        if !all && (!g.players.iter().any(|u| u == uid) || day(g.at) < limit)
             || !preset.is_empty() && g.preset != preset
             || people > 0 && g.players.len() != people
         {
