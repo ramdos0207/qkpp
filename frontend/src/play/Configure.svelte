@@ -14,15 +14,21 @@
   export let close: () => void
 
   let draft: Config = structuredClone(room.config)
+  let original = room.config
+  let seats = room.players
+  let formVersion = 0
   let setupRevision = room.setupRevision
   let modal: HTMLDialogElement
   let saving = false
   let failure = ''
+  let notice = ''
   let trial: { settings: Settings; seats: number } | undefined
   let testButton: HTMLButtonElement
   let lastScroll = 0
   onMount(() => modal.showModal())
   $: stale = setupRevision !== room.setupRevision
+  $: if (!stale) seats = room.players
+  $: onlySeats = stale && seatsChanged(room, original, seats)
   $: changingAudience =
     draft.access !== room.config.access ||
     (draft.access === 'club' && draft.club !== room.config.club)
@@ -48,10 +54,42 @@
     modal?.scrollTo(0, lastScroll)
     testButton?.focus({ preventScroll: true })
   }
-  function resetDraft() {
-    draft = structuredClone(room.config)
+  function seatsChanged(latest: Room, prior: Config, oldSeats: Room['players']) {
+    // The server follows a named opener through a seat swap and clears a
+    // missing opener. Preserve edits only if nothing else has changed.
+    const updated = latest.config
+    const originalOpener = prior.first === null ? null : oldSeats[prior.first]?.uid
+    const next = latest.players.findIndex((p) => p.uid === originalOpener)
+    if (updated.first !== (next < 0 ? null : next)) return false
+    if (JSON.stringify(prior) !== JSON.stringify({ ...updated, first: prior.first })) return false
+    return (
+      oldSeats.length !== latest.players.length ||
+      oldSeats.some((p, i) => p.uid !== latest.players[i]?.uid)
+    )
+  }
+  function trackRoom() {
+    original = room.config
+    seats = room.players
     setupRevision = room.setupRevision
     failure = ''
+  }
+  function refreshSeats() {
+    if (!onlySeats || busy || saving) return
+    const opener = draft.first === null ? null : seats[draft.first]?.uid
+    const next = room.players.findIndex((p) => p.uid === opener)
+    draft.first = next < 0 ? null : next
+    notice =
+      opener && next < 0
+        ? '先手に指定した人が退室したため、ランダムに戻しました。'
+        : '席を更新しました。先手や席ごとの設定を確認してください。'
+    trackRoom()
+    modal.scrollTo(0, 0)
+  }
+  function resetDraft() {
+    draft = structuredClone(room.config)
+    notice = ''
+    formVersion++
+    trackRoom()
     modal.scrollTo(0, 0)
   }
   function setClock() {
@@ -65,6 +103,10 @@
     if (failure) return
     if (!Number.isSafeInteger(draft.capacity) || draft.capacity < 0 || draft.capacity === 1) {
       failure = '定員は2以上の整数、または0にしてください。'
+      return
+    }
+    if (draft.capacity && draft.capacity < room.players.length) {
+      failure = '参加者が' + room.players.length + '人います。定員を増やすか0にしてください。'
       return
     }
     if (draft.clock.mode === 'none') draft.clock.seconds = 60
@@ -123,6 +165,7 @@
       <h2 id="config-title">部屋の設定</h2>
       <button class="icon" aria-label="閉じる" on:click={close}><X size={20} /></button>
     </div>
+    {#if notice && !stale}<p class="warning" role="status">{notice}</p>{/if}
     <div class="form-grid">
       <label class="field">
         部屋名<input
@@ -158,7 +201,7 @@
         {:else}
           <select bind:value={draft.first}>
             <option value={null}>ランダム</option>
-            {#each room.players as p, i}<option value={i}>{i + 1}. {p.name}</option>{/each}
+            {#each seats as p, i}<option value={i}>{i + 1}. {p.name}</option>{/each}
           </select>
         {/if}
       </label>
@@ -201,7 +244,7 @@
         通信対局にはフレンドだけが参加できます。手番ごとに通知します。
       </small>{/if}
     <hr />
-    {#key setupRevision}
+    {#key formVersion}
       <Rules bind:config={draft.settings} />
     {/key}
     {#if plan?.warning}
@@ -210,6 +253,11 @@
       <small class="muted">
         {plan.seats}人で開始した場合　{plan.perDeck}枚 × {plan.copies}組　配札後の山札 {plan.remaining}枚
       </small>
+    {/if}
+    {#if plan?.team && draft.capacity !== 4 && room.players.length <= 4}
+      <div class="row">
+        <button on:click={() => (draft.capacity = 4)}>定員を4人に合わせる</button>
+      </div>
     {/if}
     <div>
       <label class="check">
@@ -235,14 +283,19 @@
       {/if}
       <div class="spread">
         {#if stale && !saving}
+          {#if onlySeats}
+            <button disabled={busy} on:click={refreshSeats}>入力を残して席を更新</button>
+          {/if}
           <button disabled={busy} on:click={resetDraft}>入力を破棄して読み直す</button>
         {:else if room.players.some((p) => !p.level && p.uid !== room.host)}
           <small class="muted">変更すると、参加者の準備が解除されます。</small>
         {/if}
         <div class="row buttons">
-          <button disabled={saving || stale} on:click={beginTrial} bind:this={testButton}>
-            保存前に試す
-          </button>
+          {#if !stale}
+            <button disabled={saving} on:click={beginTrial} bind:this={testButton}>
+              保存前に試す
+            </button>
+          {/if}
           <button class="primary" disabled={saving || stale || busy} on:click={submit}>
             設定を保存
           </button>

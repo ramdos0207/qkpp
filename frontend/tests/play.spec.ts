@@ -341,6 +341,41 @@ test('A delayed waiting-room exit does not turn into a resignation', async ({ pa
   }
 })
 
+test('A host can try a team rule and retain the draft after the intended opener leaves', async ({
+  page,
+  browser,
+}) => {
+  const guest = await browser.newPage()
+  try {
+    const settings = await room(page)
+    await button(page, '設定を保存').click()
+    await guest.goto(page.url())
+    await button(guest, '参加する').click()
+    await expect(button(guest, '準備完了')).toBeVisible()
+    await expect(page.getByRole('heading', { name: /参加者.*2人/ })).toBeVisible()
+    await button(page, '設定を変更').click()
+    await settings.getByLabel('先手').selectOption({ index: 2 })
+    await settings.getByLabel('部屋名').fill('ハンデありの団体戦')
+    for (const label of ['2対2のチーム戦', 'ハンデ戦'])
+      await settings.getByLabel('ルールを追加').selectOption({ label })
+    await button(page, '定員を4人に合わせる').click()
+    await button(page, '保存前に試す').click()
+    await expect(page.getByRole('combobox', { name: '人数' })).toHaveValue('4')
+    await button(page, '開始する').click()
+    await expect(button(page, '札と式を編集')).toBeVisible()
+    await button(guest, '退室').click()
+    await button(page, '編集に戻る').click()
+    await button(page, '入力を残して席を更新').click()
+    await expect(settings.getByText(/先手に指定した人が退室/)).toBeVisible()
+    await expect(settings.getByLabel('部屋名')).toHaveValue('ハンデありの団体戦')
+    await button(page, '設定を保存').click()
+    await expect(page.getByText('配札＋2枚')).toBeVisible()
+    await button(page, '退室').click()
+  } finally {
+    await guest.close()
+  }
+})
+
 test('New audiences cannot see earlier chat or receive stale drafts', async ({ page, browser }) => {
   const guest = await browser.newPage()
   const later = await browser.newPage()
