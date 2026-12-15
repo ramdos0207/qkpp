@@ -1,0 +1,293 @@
+//! Finite recall for each skill level. The long sequences are generated
+//! independently of any hand by the repertoire example.
+use crate::{
+    cards::{assemble, rank, suit},
+    Action, Game,
+};
+use std::sync::OnceLock;
+
+const TRUMPS: &str = "KKJ KQK KJQJ KJTK KTQJ KKQKJ KKQTJ KKJTJ KQKKJ KQKQJ KQKJK KQKTJ KQQKJ
+KKKKTJ KKKQQJ KKKTJK KKKTTJ KKQQQJ KKQQTJ KKQJJJ KKQTJJ
+KKKKQTJ KKKQQQJ KKKQQJJ KKKQQTK KKKQTJK KKKJQQJ KKKJJJJ KKKJTQJ
+KKKKQQTJ KKKKJJQJ KKKKJTJJ KKKQKQTJ KKKQKTTJ KKKQQTJK KKKQJTQJ KKKQTQTJ
+KKKKQJJQJ KKKKQTQTJ KKKKJQTJJ KKKKJTQTJ KKKKTJTQJ KKKKTTQQJ KKKQKJQJJ KKKQKTQTJ";
+
+pub(super) struct Pattern {
+    pub(super) text: String,
+    pub(super) level: u8,
+    pub(super) value: u128,
+}
+
+pub(super) fn book() -> &'static [Pattern] {
+    static BOOK: OnceLock<Vec<Pattern>> = OnceLock::new();
+    BOOK.get_or_init(|| {
+        fn expand(prefix: &mut String, n: u64, book: &mut Vec<Pattern>) {
+            let len = prefix.len();
+            if qk_math::prime_u64(n) {
+                // Approximate finite recall. A stable subset of long three-
+                // and four-card patterns is retained at each level.
+                let level = match (len, n) {
+                    (_, 0..=99) | (1..=2, 100..=999) => 1,
+                    (1..=2, _) | (_, 100..=299) => 2,
+                    (_, 300..=999) => {
+                        if n % 5 != 1 {
+                            2
+                        } else {
+                            3
+                        }
+                    }
+                    (3, _) if n % 4 == 1 => 3,
+                    (3, _) => 4,
+                    (4, _) if n % 11 == 1 => 3,
+                    (4, _) if n % 7 < 3 => 4,
+                    _ => 5,
+                };
+                book.push(Pattern {
+                    text: prefix.clone(),
+                    level,
+                    value: n as u128,
+                });
+            }
+            if len >= 4 {
+                return;
+            }
+            for r in (1..=13).rev() {
+                prefix.push(crate::cards::letter(r));
+                expand(prefix, n * if r >= 10 { 100 } else { 10 } + r as u64, book);
+                prefix.pop();
+            }
+        }
+        let mut patterns = vec![];
+        expand(&mut String::new(), 0, &mut patterns);
+        // Generated without seeing any deal. Only the stored permutations
+        // can be recalled: we never ask a primality oracle to permute a hand.
+        for row in include_str!("repertoire.txt").lines() {
+            let mut entries = row.split_whitespace();
+            let level = entries.next().unwrap().parse().unwrap();
+            for text in entries {
+                let value = text.as_bytes().iter().fold(0u128, |n, c| {
+                    let r = b"0A23456789TJQK".iter().position(|r| r == c).unwrap() as u128;
+                    n * if r < 10 { 10 } else { 100 } + r
+                });
+                patterns.push(Pattern {
+                    text: text.to_string(),
+                    level,
+                    value,
+                });
+            }
+        }
+        patterns.sort_by_key(|p| (p.level, p.text.len(), p.value));
+        patterns
+    })
+}
+
+fn classic_moves(hand: &[String]) -> Vec<Action> {
+    let mut moves = vec![];
+    let mut add = |cards: Vec<String>| {
+        moves.push(Action::Play {
+            cards,
+            jokers: vec![],
+            factors: vec![],
+        })
+    };
+    let jokers = hand
+        .iter()
+        .filter(|c| *c == "X")
+        .take(13)
+        .cloned()
+        .collect::<Vec<_>>();
+    for k in 1..=14 {
+        let mut group = hand
+            .iter()
+            .filter(|c| rank(c) == k)
+            .take(32)
+            .cloned()
+            .collect::<Vec<_>>();
+        if group.is_empty() {
+            continue;
+        }
+        if k != 14 {
+            group.extend(jokers.iter().cloned());
+        }
+        for i in 1..=group.len() {
+            add(group[..i].to_vec());
+        }
+        if k == 3 && hand.iter().any(|c| c == "3s") {
+            add(vec!["3s".into()]);
+        }
+    }
+    for s in 1..=4 {
+        for start in 0..11 {
+            let mut run = vec![];
+            let mut left = jokers.iter();
+            for i in start..13 {
+                if let Some(card) = hand
+                    .iter()
+                    .find(|c| suit(c) == s && (rank(c) + 10) % 13 == i)
+                    .or_else(|| left.next())
+                {
+                    run.push(card.clone());
+                    if run.len() >= 3 {
+                        add(run.clone());
+                    }
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+    moves
+}
+
+fn alternatives(hand: &[String], limit: usize) -> Vec<Action> {
+    fn visit(hand: &[String], prefix: &mut Vec<String>, out: &mut Vec<Action>, limit: usize) {
+        if !prefix.is_empty() {
+            out.push(Action::Play {
+                cards: prefix.clone(),
+                jokers: vec![],
+                factors: vec![],
+            });
+        }
+        if prefix.len() == limit {
+            return;
+        }
+        for (i, c) in hand.iter().enumerate() {
+            if c == "X" || (i > 0 && rank(&hand[i - 1]) == rank(c)) {
+                continue;
+            }
+            let mut rest = hand.to_vec();
+            rest.remove(i);
+            prefix.push(c.clone());
+            visit(&rest, prefix, out, limit);
+            prefix.pop();
+        }
+    }
+    let mut h = hand.to_vec();
+    h.sort();
+    let mut counts = [0; 15];
+    h.retain(|c| {
+        let index = rank(c) as usize;
+        counts[index] += 1;
+        counts[index] <= limit
+    });
+    let mut moves = vec![];
+    if hand.iter().any(|c| c == "X") {
+        moves.push(assemble(hand, "X").unwrap());
+    }
+    visit(&h, &mut vec![], &mut moves, limit);
+    moves
+}
+
+pub(super) fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<Action> {
+    let hand = &g.hands[g.turn];
+    if g.settings.preset == "classic" {
+        return classic_moves(hand);
+    }
+    if g.settings.base != 10 || !g.settings.allow.iter().any(|a| a == "prime") {
+        return alternatives(hand, if level > 1 { 3 } else { 2 });
+    }
+    let mut available = [0_u16; 15];
+    for c in hand {
+        available[rank(c) as usize] += 1;
+    }
+    let mut moves = vec![];
+    let mut offer = |pattern: &str| {
+        let used = pattern.split('=').next().unwrap().len();
+        if field.is_some_and(|f| f.cards.len() != used) {
+            return;
+        }
+        if let Some(action) = assemble(hand, pattern) {
+            moves.push(action);
+        }
+    };
+    for pattern in [
+        "X", "57", "A729", "4=2^2", "6=2*3", "8=2^3", "T=2*5", "Q=2*2*3", "QK", "QTA", "QT7",
+        "QT9", "88A", "883", "887",
+    ] {
+        offer(pattern)
+    }
+    if level >= 2 {
+        for pattern in [
+            "9=3^2", "Q=2^2*3", "A6=2^4", "A4=2*7", "25=5^2", "KKJ", "KJQJ",
+        ] {
+            offer(pattern)
+        }
+    }
+    if level >= 3 {
+        for pattern in "4=2^2 8=2*2*2 A4=2*7 A5=3*5 A6=2^4 A8=2*3^2 2A=3*7 25=5^2 27=3^3 32=2^5 35=5*7 49=7^2 64=2^6 8A=3^4 A28=2^7 256=2^8 5A2=2^9 32768=2^A5 2T=2*3*5*7".split_whitespace(){offer(pattern)}
+    }
+    if level >= 4 {
+        for pattern in [
+            "KK=A3*TA",
+            "KKQ=2^4*29*283",
+            "KKKQ=2^4*3*273569",
+            "KKJQ=2^3*A64K89",
+            "KKJQ=2^3*A64A389",
+            "KKQT=2*3*5*A67*262A",
+            "KKQK=3*379*J549",
+            "KKJK=29*452797",
+            "KQJK=683*A92J",
+        ] {
+            offer(pattern)
+        }
+        for pattern in TRUMPS.split_whitespace() {
+            offer(pattern)
+        }
+    }
+    for p in book().iter().take_while(|p| p.level <= level) {
+        if p.text.len() > hand.len()
+            || (p.text.len() > 4 && !g.settings.modules.is_empty())
+            || (p.text.len() == 1 && available[rank(&p.text) as usize] == 0)
+        {
+            continue;
+        }
+        if let Some(f) = field {
+            if p.text.len() != f.cards.len() || f.value == "X" {
+                continue;
+            }
+            let bound = f.value.parse::<u128>().unwrap_or(u128::MAX);
+            if if g.revolution {
+                p.value >= bound
+            } else {
+                p.value <= bound
+            } {
+                continue;
+            }
+        }
+        let mut count = available;
+        let possible = p.text.bytes().all(|b| {
+            let r = match b {
+                b'A' => 1,
+                b'T' => 10,
+                b'J' => 11,
+                b'Q' => 12,
+                b'K' => 13,
+                _ => b - b'0',
+            } as usize;
+            let x = if count[r] != 0 { r } else { 14 };
+            if count[x] == 0 {
+                return false;
+            }
+            count[x] -= 1;
+            true
+        });
+        if possible {
+            offer(&p.text);
+        } else if level == 5 && p.text.len() >= 5 && available[1] > 0 && field.is_none() {
+            // A face card can also be written as two single digits. Change
+            // at most one missing face so that the known value is unchanged.
+            for (r, pair) in [(13, "A3"), (12, "A2"), (11, "AA")] {
+                if available[r] > 0 || available[r - 10] == 0 {
+                    continue;
+                }
+                let face = crate::cards::letter(r as u8);
+                if p.text.contains(face) {
+                    let alt = p.text.replacen(face, pair, 1);
+                    offer(&alt);
+                    break;
+                }
+            }
+        }
+    }
+    moves
+}
