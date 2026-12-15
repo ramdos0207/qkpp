@@ -97,7 +97,9 @@
       </small>
     </div>
     {#if filter === 'flag'}
-      <small class="muted">誤宣言・時間切れに加え、開いた局面の「見直したい手」を含みます。</small>
+      <small class="muted">
+        誤宣言・時間切れに加え、個別またはまとめて調べた局面の「見直したい手」を含みます。
+      </small>
     {/if}
   {/if}
 </details>

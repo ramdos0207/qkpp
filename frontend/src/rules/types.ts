@@ -260,6 +260,7 @@ export interface View {
   log: MoveRecord[]
 }
 export interface Candidate {
+  line?: Action[]
   action: Action
   value: string
   text: string

@@ -2,6 +2,7 @@ export type Preferences = {
   tableDensity: 'auto' | 'compact' | 'regular'
   hideChat: boolean
   dragSort: boolean
+  reviewLevel: number
   replayMs: number
   countdown: number
   vibrate: boolean
@@ -46,6 +47,7 @@ export const defaults: Preferences = {
   tableDensity: 'auto',
   hideChat: false,
   dragSort: true,
+  reviewLevel: 5,
   replayMs: 1500,
   countdown: 0,
   vibrate: false,
@@ -104,6 +106,7 @@ export function normalize(data: Partial<Preferences>) {
     else if (p[k] !== 'Enter') p[k] = p[k].toLowerCase()
   }
   if (![0, 5, 10, 30].includes(p.countdown)) p.countdown = 0
+  if (![1, 2, 3, 4, 5].includes(p.reviewLevel)) p.reviewLevel = defaults.reviewLevel
   if (![750, 1500, 3000].includes(p.replayMs)) p.replayMs = defaults.replayMs
   if (!['auto', 'compact', 'regular'].includes(p.tableDensity))
     p.tableDensity = defaults.tableDensity

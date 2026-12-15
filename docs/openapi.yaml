@@ -2038,6 +2038,7 @@ components:
         value: {type: string}
         text: {type: string}
         reason: {type: string}
+        line: {$ref: '#/components/schemas/Variation', description: 候補自身から上がりまでの手順の例。パスがあれば相手がパスする想定}
     Variation:
       type: array
       description: 指定局面から実際に試す仮の手順。元の対局や記録に影響しない。各操作は手番の席が行い、検討の推定勝率と数譜にはこの手順を含む。

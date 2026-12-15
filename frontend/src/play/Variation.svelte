@@ -19,6 +19,8 @@
   export let secret: string
   export let actual: number[][]
   export let first: Action | undefined
+  export let sequence: Action[] | undefined = undefined
+  export let repertoire = 5
   export let challenge: boolean
   export let close: () => void
 
@@ -63,7 +65,8 @@
   onMount(() => {
     headline.focus({ preventScroll: true })
     headline.scrollIntoView({ block: 'start' })
-    if (first) void step([first])
+    if (sequence?.length) void step(sequence)
+    else if (first) void step([first])
   })
   onDestroy(() => {
     active = false
@@ -96,6 +99,7 @@
         key: secret,
         index: start,
         history: true,
+        level: repertoire,
         line,
       })
       if (!active) return false
@@ -158,7 +162,9 @@
     <div>
       <h1 bind:this={headline} tabindex="-1">別の手を試す</h1>
       <small class="muted">
-        {room.label} ・ 本譜の{notePosition(start, room.view.log.length)}から
+        {room.label} ・ 本譜の{notePosition(start, room.view.log.length)}から ・ 候補は{levels[
+          repertoire
+        ]}
       </small>
     </div>
     <button on:click={close}>本譜に戻る</button>

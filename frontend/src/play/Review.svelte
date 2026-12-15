@@ -8,7 +8,7 @@
     Pause,
     Play,
   } from 'lucide-svelte'
-  import { onDestroy } from 'svelte'
+  import { onDestroy, tick } from 'svelte'
   import { call, numberInfo, online, route, toast, prefs } from '../app'
   import Card from '../Card.svelte'
   import { editPosition } from '../numbers/api'
@@ -21,6 +21,9 @@
   import Stage from './Stage.svelte'
   import Played from './Played.svelte'
   import ReviewNotes from './ReviewNotes.svelte'
+  import ReviewScan from './ReviewScan.svelte'
+  import { knowledge, type Decision } from './scan'
+  import { notation } from '../numbers/notation'
   import ReviewSearch from './ReviewSearch.svelte'
   import SuggestedMove from './SuggestedMove.svelte'
   import { saveScore } from './download'
@@ -31,12 +34,12 @@
   export let room: Active
   export let secret: string
 
-  let variation: { first?: Action; hidden: boolean } | undefined
+  let variation: { first?: Action; line?: Action[]; hidden: boolean } | undefined
   let history: number[][] = []
-  function tryLine(first?: Action) {
+  function tryLine(first?: Action, line?: Action[]) {
     if (busy || !pos || index !== cursor || pos.view.finished) return
     pause()
-    variation = { first, hidden: masked }
+    variation = { first, line, hidden: masked }
   }
   function closeVariation() {
     variation = undefined
@@ -61,11 +64,44 @@
   const cache = new Map<number, Review>()
 
   const len = room.view.log.length
-  let flagged = new Set(
+  let repertoire = $prefs.reviewLevel
+  let loadedLevel = repertoire
+  let scanSeat = room.me ?? -1
+  let scanOpen = false
+  let decisions = new Map<number, Decision>()
+  let visited = new Set<number>()
+  const marked = new Set(
     room.view.log.flatMap((record, i) =>
       record.penalty || record.action.type === 'timeout' ? [i] : [],
     ),
   )
+  $: flagged = new Set([
+    ...marked,
+    ...visited,
+    ...Array.from(decisions.values())
+      .filter((d) => d.mistake)
+      .map((d) => d.index),
+  ])
+  function chooseKnowledge(n: number) {
+    if (busy || n === repertoire || !$online) return
+    pause()
+    cache.clear()
+    decisions = new Map()
+    visited = new Set()
+    repertoire = n
+    void queue.load()
+  }
+  async function inspectDecision(i: number, hide: boolean) {
+    if (!$online && !cache.has(i)) {
+      toast('この局面は未取得です。再接続後にご確認ください。', true)
+      return
+    }
+    predict = hide
+    revealed = false
+    seek(i)
+    await tick()
+    jump(controls)
+  }
   const classic = cardsOnly(room.config.settings)
   $: key = room.config.access === 'private' ? room.key || secret : ''
   let index = Math.min(len, Math.max(0, Math.floor(Number($route[2]) || 0)))
@@ -82,7 +118,7 @@
           : [pos.view.turn]))
       : null
   const queue = queueRefresh(async () => {
-    if (index !== cursor || error) await load(index)
+    if (index !== cursor || error || loadedLevel !== repertoire) await load(index)
   })
   $: if ($online || cache.has(index)) void queue.load(index)
   $: points = history.map((rates, i) => x(i) + ',' + y(rates[followed])).join(' ')
@@ -144,6 +180,7 @@
     }
   }
   async function load(i: number) {
+    const requested = repertoire
     busy = true
     error = ''
     try {
@@ -154,15 +191,18 @@
           key,
           index: i,
           history: !history.length,
+          level: requested,
         })
+        if (requested !== repertoire || !queue.active) return
         if (result.history) history = result.history
         data = result
         cache.set(i, data)
-        if (data.mistake) flagged = new Set(flagged).add(i)
+        if (data.mistake) visited = new Set(visited).add(i)
         if (cache.size > 24) cache.delete(cache.keys().next().value!)
       }
       if (!queue.active || i !== index) return
       pos = data
+      loadedLevel = requested
       cursor = i
     } catch (e) {
       if (queue.active && i === index) {
@@ -248,6 +288,8 @@
     secret={key}
     actual={history}
     first={variation.first}
+    sequence={variation.line}
+    {repertoire}
     challenge={variation.hidden}
     close={closeVariation}
   />
@@ -399,7 +441,22 @@
             {seek}
             disabled={busy || index !== cursor}
           />
-          {#if !predict}
+          {#if !challenge}
+            {#key repertoire}
+              <ReviewScan
+                {room}
+                {history}
+                secret={key}
+                {repertoire}
+                {pause}
+                {chooseKnowledge}
+                {busy}
+                bind:decisions
+                bind:opened={scanOpen}
+                bind:seat={scanSeat}
+                go={inspectDecision}
+              />
+            {/key}
             <ReviewSearch {room} {index} {flagged} {seek} {pause} />
           {/if}
           <div class="spread">
@@ -518,8 +575,24 @@
                 <small>{eventLabel(next)}</small>
                 {#if pos.comment}<p>{pos.comment}</p>{/if}
               </div>
-              <h3>この局面の候補</h3>
-              {#key cursor}
+              <div class="spread">
+                <h3>この局面の候補</h3>
+                <label class="row">
+                  知識の範囲
+                  <select
+                    aria-label="候補手の知識の範囲"
+                    value={repertoire}
+                    disabled={busy || !$online}
+                    on:change={(e) => chooseKnowledge(Number(e.currentTarget.value))}
+                  >
+                    {#each levels.slice(1) as title, i}<option value={i + 1}>{title}</option>{/each}
+                  </select>
+                </label>
+              </div>
+              <small class="muted">
+                {classic ? 'そのレベルの候補探索で見つけた手を表示します。' : knowledge[repertoire]}
+              </small>
+              {#key [cursor, loadedLevel].join(':')}
                 {#each pos.candidates as candidate, i}
                   <div class="suggestion">
                     <SuggestedMove
@@ -536,6 +609,24 @@
                     >
                       この手を試す
                     </button>
+                    {#if candidate.line && candidate.line.length > 1}
+                      {@const line = candidate.line}
+                      <div class="follow">
+                        <small>
+                          {line.some((a) => a.type === 'pass')
+                            ? '相手がパスした場合の上がり方'
+                            : '上がりまでの手順'}
+                        </small>
+                        <div class="num scroll">{line.map(notation).join(' → ')}</div>
+                        <button
+                          class="link"
+                          disabled={busy || index !== cursor || !$online}
+                          on:click={() => tryLine(undefined, line)}
+                        >
+                          手順を卓で見る
+                        </button>
+                      </div>
+                    {/if}
                     {#if candidate.reason !== pos.candidates[i + 1]?.reason}
                       <small class="muted">{candidate.reason}</small>
                     {/if}
@@ -641,6 +732,17 @@
 {/if}
 
 <style>
+  .follow {
+    grid-column: 1/-1;
+    min-width: 0;
+    padding: 8px 0;
+    font-size: var(--sm);
+  }
+  .follow .num {
+    white-space: nowrap;
+    padding-block: 4px;
+  }
+
   .layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(304px, 32%);

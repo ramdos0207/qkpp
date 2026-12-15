@@ -16,6 +16,7 @@
     ink,
   } from './app'
   import { onDestroy } from 'svelte'
+  import { levels } from './play/api'
   import Card from './Card.svelte'
   import Updates from './Updates.svelte'
   let initial = { ...$prefs }
@@ -285,6 +286,12 @@
         </label>
         <label class="check">
           <input type="checkbox" bind:checked={form.hideChat} />チャットを閉じた状態で卓を開く
+        </label>
+        <label class="spread">
+          <b>局後検討で使う知識の範囲</b>
+          <select bind:value={form.reviewLevel}>
+            {#each levels.slice(1) as label, i}<option value={i + 1}>{label}</option>{/each}
+          </select>
         </label>
         <label class="spread">
           <b>局後検討の再生間隔</b>
