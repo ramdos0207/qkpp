@@ -8,7 +8,8 @@
     "build": "vite build && node scripts/offline.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "preview": "vite preview",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:browser": "node scripts/browser-suite.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",

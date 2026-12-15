@@ -14,8 +14,9 @@ description = "Install JavaScript and Rust dependencies"
 run = [
   "npm --prefix frontend ci",
   "npm --prefix rules ci",
+  "npm --prefix scripts/contract ci",
   "cargo fetch --locked",
-  "mise run wasm",
+  "mise run --skip-tools wasm",
 ]
 
 [tasks.wasm]
@@ -55,3 +56,17 @@ run = [
 [tasks.e2e]
 description = "Test a running instance in Chromium"
 run = "npm --prefix frontend run test:e2e"
+
+[tasks.contract]
+description = "Validate the HTTP and WebSocket contracts on an isolated server"
+run = "npm --prefix scripts/contract test"
+
+[tasks.verify]
+description = "Build, check and run all tests including a temporary production preview"
+depends = ["check"]
+run = [
+  "cargo fmt --all -- --check",
+  "cargo clippy --locked --workspace --all-targets -- -D warnings",
+  "npm --prefix scripts/contract test",
+  "npm --prefix frontend run test:browser",
+]
