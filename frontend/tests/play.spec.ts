@@ -161,7 +161,7 @@ test('Unsaved rules reach a private room, a reviewed host draft and a real bot m
   const modal = page.getByRole('dialog', { name: '部屋の設定' })
   await expect(modal.getByLabel('公式プリセット')).toHaveValue('standard')
   const seconds = modal.getByLabel('持ち時間（秒）')
-  const clock = modal.getByLabel('時計', { exact: true })
+  const clock = modal.getByRole('combobox', { name: '時計', exact: true })
   await modal.getByRole('button', { name: '30秒', exact: true }).click()
   await expect(seconds).toHaveValue('30')
   await clock.selectOption('fischer')
@@ -1048,6 +1048,12 @@ test('Practice hints are editable, score input stays a preview, and the 57 cut k
   await button(page, '札を選択').click()
   await expect(page.getByRole('alert')).toContainText('足りません')
   await page.getByLabel('札の並び').fill('５７')
+  await page.getByLabel('数字で入力').check()
+  await expect(page.getByLabel('札の並び')).toHaveValue('5 7')
+  await page.getByLabel('札の並び').fill('57')
+  await page.getByLabel('札の並び').press('ArrowLeft')
+  await button(page, '区切り').click()
+  await expect(page.getByLabel('札の並び')).toHaveValue('5 7')
   await button(page, '札を選択').click()
   await button(page, '出す').click()
   await expect(page.getByRole('log', { name: '対局中の数譜' })).toContainText('場流し')
@@ -1085,6 +1091,17 @@ test('Comparing the main number respects revolution, huge values and lone jokers
 })
 
 test('Manual order and typed plays distinguish physical duplicates', () => {
+  const faces = ['Qh', 'Kh', 'As', '2c', '8h', '3d', 'X']
+  const natural = faces.map((_, i) => i)
+  const asNumbers = (s: string) => readPlay(s, faces, natural, true, false, true)
+  expect(asNumbers('１２，１３').tokens).toEqual([0, 1])
+  expect(asNumbers('1 2 13').tokens).toEqual([2, 3, 1])
+  expect(asNumbers('８=２³').tokens).toEqual([4, '=', 3, '^', 5])
+  expect(readPlay('8=2³', faces, natural, true, false)).toEqual(asNumbers('8=2^3'))
+  expect(() => asNumbers('1213')).toThrow('区切って')
+  const marked = writePlay([0, 6, 1], faces, { 6: 12 }, false, true, true)
+  expect(marked).toBe('12♥ X 13♥|X=12')
+  expect(asNumbers(marked)).toEqual({ tokens: [0, 6, 1], declared: { 6: 12 } })
   const hand = ['2c', 'X', '8h', 'X', '2c']
   const order = [2, 4, 3, 1, 0]
   const selected = readPlay('８=２^Ｘ|Ｘ=３', hand, order, true, false)

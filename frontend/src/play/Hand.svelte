@@ -75,6 +75,7 @@
   let manualInput: HTMLInputElement
   let written = ''
   let mistake = ''
+  let numberInput = $prefs.notation === 'numbers'
   let keyboardNavigation = false
   async function revealEnd(_text: string) {
     await tick()
@@ -90,7 +91,7 @@
   async function openNotation() {
     const version = handVersion
     mistake = ''
-    written = writePlay(tokens, hand, declared, symbolsOnly)
+    written = writePlay(tokens, hand, declared, symbolsOnly, false, numberInput)
     await tick()
     if (!notation || syncing || version !== handVersion) return
     notation.showModal()
@@ -104,12 +105,31 @@
     available: number[],
     allow: boolean,
     symbols: boolean,
+    numbers: boolean,
   ) {
     try {
-      return { selection: readPlay(text, cards, available, allow, symbols), error: '' }
+      return { selection: readPlay(text, cards, available, allow, symbols, numbers), error: '' }
     } catch (e) {
       return { selection: undefined, error: (e as Error).message }
     }
+  }
+  function useNumbers(numbers: boolean) {
+    const selected = parsed?.selection
+    numberInput = numbers
+    mistake = ''
+    if (selected) {
+      const suited = /[shdc♠♥♦♣]/i.test(written)
+      written = writePlay(selected.tokens, hand, selected.declared, symbolsOnly, suited, numbers)
+    }
+  }
+  function insertNotation(fragment: string) {
+    const start = manualInput.selectionStart ?? written.length
+    const end = manualInput.selectionEnd ?? start
+    if (written.length - (end - start) + fragment.length > manualInput.maxLength) return
+    manualInput.setRangeText(fragment, start, end, 'end')
+    written = manualInput.value
+    mistake = ''
+    manualInput.focus()
   }
   function parseNotation() {
     if (syncing || !parsed) return
@@ -153,7 +173,9 @@
     ? [...sortedHand.filter((i) => !reserved.has(i)), ...sortedHand.filter((i) => reserved.has(i))]
     : sortedHand
   $: available = typing ? [...indices, ...preferred.filter((i) => !indices.includes(i))] : []
-  $: parsed = typing ? inspectText(written, hand, available, allowFactors, symbolsOnly) : undefined
+  $: parsed = typing
+    ? inspectText(written, hand, available, allowFactors, symbolsOnly, numberInput)
+    : undefined
   $: chosenPlan = saved.findIndex(
     (s) =>
       s.tokens.length === tokens.length &&
@@ -683,9 +705,18 @@
   <form class="stack" on:submit|preventDefault={parseNotation}>
     <div class="spread">
       <h2>数譜入力</h2>
-      <button type="button" class="icon" aria-label="閉じる" on:click={() => notation.close()}>
-        <X size={20} />
-      </button>
+      <div class="row">
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={numberInput}
+            on:change={(e) => useNumbers(e.currentTarget.checked)}
+          />数字で入力
+        </label>
+        <button type="button" class="icon" aria-label="閉じる" on:click={() => notation.close()}>
+          <X size={20} />
+        </button>
+      </div>
     </div>
     {#if typing}<TableLine {room} {now} {syncing} />{/if}
     <label class="field">
@@ -696,12 +727,43 @@
         on:input={() => (mistake = '')}
         required
         maxlength="1024"
-        placeholder="QK"
+        placeholder={numberInput ? '12 13' : 'QK'}
+        inputmode={numberInput ? 'numeric' : 'text'}
         autocomplete="off"
         autocapitalize="characters"
         spellcheck="false"
       />
     </label>
+    {#if numberInput || allowFactors || (!symbolsOnly && hand.includes('X'))}
+      <div class="symbols" role="group" aria-label="数譜の記号">
+        {#if numberInput}
+          <button type="button" on:click={() => insertNotation(' ')}>区切り</button>
+        {/if}
+        {#if allowFactors}
+          <button type="button" aria-label="等号を挿入" on:click={() => insertNotation('=')}>
+            =
+          </button>
+          <button type="button" aria-label="掛け算を挿入" on:click={() => insertNotation('*')}>
+            ×
+          </button>
+          <button type="button" aria-label="指数記号を挿入" on:click={() => insertNotation('^')}>
+            ^
+          </button>
+        {/if}
+        {#if hand.includes('X')}
+          {#if numberInput}
+            <button type="button" aria-label="Xを挿入" on:click={() => insertNotation('X')}>
+              X
+            </button>
+          {/if}
+          {#if !symbolsOnly}
+            <button type="button" aria-label="Xの宣言を挿入" on:click={() => insertNotation('|X=')}>
+              |X=
+            </button>
+          {/if}
+        {/if}
+      </div>
+    {/if}
     {#if parsed?.selection}
       {#key written}
         <NotationCards
@@ -709,23 +771,29 @@
           {hand}
           order={available}
           {symbolsOnly}
+          numbers={numberInput}
           base={settings.base}
           replace={(text) => (written = text)}
         />
       {/key}
     {/if}
     <small class="muted">
-      A、2〜9、T、J、Q、K、Xの順に札を表します。{#if allowFactors}合成数出しは <span class="num">
-          6=2*3
-        </span>
-        や <span class="num">8=2^3</span> のように入力します。{/if}
-      {#if !symbolsOnly}Xの宣言は <span class="num">X3|X=2</span> のように追加できます。未定なら
+      {#if numberInput}
+        1〜13とXを空白かカンマで区切ります。<span class="num">12 13</span> はQとKの2枚です。
+      {:else}
+        A、2〜9、T、J、Q、K、Xを続けて入力します。1はA、0はTです。
+      {/if}
+      {#if allowFactors}合成数出しは <span class="num"> 6=2*3 </span>
+        や <span class="num">8=2^3</span>（8=2³）と入力します。{/if}
+      {#if !symbolsOnly}Xの宣言は <span class="num">{numberInput ? 'X 3|X=2' : 'X3|X=2'}</span>
+        のように追加できます。未定なら
         <span class="num">|X=?</span> と書けます。{/if}
     </small>
     <details>
       <summary>スートを指定する</summary>
       <small>
-        <b class="num">Q♠K♦</b> や <b class="num">QsKd</b>
+        <b class="num">{numberInput ? '12♠ 13♦' : 'Q♠K♦'}</b> や
+        <b class="num">{numberInput ? '12s 13d' : 'QsKd'}</b>
         のように、各札の後に付けます。指定のない札は手札から自動で選びます。<br />
         <b class="num">s ♠　h ♥　d ♦　c ♣</b>
       </small>
@@ -736,7 +804,14 @@
             type="button"
             class="link"
             on:click={() =>
-              (written = writePlay(selected.tokens, hand, selected.declared, symbolsOnly, true))}
+              (written = writePlay(
+                selected.tokens,
+                hand,
+                selected.declared,
+                symbolsOnly,
+                true,
+                numberInput,
+              ))}
           >
             スートを補う
           </button>
@@ -744,7 +819,14 @@
             type="button"
             class="link"
             on:click={() =>
-              (written = writePlay(selected.tokens, hand, selected.declared, symbolsOnly))}
+              (written = writePlay(
+                selected.tokens,
+                hand,
+                selected.declared,
+                symbolsOnly,
+                false,
+                numberInput,
+              ))}
           >
             スートを省く
           </button>
@@ -849,6 +931,19 @@
 </dialog>
 
 <style>
+  form.stack {
+    gap: 12px;
+  }
+  .symbols {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .symbols button {
+    font-size: var(--sm);
+    padding: 4px 8px;
+    min-width: 40px;
+  }
   .composer {
     position: relative;
     display: grid;

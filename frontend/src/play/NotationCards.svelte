@@ -8,6 +8,7 @@
   export let hand: string[]
   export let order: number[]
   export let symbolsOnly: boolean
+  export let numbers = false
   export let base: number
   export let replace: (text: string) => void
 
@@ -36,7 +37,16 @@
   }
   function choose(id: number) {
     if (numeric(target) && hand[target] !== hand[id]) {
-      replace(writePlay(exchange(tokens, target, id), hand, selection.declared, symbolsOnly, true))
+      replace(
+        writePlay(
+          exchange(tokens, target, id),
+          hand,
+          selection.declared,
+          symbolsOnly,
+          true,
+          numbers,
+        ),
+      )
     }
     slot = -1
   }

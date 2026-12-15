@@ -252,13 +252,16 @@ export function writePlay(
   declared: Declared,
   classic: boolean,
   withSuits = false,
+  numbers = false,
 ) {
   const play = tokens
-    .map((t) => {
+    .map((t, i) => {
       if (!numeric(t)) return t
       const [rank, suit] = hand[t] ?? ''
       const mark = withSuits && suit ? suitMarks[suits.indexOf(suit)] : ''
-      return (rank ?? '') + (mark ?? '')
+      const space = numbers && i > 0 && numeric(tokens[i - 1]) ? ' ' : ''
+      const face = numbers && rank && rank !== 'X' ? String(ranks.indexOf(rank)) : rank
+      return space + (face ?? '') + (mark ?? '')
     })
     .join('')
   if (classic || tokens.length === 1) return play
@@ -277,14 +280,31 @@ export function readPlay(
   order: number[],
   allowFactors: boolean,
   classic: boolean,
+  numbers = false,
 ) {
-  const [body, ...assignments] = text
+  const [raw, ...suffix] = text
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, '^$&')
     .normalize('NFKC')
     .toUpperCase()
-    .replace(/[\s・·\uFE0E\uFE0F]/g, '')
+    .replace(/[\uFE0E\uFE0F]/g, '')
     .replaceAll('×', '*')
+    .trim()
     .replace(/#$/, '')
     .split('|')
+  const assignments = suffix.map((a) => a.replace(/\s/g, ''))
+  // Keep card boundaries explicit. 12 13, 1 2 13 and 1 2 1 3 are different
+  // declarations even if they represent the same decimal number.
+  const body = (
+    numbers
+      ? raw
+          .replace(/\d+/g, (rank) => {
+            if (!/^([1-9]|1[0-3])$/.test(rank))
+              throw new Error('数字は1〜13です。12 13 のように札を区切ってください。')
+            return ranks[Number(rank)]
+          })
+          .replace(/[、,]/g, '')
+      : raw
+  ).replace(/[\s・·]/g, '')
   const tokens: Token[] = []
   const declared: Declared = {}
   const requests: { rank: string; suit: string }[] = []
@@ -328,7 +348,8 @@ export function readPlay(
       )
       if (i === undefined) {
         const mark = suit ? suitMarks[suits.indexOf(suit)] : ''
-        throw new Error('手札の' + rank + mark + 'が足りません。札の文字と枚数を確認してください。')
+        const face = numbers && rank !== 'X' ? ranks.indexOf(rank) : rank
+        throw new Error('手札の' + face + mark + 'が足りません。札の種類と枚数を確認してください。')
       }
       used.add(i)
       picked[slot] = i
