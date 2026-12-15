@@ -8,10 +8,13 @@
   import Board from './Board.svelte'
   import Result from './Result.svelte'
   import Review from './Review.svelte'
+  import { setupStreamDisplay } from './StreamLinks.svelte'
 
   export let mode: string
   export let id: string
   export let secret: string
+
+  setupStreamDisplay()
 
   let room: Room | undefined
   let failure = ''

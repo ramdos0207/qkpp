@@ -1,3 +1,16 @@
+<script module lang="ts">
+  import { createContext } from 'svelte'
+  import { writable, type Writable } from 'svelte/store'
+
+  type Display = { anonymous: boolean; hideHands: boolean; recent: number }
+  const [readDisplay, provideDisplay] = createContext<Writable<Display>>()
+  export function setupStreamDisplay() {
+    // Scope preferences to the current table, including the move from
+    // the waiting room to the game. Invitation keys are never retained.
+    provideDisplay(writable({ anonymous: false, hideHands: false, recent: 0 }))
+  }
+</script>
+
 <script lang="ts">
   import { streamPath } from './broadcast'
   import type { Config } from './api'
@@ -6,14 +19,20 @@
   export let id: string
   export let access: Config['access']
   export let accessKey: string
-  let anonymous = false
-  let hideHands = false
-  let recent = 0
-  $: path = streamPath(id, accessKey, anonymous, hideHands, recent)
+  const display = readDisplay()
+  $: path = streamPath(id, accessKey, $display.anonymous, $display.hideHands, $display.recent)
+  $: labels = [
+    $display.anonymous && '匿名',
+    $display.hideHands && '手札非表示',
+    $display.recent && '直近' + $display.recent + '手',
+  ].filter(Boolean)
 </script>
 
 <details>
-  <summary>観戦・配信リンク</summary>
+  <summary>
+    観戦・配信リンク
+    {#if labels.length}<small class="accent">配信　{labels.join('・')}</small>{/if}
+  </summary>
   <div class="links stack">
     {#if accessKey}
       <small class="warning">
@@ -30,14 +49,14 @@
     <hr />
     <h3>配信用画面の表示</h3>
     <label class="check">
-      <input type="checkbox" bind:checked={anonymous} />名前とアイコンを伏せる
+      <input type="checkbox" bind:checked={$display.anonymous} />名前とアイコンを伏せる
     </label>
     <label class="check">
-      <input type="checkbox" bind:checked={hideHands} />オープン戦の手札を隠す
+      <input type="checkbox" bind:checked={$display.hideHands} />オープン戦の手札を隠す
     </label>
     <label class="field">
       配信に載せる数譜
-      <select bind:value={recent}>
+      <select bind:value={$display.recent}>
         <option value={0}>表示しない</option>
         <option value={3}>直近3手</option>
         <option value={5}>直近5手</option>
@@ -52,6 +71,10 @@
 </details>
 
 <style>
+  summary small {
+    display: block;
+    margin-top: 4px;
+  }
   .links {
     margin-top: 12px;
     gap: 8px;
