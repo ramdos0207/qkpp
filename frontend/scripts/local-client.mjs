@@ -7,7 +7,7 @@ const origin = new URL(process.env.QK_URL || 'http://127.0.0.1:5173')
 assert(['localhost', '127.0.0.1'].includes(origin.hostname))
 export const log = (message) => console.log(new Date().toISOString(), message)
 let seq = 0
-export async function create() {
+export async function create(guest = false) {
   const handle = 'check' + randomUUID().replaceAll('-', '').slice(0, 10)
   const password = randomUUID()
   const email = handle + '@example.invalid'
@@ -27,7 +27,7 @@ export async function create() {
     cookie = r.headers.get('set-cookie')?.split(';')[0] || cookie
     return answer.data
   }
-  const { id } = await session('register')
+  const { id } = await session(guest ? 'start' : 'register')
   let socket
   async function open() {
     socket = new WebSocket(new URL('/api/ws', origin).href.replace('http:', 'ws:'), {

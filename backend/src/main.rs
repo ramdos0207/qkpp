@@ -22,7 +22,21 @@ use tokio::sync::{RwLock, Semaphore, watch};
 type Reply = Result<Value, String>;
 
 pub fn now() -> i64 {
-    chrono::Utc::now().timestamp_millis()
+    let time = chrono::Utc::now().timestamp_millis();
+    #[cfg(all(feature = "test-clock", debug_assertions))]
+    {
+        static OFFSET: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+        let offset = OFFSET.get_or_init(|| {
+            std::env::var("QK_TEST_OFFSET_MS")
+                .ok()
+                .and_then(|s| s.parse::<i64>().ok())
+                .unwrap_or_default()
+                .clamp(-86_400_000, 86_400_000)
+        });
+        time + offset
+    }
+    #[cfg(not(all(feature = "test-clock", debug_assertions)))]
+    time
 }
 pub fn id() -> String {
     uuid::Uuid::new_v4().simple().to_string()

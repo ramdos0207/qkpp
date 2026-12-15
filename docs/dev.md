@@ -81,6 +81,8 @@ QK_PORT=8081 docker compose -p qkpp-restore up -d --build
 次のスクリプトは通常のテストに含めていません。専用のローカル環境で実行してください。対局履歴は試験後も残ります。
 
 ```sh
+# 専用のデバッグサーバーとブラウザだけを午前0時直前に合わせて日付変更を確認
+npm --prefix frontend run test:browser -- --midnight-fast
 # 本番ビルドと一時サーバーで日本時間の午前0時まで待つ。15秒以上前に開始
 npm --prefix frontend run test:browser -- --midnight
 # 以下はテスト専用の起動中インスタンスを使う

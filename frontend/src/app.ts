@@ -45,7 +45,6 @@ function checkDay() {
   }
   dayTimer = window.setTimeout(checkDay, (day + 1) * dayMs - 9 * 3600000 - Date.now() + 1200)
 }
-checkDay()
 export const ready = writable(false)
 const parts = () =>
   location.hash
@@ -261,6 +260,7 @@ function refresh() {
       .catch(() => {})
   }, 120)
 }
+checkDay()
 function retry() {
   online.set(false)
   connecting = false

@@ -3,6 +3,10 @@ name = "qk-server"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+# Used only by the isolated, debug-mode midnight browser test.
+test-clock = []
+
 [dependencies]
 qk-engine = { path = "../engine" }
 qk-math = { path = "../math" }
