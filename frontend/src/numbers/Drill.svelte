@@ -7,6 +7,7 @@
   import { type NumberResult, compute } from './compute'
   import { mark } from './api'
   import { addPractice, practiceLimit, readPractice, removePractice } from './practice'
+  import { familyLink, withHole } from './families'
 
   const pool = Array.from(ranks.slice(0, -1))
   const two = pool.flatMap((first) => Array.from('A379JK', (last) => first + last))
@@ -299,6 +300,9 @@
           <div class="row">
             <button class="primary" on:click={pick}>次の問題</button>
             <button on:click={() => numberInfo(number)}>図鑑で見る</button>
+            {#if withHole(card)}
+              <a href={familyLink(withHole(card))}>最後の札を変えて練習</a>
+            {/if}
           </div>
         </div>
       {:else}
@@ -321,6 +325,9 @@
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="stack" slot="side">
         <p class="muted">この端末で間違えた数は、3回続けて正解するまで「苦手な数」に残ります。</p>
+        <div>
+          <a href="#/learn/families">1枚ずつ変えて覚える</a>
+        </div>
         <div>
           <a href={'#/learn/recall/' + (['pair', 'even', 'faces'][mode] || 'mix')}>
             手札から出す練習へ

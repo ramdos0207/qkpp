@@ -4,6 +4,7 @@
   import PracticeAdd from './PracticeAdd.svelte'
   import { digits, formula, label } from './notation'
   import { leftover, type Result } from './recall'
+  import { familyLink, withHole } from './families'
 
   export let result: Result
   export let options: string[]
@@ -90,6 +91,7 @@
     <div class="row">
       <button class="link" on:click={() => numberInfo(value)}>図鑑で見る</button>
       {#key left}<PracticeAdd input={left} />{/key}
+      {#if withHole(left)}<a href={familyLink(withHole(left))}>最後の札を変えて練習</a>{/if}
     </div>
   </div>
 </section>

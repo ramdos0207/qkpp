@@ -81,6 +81,7 @@
     絵札が強い局面では、最初に切り札を決めてから残りの札で素数を作ってみましょう。逆に手札を増やして一気に上がる戦術もあります。
   </p>
   <div class="row">
+    <a href="#/learn/families/82_">82で始まる素数を練習</a>
     <a href="#/learn/puzzles/detour">誤宣言を使う詰め</a>
     <a href="#/learn/drill">素数の暗記練習</a>
   </div>

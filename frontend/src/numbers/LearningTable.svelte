@@ -36,7 +36,9 @@
 >
   <slot name="above" />
   {#if !done}
-    <Hand {room} {busy} {send} {exercise} {initialAction} />
+    {#key initialAction}
+      <Hand {room} {busy} {send} {exercise} {initialAction} />
+    {/key}
   {/if}
   <slot />
   <svelte:fragment slot="side"><slot name="side" /></svelte:fragment>
