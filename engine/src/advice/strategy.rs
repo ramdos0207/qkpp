@@ -88,6 +88,10 @@ fn evaluate_move(g: &Game, a: Action, official: bool) -> Option<(i32, Candidate,
     if !official && verdict.flags & 2048 != 0 && !cut {
         score += 72;
     }
+    if let Some(d) = verdict.draw_for {
+        let partner = g.team() && d.seat % 2 == g.turn % 2;
+        score += d.count as i32 * if partner { -70 } else { 45 };
+    }
     if cut {
         score += 240;
     }

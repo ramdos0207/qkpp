@@ -2,12 +2,32 @@
 //! observed inputs and decisions. A replacement's name never certifies
 //! that it still implements any of the original part's conditions.
 
-use super::{Facts, SystemRule, Trace};
+use super::{DrawFor, Facts, SystemRule, Trace};
 use serde_json::{json, Value};
 use SystemRule::*;
 
 impl Trace for Vec<Value> {
     const ENABLED: bool = true;
+
+    fn draw(&mut self, module: usize, flags: i32, draw: Option<DrawFor>) {
+        let mut data = json!({"module":module,"before":flags,"after":flags});
+        let reason = if let Some(draw) = draw {
+            draw.write(&mut data);
+            let seat = draw.seat + 1;
+            if draw.count == draw.requested {
+                format!("席{seat}が山から{}枚引きます。", draw.count)
+            } else {
+                format!(
+                    "席{seat}が{}枚引く指定ですが、引けるのは{}枚です。",
+                    draw.requested, draw.count
+                )
+            }
+        } else {
+            "ほかの席が札を引く指定を取り消します。".to_string()
+        };
+        data["reason"] = Value::String(reason);
+        self.push(data);
+    }
 
     fn step(
         &mut self,

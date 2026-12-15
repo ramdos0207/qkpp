@@ -118,10 +118,17 @@ pub(in crate::advice) fn explain(g: &Game, verdict: &Verdict, used: usize) -> St
             .into(),
         );
     }
+    if let Some(d) = verdict.draw_for {
+        if d.count > 0 {
+            reasons.push(format!("席{}が山から{}枚引きます。", d.seat + 1, d.count));
+        } else {
+            reasons.push("山に引ける札がないため、追加のドローはありません。".into());
+        }
+    }
     if left == 0 {
         reasons.push("手札をすべて出して上がれます。".into());
     } else if flags & END != 0 {
-        reasons.push("この手で終了条件を満たして勝てます。".into());
+        reasons.push("この手で終了条件を満たします。".into());
     } else {
         if flags & 1024 != 0 {
             reasons.push("進行方向が逆になります。".into());

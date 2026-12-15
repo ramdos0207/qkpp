@@ -1,6 +1,6 @@
 use crate::{
     cards::{chars, rank, valid},
-    rules::{self, decide, resolve, Policy, Verdict},
+    rules::{self, decide, resolve, DrawFor, Policy, Verdict},
     Action, Field, MoveRecord, Settings, SystemRule, View,
 };
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
@@ -424,6 +424,7 @@ impl Game {
         let mut flags = 0;
         let mut value = String::new();
         let mut drawn = vec![];
+        let mut extra_draw = None;
         let mut penalty = false;
         let mut out = false;
         let mut clear = false;
@@ -438,6 +439,12 @@ impl Game {
                 self.pass(seat);
             } else {
                 flags = v.flags;
+                // This effect sees the deck from before the play. Cards
+                // about to be discarded or cleared are not yet available.
+                if let Some(mut d) = v.draw_for {
+                    d.count = self.draw(d.seat, d.count).len();
+                    extra_draw = Some(d);
+                }
                 for c in used {
                     if let Some(i) = self.hands[seat].iter().position(|x| x == c) {
                         self.hands[seat].remove(i);
@@ -603,6 +610,9 @@ impl Game {
         let mut row = MoveRecord {
             seat,
             give_to,
+            draw_to: extra_draw.map(|d| d.seat),
+            draw_requested: extra_draw.map(|d| d.requested),
+            draw_count: extra_draw.filter(|d| d.count > 0).map(|d| d.count),
             action,
             value,
             penalty,
@@ -757,6 +767,7 @@ impl Game {
                     },
                     flags: *flags,
                     penalty: record.penalty,
+                    draw_for: DrawFor::recorded(record),
                 })
             } else {
                 None
@@ -817,10 +828,11 @@ impl Game {
             })
             || view.team && n != 4
             || !previous.is_empty() && !complete_ranking(n, previous)
-            || view
-                .log
-                .iter()
-                .any(|r| r.seat >= n || r.give_to.is_some_and(|i| i >= n || i == r.seat))
+            || view.log.iter().any(|r| {
+                r.seat >= n
+                    || r.give_to.is_some_and(|i| i >= n || i == r.seat)
+                    || !DrawFor::valid(r, n)
+            })
             || view.field.as_ref().is_some_and(|f| {
                 f.seat >= n
                     || f.cards.is_empty()

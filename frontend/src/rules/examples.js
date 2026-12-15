@@ -553,4 +553,51 @@ export function rule(): i32 {
     ],
     test: '5',
   },
+  {
+    name: '次の人が2枚引く',
+    source: `export function rule(): i32 { return 0 }
+
+// 席番号に1を足して上位に置き、下位8ビットに枚数を入れます。
+function target(seat: i32): i32 {
+  if (seat < 0 || seat == get(6, 0)) return 0
+  const status = get(38, seat)
+  if (status != 0 && status != -1) return 0
+  return ((seat + 1) << 8) | param(1)
+}
+
+export function drawFor(): i32 {
+  let active = false
+  for (let i = 0; i < get(0, 0); i++) {
+    if (param(0) & (1 << (get(1, i) - 1))) active = true
+  }
+  if (!active) return 0
+  if (param(2) == 2) return target(get(35, 0) - 1)
+  const reverse = get(36, 0) ^ ((get(25, 0) >> 10) & 1) ^ param(2)
+  const n = get(7, 0)
+  for (let i = 1; i < n; i++) {
+    const found = target((get(6, 0) + (reverse ? n - i : i)) % n)
+    if (found) return found
+  }
+  return 0
+}`,
+    params: [
+      { key: 'drawTrigger', kind: 'cards', description: '出し札に含める札', default: 2 },
+      {
+        key: 'drawAmount',
+        kind: 'integer',
+        description: '引く枚数',
+        min: 1,
+        max: 4,
+        default: 2,
+      },
+      {
+        key: 'drawSeat',
+        kind: 'choice',
+        description: '引く人',
+        default: 0,
+        options: ['次の席', '前の席', '場の札を出した人'],
+      },
+    ],
+    test: '2',
+  },
 ]

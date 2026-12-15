@@ -11,8 +11,10 @@ use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use wasmi::{Caller, Config, Engine, Linker, Store, StoreLimits, StoreLimitsBuilder, TypedFunc};
 
+mod draw_for;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod trace;
+pub(crate) use draw_for::DrawFor;
 
 const OFFICIAL: &[u8] = include_bytes!("../../rules/official.wasm");
 const BAD: &str = "ルールを実行できません。設定とWasmの形式・処理量を確認してください。";
@@ -226,6 +228,7 @@ struct Runner {
     suggest: Option<TypedFunc<(), i32>>,
     suggest_indices: Option<TypedFunc<(), i32>>,
     penalty: Option<TypedFunc<(), i32>>,
+    draw_for: Option<TypedFunc<(), i32>>,
     forbid: Option<TypedFunc<(), i32>>,
     conceal: Option<TypedFunc<(), i32>>,
 }
@@ -338,6 +341,7 @@ impl Runner {
         let suggest = optional("suggest")?;
         let suggest_indices = optional("suggestIndices")?;
         let penalty = optional("penalty")?;
+        let draw_for = optional("drawFor")?;
         let policy = optional("policy")?;
         let forbid = optional("forbid")?;
         let conceal = optional("conceal")?;
@@ -349,6 +353,7 @@ impl Runner {
             suggest,
             suggest_indices,
             penalty,
+            draw_for,
             forbid,
             conceal,
         })
@@ -817,6 +822,7 @@ pub(crate) struct Verdict {
     pub field: Field,
     pub flags: i32,
     pub penalty: bool,
+    pub draw_for: Option<DrawFor>,
 }
 
 fn mask(settings: &Settings) -> i32 {
@@ -857,6 +863,7 @@ pub(crate) fn classification(s: &Settings) -> (bool, bool) {
 // JSON allocations and extra Wasmi calls.
 trait Trace {
     const ENABLED: bool;
+    fn draw(&mut self, _module: usize, _flags: i32, _draw: Option<DrawFor>) {}
     fn step(
         &mut self,
         _part: (Option<SystemRule>, Option<usize>),
@@ -1088,6 +1095,7 @@ impl Game {
         }
         let mut flags = hand_rules(s, &mut facts, allowed, trace)?;
         let mut penalties = Vec::new();
+        let mut draws = Vec::new();
         for (i, m) in s.modules.iter().enumerate() {
             if m.replaces.is_some() {
                 continue;
@@ -1097,6 +1105,9 @@ impl Game {
             let mut runner = custom(m)?;
             if runner.penalty.is_some() {
                 penalties.push((i, m));
+            }
+            if runner.draw_for.is_some() {
+                draws.push((i, m));
             }
             let change = runner.run(&mut facts)?;
             let verdict = change & 255;
@@ -1195,6 +1206,12 @@ impl Game {
                 flags = (flags & !PENALTY_MASK) | ((amount + 1) << 21);
             }
         }
+        // Do not run effects when reconstructing an editor's initial field.
+        let draw_for = if seat == self.turn && flags & 255 == 1 && !draws.is_empty() {
+            draw_for::resolve(self, &draws, &mut facts, flags, trace)?
+        } else {
+            None
+        };
         let value = if solo {
             "X".into()
         } else if classic {
@@ -1217,6 +1234,7 @@ impl Game {
             field,
             flags,
             penalty: flags & 255 == 2,
+            draw_for,
         })
     }
 }
@@ -1291,7 +1309,8 @@ pub(crate) fn inspect_turn(
     } else {
         (game.judge(game.turn, action, true, &mut ()), vec![])
     };
-    let flags = result?.flags;
+    let verdict = result?;
+    let flags = verdict.flags;
     let module = &game.settings.modules[0];
     let policy = if let Some(id) = module.replaces.filter(|id| id.policy()) {
         let settings = &game.settings;
@@ -1355,6 +1374,9 @@ pub(crate) fn inspect_turn(
         "flags":flags,"prior":prior,"setup":setup,"forbidden":forbidden,"policy":policy,
         "conceal":conceal,"spectator":spectator,
     });
+    if let Some(draw) = verdict.draw_for {
+        draw.write(&mut response);
+    }
     if trace {
         response["trace"] = serde_json::Value::Array(steps);
     }

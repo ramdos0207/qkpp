@@ -380,5 +380,37 @@
     ],
     "hash": "220185e0ad17666eb27b6718fc870def89f7ca3cb59da8bbc4c2131fdc093f67",
     "wasm": "AGFzbQEAAAABEANgAn9/AX9gAX8Bf2AAAX8CFQICcWsDZ2V0AAACcWsFcGFyYW0AAQMCAQIFBAEBAAIHEQIEcnVsZQACBm1lbW9yeQIACrwBAbkBAQR/QQNBABAABH9BAQVBMkEAEABBAUcLBEBBAA8LQQEQAQR/QRNBABAAQRBBBkEAEAAQAEYFQQALBEBBAA8LQTBBABAAIQIDQCAAIAJIBEACQEEAEAFFIABBAEdxDQBBABABQQFGIAAgAkEBa0dxDQAgA0EBQTMgABAAdHIhAwsgAEEBaiEADAELCwNAQQBBABAAIAFKBEAgA0EBQQEgARAAdHEEQEGAAQ8LIAFBAWohAQwBCwtBAAs="
+  },
+  {
+    "name": "次の人が2枚引く",
+    "params": [
+      {
+        "key": "drawTrigger",
+        "kind": "cards",
+        "description": "出し札に含める札",
+        "default": 2
+      },
+      {
+        "key": "drawAmount",
+        "kind": "integer",
+        "description": "引く枚数",
+        "min": 1,
+        "max": 4,
+        "default": 2
+      },
+      {
+        "key": "drawSeat",
+        "kind": "choice",
+        "description": "引く人",
+        "default": 0,
+        "options": [
+          "次の席",
+          "前の席",
+          "場の札を出した人"
+        ]
+      }
+    ],
+    "hash": "6e712b3c404bb1a867eec3e2589d2ded677bedce3e255053020202532fc562fb",
+    "wasm": "AGFzbQEAAAABEANgAAF/YAF/AX9gAn9/AX8CFQICcWsDZ2V0AAICcWsFcGFyYW0AAQMEAwABAAUEAQEAAgcbAwRydWxlAAIHZHJhd0ZvcgAEBm1lbW9yeQIACvcBAwQAQQALQQEBfyAAQQBIBH9BAQVBBkEAEAAgAEYLBEBBAA8LQSYgABAAIgFBf0dBACABGwRAQQAPC0EBEAEgAEEBakEIdHILrQEBBH8DQEEAQQAQACAASgRAQQEgAUEAEAFBAUEBIAAQAEEBa3RxGyEBIABBAWohAAwBCwsgAUUEQEEADwtBAhABQQJGBEBBI0EAEABBAWsQAw8LQSRBABAAQRlBABAAQQp1QQFxc0ECEAFzIQNBB0EAEAAhAkEBIQADQCAAIAJIBEBBBkEAEAAgAiAAayAAIAMbaiACbxADIgEEQCABDwsgAEEBaiEADAELC0EACw=="
   }
 ]

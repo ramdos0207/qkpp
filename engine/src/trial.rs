@@ -79,6 +79,9 @@ impl Sample {
             .extend(self.history.iter().map(|p| crate::MoveRecord {
                 seat: p.seat,
                 give_to: None,
+                draw_to: None,
+                draw_requested: None,
+                draw_count: None,
                 action: Action::Play {
                     cards: p.cards.clone(),
                     jokers: vec![],
@@ -105,13 +108,19 @@ impl Sample {
             (game.evaluate(self.turn, &self.action), vec![])
         };
         let mut result = match judged {
-            Ok(v) => json!({
-                "flags":v.flags,
-                "value":v.field.value,
-                "penalty":if v.penalty {
-                    crate::rules::penalty_size(settings, v.flags, self.action.used().len())
-                } else {0},
-            }),
+            Ok(v) => {
+                let mut result = json!({
+                    "flags":v.flags,
+                    "value":v.field.value,
+                    "penalty":if v.penalty {
+                        crate::rules::penalty_size(settings, v.flags, self.action.used().len())
+                    } else {0},
+                });
+                if let Some(d) = v.draw_for {
+                    d.write(&mut result);
+                }
+                result
+            }
             Err(reason) => json!({"flags":128,"reason":reason}),
         };
         if trace {

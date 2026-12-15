@@ -75,6 +75,18 @@ pub struct MoveRecord {
     pub seat: usize,
     #[serde(default, rename = "giveTo", skip_serializing_if = "Option::is_none")]
     pub give_to: Option<usize>,
+    /// An extra draw for another player never exposes cards in the log.
+    /// The actual count can be smaller than requested, including zero.
+    #[serde(default, rename = "drawTo", skip_serializing_if = "Option::is_none")]
+    pub draw_to: Option<usize>,
+    #[serde(
+        default,
+        rename = "drawRequested",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub draw_requested: Option<usize>,
+    #[serde(default, rename = "drawCount", skip_serializing_if = "Option::is_none")]
+    pub draw_count: Option<usize>,
     pub action: Action,
     pub value: String,
     pub penalty: bool,

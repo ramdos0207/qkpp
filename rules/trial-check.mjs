@@ -127,3 +127,48 @@ test("a nonzero sample seat owns the cards used in a history rule", () => {
     sample.turn = 1;
   }
 });
+
+test("editor, trial, rewind and spectator agree on an extra draw", () => {
+  const play = table();
+  const module = modules.find((m) => m.name === "次の人が2枚引く");
+  const sample = {
+    action: { type: "play", cards: ["2s"] },
+    turn: 2,
+    drew: false,
+    revolution: false,
+    hand: 2,
+    remaining: 1,
+  };
+  const inspect = () =>
+    play("inspectTurn", { module, sample, players: 3, trace: true });
+  const settings = { modules: [module] };
+  const compare = () =>
+    play("compare", { settings, players: 3, samples: [sample], trace: true })[0];
+  for (const row of [inspect(), compare().at(-1)]) {
+    assert.equal(row.drawTo, 0);
+    assert.equal(row.drawRequested, 2);
+    assert.equal(row.drawCount, 1);
+    assert.equal(row.trace.at(-1).drawCount, 1);
+  }
+  sample.remaining = 0;
+  const empty = inspect();
+  assert.equal(empty.drawTo, 0);
+  assert.equal(empty.drawRequested, 2);
+  assert.equal(empty.drawCount, undefined);
+  const opening = play("position", {
+    settings,
+    hands: [["4h"], ["Qs"], ["2s", "7d"]],
+    deck: ["9c"],
+    turn: 2,
+    revolution: false,
+    seed: 19,
+  });
+  const after = play("action", { index: 0, action: sample.action });
+  assert.equal(after.view.log[0].drawCount, 1);
+  const spectator = play("spectate");
+  assert.equal(spectator.log[0].drawTo, 0);
+  assert.deepEqual(spectator.hands[0], ["?", "?"]);
+  assert.ok(!JSON.stringify(spectator).includes("9c"));
+  assert.deepEqual(play("seek", { index: 0 }), opening);
+  assert.deepEqual(play("action", { index: 0, action: sample.action }), after);
+});
