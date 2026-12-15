@@ -18,8 +18,8 @@
 !frontend/vite.config.ts
 !frontend/index.html
 !frontend/src/**
-!frontend/public/**
-frontend/public/qk_math.wasm
-frontend/public/qk_engine.wasm
+!frontend/public/icon.svg
+!frontend/public/manifest.webmanifest
 !deploy/nginx.conf
-!frontend/scripts/**
+!frontend/scripts/offline.mjs
+!frontend/scripts/sw.js
