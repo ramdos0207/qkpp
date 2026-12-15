@@ -297,7 +297,7 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             let t = e.table(field(data, "tableId"))?;
             Ok(
                 json!({"name":e.name,"table":t.table,"players":t.players.iter().map(|u|identity(db,u)).collect::<Vec<_>>(),
-                "host":e.owner==uid,"role":t.role,"clubs":t.clubs,"round":t.round}),
+                "host":e.owner==uid,"role":t.role,"clubs":t.clubs,"round":t.round,"winner":t.winner}),
             )
         }
         _ => Err("unknown".into()),

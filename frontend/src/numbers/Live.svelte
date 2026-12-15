@@ -58,6 +58,7 @@
     host: boolean
     role: string
     round: number
+    winner: string
   }
   const [, , eventId, tableId] = $route
   const path =
@@ -92,7 +93,9 @@
   let table: Table | undefined
   let loadingTable = false
   let submitting = false
+  let attached = true
   let winner = ''
+  let copyFailed = false
   let screen: HTMLElement
   let fullscreen = false
   let busy = false
@@ -123,6 +126,7 @@
   $: first = firstHandle
     ? table?.players.find((p) => p.handle.toLowerCase() === firstHandle)
     : undefined
+  $: confirmed = table?.players.find((p) => p.id === table?.winner)
   $: if (eventId && tableId && $online) void loadTable()
   $: warningMs = (setup.signal ?? $prefs.countdown) * 1000
   $: low = frame.running && warningMs > 0 && frame.values[frame.seat] - elapsed <= warningMs
@@ -188,6 +192,7 @@
       if (key) void send(frame)
     }, 20000)
     return () => {
+      attached = false
       checkpoint()
       window.removeEventListener('pagehide', suspend)
       document.removeEventListener('visibilitychange', checkpoint)
@@ -201,8 +206,10 @@
     if (loadingTable) return
     loadingTable = true
     try {
-      table = await call<Table>('events.table', { eventId, tableId })
-      winner = ''
+      const current = await call<Table>('events.table', { eventId, tableId })
+      if (!attached) return
+      table = current
+      if (table.winner || !table.players.some((p) => p.id === winner)) winner = ''
       // A first offline visit may already have saved the placeholder
       // seats. Populate them on reconnect, but never reassign a live score.
       if (
@@ -240,6 +247,9 @@
     const player = table?.players.find((p) => p.id === winner)
     if (
       !table?.host ||
+      table.winner ||
+      busy ||
+      $me.guest ||
       submitting ||
       !player ||
       !confirm(
@@ -250,16 +260,28 @@
           player.name +
           'さん（@' +
           player.handle +
-          '）の勝利で確定しますか？',
+          '）の勝利で確定しますか？' +
+          (log.length
+            ? '\n数譜はこの端末に控えを残します。参加者への承認依頼は別の操作です。'
+            : ''),
       )
     )
       return
     submitting = true
+    freeze()
+    const copy = log.length ? sheet : undefined
     try {
-      await call('events.result', { eventId, tableId, winner })
-      go('/events/' + eventId)
+      await call('events.result', { eventId, tableId, winner: player.id })
+      if (!attached) return
+      table.winner = player.id
+      // Completed tables have no scorekeeper link in the tournament list.
+      // Leave a local route back to the sheet and never send it implicitly.
+      if (copy) copyFailed = !keepCopy(copy)
+      else go('/events/' + eventId)
     } catch (e) {
+      if (!attached) return
       toast((e as Error).message, true)
+      if ($online) void loadTable()
     } finally {
       submitting = false
     }
@@ -575,6 +597,7 @@
   }
   function clearLog() {
     freeze()
+    copyFailed = false
     winner = ''
     log = []
     award = mistake = false
@@ -817,7 +840,16 @@
   {#if table}
     <section class="stack">
       <h2>{table.name}　第{table.round}回戦 第{table.table}卓 {table.role}</h2>
-      {#if table.host}
+      {#if table.winner}
+        <p role="status">
+          大会結果は登録済みです。{confirmed
+            ? '勝者　' + confirmed.name + '（@' + confirmed.handle + '）'
+            : ''}
+        </p>
+        {#if first && table.winner !== first.id}
+          <small class="warning">大会結果と数譜の1位が異なります。</small>
+        {/if}
+      {:else if table.host}
         <label class="field">
           勝者<select bind:value={winner} disabled={submitting}>
             <option value="">勝者を選択</option>
@@ -840,14 +872,37 @@
             </small>{/if}
         {/if}
       {:else}<small class="muted">結果は大会の主催者が登録します。</small>{/if}
+      {#if log.length}
+        <small>
+          大会結果の登録と数譜の承認は別々です。図鑑に反映するには参加者本人の承認が必要です。
+        </small>
+        {#if copyFailed}
+          <p class="warning" role="alert">
+            数譜の控えを残せませんでした。大会に戻る前にファイルに保存してください。
+          </p>
+          <div><button on:click={() => download(text, title)}>数譜をファイルに保存</button></div>
+        {/if}
+      {/if}
       <div class="row">
-        {#if table.host}<button
-            disabled={!winner || submitting || !$online}
+        {#if table.host && !table.winner}<button
+            disabled={!winner || busy || submitting || loadingTable || !$online || $me.guest}
             on:click={submitWinner}
           >
             大会に結果を登録
           </button>{/if}
-        <a href={'#/events/' + eventId}>大会に戻る</a>
+        {#if log.length}
+          <button disabled={busy || submitting} on:click={review}>承認依頼の準備</button>
+        {/if}
+        {#if submitting}
+          <small role="status">結果を登録しています…</small>
+        {:else}
+          <a href={'#/events/' + eventId}>大会に戻る</a>
+          {#if !table.host && !table.winner && $online}
+            <button class="link" disabled={loadingTable} on:click={loadTable}>
+              大会結果を確認
+            </button>
+          {/if}
+        {/if}
       </div>
     </section>
   {:else if eventId && tableId}
