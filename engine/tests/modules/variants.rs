@@ -342,3 +342,30 @@ fn rule_examples_keep_reverse_order_replies_and_configured_multiples() {
     assert_eq!(g.log[0].value, "444");
     assert!(g.log[0].clear && g.finished());
 }
+
+#[test]
+fn gifts_and_discards_protect_classic_cuts_and_semiprime_singles() {
+    use qk_engine::SystemRule::*;
+    let mut s = Settings {
+        system_rules: Some(vec![ClassicGroups, ClassicOrder, SameCount, Cut8, Give]),
+        ..Settings::preset("classic")
+    };
+    let g = variant_table(s.clone(), "8h 3c", "2h");
+    assert_eq!(g.bot_position().bot(5).0, give("3c"));
+    s.system_rules.as_mut().unwrap().push(Discard);
+    let mut g = variant_table(s, "8h X", "2h");
+    let spare = g.bot_position().bot(5).0;
+    assert_eq!(spare, discard("8h"));
+    g.act(0, spare).unwrap();
+    let last = g.bot_position().bot(5).0;
+    assert_eq!(last, play("X"));
+    g.act(0, last).unwrap();
+    assert_eq!(g.rank, [0, 1]);
+
+    let s = Settings {
+        modules: setting(32).modules,
+        ..Settings::preset("semiprime")
+    };
+    let g = variant_table(s, "4 7", "9");
+    assert_eq!(g.bot_position().bot(5).0, give("7"));
+}

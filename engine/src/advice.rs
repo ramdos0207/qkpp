@@ -30,43 +30,8 @@ impl Game {
         let options = ranked(self, level);
         let can_draw = !self.drew && self.remaining() > 0 && !self.no_draw() && !self.finished();
         let n = self.hands[self.turn].len();
-        let extra = self.additional();
-        if extra != 0
-            && options.first().is_none_or(|(score, best)| {
-                *score < FINISH && best.action.used().len() < n && best.line.is_empty()
-            })
-        {
-            // Preserve the best play. Shed an unmatched card first,
-            // prioritizing even ranks that cannot be played alone.
-            let mut reserved = options
-                .first()
-                .map(|(_, best)| best.action.used())
-                .unwrap_or_default();
-            let card = self.hands[self.turn]
-                .iter()
-                .filter(|card| {
-                    if let Some(i) = reserved.iter().position(|c| c == card) {
-                        reserved.swap_remove(i);
-                        false
-                    } else {
-                        true
-                    }
-                })
-                .min_by_key(|c| match rank(c) {
-                    4 | 6 | 8 | 10 | 12 => 0,
-                    1 | 9 => 1,
-                    2 | 3 | 5 | 7 => 2,
-                    _ => 3,
-                });
-            if let Some(c) = card {
-                let cards = vec![c.clone()];
-                let action = if extra & 32 != 0 {
-                    Action::Give { cards }
-                } else {
-                    Action::Discard { cards }
-                };
-                return (action, 750 + rng.gen_range(0..430));
-            }
+        if let Some(action) = variants::transfer::choose(self, options.first()) {
+            return (action, 750 + rng.gen_range(0..430));
         }
         // A draw before the first speculative play both fixes multiples of
         // three and offers twelve more cards on a failed declaration.

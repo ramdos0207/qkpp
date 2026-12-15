@@ -5,6 +5,7 @@
 pub(super) mod arithmetic;
 mod arrange;
 pub(super) mod score;
+pub(super) mod transfer;
 
 use crate::{
     cards::{assemble, letter, number, rank, suit},

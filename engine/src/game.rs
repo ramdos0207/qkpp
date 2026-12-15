@@ -643,14 +643,9 @@ impl Game {
         }
     }
 
-    pub(crate) fn additional(&self) -> i32 {
-        let (target, discard) = self.extra_options();
-        (i32::from(target.is_some()) * 32) | (i32::from(discard) * 64)
-    }
-
     // An extension can choose the recipient or limit availability, never
     // bypass the single operation per turn or remove a player's last card.
-    fn extra_options(&self) -> (Option<usize>, bool) {
+    pub(crate) fn extra_options(&self) -> (Option<usize>, bool) {
         if self.finished() || self.extra_used || self.hands[self.turn].len() < 2 {
             return (None, false);
         }
