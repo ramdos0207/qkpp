@@ -1,0 +1,149 @@
+use super::*;
+
+fn variant_table(s: Settings, hand: &str, field: &str) -> Game {
+    let cards = |v: &str| v.split_whitespace().map(str::to_string).collect::<Vec<_>>();
+    Game::position(
+        s,
+        vec![cards(hand), cards("4s 5h 8s 9h")],
+        vec![],
+        (!field.is_empty()).then(|| qk_engine::Field {
+            seat: 1,
+            cards: cards(field),
+            value: String::new(),
+            jokers: vec![],
+            stair: false,
+        }),
+        0,
+        false,
+    )
+    .unwrap()
+}
+
+#[test]
+fn custom_bot_considers_the_whole_hand_book_or_not() {
+    let mut s = configuration(
+        r#"
+        (import "qk" "get" (func $get (param i32 i32)(result i32)))
+        (func (export "rule") (result i32)
+            i32.const 0 i32.const 0 call $get
+            i32.const 16 i32.const 0 call $get
+            i32.eq)
+    "#,
+    );
+    s.deck = "5*4,5*6,4*8".into();
+    let mut g = variant_table(s, "4 4 6 6 8 8 4 6", "");
+    let decision = g.bot_position().bot(1).0;
+    g.act(0, decision).unwrap();
+    assert_eq!(g.rank, [0, 1]);
+    assert!(g.review_at_level(0, 1).candidates[0]
+        .reason
+        .contains("上がれます"));
+
+    let g = variant_table(
+        Settings {
+            base: 14,
+            ..Settings::default()
+        },
+        "4 X",
+        "",
+    );
+    let win = g.review_at_level(0, 1).candidates;
+    assert_eq!(win[0].value, "57");
+    assert_eq!(win[0].text, "4X|X=A");
+}
+
+#[test]
+fn raw_bots_follow_public_sequence_and_width_settings_without_declaring_x() {
+    let mut s = Settings {
+        system_rules: Some(vec![]),
+        modules: vec![bundled("指定した並びで場流し")],
+        ..Settings::default()
+    };
+    s.lists.insert("cutSequence".into(), "8,9,X,2,4".into());
+    let mut g = variant_table(s, "4 2 9 8 X", "");
+    let chosen = g.bot_position().bot(5).0;
+    assert_eq!(chosen.notation(), "89X24");
+    g.act(0, chosen).unwrap();
+    assert!(g.log[0].clear && g.finished());
+
+    let mut s = configuration(
+        r#"
+        (import "qk" "get" (func $get (param i32 i32)(result i32)))
+        (func (export "rule") (result i32)
+            i32.const 0 i32.const 0 call $get i32.const 5 i32.eq
+            if (result i32) i32.const 1 else i32.const 128 end)
+    "#,
+    );
+    s.system_rules = Some(vec![]);
+    let mut g = variant_table(s, "X 2 A 4 5 6 7 Q K", "");
+    let action = g.bot_position().bot(5).0;
+    g.act(0, action).unwrap();
+    assert_eq!(g.hands[0].len(), 4);
+}
+
+#[test]
+fn variant_replies_reorder_duplicates_to_follow_the_suit_sequence() {
+    let mut s = Settings {
+        modules: vec![bundled("スートをそろえて返す")],
+        ..Settings::default()
+    };
+    s.params.insert("suitMatch".into(), 1);
+    let mut g = variant_table(s, "Qh Qs Kh Kd", "As 3d");
+    let a = g.bot_position().bot(5).0;
+    assert_eq!(
+        a,
+        Action::Play {
+            cards: vec!["Qs".into(), "Kd".into()],
+            jokers: vec![],
+            factors: vec![]
+        }
+    );
+    g.act(0, a).unwrap();
+    assert!(g.review(0).candidates[0].reason.contains("スート"));
+}
+
+#[test]
+fn a_new_stair_rule_and_a_classic_cut_both_shape_the_plan() {
+    use qk_engine::SystemRule::*;
+    let mut s = configuration(
+        r#"
+        (import "qk" "get" (func $get (param i32 i32)(result i32)))
+        (func (export "rule") (result i32)
+            i32.const 0 i32.const 0 call $get i32.const 3 i32.eq
+            i32.const 1 i32.const 0 call $get i32.const 6 i32.eq i32.and
+            i32.const 1 i32.const 1 call $get i32.const 7 i32.eq i32.and
+            i32.const 1 i32.const 2 call $get i32.const 8 i32.eq i32.and
+            if (result i32) i32.const 1245185 else i32.const 0 end)
+    "#,
+    );
+    s.system_rules = Some(vec![ClassicGroups, Stairs]);
+    s.modules[0].replaces = Some(Stairs);
+    let mut g = variant_table(s, "As 8h 7d 6c Ks", "");
+    let a = g.bot_position().bot(5).0;
+    assert_eq!(a.notation(), "678");
+    g.act(0, a).unwrap();
+    assert!(g.field.as_ref().unwrap().stair);
+    let g = variant_table(Settings::preset("classic"), "4h 4s 4d 4c 8h", "");
+    assert_eq!(g.bot_position().bot(5).0, play("8h"));
+    let c = &g.review(0).candidates[0];
+    assert_eq!(
+        c.line.iter().map(Action::notation).collect::<Vec<_>>(),
+        ["8", "4444"]
+    );
+}
+
+#[test]
+fn large_repeated_decks_allow_the_full_group_and_exact_width() {
+    let settings = Settings {
+        deck: "48*5,48*6".into(),
+        ..Settings::preset("classic")
+    };
+    let hand = "6s ".repeat(44);
+    for (field, expected) in [(String::new(), 44), ("5h ".repeat(41), 41)] {
+        let mut g = variant_table(settings.clone(), &hand, &field);
+        let chosen = g.bot_position().bot(5).0;
+        assert_eq!(chosen.notation().len(), expected);
+        g.act(0, chosen).unwrap();
+        assert_eq!(g.hands[0].len(), 44 - expected);
+    }
+}

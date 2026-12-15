@@ -1175,3 +1175,6 @@ fn exchange_order_changes_only_the_scoring_of_exchanged_ranks() {
     assert!(invalid.exchange(&[0, 1]).is_err());
     assert_eq!(original, invalid.hands);
 }
+
+#[path = "modules/variants.rs"]
+mod variants;

@@ -47,7 +47,7 @@ pub(super) fn playable_alone(g: &Game, r: u8) -> bool {
         })
 }
 
-fn evaluate_move(g: &Game, a: Action) -> Option<(i32, Candidate, Effects)> {
+fn evaluate_move(g: &Game, a: Action, official: bool) -> Option<(i32, Candidate, Effects)> {
     let hand = &g.hands[g.turn];
     let Action::Play { cards, factors, .. } = &a else {
         return None;
@@ -81,7 +81,12 @@ fn evaluate_move(g: &Game, a: Action) -> Option<(i32, Candidate, Effects)> {
     let can_block = unanswerable(g, &a);
     let mut score = used.len() as i32 * 90 + evens * 13 - faces * 24 - jokers * 70;
     if classic {
-        score = used.len() as i32 * 120 - (verdict.field.value.parse::<i32>().unwrap_or(13)) * 3;
+        score = super::variants::score::classic(g, &verdict, jokers);
+    } else if !g.settings.has_rule(SystemRule::NumberKind) {
+        score = used.len() as i32 * 110;
+    }
+    if !official && verdict.flags & 2048 != 0 && !cut {
+        score += 72;
     }
     if cut {
         score += 240;
@@ -93,7 +98,7 @@ fn evaluate_move(g: &Game, a: Action) -> Option<(i32, Candidate, Effects)> {
         score += 180;
     }
     if left == 0 || ends {
-        score += FINISH;
+        score = FINISH + if official { score } else { score.max(0) };
     }
     if left == 1 && !ends && g.settings.modules.is_empty() {
         let mut spare = hand.iter().collect::<Vec<_>>();
@@ -127,13 +132,18 @@ fn evaluate_move(g: &Game, a: Action) -> Option<(i32, Candidate, Effects)> {
     } else {
         "手札を減らして次の上がりを狙えます。"
     };
+    let reason = if official {
+        reason.into()
+    } else {
+        super::variants::score::explain(g, &verdict, hand.len() - left)
+    };
     Some((
         score,
         Candidate {
             value: verdict.field.value,
             text: a.notation(),
             action: a,
-            reason: reason.into(),
+            reason,
             line: Vec::new(),
         },
         Effects {
@@ -344,6 +354,7 @@ fn rank_options(g: &Game, level: u8, live: bool) -> Vec<(i32, Candidate)> {
         level
     };
     let custom = !g.settings.modules.is_empty();
+    let official = g.settings.official();
     // Custom comparators can reverse or replace both number and size order.
     let mut list = recall(
         g,
@@ -357,30 +368,20 @@ fn rank_options(g: &Game, level: u8, live: bool) -> Vec<(i32, Candidate)> {
             g.field.as_ref()
         },
     );
-    if live
-        && list.is_empty()
-        && level <= 2
-        && g.field.is_none()
-        && g.log.len() > 12
-        && g.settings.official()
-    {
+    if live && list.is_empty() && level <= 2 && g.field.is_none() && g.log.len() > 12 && official {
         list = recall(g, 3, None);
     }
-    if !live && level == 1 && g.settings.official() && !g.settings.is_classic() {
+    if !live
+        && level == 1
+        && !g.settings.is_classic()
+        && g.settings.has_rule(SystemRule::NumberKind)
+    {
         list.retain(super::repertoire::introductory);
     }
-    if custom || list.len() > 1200 {
-        // Interleave hand widths so a restrictive rule (e.g. one card
-        // only) cannot leave the entire shortlist full of illegal moves.
-        if custom {
-            for c in &g.hands[g.turn] {
-                list.push(Action::Play {
-                    cards: vec![c.clone()],
-                    jokers: vec![],
-                    factors: vec![],
-                });
-            }
-        }
+    if !official || g.settings.is_classic() {
+        list = super::variants::shortlist(g, level, list);
+    }
+    if list.len() > 1200 {
         let mut next = std::collections::BTreeMap::new();
         list.sort_by_cached_key(|a| {
             let width = if let Action::Play { cards, .. } = a {
@@ -392,17 +393,13 @@ fn rank_options(g: &Game, level: u8, live: bool) -> Vec<(i32, Candidate)> {
             *group += 1;
             (*group, std::cmp::Reverse(width))
         });
-        list.truncate(if custom { 20 } else { 1200 });
-        if custom {
-            list.splice(0..0, crate::rules::suggestions(g));
-            list.truncate(28);
-        }
+        list.truncate(1200);
     }
     let mut candidates = list
         .into_iter()
-        .filter_map(|a| evaluate_move(g, a))
+        .filter_map(|a| evaluate_move(g, a, official))
         .collect::<Vec<_>>();
-    if g.settings.official()
+    if official
         && matches!(
             g.settings.preset.as_str(),
             "standard" | "beginner" | "extended"

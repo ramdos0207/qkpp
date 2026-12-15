@@ -81,7 +81,7 @@ pub(super) fn book() -> &'static [Pattern] {
     })
 }
 
-fn classic_moves(hand: &[String]) -> Vec<Action> {
+fn classic_moves(hand: &[String], target: usize) -> Vec<Action> {
     let mut moves = vec![];
     let mut add = |cards: Vec<String>| {
         moves.push(Action::Play {
@@ -93,24 +93,33 @@ fn classic_moves(hand: &[String]) -> Vec<Action> {
     let jokers = hand
         .iter()
         .filter(|c| *c == "X")
-        .take(13)
+        .take(128)
         .cloned()
         .collect::<Vec<_>>();
     for k in 1..=14 {
         let mut group = hand
             .iter()
             .filter(|c| rank(c) == k)
-            .take(32)
+            .take(128)
             .cloned()
             .collect::<Vec<_>>();
         if group.is_empty() {
             continue;
         }
         if k != 14 {
-            group.extend(jokers.iter().cloned());
+            group.extend(jokers.iter().take(128 - group.len()).cloned());
         }
-        for i in 1..=group.len() {
+        for i in 1..=group.len().min(32) {
             add(group[..i].to_vec());
+        }
+        // Repeated custom decks may contain far more than four copies.
+        // Always try the entire group and the exact field width, without
+        // enumerating every large subset.
+        if group.len() > 32 {
+            if (33..group.len()).contains(&target) {
+                add(group[..target].to_vec());
+            }
+            add(group);
         }
         if k == 3 && hand.iter().any(|c| c == "3s") {
             add(vec!["3s".into()]);
@@ -205,7 +214,7 @@ pub(super) fn endings(g: &Game, level: u8) -> Vec<Action> {
 fn recall_matching(g: &Game, level: u8, field: Option<&crate::Field>, whole: bool) -> Vec<Action> {
     let hand = &g.hands[g.turn];
     if g.settings.is_classic() {
-        return classic_moves(hand);
+        return classic_moves(hand, g.field.as_ref().map_or(0, |f| f.cards.len()));
     }
     if !g.settings.has_rule(SystemRule::NumberKind) {
         return unrestricted(g, hand);
@@ -286,7 +295,6 @@ fn recall_matching(g: &Game, level: u8, field: Option<&crate::Field>, whole: boo
             || (whole
                 && p.text.len() != hand.len()
                 && !(level == 5 && p.text.len() >= 5 && p.text.len() + 1 == hand.len()))
-            || (p.text.len() > 4 && !g.settings.modules.is_empty())
             || (p.text.len() == 1 && available[rank(&p.text) as usize] == 0)
         {
             continue;

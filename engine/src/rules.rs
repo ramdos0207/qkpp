@@ -785,6 +785,29 @@ fn mask(settings: &Settings) -> i32 {
     })
 }
 
+// A blank table or one with only progression hooks never reads slot 9.
+// An old semiprime preference must not block a raw play. The stock number
+// rule does not need to tell semiprimes apart when all composites qualify.
+pub(crate) fn classification(s: &Settings) -> (bool, bool) {
+    let guest = s
+        .modules
+        .iter()
+        .any(|m| !m.replaces.is_some_and(SystemRule::policy));
+    if !guest && !s.has_rule(SystemRule::NumberKind) {
+        return (false, false);
+    }
+    let allowed = mask(s);
+    let semi = (allowed & 2 != 0 && (allowed & 4 == 0 || guest))
+        || s.modules.iter().any(|m| {
+            m.replaces == Some(SystemRule::NumberKind)
+                && m.params.iter().any(|p| {
+                    p.key == "partNumbers"
+                        && s.params.get(&p.key).copied().unwrap_or(p.default) & 2 != 0
+                })
+        });
+    (true, semi)
+}
+
 // Only opt-in rule editor requests need individual decisions. Generic
 // dispatch keeps the normal server and bot evaluation free of tracing,
 // JSON allocations and extra Wasmi calls.
@@ -988,19 +1011,12 @@ impl Game {
         f[6] = seat as i32;
         f[7] = self.hands.len() as i32;
         f[8] = if raw_x { -1 } else { n.to_i32().unwrap_or(-1) };
-        if !classic && !solo && !raw_x {
+        let (check_kind, check_semi) = classification(s);
+        if !classic && !solo && !raw_x && check_kind {
             if qk_math::is_prime(&n) {
                 f[9] = 1
             } else if f[8] != 1 {
                 f[9] = 4;
-                let check_semi = allowed & 2 != 0
-                    || s.modules.iter().any(|m| {
-                        m.replaces == Some(SystemRule::NumberKind)
-                            && m.params.iter().any(|p| {
-                                p.key == "partNumbers"
-                                    && s.params.get(&p.key).copied().unwrap_or(p.default) & 2 != 0
-                            })
-                    });
                 if check_semi
                     && factors.is_empty()
                     && qk_math::check_semiprime(&n)

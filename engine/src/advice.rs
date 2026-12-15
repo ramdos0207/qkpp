@@ -7,6 +7,7 @@ mod strategy;
 mod tactics;
 #[cfg(test)]
 mod tests;
+mod variants;
 
 use crate::{cards::rank, Action, Game, Review};
 use rand::Rng;
