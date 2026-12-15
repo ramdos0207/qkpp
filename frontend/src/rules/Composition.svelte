@@ -19,7 +19,13 @@
   export let config: Settings
   export let expanded = false
   export let customize: ((id: SystemRule, visual?: boolean) => void) | undefined = undefined
+  let panel: HTMLDetailsElement
+  let last = structuredClone(config)
   let open = expanded
+  export function reveal() {
+    open = true
+    panel?.scrollIntoView({ block: 'start' })
+  }
   let group = ''
   let query = ''
   let using = false
@@ -42,9 +48,18 @@
         .includes(query.trim().toLowerCase()),
   )
   $: warnings = conflicts(config)
-  function remember(stack: Settings[]) {
-    return [...stack.slice(-23), structuredClone(config)]
+  function remember(stack: Settings[], item = config) {
+    return [...stack.slice(-23), structuredClone(item)]
   }
+  function recordExternal(next: Settings) {
+    if (JSON.stringify(last) === JSON.stringify(next)) return
+    if (last.preset !== next.preset) reference = next.preset
+    before = remember(before, last)
+    last = structuredClone(next)
+    after = []
+    feedback = ''
+  }
+  $: recordExternal(config)
   function resetView() {
     query = ''
     group = ''
@@ -54,6 +69,7 @@
   function change(next: Settings, text: string) {
     before = remember(before)
     config = next
+    last = structuredClone(next)
     after = []
     feedback = text
   }
@@ -67,6 +83,8 @@
       config = after[after.length - 1]
       after = after.slice(0, -1)
     }
+    if (last.preset !== config.preset) reference = config.preset
+    last = structuredClone(config)
     feedback = back ? '前の構成に戻しました。' : '構成の変更をやり直しました。'
   }
   function choose(id: SystemRule, on: boolean) {
@@ -103,7 +121,39 @@
       好きな札を好きな枚数だけ出せます。手札をなくすと上がりです。ここにルールを追加できます。
     </small>
   {/if}
-  <details bind:open>
+  {#if active.length || config.modules.length}
+    <details class="included">
+      <summary>使うルールを一覧で見る</summary>
+      {#each groups as g}
+        {@const enabled = ids.filter((id) => selected.has(id) && systemRules[id].group === g)}
+        {#if enabled.length}
+          <div class="row enabled">
+            <b>{g}</b>
+            {#each enabled as id}
+              {@const replacement = config.modules.find((m) => m.replaces === id)}
+              <button
+                type="button"
+                class="link"
+                aria-label={systemRules[id].name + 'を一覧から外す'}
+                on:click={() => choose(id, false)}
+              >
+                {replacement?.name || systemRules[id].name}　×
+              </button>
+            {/each}
+          </div>
+        {/if}
+      {/each}
+      {#if config.modules.some((m) => !m.replaces)}
+        <p>
+          追加　{config.modules
+            .filter((m) => !m.replaces)
+            .map((m) => m.name)
+            .join(' → ')}
+        </p>
+      {/if}
+    </details>
+  {/if}
+  <details bind:this={panel} bind:open>
     <summary>{open ? '基本ルールを選ぶ' : '基本ルールを確認・変更'}　{modeLabel(config)}</summary>
     <div class="stack inner">
       <div class="panel stack">
@@ -266,6 +316,17 @@
 </section>
 
 <style>
+  .included {
+    font-size: var(--sm);
+  }
+  .enabled {
+    margin-top: 8px;
+    gap: 4px 12px;
+  }
+  .enabled button {
+    font-size: var(--sm);
+    min-height: 32px;
+  }
   .compose,
   .inner {
     gap: 12px;

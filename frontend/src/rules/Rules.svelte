@@ -45,9 +45,11 @@
   )
 
   let details = expanded
+  let parts: Composition
   let configPanel: HTMLDetailsElement
   let modulePanel: HTMLDivElement
-  export async function scrollTo(section: 'details' | 'modules') {
+  export async function scrollTo(section: 'details' | 'modules' | 'parts') {
+    if (section === 'parts') return parts.reveal()
     if (section === 'details') details = true
     await tick()
     const target = section === 'details' ? configPanel : modulePanel
@@ -199,7 +201,7 @@
       <small class="error">{error}</small><button on:click={load}>再読み込み</button>
     </div>{/if}
   <p class="muted">{description(config)}</p>
-  <Composition bind:config {expanded} {customize} />
+  <Composition bind:this={parts} bind:config {expanded} {customize} />
   <details bind:this={configPanel} bind:open={details}>
     <summary>ルールの詳細</summary>
     <div class="stack inset">

@@ -82,12 +82,24 @@
     if (file) void open(file)
   }}
 />
-<button class="file" {disabled} on:click={() => input.click()}>
-  <FileUp size={16} />ファイルを開く
+<button
+  class="file"
+  aria-label="ファイルを開く"
+  title="ファイルを開く"
+  {disabled}
+  on:click={() => input.click()}
+>
+  <FileUp size={16} /><span>ファイルを開く</span>
 </button>
 {#if current}
-  <button class="file" {disabled} on:click={() => open()}>
-    <FileDown size={16} />ファイルに保存
+  <button
+    class="file"
+    aria-label="ファイルに保存"
+    title="ファイルに保存"
+    {disabled}
+    on:click={() => open()}
+  >
+    <FileDown size={16} /><span>ファイルに保存</span>
   </button>
 {/if}
 
@@ -205,5 +217,14 @@
   .hash {
     display: block;
     overflow-wrap: anywhere;
+  }
+  @media (max-width: 767px) {
+    .file {
+      width: 40px;
+      padding-inline: 0;
+    }
+    .file span {
+      display: none;
+    }
   }
 </style>

@@ -910,7 +910,7 @@
   <div class="page">
     <div class="spread">
       <h1>ルール</h1>
-      <div class="row">
+      <div class="row files">
         <Files
           disabled={busy}
           editing={creating || section === 'preset'}
@@ -1189,8 +1189,19 @@
               <button disabled={busy || !!validateDraft(config)} on:click={useInLobby}>
                 プレイで使う
               </button>
-              <button class="link" on:click={() => comparison?.reveal()}>
-                局面を並べて判定する
+              <button
+                class="link"
+                aria-label="局面を並べて判定する"
+                on:click={() => comparison?.reveal()}
+              >
+                <span class="full">局面を並べて判定する</span><span class="short">比較</span>
+              </button>
+              <button
+                class="link"
+                aria-label="名前と保存"
+                on:click={() => saveHeading?.scrollIntoView({ block: 'start' })}
+              >
+                <span class="full">名前と保存</span><span class="short">保存</span>
               </button>
             </div>
             {#if loadedFromPlay}
@@ -1207,9 +1218,7 @@
               <button class="link" on:click={() => rulePanel.scrollTo('modules')}>
                 自作ルール
               </button>
-              <button class="link" on:click={() => saveHeading?.scrollIntoView({ block: 'start' })}>
-                名前と保存
-              </button>
+              <button class="link" on:click={() => rulePanel.scrollTo('parts')}>基本ルール</button>
             </div>
             <Rules bind:this={rulePanel} bind:config expanded {customize} {editModule} {editable} />
           {:else}
@@ -1728,6 +1737,28 @@
     gap: 8px;
     padding: 16px;
   }
+  .actions {
+    padding: 8px 0;
+    background: var(--bg);
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    border-bottom: 2px solid var(--line);
+  }
+  .actions .link {
+    padding-inline: 4px;
+    font-size: var(--sm);
+  }
+  .actions .short {
+    display: none;
+  }
+  .actions ~ :global(*),
+  .actions ~ :global(* details),
+  .actions ~ :global(* input),
+  .actions ~ :global(* button),
+  .actions ~ :global(* .stack) {
+    scroll-margin-top: 72px;
+  }
   .quick {
     font-size: var(--sm);
   }
@@ -1773,6 +1804,24 @@
     line-height: 1.7;
   }
   @media (max-width: 767px) {
+    .actions .short {
+      display: inline;
+    }
+    .actions .full {
+      display: none;
+    }
+    .files,
+    .files button,
+    .actions button {
+      font-size: var(--sm);
+    }
+    .files button,
+    .actions button {
+      padding-inline: 8px;
+    }
+    .actions button.link {
+      padding-inline: 4px;
+    }
     .layout {
       grid-template-columns: 1fr;
       gap: 24px;
