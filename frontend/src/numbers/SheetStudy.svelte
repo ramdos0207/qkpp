@@ -5,10 +5,12 @@
   import PracticeMove from './PracticeMove.svelte'
   import SheetReplay from './SheetReplay.svelte'
   import type { Score, Step } from './sheet'
+  import type { Sheet } from './board'
 
   export let text: string
   export let title: string
   export let score: Score
+  export let source: Sheet | undefined
   const kinds = ['すべての手', '出した札', '誤宣言', '合成数出し', 'ジョーカー', 'ドロー', '上がり']
   const seats = score.people
   const steps = score.steps
@@ -146,7 +148,7 @@
     <p role="status">該当する手はありません。対局者か手の種類を変えてください。</p>
   {/if}
   {#if seats.length >= 2 && seats.length <= 16}
-    <SheetReplay {text} {title} {score} {index} {select} />
+    <SheetReplay {text} {title} {score} {index} {select} {source} />
   {:else}
     <p>
       卓で検討するには2〜16人の配札が必要です。まだ手番が来ていない人は、先頭に「後手:(73)」のように配札を追加してください。

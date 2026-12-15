@@ -1,9 +1,11 @@
 <script lang="ts">
   import { readScore } from './sheet'
   import SheetStudy from './SheetStudy.svelte'
+  import type { Sheet } from './board'
   export let text: string
   export let title = ''
   export let names: string[] = []
+  export let source: Sheet | undefined = undefined
   let open = false
   let started = false
 
@@ -27,7 +29,7 @@
     <div class="body">
       {#if result.score}
         {#key result.score}
-          <SheetStudy score={result.score} {text} {title} />
+          <SheetStudy score={result.score} {text} {title} {source} />
         {/key}
       {:else}
         <p role="alert" class="error">{result.error}</p>

@@ -1,5 +1,7 @@
-import { cached, remember } from '../app'
+import { get } from 'svelte/store'
+import { cached, me, remember } from '../app'
 import { normalize, ranks } from './notation'
+import { ownerOf } from './sheet-shelf'
 
 export type Reading = {
   number: string
@@ -84,12 +86,17 @@ export function download(text: string, title: string) {
 
 // If browser storage is full or blocked, still let a scorekeeper transfer
 // and download the current sheet without leaving the running SPA.
-let unsaved: Sheet | undefined
-export function draft(): Sheet {
-  return unsaved ?? cached('sheet', { title: '', text: '', members: {}, offline: false })
+const unsaved = new Map<string, Sheet>()
+const keyFor = (owner: string) => (owner === 'guest' ? 'sheet' : 'sheet.work.' + owner)
+export function draft(owner = ownerOf(get(me))): Sheet {
+  return (
+    unsaved.get(owner) ??
+    cached(keyFor(owner), { title: '', text: '', members: {}, offline: false })
+  )
 }
-export function saveDraft(sheet: Sheet) {
-  const stored = remember('sheet', sheet)
-  unsaved = stored ? undefined : sheet
+export function saveDraft(sheet: Sheet, owner = ownerOf(get(me))) {
+  const stored = remember(keyFor(owner), sheet)
+  if (stored) unsaved.delete(owner)
+  else unsaved.set(owner, sheet)
   return stored
 }

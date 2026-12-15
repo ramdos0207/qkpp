@@ -4,7 +4,19 @@
   import OfflineReady from '../OfflineReady.svelte'
   import { onMount } from 'svelte'
   import { Maximize, Minimize } from 'lucide-svelte'
-  import { cached, remember, online, call, route, go, toast, sound, type Identity } from '../app'
+  import {
+    cached,
+    remember,
+    online,
+    me,
+    call,
+    route,
+    go,
+    toast,
+    sound,
+    type Identity,
+  } from '../app'
+  import { keepCopy, replaceable } from './sheet-shelf'
   import { compute, type Verification } from './compute'
   import { normalize, verdict, factors } from './notation'
   import {
@@ -17,6 +29,7 @@
     blank,
     initials,
     download,
+    draft,
     saveDraft,
   } from './board'
   import { mark } from './api'
@@ -383,14 +396,16 @@
     resetConfirm = false
     record = draw = penalties = ''
   }
+  $: sheet = {
+    title,
+    text,
+    offline: true,
+    members: Object.fromEntries(setup.players.map((p) => [p.name.trim(), p.handle.trim()])),
+  }
   function review() {
     freeze()
-    saveDraft({
-      title,
-      text,
-      offline: true,
-      members: Object.fromEntries(setup.players.map((p) => [p.name, p.handle])),
-    })
+    if (!replaceable(draft(), sheet)) return
+    saveDraft(sheet)
     go('/math/import')
   }
   function snapshotForCast() {
@@ -633,16 +648,31 @@
     <h2>数譜　{log.length}手</h2>
     <pre class="panel number">{text}</pre>
     {#if complete}
-      <SheetReview {text} {title} names={setup.players.map((p) => p.name)} />
+      <SheetReview {text} {title} names={setup.players.map((p) => p.name)} source={sheet} />
     {/if}
     <div class="row">
-      <button on:click={review}>記録を確認</button>
+      <button disabled={busy} on:click={review}>記録を確認</button>
       <button on:click={() => download(text, title)}>数譜を保存</button>
+      <button disabled={busy} on:click={() => keepCopy(sheet)}>控えを保存</button>
       {#if resetConfirm}
-        <button class="danger" on:click={clearLog}>数譜を消して次の対局へ</button>
+        <button
+          class="primary"
+          disabled={busy}
+          on:click={() => {
+            if (keepCopy(sheet)) clearLog()
+          }}
+        >
+          控えを残して次へ
+        </button>
+        <button class="danger" disabled={busy} on:click={clearLog}>数譜を消して次の対局へ</button>
         <button on:click={() => (resetConfirm = false)}>戻る</button>
-      {:else}<button on:click={() => (resetConfirm = true)}>次の対局</button>{/if}
+      {:else}<button disabled={busy} on:click={() => (resetConfirm = true)}>次の対局</button>{/if}
     </div>
+    <small>
+      控えは「取り込む」から開けます。{$me.guest
+        ? 'ゲストの控えはこのブラウザを使う人も開けます。'
+        : '控えはこのブラウザでアカウントごとに保存します。'}
+    </small>
   {/if}
 </section>
 

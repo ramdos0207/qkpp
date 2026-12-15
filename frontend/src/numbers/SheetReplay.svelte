@@ -2,7 +2,8 @@
   import { onDestroy } from 'svelte'
   import { presets } from '../rules/types'
   import { editPosition, inspectScore } from './api'
-  import { download } from './board'
+  import { download, type Sheet } from './board'
+  import { keepCopy } from './sheet-shelf'
   import { PositionLab } from './position-lab'
   import {
     defaultHands,
@@ -16,6 +17,7 @@
   import { recreate, type Recreated } from './sheet-replay'
 
   export let score: Score
+  export let source: Sheet | undefined
   export let text: string
   export let title: string
   export let index: number | undefined
@@ -185,6 +187,17 @@
         >
           配札つきで数譜を保存
         </button>
+        {#if source && text !== withDeal(text, score, setup.value)}
+          <button
+            class="link"
+            on:click={() =>
+              source &&
+              setup.value &&
+              keepCopy({ ...source, text: withDeal(text, score, setup.value) })}
+          >
+            配札つきの控えを残す
+          </button>
+        {/if}
       {/if}
     </div>
   {/if}

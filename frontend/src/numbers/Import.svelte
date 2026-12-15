@@ -1,7 +1,9 @@
 <script lang="ts">
   import { call, me, online, revision, route, go, dateText, toast } from '../app'
-  import { draft, saveDraft, download } from './board'
+  import { draft, saveDraft, download, type Sheet as Draft } from './board'
   import SheetReview from './SheetReview.svelte'
+  import SheetLibrary from './SheetLibrary.svelte'
+  import { keepCopy, ownerOf, sameSheet, replaceable } from './sheet-shelf'
   type Sheet = {
     id: string
     title: string
@@ -14,7 +16,9 @@
     participant: string | null
   }
   type Summary = { moves: number; numbers: [string, string][] }
-  let sheet = draft()
+  let owner = ownerOf($me)
+  let sheet = draft(owner)
+  let shared = draft('guest')
   let rows: Sheet[] = []
   let names: Record<string, Summary> | undefined
   let selected = ''
@@ -22,12 +26,22 @@
   let busy = false
   let loaded = ''
   let details: HTMLDetailsElement
+  let input: HTMLTextAreaElement
   const decisions: Record<string, string> = {
     approved: '承認済み',
     pending: '承認待ち',
     declined: '見送り',
   }
-  $: stored = saveDraft(sheet)
+  // Initial offline boot can gain an identity without a remount. Leave
+  // unfinished guest work in its own slot and offer to resume it explicitly.
+  $: if (owner !== ownerOf($me)) {
+    owner = ownerOf($me)
+    shared = draft('guest')
+    sheet = draft(owner)
+    names = undefined
+    loaded = selected = error = ''
+  }
+  $: stored = saveDraft(sheet, owner)
   $: if ($online && !$me.guest && $revision > 0) refresh($revision)
   $: active = rows.find((s) => s.id === $route[2])
   async function refresh(_n: number) {
@@ -42,6 +56,12 @@
     try {
       loaded = sheet.text
       names = await call<Record<string, Summary>>('math.preview', { text: loaded })
+      sheet.members = Object.fromEntries(
+        Object.keys(names).map((name) => [
+          name,
+          Object.hasOwn(sheet.members, name) ? sheet.members[name] : '',
+        ]),
+      )
       selected = Object.keys(names).find((n) => n === $me.name) || Object.keys(names)[0]
     } catch (e) {
       error = (e as Error).message
@@ -49,16 +69,52 @@
       busy = false
     }
   }
+  function load(next: Draft) {
+    if (!replaceable(sheet, next)) return false
+    sheet = next
+    resetPreview()
+    return true
+  }
+  function resetPreview() {
+    loaded = selected = error = ''
+    names = undefined
+    details.open = true
+  }
+  function open(next: Draft) {
+    if (load(next)) input.focus()
+  }
+  function clear(keep: boolean) {
+    if (
+      keep ? !keepCopy(sheet) : !confirm('入力中の数譜を消しますか？別に保存した控えは残ります。')
+    )
+      return
+    sheet = { title: '', text: '', members: {}, offline: sheet.offline }
+    resetPreview()
+    input.focus()
+  }
   async function file(e: Event) {
-    const picked = (e.currentTarget as HTMLInputElement).files?.[0]
+    const control = e.currentTarget as HTMLInputElement
+    const picked = control.files?.[0]
+    control.value = ''
     if (!picked) return
     if (picked.size > 32768) {
       error = '数譜が大きすぎます。32KB以下のファイルを選んでください。'
       return
     }
-    sheet.text = await picked.text()
-    sheet.title = picked.name.replace(/\.txt$/i, '')
-    if ($online) await preview()
+    busy = true
+    try {
+      const next = {
+        ...sheet,
+        text: await picked.text(),
+        title: picked.name.replace(/\.txt$/i, '').slice(0, 60),
+        members: {},
+      }
+      if (load(next) && $online) await preview()
+    } catch {
+      error = 'ファイルを開けません。テキスト形式で保存し直してください。'
+    } finally {
+      busy = false
+    }
   }
   async function save() {
     if (!names || loaded !== sheet.text) return
@@ -100,6 +156,14 @@
 </script>
 
 <div class="stack">
+  <SheetLibrary current={sheet} {open} {busy} records={rows} />
+  {#if owner !== 'guest' && shared.text.trim() && !sameSheet(shared, sheet)}
+    <div>
+      <button class="link" disabled={busy} on:click={() => open(structuredClone(shared))}>
+        ゲストが入力中の数譜を読み込む
+      </button>
+    </div>
+  {/if}
   <details class="panel" bind:this={details} open={!$route[2]}>
     <summary>数譜を取り込む</summary>
     <div class="stack body">
@@ -107,12 +171,18 @@
         <label class="field">
           対局名（任意）<input
             bind:value={sheet.title}
+            disabled={busy}
             maxlength="60"
             placeholder="例　12月の例会"
           />
         </label>
         <label class="field">
-          テキストファイル<input type="file" accept=".txt,text/plain" on:change={file} />
+          テキストファイル<input
+            type="file"
+            disabled={busy}
+            accept=".txt,text/plain"
+            on:change={file}
+          />
         </label>
       </div>
       <label class="field">
@@ -122,25 +192,31 @@
           spellcheck="false"
           maxlength="32768"
           class="number"
+          disabled={busy}
+          bind:this={input}
           bind:value={sheet.text}
           placeholder={'先手:(QK)\n後手:(73)\n先手:QK#'}></textarea>
       </label>
       {#if sheet.text.trim()}
-        <SheetReview text={sheet.text} title={sheet.title} />
+        <SheetReview text={sheet.text} title={sheet.title} source={sheet} />
       {/if}
       <div class="row">
         <label class="check">
-          <input type="radio" bind:group={sheet.offline} value={false} />自己申告
+          <input type="radio" disabled={busy} bind:group={sheet.offline} value={false} />自己申告
         </label>
         <label class="check">
-          <input type="radio" bind:group={sheet.offline} value={true} />記録係つきの対面
+          <input
+            type="radio"
+            disabled={busy}
+            bind:group={sheet.offline}
+            value={true}
+          />記録係つきの対面
         </label>
       </div>
       {#if !stored && sheet.text}
         <p class="error" role="alert">
           端末に下書きを保存できません。画面を閉じる前に数譜をファイルに保存してください。
         </p>
-        <div><button on:click={() => download(sheet.text, sheet.title)}>数譜を保存</button></div>
       {/if}
       {#if !$online}
         <p class="muted">
@@ -173,6 +249,8 @@
                       <input
                         aria-label={name + ' のID'}
                         placeholder="ID"
+                        maxlength="64"
+                        disabled={busy}
                         bind:value={sheet.members[name]}
                       />
                     </td>
@@ -186,7 +264,7 @@
           <p>入力したIDの参加者に記録の承認を依頼します。承認後に本人の図鑑に反映されます。</p>
         {:else}
           <label class="field">
-            自分の名前<select bind:value={selected}>
+            自分の名前<select bind:value={selected} disabled={busy}>
               {#each Object.keys(names) as n}<option value={n}>{n}</option>{/each}
             </select>
           </label>
@@ -203,6 +281,26 @@
         {/if}
       {/if}
       {#if error}<p role="alert" class="error">{error}</p>{/if}
+      {#if sheet.text.trim()}
+        <details open={!stored || !$online}>
+          <summary>この端末に控えを残す</summary>
+          <div class="stack body">
+            <small>
+              対局名・数譜・参加者IDをまとめてこのブラウザに保存します。{$me.guest
+                ? 'ゲストの控えは同じ端末の人も開けます。'
+                : ''}
+            </small>
+            <div class="row">
+              <button disabled={busy} on:click={() => keepCopy(sheet)}>控えを保存</button>
+              <button disabled={busy} on:click={() => clear(true)}>控えを残して新規</button>
+              <button disabled={busy} on:click={() => download(sheet.text, sheet.title)}>
+                数譜を保存
+              </button>
+              <button class="link" disabled={busy} on:click={() => clear(false)}>入力を消す</button>
+            </div>
+          </div>
+        </details>
+      {/if}
     </div>
   </details>
   {#if active}
