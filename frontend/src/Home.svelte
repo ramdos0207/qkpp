@@ -17,6 +17,7 @@
   import { queueRefresh } from './play/refresh'
   import { ulam } from './stats/model'
   import Card from './Card.svelte'
+  import Updates from './Updates.svelte'
 
   let lobby: Lobby = { online: 0, rooms: [] }
   let busy = false
@@ -80,6 +81,7 @@
   }
 </script>
 
+<Updates disabled={busy} />
 <div class="home">
   <section class="hero">
     <div class="headline">

@@ -37,6 +37,27 @@ async function missing(cache) {
 
 self.addEventListener('message', (event) => {
   const port = event.ports[0]
+  if (port && event.data === 'qkpp:activate') {
+    // Switching the active cache also retires its lazy game chunks. Never
+    // invalidate a different tab's running match or unsaved score sheet.
+    event.waitUntil(
+      (async () => {
+        const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+        if (windows.length !== 1 || windows[0].id !== event.source?.id) {
+          port.postMessage({ status: 'other' })
+          return
+        }
+        const pending = await caches.open(version)
+        if ((await missing(pending)).length) {
+          port.postMessage({ status: 'incomplete' })
+          return
+        }
+        port.postMessage({ status: 'applying' })
+        await self.skipWaiting()
+      })(),
+    )
+    return
+  }
   if (!port || !['qkpp:check', 'qkpp:repair'].includes(event.data)) return
   event.waitUntil(
     (async () => {

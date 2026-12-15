@@ -17,6 +17,7 @@
   } from './app'
   import { onDestroy } from 'svelte'
   import Card from './Card.svelte'
+  import Updates from './Updates.svelte'
   let initial = { ...$prefs }
   let form: Preferences = { ...initial }
   let loaded = false
@@ -474,6 +475,7 @@
         : ''}
     </small>
   </div>
+  <Updates settings disabled={changed || saving} />
 </div>
 
 <style>
