@@ -18,6 +18,8 @@
   import { branch, levels, type Active } from './api'
   import Variation from './Variation.svelte'
   import Share from './Share.svelte'
+  import { fromGame } from '../rules/from-game'
+  import { openRuleEditor } from '../rules/launch'
   import RuleLink from './RuleLink.svelte'
   import Score from './Score.svelte'
   import Stage from './Stage.svelte'
@@ -111,6 +113,15 @@
   $: path = replayPath(room.id, index, challenge, key)
   $: if (cursor === index && !error) syncAddress(index, challenge)
   $: next = room.view.log[cursor]
+  $: cases =
+    pos && !masked && cursor === index
+      ? fromGame(
+          pos.view,
+          room.view.log,
+          cursor,
+          pos.candidates.map((c) => c.action),
+        )
+      : []
   $: masked = challenge && !revealed
   $: visibleSeats =
     masked && pos
@@ -601,6 +612,30 @@
                   />
                 </div>
               </div>
+              {#if cases.length}
+                <details on:toggle={pause}>
+                  <summary>ルールを変えて判定する</summary>
+                  <p>
+                    本譜と候補から出し札を{cases.length}通り、直近8手までの履歴と一緒に移します。手札の内訳と山札の順番は含めません。
+                  </p>
+                  <small>手番以外の手札枚数や上がり・パスの状況は再現しません。</small>
+                  <div>
+                    <button
+                      disabled={busy}
+                      on:click={() =>
+                        openRuleEditor(
+                          room.config.settings,
+                          'edit',
+                          '局後検討',
+                          room.players.length,
+                          cases,
+                        )}
+                    >
+                      ルール作成へ
+                    </button>
+                  </div>
+                </details>
+              {/if}
               <div class="spread">
                 <h3>この局面の候補</h3>
                 <label class="row">

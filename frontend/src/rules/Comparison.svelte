@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Actor from './Actor.svelte'
+  import PastPlays from './PastPlays.svelte'
   import Trace from './Trace.svelte'
   import type { PartStep } from './compiler'
   import { Copy, Trash2, Play } from 'lucide-svelte'
@@ -249,6 +251,8 @@
               局面の詳細
               <span class="muted">
                 {[
+                  row.turn ? '手番は席' + (row.turn + 1) : '',
+                  row.history?.length ? '履歴' + row.history.length + '手' : '',
                   row.revolution ? '革命中' : '',
                   row.drew ? 'ドロー済み' : '',
                   row.all ? '全出し' : row.hand ? '手札' + row.hand + '枚' : '',
@@ -282,6 +286,8 @@
                 山札の残り枚数<input type="number" min="0" max="1024" bind:value={row.remaining} />
               </label>
             </div>
+            <Actor bind:row={suite.scenarios[i]} players={suite.players} field={row.field} />
+            <PastPlays players={suite.players} bind:history={row.history} />
           </details>
         </div>
       {/each}

@@ -112,6 +112,25 @@ export const subjects = {
   actionCount: group('場と進行', 'integer', 'ここまでの操作数', 'get(21,0)', 1, 99999),
   passes: group('場と進行', 'integer', 'パス中の人数', 'passing()', 1, 99999),
   consecutiveX: group('場と進行', 'integer', 'X単独の連続回数', 'get(24,0)', 2, 99999),
+  priorHas: group('出し札の履歴', 'cards', '過去の手に選んだ札がある', 'priorHas(@,$)', 64),
+  priorFirst: group('出し札の履歴', 'cards', '過去の手の先頭', 'has($,get(51,@<<16))', 64),
+  priorSuits: group('出し札の履歴', 'suit', '過去の手の先頭のスート', 'get(52,@<<16)==$', 1),
+  priorSize: group('出し札の履歴', 'integer', '過去の手の枚数', 'get(48,@)', 2, 128, 1),
+  priorSeat: group('出し札の履歴', 'integer', '過去に出した席番号', 'get(49,@)', 2, 99999, 1),
+  priorClear: group('出し札の履歴', 'integer', 'その手からの場流しの回数', 'get(50,@)', 0, 8),
+  priorRevolution: flag('出し札の履歴', 'その手を出した直後が革命中', 'get(53,@)!=0'),
+  priorMe: flag('出し札の履歴', 'その手を出したのが自分', 'get(49,@)==get(6,0)+1'),
+  priorRepeat: flag('出し札の履歴', 'その手と共通の数字を使う', 'priorRepeat(@)'),
+  priorSuitMatch: flag(
+    '出し札の履歴',
+    'その手と先頭のスートが同じ',
+    'get(52,@<<16)!=0 && get(52,@<<16)==get(2,0)',
+  ),
+  priorSuitRun: flag(
+    '出し札の履歴',
+    '同じ場で先頭のスートが2手続いた',
+    'get(48,1)>0 && get(50,1)==0 && get(52,0)!=0 && get(52,0)==get(52,65536)',
+  ),
   fieldStair: flag('普通の大富豪', '場が階段', 'get(23,0)!=0'),
   isStair: flag('普通の大富豪', '出した札が階段と判定済み', '(get(25,0)&1048576)!=0'),
   groupStronger: flag(
@@ -135,6 +154,7 @@ export type Topic = keyof typeof subjects
 export const topics = Object.keys(subjects) as Topic[]
 export const groups = [...new Set(topics.map((k) => subjects[k].group))]
 export type Term = {
+  past?: number
   topic: Topic
   op: 'eq' | 'gte' | 'lte' | 'ne'
   value: number
@@ -245,9 +265,43 @@ export const patterns = [
     terms: [term('opening'), { ...term('after'), op: 'gte', value: 1 }],
   }),
   example('双子素数だけの2対2', '59', branch('twin', 0), 128, 4),
+  example(
+    '同じスートが2手続いたら縛り',
+    '7c',
+    {
+      ...branch('priorSuitRun', 0, 128),
+      terms: [term('priorSuitRun'), { ...term('priorSuitMatch'), op: 'ne' }],
+    },
+    0,
+    0,
+    '5h',
+  ),
+  example('前の場の最後と同じ数字は禁止', '57', {
+    ...branch('priorRepeat', 0, 128),
+    terms: [term('free'), { ...term('priorClear'), value: 1 }, term('priorRepeat')],
+  }),
+  example('Jのあと1手は絵札を禁止', 'QK', {
+    ...branch('priorHas', 0, 128),
+    terms: [
+      { ...term('priorHas'), value: 1 << 10 },
+      { ...term('contains'), value: 7168 },
+    ],
+  }),
 ]
 
 const functions = {
+  priorHas: `function priorHas(k:i32, mask:i32):bool {
+  for (let i=0; i<get(48,k); i++) {
+    if ((mask & (1 << (get(51,(k<<16)|i)-1))) != 0) return true
+  }
+  return false
+}`,
+  priorRepeat: `function priorRepeat(k:i32):bool {
+  let mask=0
+  for (let i=0; i<get(48,k); i++) mask |= 1 << (get(51,(k<<16)|i)-1)
+  for (let i=0; i<get(0,0); i++) if ((mask & (1 << (get(1,i)-1))) != 0) return true
+  return false
+}`,
   unitsMismatch: unitsCheck,
   sameRank: `function sameRank(): bool {
   for (let i=1; i<get(0,0); i++) if (get(1,i)!=get(1,0)) return false
@@ -346,6 +400,14 @@ function generate(program: Program) {
     const spec: Subject = subjects[t.topic]
     const { kind, label } = spec
     let expr = spec.expr
+    const past = t.past ?? 0
+    const readsPlay = expr.includes('@')
+    if (readsPlay) {
+      if (!Number.isInteger(past) || past < 0 || past > 7)
+        throw new Error('履歴は直近の1〜8手から選んでください。')
+      expr = expr.replaceAll('@', String(past))
+    }
+    const exists = readsPlay ? 'get(48,' + past + ')>0 && ' : ''
     if (t.topic === 'twin' && ++twin > 1)
       throw new Error('双子素数の判定は1つのルールで1回までです。')
     if (kind === 'cards' && (t.value < 1 || t.value > 16383))
@@ -385,7 +447,7 @@ function generate(program: Program) {
       expr += ' ' + operators[t.op] + ' ' + operand
       if (t.topic === 'fieldValue') expr = 'get(3,0)>0 && !get(13,0) && get(22,0)>0 && ' + expr
       if (t.topic === 'number') expr = 'get(8, 0) > 0 && ' + expr
-      return '(' + expr + ')'
+      return '(' + exists + expr + ')'
     }
     if (kind === 'list') {
       if (t.key) {
@@ -399,13 +461,22 @@ function generate(program: Program) {
         expr = 'get(0, 0) == ' + t.cards.length + ' && ' + checks.join(' && ')
       }
     }
-    for (const fn of ['unitsMismatch', 'sameRank', 'colorOnly', 'fewest', 'passing'] as const) {
+    for (const fn of [
+      'unitsMismatch',
+      'sameRank',
+      'colorOnly',
+      'fewest',
+      'passing',
+      'priorHas',
+      'priorRepeat',
+    ] as const) {
       if (expr.includes(fn + '(')) used.add(fn)
     }
     if (expr.includes('has(') || expr.includes('matching(')) used.add('has')
     if (expr.includes('matching(')) used.add('matching')
     if (expr.includes('flush(')) used.add('flush')
-    return (t.op === 'ne' ? '!' : '') + '(' + expr.replace('$', operand) + ')'
+    const test = (t.op === 'ne' ? '!' : '') + '(' + expr.replace('$', operand) + ')'
+    return exists ? '(' + exists + test + ')' : test
   }
   const rows = program.branches.map((b) => {
     if (!Array.isArray(b.terms) || b.terms.length < 1 || b.terms.length > 4)
@@ -461,7 +532,8 @@ export function describeDecision(result: Decision) {
   return [label, ...actions].join('・')
 }
 export function describeTerm(t: Term) {
-  const { label, kind } = subjects[t.topic]
+  const { label: topic, kind, expr } = subjects[t.topic]
+  const label = (expr.includes('@') ? (t.past ?? 0) + 1 + '手前・' : '') + topic
   if (kind === 'integer') {
     return (
       label + 'が' + (t.value ?? '未設定') + { eq: '', gte: '以上', lte: '以下', ne: '以外' }[t.op]

@@ -2,7 +2,11 @@ import { draft, readPlay } from '../play/draft'
 import { describe, type PartStep } from './compiler'
 import { isClassic, isRaw, type Field, type Settings } from './types'
 
+export type Prior = { text: string; seat: number; clear: boolean; revolution: boolean }
 export type Scenario = {
+  history?: Prior[]
+  turn?: number
+  fieldSeat?: number
   play: string
   field: string
   revolution: boolean
@@ -87,6 +91,27 @@ export const scenarios = [
       scenario('5c', '7h'),
     ],
   },
+  {
+    label: '出し札の履歴',
+    rows: [
+      {
+        ...scenario('7c', '5h'),
+        history: [
+          { text: '3h', seat: 0, clear: false, revolution: false },
+          { text: '5h', seat: 1, clear: false, revolution: false },
+        ],
+      },
+      {
+        ...scenario('7h', '5h'),
+        history: [
+          { text: '3h', seat: 0, clear: false, revolution: false },
+          { text: '5h', seat: 1, clear: false, revolution: false },
+        ],
+      },
+      { ...scenario('QK'), history: [{ text: 'J', seat: 1, clear: true, revolution: false }] },
+      { ...scenario('57'), history: [{ text: '57', seat: 0, clear: true, revolution: false }] },
+    ],
+  },
 ]
 
 export function firstSuite(classic = false): Suite {
@@ -162,9 +187,20 @@ export function sample(row: Scenario, settings: Settings) {
     throw new Error('手札枚数は出す札を含めて' + hand.length + '〜128枚です。')
   if (!Number.isInteger(row.remaining) || row.remaining < 0 || row.remaining > 1024)
     throw new Error('山札は0〜1024枚で指定してください。')
+  const turn = row.turn ?? 0
+  const fieldSeat = row.fieldSeat ?? (turn === 0 ? 1 : 0)
+  if (row.field && fieldSeat === turn) throw new Error('場に出した席を手番の人と別にしてください。')
+  const history = row.history?.map(({ text, seat, clear, revolution }, i) => {
+    const cards = parseCards(text)
+    if (!cards.length || cards.length > 128)
+      throw new Error('履歴' + (i + 1) + 'の札を1〜128枚にしてください。')
+    return { cards, seat, clear, revolution }
+  })
   return {
     action,
-    field: fieldOf(row.field, settings),
+    history,
+    turn,
+    field: fieldOf(row.field, settings, fieldSeat),
     hand: size,
     drew: row.drew,
     revolution: row.revolution,

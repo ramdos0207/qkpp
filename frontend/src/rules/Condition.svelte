@@ -32,6 +32,15 @@
         </optgroup>
       {/each}
     </select>
+    {#if spec.expr.includes('@')}
+      <select
+        aria-label="何手前の出し札"
+        value={condition.past ?? 0}
+        on:change={(e) => (condition.past = Number(e.currentTarget.value))}
+      >
+        {#each Array(8) as _, i}<option value={i}>{i + 1}手前</option>{/each}
+      </select>
+    {/if}
     {#if spec.kind === 'integer'}
       <input
         class="value num"
@@ -74,6 +83,11 @@
       </button>
     {/if}
   </div>
+  {#if spec.group === '出し札の履歴'}
+    <small class="muted">
+      受理された札だけを数えます。指定した手がないときは条件を満たしません。
+    </small>
+  {/if}
   {#if spec.kind === 'cards'}
     <div class="ranks" role="group" aria-label={spec.label}>
       {#each Array.from(ranks) as rank, i}

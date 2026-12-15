@@ -37,6 +37,8 @@
   } from './conditions'
   import Trace from './Trace.svelte'
   import { conditionExample } from './recipes'
+  import Actor from './Actor.svelte'
+  import PastPlays from './PastPlays.svelte'
   import Builder from './Builder.svelte'
   import {
     build,
@@ -129,6 +131,12 @@
     '因数の札のスート',
     '指数の札のスート',
     '現在のペナルティ枚数（penalty）',
+    '直近の出し札の枚数',
+    '出した人の席番号＋1',
+    '出したあとに場が流れた回数',
+    '出し札の数字',
+    '出し札のスート',
+    '出した直後の革命状態',
   ]
   type Section = 'list' | 'preset' | 'code' | 'drafts' | 'builder'
   let section: Section = 'list'
@@ -331,6 +339,16 @@
     program = structuredClone(item.program)
     context = initialContext(program.setup & 4 ? 4 : 2)
     context.all = item.name === '全出しでは合成数も許可'
+    const topic = program.branches[0].terms[0].topic
+    if (topic === 'priorSuitRun')
+      context.history = [
+        { text: '3h', seat: 0, clear: false, revolution: false },
+        { text: '5h', seat: 1, clear: false, revolution: false },
+      ]
+    if (topic === 'free' && program.branches[0].terms.some((t) => t.topic === 'priorRepeat'))
+      context.history = [{ text: '57', seat: 1, clear: true, revolution: false }]
+    if (topic === 'priorHas')
+      context.history = [{ text: 'J', seat: 1, clear: true, revolution: false }]
     name = item.name
     sample = item.sample
     field = item.field
@@ -1415,10 +1433,12 @@
                   />
                 </label>
               </div>
+              <Actor bind:row={context} players={context.players} {field} />
               <small class="muted">
                 この1手は公式の構成にこのルールだけを適用し、既定値で判定します。配札と先手は試し対局で確認できます。
               </small>
             </details>
+            <PastPlays players={context.players} bind:history={context.history} />
             {#if original}
               <small class="muted">編集中の「{original.name}」をこのルールに更新します。</small>
             {:else}
@@ -1709,6 +1729,23 @@
             <p>
               札のリストは <code>param(i)</code> が枚数、<code>card(i, j)</code> がリスト中の j 番目の札です。「指定した並びで場流し」のひな形で試せます。
             </p>
+            <details>
+              <summary>直近の出し札を読む</summary>
+              <p>
+                受理された出し札を新しい順に8手まで使えます。パスや誤宣言は飛ばします。履歴の位置は直近の手が0、1手前が1です。履歴がなければ0を返します。
+              </p>
+              <p>
+                <code>get(48,k)</code> で枚数、<code>get(49,k)</code>
+                で出した席番号に1を足した値、<code>get(50,k)</code> でその後の場流しの回数、<code>
+                  get(53,k)
+                </code> で直後が革命中なら1を返します。
+              </p>
+              <p>
+                数字は <code>get(51,(k &lt;&lt; 16) | i)</code>、スートは
+                <code>get(52,(k &lt;&lt; 16) | i)</code>
+                で左から i 番目を読みます。<code>get(52,0)</code> なら直近の手の先頭のスートです。
+              </p>
+            </details>
             <h3>返り値</h3>
             <p>判定は0で変更なし、1で受理、2で誤宣言、128で拒否します。</p>
             <p>

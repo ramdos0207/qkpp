@@ -1,5 +1,5 @@
 import { activeRules, moduleKey, preset, validateDraft, type Settings } from './types'
-import { wants, type Scenario, type Suite } from './samples'
+import { parseCards, wants, type Scenario, type Suite } from './samples'
 import type { Sources } from './sources'
 
 const format = 'qkpp-rules/1'
@@ -41,7 +41,41 @@ function readCases(suite: Suite): Suite {
         '比較用の' + (i + 1) + '件目の札、枚数、期待する判定を確認してください。',
       )
       const { play, field, revolution, drew, all, hand, remaining, expect } = s
-      return { play, field, revolution, drew, all, hand: hand ?? null, remaining, expect }
+      if (s.history !== undefined)
+        check(
+          Array.isArray(s.history) && s.history.length <= 8,
+          '判定用の履歴は8手までにしてください。',
+        )
+      const history = s.history?.map((h) => {
+        check(
+          h &&
+            short(h.text, 256) &&
+            within(h.seat, suite.players - 1) &&
+            typeof h.clear === 'boolean' &&
+            typeof h.revolution === 'boolean',
+          '履歴の席や札を確認してください。',
+        )
+        check(within(parseCards(h.text).length, 128, 1), '履歴の札を1〜128枚にしてください。')
+        return { text: h.text, seat: h.seat, clear: h.clear, revolution: h.revolution }
+      })
+      for (const v of [s.turn, s.fieldSeat])
+        check(
+          v === undefined || within(v, suite.players - 1),
+          '手番と場の席を人数に合わせてください。',
+        )
+      return {
+        play,
+        field,
+        revolution,
+        drew,
+        all,
+        hand: hand ?? null,
+        remaining,
+        expect,
+        history,
+        turn: s.turn,
+        fieldSeat: s.fieldSeat,
+      }
     }),
   }
 }
