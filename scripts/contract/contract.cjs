@@ -250,8 +250,19 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await owner('notices.list')
   await owner('notices.read')
   await owner('users.search', { filter: 'friends' })
-  const club = await owner('clubs.save', { name: 'First club' })
+  const club = await owner('clubs.save', { name: 'First club', admission: 'request' })
   await peer('clubs.join', club)
+  const pending = await peer('clubs.get', club)
+  assert(pending.requested && !pending.joined && !pending.pending)
+  assert.equal((await owner('clubs.get', club)).pending[0].id, other.me.id)
+  const privateClubRoom = await owner('play.create', { club: club.id })
+  await peer('play.join', privateClubRoom, false)
+  await peer('clubs.decide', { ...club, uid: other.me.id, approve: true }, false)
+  await owner('clubs.decide', { ...club, uid: other.me.id, approve: true })
+  await peer('play.join', privateClubRoom)
+  await peer('play.leave', privateClubRoom)
+  await owner('play.leave', privateClubRoom)
+  assert((await peer('clubs.get', club)).joined)
   await owner('clubs.list')
   await owner('clubs.get', club)
   await owner('clubs.transfer', { ...club, uid: other.me.id })
@@ -466,6 +477,12 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
       await client('clubs.join', roster)
       members.push(player.me.id)
       await client.close()
+    }
+    if (roster === club) {
+      await manager('events.lineup', { ...teams, club: roster.id, members }, false)
+      for (const uid of members.slice(1)) {
+        await manager('clubs.decide', { ...roster, uid, approve: true })
+      }
     }
     await manager('events.lineup', { ...teams, club: roster.id, members })
     await owner('events.check', { ...teams, club: roster.id, checked: true })

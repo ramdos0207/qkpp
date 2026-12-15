@@ -1,4 +1,6 @@
+mod clubs;
 use crate::{Db, Reply, User, field, id, now, registered, stats, text};
+use clubs::Club;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -11,14 +13,6 @@ struct Notice {
     path: String,
     at: i64,
     read: bool,
-}
-#[derive(Clone, Serialize, Deserialize)]
-struct Club {
-    id: String,
-    name: String,
-    description: String,
-    owner: String,
-    members: Vec<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Rule {
@@ -109,6 +103,7 @@ pub fn remove(db: &mut Db, uid: &str) {
     }
     db.social.clubs.retain_mut(|club| {
         club.members.retain(|id| id != uid);
+        club.pending.retain(|id| id != uid);
         if club.owner == uid
             && let Some(next) = club.members.first()
         {
@@ -242,19 +237,10 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             Ok(value)
         }
         "notices.list"=>Ok(json!(db.social.notices.get(uid).map(Vec::as_slice).unwrap_or_default())),
-        "clubs.list"=>Ok(json!(db.social.clubs.iter().map(|c|json!({
-            "id":c.id,"name":c.name,"description":c.description,"size":c.members.len(),
-            "owner":identity(db,&c.owner),"joined":member(db,&c.id,uid)
-        })).collect::<Vec<_>>())),
-        "clubs.get"=>{
-            let c=db.social.clubs.iter().find(|c|c.id==field(data,"id")).ok_or("団体が見つかりません。一覧を確認してください。")?;
-            let mut people:Vec<_>=c.members.iter().map(|v|{
-                let mut row=identity(db,v);
-                row["rating"]=json!(stats::club_rating(db,v));
-                row
-            }).collect();
-            people.sort_by_key(|v|std::cmp::Reverse(v["rating"].as_i64()));
-            Ok(json!({"id":c.id,"owner":identity(db,&c.owner),"name":c.name,"description":c.description,"members":people,"joined":member(db,&c.id,uid)}))
+        "clubs.list" => Ok(json!(db.social.clubs.iter().map(|club|club.view(db,uid,false)).collect::<Vec<_>>())),
+        "clubs.get" => {
+            let club=db.social.clubs.iter().find(|c|c.id==field(data,"id")).ok_or("団体が見つかりません。一覧を確認してください。")?;
+            Ok(club.view(db,uid,true))
         }
         "rules.list"=>Ok(json!(db.social.rules.iter().rev().map(|r|json!({"id":r.id,"name":r.name,
             "settings":r.settings,"source":r.source,"author":db.users[&r.owner].name,"own":uid==r.owner
@@ -369,56 +355,9 @@ fn write_member(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
                 list.remove(key);
             }
         }
-        "clubs.save" => {
-            let name = text(data, "name", 32)?;
-            let description = field(data, "description").to_string();
-            if description.chars().count() > 600 {
-                return Err("団体の説明は600文字以内で入力してください。".into());
-            }
-            if key.is_empty() {
-                let id = id();
-                db.social.clubs.push(Club {
-                    id: id.clone(),
-                    owner: uid.into(),
-                    name,
-                    description,
-                    members: vec![uid.into()],
-                });
-                return Ok(json!({"id":id}));
-            }
-            let c = db
-                .social
-                .clubs
-                .iter_mut()
-                .find(|c| c.id == key && c.owner == uid)
-                .ok_or("団体の管理者に変更を依頼してください。")?;
-            c.name = name;
-            c.description = description;
-        }
-        "clubs.join" | "clubs.leave" | "clubs.transfer" => {
-            let c = db
-                .social
-                .clubs
-                .iter_mut()
-                .find(|c| c.id == key)
-                .ok_or("団体が見つかりません。一覧を確認してください。")?;
-            if op == "clubs.join" {
-                if !c.members.iter().any(|m| m == uid) {
-                    c.members.push(uid.into())
-                }
-            } else if op == "clubs.transfer" {
-                let successor = field(data, "uid");
-                if c.owner != uid || !c.members.iter().any(|m| m == successor) {
-                    return Err("管理者が団体メンバーを指定してください。".into());
-                }
-                c.owner = successor.into()
-            } else {
-                if c.owner == uid && c.members.len() > 1 {
-                    return Err("先に別のメンバーへ管理権限を譲ってください。".into());
-                }
-                c.members.retain(|m| m != uid);
-                db.social.clubs.retain(|c| !c.members.is_empty());
-            }
+        "clubs.save" => return clubs::save(db, uid, key, data),
+        "clubs.join" | "clubs.leave" | "clubs.transfer" | "clubs.decide" => {
+            return clubs::manage(db, uid, key, op, data);
         }
         "reports.add" => {
             let reason = text(data, "reason", 500)?;

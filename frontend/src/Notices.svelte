@@ -15,6 +15,7 @@
     invite: '招待',
     event: '大会',
     follow: 'フォロー',
+    club: 'クラブ',
     other: 'その他',
   }
   const notices = query<Notice[]>('notices.list')

@@ -246,6 +246,7 @@ function updateMe(user: Me, initial = false) {
     const atTable = turn && here[0] === 'room' && n.path === '/room/' + here[1]
     if (
       !initial &&
+      here[0] !== 'overlay' &&
       !atTable &&
       n.id !== lastNotice &&
       n.at >= lastNoticeTime &&

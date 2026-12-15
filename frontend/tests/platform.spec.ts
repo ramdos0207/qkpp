@@ -430,3 +430,50 @@ test('turn alerts follow a player outside the table and expire on the next turn'
     await peer.close()
   }
 })
+
+test('club managers can review applications without showing applicants in the public roster', async ({
+  page,
+  browser,
+}) => {
+  const applicant = await browser.newPage({ viewport: { width: 360, height: 780 } })
+  try {
+    const owner = await register(page)
+    const user = await register(applicant)
+    await page.goto('/#/clubs')
+    await button(page, 'クラブを作る').click()
+    await page.getByLabel('クラブ名', { exact: true }).fill(owner.handle + '研究会')
+    await page.getByRole('combobox', { name: '参加方法', exact: true }).selectOption('request')
+    await button(page, '作成').click()
+    await expect(page).toHaveURL(/#\/clubs\/[a-f0-9]+/)
+    await applicant.goto(page.url())
+    await button(applicant, '参加を申請').click()
+    const requests = page.getByRole('region', { name: '参加申請' })
+    await expect(requests).toContainText(user.handle)
+    await expect(applicant.locator('tbody')).not.toContainText(user.handle)
+    await expect(button(applicant, '部屋を作る')).not.toBeVisible()
+    await fits(applicant)
+    await button(applicant, '申請を取り消す').click()
+    await expect(requests).not.toBeVisible()
+    await button(applicant, '参加を申請').click()
+    await button(page, '見送る').click()
+    await expect(button(applicant, '参加を申請')).toBeVisible()
+    await button(applicant, '参加を申請').click()
+    await button(page, '承認').click()
+    await expect(applicant.locator('tbody')).toContainText(user.handle)
+    await button(page, '編集').click()
+    await page.getByRole('combobox', { name: '参加方法', exact: true }).selectOption('closed')
+    await button(page, '保存').click()
+    await expect(applicant.locator('main')).toContainText('募集停止')
+    await expect(button(applicant, '部屋を作る')).toBeVisible()
+    applicant.once('dialog', (dialog) => dialog.accept())
+    await button(applicant, '脱退').click()
+    await expect(applicant).toHaveURL(/#\/clubs$/)
+    await applicant.goto(page.url())
+    await expect(applicant.locator('main')).toContainText('募集停止')
+    await expect(button(applicant, '参加')).not.toBeVisible()
+    await expect(button(applicant, '参加を申請')).not.toBeVisible()
+    await fits(applicant)
+  } finally {
+    await applicant.close()
+  }
+})

@@ -1,43 +1,63 @@
 <script lang="ts">
-  import { route, me, go, toast } from './app'
+  import { route, me, go, toast, type Identity } from './app'
   import { query, mutate } from './query'
-  import { create, join, roomName, type Lobby } from './play/api'
+  import { create, enterRoom, roomEntry, roomName, type Lobby } from './play/api'
   import Avatar from './Avatar.svelte'
   import { Plus } from 'lucide-svelte'
 
+  const modes = { open: '自由参加', request: '承認制', closed: '募集停止' }
+  type Mode = keyof typeof modes
+  type Club = {
+    id: string
+    name: string
+    description: string
+    owner: Identity
+    admission: Mode
+    requested: boolean
+    size: number
+    joined: boolean
+  }
+  type Detail = Club & {
+    members: (Identity & { rating: number })[]
+    pending?: Identity[]
+  }
+
   let name = '',
     description = '',
-    filter = ''
+    filter = '',
+    search = ''
+  let admission: Mode = 'open'
+  let mineOnly = false
   let editing = false
   let busy = false
-  const clubs = query<any[]>('clubs.list')
-  const lobby = query<Lobby>('play.lobby')
   $: key = $route[1] || ''
-  $: detail = query('clubs.get', { id: key })
+  $: clubs = query<Club[]>('clubs.list', {}, !key)
+  $: detail = query<Detail>('clubs.get', { id: key }, !!key)
   $: club = $detail.data
   $: mine = club?.owner.id === $me.id
+  $: lobby = query<Lobby>('play.lobby', {}, !!club?.joined)
   $: rooms = $lobby.data?.rooms.filter((r) => r.club === key) || []
+  $: members = (club?.members || [])
+    .map((p, index) => ({ ...p, rank: index + 1 }))
+    .filter(
+      (p) =>
+        !club ||
+        club.members.length <= 8 ||
+        (p.name + ' ' + p.handle).toLowerCase().includes(search.toLowerCase()),
+    )
   $: resetForm(key)
   function resetForm(_key: string) {
     editing = false
-    name = description = ''
+    name = description = search = ''
+    admission = 'open'
   }
   function edit() {
     name = club?.name || ''
     description = club?.description || ''
+    admission = club?.admission || 'open'
     editing = true
   }
-  async function submit() {
-    if (busy) return
-    busy = true
-    const response = await mutate('clubs.save', { id: key, name, description })
-    busy = false
-    if (response) {
-      editing = false
-      go('/clubs/' + (response.id || key))
-    }
-  }
-  async function room(fn: () => Promise<void>) {
+  async function run(fn: () => Promise<unknown>) {
     if (busy) return
     busy = true
     try {
@@ -48,8 +68,33 @@
       busy = false
     }
   }
+  async function submit() {
+    const response = await mutate('clubs.save', { id: key, name, description, admission })
+    if (response) {
+      editing = false
+      go('/clubs/' + (response.id || key))
+    }
+  }
+  async function decide(uid: string, approve: boolean) {
+    await mutate(
+      'clubs.decide',
+      { id: key, uid, approve },
+      approve ? '参加を承認しました。' : '参加申請を見送りました。',
+    )
+  }
+  async function apply(c: Club) {
+    if (c.requested && c.admission !== 'open') {
+      await mutate('clubs.leave', { id: c.id }, '申請を取り消しました。')
+    } else {
+      const result = await mutate('clubs.join', { id: c.id })
+      if (result) toast(c.admission === 'request' ? '参加を申請しました。' : '参加しました。')
+    }
+  }
+  const action = (c: Club) =>
+    c.admission === 'open' ? '参加' : c.requested ? '申請を取り消す' : '参加を申請'
   async function leave() {
     if (
+      !club ||
       !confirm(
         club.members.length === 1
           ? '最後のメンバーです。脱退してクラブを閉じますか？'
@@ -71,73 +116,122 @@
     {:else}<a href="#/user/login">ログインして参加</a>{/if}
   </div>
   {#if editing}
-    <form class="panel stack" on:submit|preventDefault={submit}>
+    <form class="panel stack" on:submit|preventDefault={() => run(submit)}>
       <label class="field">クラブ名<input bind:value={name} required maxlength="32" /></label>
       <label class="field">
         説明<textarea bind:value={description} maxlength="600" rows="4"></textarea>
       </label>
+      <label class="field">
+        参加方法
+        <select bind:value={admission}>
+          {#each Object.entries(modes) as [id, label]}<option value={id}>{label}</option>{/each}
+        </select>
+      </label>
+      <small class="muted">
+        クラブの説明と名簿は公開されます。参加申請は管理者だけが確認できます。
+      </small>
       <div class="row">
         <button class="primary" disabled={busy}>{key ? '保存' : '作成'}</button>
         <button type="button" on:click={() => (editing = false)}>キャンセル</button>
       </div>
     </form>
   {:else if !key}
-    <input
-      type="search"
-      bind:value={filter}
-      placeholder="クラブ名で探す"
-      aria-label="クラブ名で探す"
-    />
-    {#each $clubs.data?.filter((c) => c.name.includes(filter)) || [] as c}
-      <div class="spread panel">
-        <div class="stack">
-          <h2><a href={'#/clubs/' + c.id}>{c.name}</a></h2>
-          <p>{c.description}</p>
-          <small class="muted">管理者　{c.owner.name}　・　{c.size}人</small>
+    <div class="row">
+      <input
+        type="search"
+        bind:value={filter}
+        placeholder="クラブ名で探す"
+        aria-label="クラブ名で探す"
+      />
+      {#if !$me.guest}<label class="check">
+          <input type="checkbox" bind:checked={mineOnly} />所属中のみ
+        </label>{/if}
+    </div>
+    {#if $clubs.error}<p role="alert" class="error">{$clubs.error}</p>
+    {:else if $clubs.data}
+      {#each $clubs.data.filter((c) => (!mineOnly || c.joined) && c.name.includes(filter)) as c}
+        <div class="spread panel">
+          <div class="stack">
+            <h2><a href={'#/clubs/' + c.id}>{c.name}</a></h2>
+            <p>{c.description}</p>
+            <small class="muted">
+              管理者　{c.owner.name}　・　{c.size}人　・　{modes[c.admission]}
+            </small>
+          </div>
+          {#if c.joined}<span class="tag accent">所属中</span>
+          {:else if !$me.guest && (c.admission !== 'closed' || c.requested)}
+            <div class="row">
+              {#if c.requested}<span class="tag">申請中</span>{/if}
+              <button disabled={busy} on:click={() => run(() => apply(c))}>{action(c)}</button>
+            </div>
+          {/if}
         </div>
-        {#if c.joined}<span class="tag accent">所属中</span>
-        {:else if !$me.guest}<button
-            on:click={() => mutate('clubs.join', { id: c.id }, '参加しました。')}
-          >
-            参加
-          </button>{/if}
-      </div>
-    {:else}<p class="empty">該当するクラブはありません。</p>{/each}
+      {:else}<p class="empty">該当するクラブはありません。</p>{/each}
+    {/if}
   {:else if club}
+    {@const current = club}
     <section class="panel stack">
       <div class="spread">
         <h2>{club.name}</h2>
         <div class="row">
           {#if mine}<button on:click={edit}>編集</button>{/if}
-          {#if club.joined}<button on:click={leave}>脱退</button>
-          {:else if !$me.guest}<button
-              class="primary"
-              on:click={() => mutate('clubs.join', { id: key })}
+          {#if club.joined}<button disabled={busy} on:click={() => run(leave)}>脱退</button>
+          {:else if !$me.guest && (club.admission !== 'closed' || club.requested)}
+            {#if club.requested}<span class="tag">申請中</span>{/if}
+            <button
+              class:primary={!club.requested}
+              disabled={busy}
+              on:click={() => run(() => apply(current))}
             >
-              参加
-            </button>{/if}
+              {action(club)}
+            </button>
+          {/if}
         </div>
       </div>
       <p>{club.description}</p>
-      <small>管理者　{club.owner.name}</small>
+      <small>管理者　{club.owner.name}　・　{modes[club.admission]}</small>
     </section>
+    {#if mine && club.pending?.length}
+      <section class="stack" aria-label="参加申請">
+        <h2>参加申請　{club.pending.length}件</h2>
+        {#each club.pending as p}
+          <div class="spread">
+            <a href={'#/user/' + p.handle}>{p.name}　@{p.handle}</a>
+            <div class="row">
+              <button on:click={() => run(() => decide(p.id, true))} disabled={busy}>承認</button>
+              <button on:click={() => run(() => decide(p.id, false))} disabled={busy}>
+                見送る
+              </button>
+            </div>
+          </div>
+        {/each}
+      </section>
+    {/if}
     {#if club.joined}
       <div class="spread">
         <h2>クラブ限定の部屋</h2>
-        <button class="primary" disabled={busy} on:click={() => room(() => create({ club: key }))}>
+        <button class="primary" disabled={busy} on:click={() => run(() => create({ club: key }))}>
           <Plus size={20} />部屋を作る
         </button>
       </div>
       {#each rooms as r}
         <div class="spread">
           <b>{roomName(r)}　{r.seats}人</b>
-          {#if r.joined}<a href={'#/room/' + r.id}>戻る</a>
-          {:else if r.phase === 'playing'}<a href={'#/watch/' + r.id}>観戦</a>
-          {:else}<button disabled={busy} on:click={() => room(() => join(r.id))}>参加</button>{/if}
+          <button disabled={busy} on:click={() => run(() => enterRoom(r))}>
+            {roomEntry(r).label}
+          </button>
         </div>
       {:else}<p class="muted">現在、部屋はありません。</p>{/each}
     {/if}
-    <h2>メンバー　{club.members.length}人</h2>
+    <div class="spread">
+      <h2>メンバー　{club.members.length}人</h2>
+      {#if club.members.length > 8}<input
+          type="search"
+          placeholder="名前やIDで絞り込み"
+          aria-label="メンバーを絞り込み"
+          bind:value={search}
+        />{/if}
+    </div>
     <div class="scroll">
       <table>
         <thead>
@@ -146,22 +240,23 @@
           </tr>
         </thead>
         <tbody>
-          {#each club.members as p, i}
+          {#each members as p}
             <tr>
-              <td>{i + 1}</td><td>
+              <td>{p.rank}</td><td>
                 <a class="row" href={'#/user/' + p.handle}><Avatar user={p} size={28} />{p.name}</a>
               </td><td>{p.rating}</td>
               {#if mine}<td>
                   {#if p.id !== $me.id}<button
+                      disabled={busy}
                       on:click={() =>
                         confirm(p.name + 'さんに管理権限を渡しますか？') &&
-                        mutate('clubs.transfer', { id: key, uid: p.id })}
+                        run(() => mutate('clubs.transfer', { id: key, uid: p.id }))}
                     >
                       譲る
                     </button>{/if}
                 </td>{/if}
             </tr>
-          {/each}
+          {:else}<tr><td colspan={mine ? 4 : 3}>該当するメンバーはいません。</td></tr>{/each}
         </tbody>
       </table>
     </div>

@@ -675,7 +675,7 @@ paths:
               type: object
               properties:
                 id: {type: string}
-                kind: {type: string, enum: [turn, async, invite, event, follow, other]}
+                kind: {type: string, enum: [turn, async, invite, event, follow, club, other]}
                 read: {type: boolean, default: true, description: falseの場合はidを指定して1件を未読に戻す}
             result: {$ref: '#/components/schemas/Empty'}
           clubs.list:
@@ -703,21 +703,34 @@ paths:
                 id: {type: string}
                 name: {type: string, maxLength: 32, minLength: 1}
                 description: {type: string, maxLength: 600}
+                admission: {$ref: '#/components/schemas/Admission'}
             result:
               oneOf:
                 - {$ref: '#/components/schemas/Id'}
                 - {$ref: '#/components/schemas/Empty'}
           clubs.join:
-            summary: 団体に加入する
+            summary: 参加方法が自由参加なら加入、承認制なら申請する
             access: 登録者
             effect: write
             request: {$ref: '#/components/schemas/Id'}
             result: {$ref: '#/components/schemas/Empty'}
           clubs.leave:
-            summary: 団体から退会する
+            summary: 団体から脱退または申請を取り消す
             access: 登録者
             effect: write
             request: {$ref: '#/components/schemas/Id'}
+            result: {$ref: '#/components/schemas/Empty'}
+          clubs.decide:
+            summary: 管理者として申請を承認または見送る
+            access: 団体の所有者
+            effect: write
+            request:
+              type: object
+              required: [id, uid, approve]
+              properties:
+                id: {type: string}
+                uid: {type: string}
+                approve: {type: boolean}
             result: {$ref: '#/components/schemas/Empty'}
           clubs.transfer:
             summary: 団体メンバーに所有権を移す
@@ -1281,6 +1294,7 @@ components:
             - clubs.join
             - clubs.leave
             - clubs.transfer
+            - clubs.decide
             - reports.add
             - reports.list
             - reports.resolve
@@ -1458,6 +1472,7 @@ components:
         invite: {type: boolean}
         event: {type: boolean}
         follow: {type: boolean}
+        club: {type: boolean}
         other: {type: boolean}
         desktop: {type: boolean}
         motion: {type: boolean}
@@ -2272,10 +2287,16 @@ components:
             profile: {$ref: '#/components/schemas/Profile'}
             book: {type: boolean}
             history: {type: boolean}
+    Admission:
+      type: string
+      enum: [open, request, closed]
+      default: open
     Club:
       type: object
-      required: [id, name, description, size, owner, joined]
+      required: [id, name, description, size, owner, joined, admission, requested]
       properties:
+        admission: {$ref: '#/components/schemas/Admission'}
+        requested: {type: boolean}
         id: {type: string}
         name: {type: string}
         description: {type: string}
@@ -2291,8 +2312,10 @@ components:
             rating: {type: integer}
     ClubDetail:
       type: object
-      required: [id, name, description, members, owner, joined]
+      required: [id, name, description, members, owner, joined, admission, requested]
       properties:
+        admission: {$ref: '#/components/schemas/Admission'}
+        requested: {type: boolean}
         id: {type: string}
         name: {type: string}
         description: {type: string}
@@ -2301,6 +2324,11 @@ components:
           items: {$ref: '#/components/schemas/ClubMember'}
         owner: {$ref: '#/components/schemas/Identity'}
         joined: {type: boolean}
+        size: {type: integer, minimum: 0}
+        pending:
+          description: 管理者だけに返す未処理の申請者
+          type: array
+          items: {$ref: '#/components/schemas/Identity'}
     Report:
       type: object
       required: [id, from, uid, room, reason, at, closed]
