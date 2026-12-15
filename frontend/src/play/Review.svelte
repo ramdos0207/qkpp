@@ -11,6 +11,7 @@
   import { onDestroy, tick } from 'svelte'
   import { call, numberInfo, online, route, toast, prefs } from '../app'
   import Card from '../Card.svelte'
+  import PracticeMove from '../numbers/PracticeMove.svelte'
   import { editPosition } from '../numbers/api'
   import type { Review, Action } from '../rules/types'
   import { branch, levels, type Active } from './api'
@@ -575,6 +576,15 @@
                 {#if pos.mistake}<strong class="error">見直したい手</strong>{/if}
                 <small>{eventLabel(next)}</small>
                 {#if pos.comment}<p>{pos.comment}</p>{/if}
+                <div class="practice" on:toggle|capture={pause}>
+                  <PracticeMove
+                    move={next}
+                    settings={room.config.settings}
+                    reverse={pos.view.revolution}
+                    title="本譜の手で練習"
+                    newTab
+                  />
+                </div>
               </div>
               <div class="spread">
                 <h3>この局面の候補</h3>
@@ -602,7 +612,17 @@
                       base={room.config.settings.base}
                       {inspect}
                       {pause}
-                    />
+                    >
+                      <div class="practice">
+                        <PracticeMove
+                          move={candidate}
+                          settings={room.config.settings}
+                          reverse={pos.view.revolution}
+                          title="この候補で練習"
+                          newTab
+                        />
+                      </div>
+                    </SuggestedMove>
                     <button
                       class="link try"
                       disabled={busy || index !== cursor || !$online}
@@ -733,6 +753,12 @@
 {/if}
 
 <style>
+  .practice {
+    font-size: var(--sm);
+  }
+  .practice :global(details) {
+    margin-block: 4px;
+  }
   .follow {
     grid-column: 1/-1;
     min-width: 0;

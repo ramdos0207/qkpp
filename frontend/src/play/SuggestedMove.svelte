@@ -27,6 +27,7 @@
   {#if value && value !== 'X'}
     <button class="link" on:click={() => inspect(candidate.value)}>数の性質を見る</button>
   {/if}
+  <slot />
 </details>
 
 <style>

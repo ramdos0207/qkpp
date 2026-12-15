@@ -13,6 +13,7 @@
   import Surface from './Surface.svelte'
   import Hand from './Hand.svelte'
   import Card from '../Card.svelte'
+  import PracticeMove from '../numbers/PracticeMove.svelte'
   import Played from './Played.svelte'
 
   export let room: Active
@@ -334,6 +335,15 @@
         {#if longest.actions.length}
           <section>
             <h3>検討手順</h3>
+            {#if tried.length}
+              <PracticeMove
+                move={tried.at(-1)}
+                settings={room.config.settings}
+                reverse={tried.at(-2)?.revolution ?? position.view.revolution}
+                title="検討した直前の手で練習"
+                newTab
+              />
+            {/if}
             <div class="sequence">
               {#each longest.pos.view.log.slice(start) as move, i}
                 <button
