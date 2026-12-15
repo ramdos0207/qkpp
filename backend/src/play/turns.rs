@@ -26,6 +26,7 @@ impl Room {
     pub fn begin(&mut self, db: &mut Db, game: Game, now: i64) {
         self.timer = Timers::new(self.config.clock, self.players.len(), now);
         self.notify_turn(db, game.turn);
+        self.delayed.take();
         self.game = Some(game);
     }
 
@@ -112,6 +113,7 @@ impl Room {
             return Err("今は相手の手番です。自分の手番をお待ちください。".into());
         }
         game.act(seat, action)?;
+        self.delayed.take();
         if !self.practice
             && (game.finished() || (!same_turn && (seat == from || game.turn != from)))
         {

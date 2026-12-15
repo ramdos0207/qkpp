@@ -3,10 +3,14 @@ use super::{
     clock::{Clock, Mode, Timers},
 };
 use crate::Db;
-use qk_engine::{Game, Settings};
+use qk_engine::{Game, Settings, View};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    sync::{Arc, OnceLock},
+};
 
 pub const LEVELS: [&str; 6] = ["", "入門", "初級", "中級", "上級", "達人"];
 
@@ -125,6 +129,10 @@ pub struct Room {
     pub bot: Option<bot::Job>,
     #[serde(skip)]
     pub empty_since: Option<i64>,
+    /// Only the redacted two-move-delay spectator projection. Access checks,
+    /// profile data and all seat-specific views are rebuilt on every read.
+    #[serde(skip)]
+    pub(super) delayed: OnceLock<Arc<View>>,
 }
 
 impl Room {
@@ -152,6 +160,7 @@ impl Room {
             previous: Vec::new(),
             bot: None,
             empty_since: None,
+            delayed: OnceLock::new(),
         }
     }
 
@@ -373,7 +382,18 @@ impl Room {
         } else {
             0
         };
-        let view = self.game.as_ref().map(|game| game.view(me, delay));
+        let view = self.game.as_ref().map(|game| {
+            if delay > 0 {
+                // Computing the delayed position replays the log. Once per
+                // move suffices even when many spectators refresh at once.
+                let cached = self
+                    .delayed
+                    .get_or_init(|| Arc::new(game.view(None, delay)));
+                Cow::Borrowed(cached.as_ref())
+            } else {
+                Cow::Owned(game.view(me, 0))
+            }
+        });
         let names = self.names(db);
         let players: Vec<Value> = self
             .players

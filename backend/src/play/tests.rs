@@ -346,6 +346,68 @@ fn stale_moves_are_rejected_draw_spends_the_same_clock_and_overlay_is_blind() {
 }
 
 #[test]
+fn delayed_view_is_reused_only_until_the_next_move_and_only_for_spectators() {
+    use std::sync::Arc;
+    let (mut db, id) = setup();
+    start(&mut db, &id, true);
+    let room = json!({"id":id});
+    play(&mut db, &id, "alice", 0, json!({"type":"draw"})).unwrap();
+    play(&mut db, &id, "alice", 1, json!({"type":"pass"})).unwrap();
+    play(&mut db, &id, "bob", 2, json!({"type":"pass"})).unwrap();
+    let active = read(&db, "alice", "play.room", &room).unwrap();
+    assert_ne!(active["view"]["log"][0]["text"], "D(?)");
+    assert!(db.play.rooms[&id].delayed.get().is_none());
+    let before = json!(db.play.rooms[&id]);
+    let observer = read(&db, "eve", "play.room", &room).unwrap();
+    assert_eq!(observer["view"]["log"][0]["text"], "D(?)");
+    assert_eq!(observer["view"]["log"].as_array().unwrap().len(), 1);
+    assert_eq!(before, json!(db.play.rooms[&id]));
+    let cached = db.play.rooms[&id].delayed.get().unwrap().clone();
+    write(
+        &mut db,
+        "alice",
+        "play.chat",
+        &json!({"id":id,"body":"よろしく"}),
+    )
+    .unwrap();
+    let overlay = read(
+        &db,
+        "alice",
+        "play.room",
+        &json!({"id":id,"spectator":true}),
+    )
+    .unwrap();
+    assert_eq!(observer["view"], overlay["view"]);
+    assert!(overlay.get("chat").is_none() && overlay.get("timer").is_none());
+    assert!(Arc::ptr_eq(
+        &cached,
+        db.play.rooms[&id].delayed.get().unwrap()
+    ));
+    let player = read(&db, "alice", "play.room", &room).unwrap();
+    assert_eq!(active["view"], player["view"]);
+    assert_eq!(player["chat"][0]["body"], "よろしく");
+    play(&mut db, &id, "alice", 3, json!({"type":"pass"})).unwrap();
+    assert!(db.play.rooms[&id].delayed.get().is_none());
+    let updated = read(&db, "eve", "play.room", &room).unwrap();
+    assert_eq!(updated["view"]["log"].as_array().unwrap().len(), 2);
+    assert!(!Arc::ptr_eq(
+        &cached,
+        db.play.rooms[&id].delayed.get().unwrap()
+    ));
+    let restored: Db = serde_json::from_value(json!(db)).unwrap();
+    assert!(restored.play.rooms[&id].delayed.get().is_none());
+    assert_eq!(
+        read(&restored, "eve", "play.room", &room).unwrap()["view"],
+        updated["view"]
+    );
+    write(&mut db, "bob", "play.leave", &room).unwrap();
+    let result = read(&db, "eve", "play.room", &room).unwrap();
+    assert_eq!(result["delay"], 0);
+    assert_ne!(result["view"]["log"][0]["text"], "D(?)");
+    assert!(db.play.rooms[&id].delayed.get().is_none());
+}
+
+#[test]
 fn ranked_viewers_have_a_delay_and_rematch_preserves_immutable_replay() {
     let (mut db, id) = setup();
     start(&mut db, &id, true);
