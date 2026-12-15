@@ -422,7 +422,7 @@ paths:
                 setupRevision: {type: integer, minimum: 0}
             result: {$ref: '#/components/schemas/Id'}
           play.bot:
-            summary: 同じ強さのbotを指定した人数だけ追加する。全員が入れない場合は追加しない
+            summary: botを指定した人数だけ追加する。席を指定した場合は非レート卓のそのbotの強さを変更し、席順と連戦を維持する
             access: 待合室のホスト
             effect: write
             request:
@@ -433,7 +433,12 @@ paths:
                 key: {type: string}
                 level: {$ref: '#/components/schemas/Level'}
                 count: {type: integer, minimum: 1, maximum: 15, default: 1}
+                seat: {type: integer, minimum: 0, description: 強さを変える既存botの席（0始まり）。省略時は全員が入れる場合だけ追加}
                 setupRevision: {type: integer, minimum: 0}
+              dependentRequired:
+                seat: [setupRevision]
+              if: {required: [seat]}
+              then: {properties: {count: {const: 1}}}
             result: {$ref: '#/components/schemas/Id'}
           play.invite:
             summary: フレンドに招待を送る

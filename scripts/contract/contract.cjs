@@ -292,7 +292,15 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const bots = { ...room, level: 1, count: 3, setupRevision: botRevision }
   await owner('play.bot', bots)
   await owner('play.bot', bots, false)
-  assert.equal((await owner('play.room', room)).players.length, 4)
+  const withBots = await owner('play.room', room)
+  assert.equal(withBots.players.length, 4)
+  const changeBot = { ...room, seat: 2, level: 4, setupRevision: withBots.setupRevision }
+  await owner('play.bot', { ...changeBot, seat: 0 }, false)
+  await owner('play.bot', changeBot)
+  await owner('play.bot', changeBot, false)
+  const changedBots = await owner('play.room', room)
+  assert.deepEqual(changedBots.players.map((p) => p.level), [0, 1, 4, 1])
+  assert.equal(changedBots.config.first, 0)
   await owner('play.remove', { ...room, seat: 3 })
   await owner('play.remove', { ...room, seat: 2 })
   await owner('play.saveTemplate', { ...room, name: 'demo' })

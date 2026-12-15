@@ -126,6 +126,47 @@ fn adding_bots_is_atomic_and_respects_current_seats() {
 }
 
 #[test]
+fn changing_bot_strength_preserves_the_series_and_checks_the_seat() {
+    let (mut db, id) = setup();
+    let room = json!({"id": id});
+    write(&mut db, "alice", "play.bot", &json!({"id":id,"level":1})).unwrap();
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":{"first":1}}),
+    )
+    .unwrap();
+    write(&mut db, "alice", "play.start", &room).unwrap();
+    write(&mut db, "alice", "play.leave", &room).unwrap();
+    let next = write(&mut db, "alice", "play.rematch", &room).unwrap();
+    let key = next["id"].as_str().unwrap();
+    let revision = db.play.rooms[key].setup_revision;
+    let update = json!({"id": key,"level":4,"seat":1,"setupRevision":revision});
+    assert!(
+        write(
+            &mut db,
+            "alice",
+            "play.bot",
+            &json!({"id":key,"level":4,"seat":1})
+        )
+        .is_err()
+    );
+    write(&mut db, "alice", "play.bot", &update).unwrap();
+    assert!(write(&mut db, "alice", "play.bot", &update).is_err());
+    let next = &db.play.rooms[key];
+    assert_eq!(next.players.len(), 2);
+    assert_eq!(next.players[1].level, 4);
+    assert_eq!(next.players[1].wins, 1);
+    assert_eq!(next.config.first, Some(1));
+    assert_eq!(next.previous, vec![1, 0]);
+    assert_eq!(next.round, 2);
+    let table = db.play.rooms.get_mut(key).unwrap();
+    table.config.ranked = true;
+    assert!(table.change_bot(1, 5).is_err());
+}
+
+#[test]
 fn waiting_room_departure_cannot_forfeit_a_just_started_rated_game() {
     let (mut db, id) = setup();
     let waiting = json!({"id": id, "expectedPhase": "waiting"});

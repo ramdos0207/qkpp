@@ -691,7 +691,9 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                     | "play.chat"
             );
         if check_setup
-            && (data.get("setupRevision").is_some() || ready && room.config.settings.open_hands)
+            && (data.get("setupRevision").is_some()
+                || ready && room.config.settings.open_hands
+                || op == "play.bot" && data.get("seat").is_some())
             && data["setupRevision"].as_u64() != Some(room.setup_revision)
         {
             return Err(
@@ -755,6 +757,12 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                         apply_template(db, uid, string(data, "template"), &mut room)?;
                         room.reset_audience();
                         room.reset_series();
+                    }
+                    "play.bot" if data.get("seat").is_some() => {
+                        if data.get("count").is_some_and(|n| n != 1) {
+                            return Err("強さを変更するbotを1人選んでください。".into());
+                        }
+                        room.change_bot(parse(&data["seat"])?, parse(&data["level"])?)?;
                     }
                     "play.bot" => {
                         let count: usize = data.get("count").map(parse).transpose()?.unwrap_or(1);

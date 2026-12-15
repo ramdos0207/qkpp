@@ -251,6 +251,24 @@ impl Room {
         Ok(())
     }
 
+    pub fn change_bot(&mut self, seat: usize, level: u8) -> Result<(), String> {
+        if self.config.ranked {
+            return Err("レート戦では参加中のbotの強さを変更できません。".into());
+        }
+        let Some(bot) = self.players.get(seat).filter(|p| p.level > 0) else {
+            return Err("強さを変更するbotの席を確認してください。".into());
+        };
+        if bot.level != level {
+            // Reuse the normal level and unique-name checks. Move the new bot
+            // into this seat without disturbing the opener or prior ranking.
+            self.add_bots([level])?;
+            let old = self.players.swap_remove(seat);
+            self.players[seat].wins = old.wins;
+            self.unready();
+        }
+        Ok(())
+    }
+
     pub fn unready(&mut self) {
         self.setup_revision += 1;
         for p in &mut self.players {
