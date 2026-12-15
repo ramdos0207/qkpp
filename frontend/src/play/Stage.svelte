@@ -56,16 +56,16 @@
         </div>
         <div class="row">
           <strong class="num">{view.hands[i].length}枚</strong>
-          {#if config.clock.mode === 'fischer' && timer && !view.finished}
+          {#if config.clock.mode === 'fischer' && timer && !view.finished && $prefs.liveClock}
             <small class="muted num">
               {clockText(i === view.turn && left !== null && !paused ? left : timer.bank[i])}
             </small>
           {/if}
         </div>
-        {#if config.settings.openHands && !inspect && i !== me && view.hands[i].length}
+        {#if config.settings.openHands && !inspect && i !== me && view.hands[i].length && view.hands[i][0] !== '?'}
           <div class="public-hand scroll" role="group" aria-label={p.name + 'の公開手札'}>
             {#each view.hands[i] as card}
-              <Card {card} size={32} />
+              <Card {card} size={28} />
             {/each}
           </div>
         {/if}
@@ -120,9 +120,15 @@
                 ? 'B組'
                 : 'A組'
               : players[view.rank[0]]?.name}の勝ち
-          {:else if classic}{field.cards.length}枚{field.stair ? 'の階段' : ''}
+          {:else if config.settings.modules.length}
+            {#if $prefs.smartHints}場に{field.cards.length}枚　{/if}追加ルールあり
+          {:else if classic}
+            {#if $prefs.smartHints}{field.cards.length}枚{field.stair ? 'の階段' : ''}
+            {:else}{field.stair ? '階段' : '同じ数字の組'}{/if}
           {:else if field.value === 'X'}ジョーカーで場流し
-          {:else}{field.cards.length}枚で、これより{view.revolution ? '小さい' : '大きい'}数{/if}
+          {:else}{#if $prefs.smartHints}{field.cards.length}枚で、{/if}これより{view.revolution
+              ? '小さい'
+              : '大きい'}数{/if}
         </small>
       {:else if view.finished}
         <strong>
@@ -130,7 +136,7 @@
         </strong>
       {:else}
         <b class="empty-title">場は空です</b>
-        <small>{lead}</small>
+        <small>{config.settings.modules.length ? '追加ルールあり' : lead}</small>
       {/if}
     </div>
     <div class="foot">

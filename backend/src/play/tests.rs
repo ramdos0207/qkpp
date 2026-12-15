@@ -112,6 +112,9 @@ fn guest_ranked_rejected_and_custom_settings_downgrade_to_casual() {
         &json!({"id":id,"config":config}),
     )
     .unwrap();
+    let lobby = read(&db, "guest", "play.lobby", &json!({})).unwrap();
+    assert_eq!(lobby["rooms"][0]["restriction"], "rated");
+    assert!(db.play.rooms[&id].restriction(&db, "bob").is_none());
     assert!(write(&mut db, "guest", "play.join", &json!({"id":id})).is_err());
     let custom = json!({"ranked":true,"settings":{"handSize":6},"capacity":2});
     write(
@@ -122,11 +125,39 @@ fn guest_ranked_rejected_and_custom_settings_downgrade_to_casual() {
     )
     .unwrap();
     write(&mut db, "guest", "play.join", &json!({"id":id})).unwrap();
+    assert_eq!(db.play.rooms[&id].restriction(&db, "bob"), Some("full"));
     assert!(write(&mut db, "bob", "play.join", &json!({"id":id})).is_err());
     let state = read(&db, "guest", "play.room", &json!({"id":id})).unwrap();
     assert_eq!(state["config"]["ranked"], false);
     assert_eq!(state["official"], false);
     assert_eq!(state["players"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn correspondence_lobby_explains_a_friendship_requirement_before_join() {
+    let (mut db, id) = setup();
+    let config = json!({"clock":{"mode":"correspondence","seconds":86400,"increment":5}});
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":config}),
+    )
+    .unwrap();
+    let request = json!({"id":id});
+    assert_eq!(
+        read(&db, "eve", "play.room", &request).unwrap()["restriction"],
+        "friends"
+    );
+    assert!(write(&mut db, "eve", "play.join", &request).is_err());
+    for (a, b) in [("alice", "bob"), ("bob", "alice")] {
+        crate::social::write(&mut db, a, "users.follow", &json!({"id":b,"follow":true})).unwrap();
+    }
+    assert_eq!(
+        read(&db, "bob", "play.room", &request).unwrap()["restriction"],
+        Value::Null
+    );
+    write(&mut db, "bob", "play.join", &request).unwrap();
 }
 
 #[test]
@@ -344,6 +375,10 @@ fn event_forfeit_only_cancels_unstarted_tournament_rooms() {
     assert!(tournament_title(&mut db, &casual, "大会卓").is_err());
     let players = vec!["alice".to_string(), "bob".to_string()];
     let waiting = tournament(&mut db, &players, "standard").unwrap();
+    assert_eq!(
+        db.play.rooms[&waiting].restriction(&db, "eve"),
+        Some("tournament")
+    );
     tournament_title(&mut db, &waiting, "対戦会 第1回戦").unwrap();
     assert_eq!(db.play.rooms[&waiting].config.title, "対戦会 第1回戦");
     cancel_tournament(&mut db, &waiting).unwrap();

@@ -6,6 +6,7 @@
   import Share from './Share.svelte'
   import Stage from './Stage.svelte'
   import Score from './Score.svelte'
+  import RuleDetails from './RuleDetails.svelte'
   import Hand from './Hand.svelte'
 
   export let room: Active
@@ -101,7 +102,7 @@
         <Score {room} />
         {#if room.chat && !solo}
           <Chat {room} {send} {busy} messages={room.chat} />
-        {:else}
+        {:else if !settings.modules.length}
           <section class="rules">
             <h2>この卓のルール</h2>
             {#if settings.preset === 'classic'}
@@ -129,6 +130,15 @@
                 </p>{/if}
             {/if}
           </section>
+        {/if}
+        {#if settings.modules.length}
+          <div class="rules">
+            <h2>追加ルール</h2>
+            {#each settings.modules as mod}<b>{mod.name}</b>{/each}
+            <RuleDetails {settings} />
+          </div>
+        {:else}
+          <RuleDetails {settings} />
         {/if}
         <details>
           <summary>観戦・配信リンク</summary>

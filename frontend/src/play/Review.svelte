@@ -49,7 +49,13 @@
   $: path = '/replay/' + room.id + '/' + index + (key ? '/' + key : '')
   $: next = room.view.log[index]
   $: masked = predict && !revealed && index < len
-  $: hideHands = masked && !room.config.settings.openHands
+  $: visibleSeats =
+    masked && pos
+      ? (pos.visibleSeats ??
+        (room.config.settings.openHands && !room.config.settings.modules.length
+          ? null
+          : [pos.view.turn]))
+      : null
   const queue = queueRefresh(async () => {
     if (index !== cursor || error) await load(index)
   })
@@ -249,7 +255,13 @@
           次の手を隠して考える
         </label>
         <div class="spread">
-          <h2>{hideHands ? '手番の人の手札' : '全員の手札'}</h2>
+          <h2>
+            {visibleSeats?.length === 1
+              ? '手番の人の手札'
+              : visibleSeats
+                ? '見えている手札'
+                : '全員の手札'}
+          </h2>
           {#if !masked}
             <button
               class="primary"
@@ -261,7 +273,7 @@
           {/if}
         </div>
         {#each pos.view.hands as hand, i}
-          {#if !hideHands || pos.view.turn === i}
+          {#if !visibleSeats || visibleSeats.includes(i)}
             <div>
               <div class="row">
                 <b>{room.players[i].name}</b><small class="muted">{hand.length}枚</small>

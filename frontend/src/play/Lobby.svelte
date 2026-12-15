@@ -1,13 +1,14 @@
 <script lang="ts">
   import { Plus, RotateCw } from 'lucide-svelte'
   import { onDestroy } from 'svelte'
-  import { call, online, me, revision, go, toast } from '../app'
+  import { call, online, me, revision, toast } from '../app'
   import { queueRefresh } from './refresh'
   import {
     accessLabels,
     clockLabel,
     roomName,
-    join,
+    enterRoom,
+    roomEntry,
     create,
     quickBot,
     type Lobby,
@@ -53,21 +54,50 @@
       busy = false
     }
   }
-  async function enter(row: Summary) {
-    if (row.joined) go('/room/' + row.id)
-    else if (row.phase === 'playing') go('/watch/' + row.id)
-    else await join(row.id)
+  function priority(row: Summary) {
+    return row.myTurn
+      ? 4
+      : row.joined
+        ? 3
+        : row.invited
+          ? 2
+          : roomEntry(row).action === 'join'
+            ? 1
+            : 0
   }
   async function remove(t: Template) {
     if (!confirm('「' + t.name + '」をテンプレートから削除しますか？')) return
     await call('play.deleteTemplate', { template: t.id })
     await refresh()
   }
-  $: waiting = state.rooms.filter((r) => r.phase === 'waiting')
-  $: playing = state.rooms.filter((r) => r.phase === 'playing')
-  $: mine = state.rooms.filter((r) => r.joined || r.invited)
-  $: list = (filter === 'waiting' ? waiting : filter === 'playing' ? playing : mine).filter((r) =>
-    [roomName(r), r.host, r.label].join(' ').toLowerCase().includes(search.trim().toLowerCase()),
+  let onlyAvailable = false
+  $: ordered = [...state.rooms].sort((a, b) => priority(b) - priority(a))
+  $: waiting = ordered.filter((r) => r.phase === 'waiting')
+  $: playing = ordered.filter((r) => r.phase === 'playing')
+  $: mine = ordered.filter((r) => r.joined || r.invited)
+  $: available = waiting.filter((r) => roomEntry(r).action === 'join')
+  $: selected =
+    filter === 'waiting'
+      ? onlyAvailable
+        ? available
+        : waiting
+      : filter === 'playing'
+        ? playing
+        : mine
+  $: list = selected.filter((r) =>
+    [
+      roomName(r),
+      r.host,
+      r.label,
+      accessLabels[r.access],
+      clockLabel(r.clock),
+      r.ranked ? 'レート戦' : '',
+      r.tournament ? '大会' : '',
+      r.bots ? 'bot' : '',
+    ]
+      .join(' ')
+      .toLowerCase()
+      .includes(search.trim().toLowerCase()),
   )
 </script>
 
@@ -90,7 +120,7 @@
   <div class="stack">
     <div class="tabs">
       <button class:active={filter === 'waiting'} on:click={() => (filter = 'waiting')}>
-        募集中 {waiting.length}
+        開始前 {waiting.length}
       </button>
       <button class:active={filter === 'playing'} on:click={() => (filter = 'playing')}>
         対局中 {playing.length}
@@ -99,6 +129,14 @@
         参加・招待 {mine.length}
       </button>
     </div>
+    {#if filter === 'waiting' && (onlyAvailable || available.length < waiting.length)}
+      <label class="check">
+        <input
+          type="checkbox"
+          bind:checked={onlyAvailable}
+        />今すぐ参加できる部屋だけ　{available.length}室
+      </label>
+    {/if}
     {#if state.rooms.length > 4 || search}
       <div class="tools">
         <input
@@ -123,14 +161,14 @@
         {#if search}一致する部屋がありません。検索語を変えてください。
         {:else if filter === 'mine'}参加中の部屋と招待された部屋がここに並びます。
         {:else if filter === 'playing'}対局中の部屋はありません。
+        {:else if onlyAvailable}参加できる部屋はありません。絞り込みを解除すると、ほかの部屋を観戦できます。
         {:else}募集中の部屋はありません。部屋を作ると、待合室でフレンドやbotを招待できます。
         {/if}
       </div>
     {:else}
       <div class="rooms">
         {#each list as row (row.id)}
-          {@const full =
-            !row.joined && row.phase === 'waiting' && row.capacity > 0 && row.seats >= row.capacity}
+          {@const entry = roomEntry(row)}
           <article>
             <div>
               <div class="row">
@@ -138,6 +176,7 @@
                 {#if row.myTurn}<strong class="turn">あなたの手番</strong>
                 {:else if row.joined}<span class="tag">参加中</span>
                 {:else if row.invited}<span class="tag">招待</span>{/if}
+                {#if entry.reason}<span class="tag">{entry.reason}</span>{/if}
               </div>
               <small class="muted">
                 {row.title ? row.host + ' ・ ' : ''}{accessLabels[row.access]}{row.ranked
@@ -155,8 +194,8 @@
                 ? '（bot ' + row.bots + '）'
                 : ''}
             </b>
-            <button disabled={busy || full || !$online} on:click={() => run(() => enter(row))}>
-              {row.joined ? '戻る' : row.phase === 'playing' ? '観戦' : full ? '満席' : '参加'}
+            <button disabled={busy || !$online} on:click={() => run(() => enterRoom(row))}>
+              {entry.label}
             </button>
           </article>
         {/each}

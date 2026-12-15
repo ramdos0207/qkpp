@@ -140,6 +140,38 @@ test('A bot acts after a pass and the hand remains playable', async ({ page }) =
   await leave(page)
 })
 
+test('A full lobby table offers live watching instead of an invalid join', async ({
+  page,
+  browser,
+}) => {
+  const settings = await room(page)
+  const title = '満席確認卓' + Date.now()
+  await settings.getByLabel('部屋名').fill(title)
+  await settings.getByLabel(/定員/).fill('2')
+  await button(page, '設定を保存').click()
+  await button(page, 'botを追加').click()
+  await expect(button(page, '対局開始')).toBeEnabled()
+  const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
+  try {
+    await other.goto('/#/play')
+    const table = other.locator('article').filter({ hasText: title })
+    await expect(table.getByText('満席', { exact: true })).toBeVisible()
+    await expect(table.getByRole('button', { name: '参加' })).toHaveCount(0)
+    const onlyAvailable = other.getByLabel(/今すぐ参加できる部屋だけ/)
+    await onlyAvailable.check()
+    await expect(table).toHaveCount(0)
+    await onlyAvailable.uncheck()
+    await table.getByRole('button', { name: '観戦' }).click()
+    await expect(other.getByText('現在は満席です。')).toBeVisible()
+    await button(page, '対局開始').click()
+    await expect(other.getByRole('heading', { name: /観戦 ・/ })).toBeVisible()
+    await noOverflow(other)
+    await leave(page)
+  } finally {
+    await other.close()
+  }
+})
+
 test('An explicitly open table announces and shows both hands on stream', async ({ page }) => {
   const config = await room(page)
   await config.getByText('ルールの詳細').click()
@@ -149,7 +181,7 @@ test('An explicitly open table announces and shows both hands on stream', async 
   await expect(page.getByText(/対局中は全員の手札/)).toBeVisible()
   await button(page, 'botを追加').click()
   await button(page, '対局開始').click()
-  await expect(page.getByText('手札公開')).toBeVisible()
+  await expect(page.locator('span.tag').filter({ hasText: '手札公開' })).toBeVisible()
   await expect(page.getByRole('group', { name: /の公開手札/ })).toHaveCount(1)
   const overlay = await page.context().newPage()
   try {

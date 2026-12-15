@@ -98,7 +98,14 @@
 {:else if !room}
   <p class="empty">部屋を確認しています。</p>
 {:else if !active}
-  {#if overlay}<p class="tag">開始待ち</p>{:else}<Waiting {room} {send} {busy} {spectator} />{/if}
+  {#if overlay}<p class="tag">開始待ち</p>{:else}<Waiting
+      {room}
+      {send}
+      {busy}
+      {spectator}
+      {secret}
+      reload={load}
+    />{/if}
 {:else if active.phase === 'playing' || overlay}
   <Board room={active} {busy} {send} {clockOffset} {overlay} {secret} />
 {:else if mode === 'replay'}

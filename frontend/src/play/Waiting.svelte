@@ -14,10 +14,13 @@
   import Avatar from '../Avatar.svelte'
   import Configure from './Configure.svelte'
   import Share from './Share.svelte'
+  import RuleDetails from './RuleDetails.svelte'
 
   export let room: Room
   export let spectator = false
+  export let secret = ''
   export let send: Send
+  export let reload: () => Promise<void>
   export let busy: boolean
   let configuring = false
   let level = 2
@@ -51,11 +54,12 @@
   $: full = cfg.capacity > 0 && room.players.length >= cfg.capacity
   $: ready = room.players.every((p) => p.ready) && room.players.length >= 2
   $: choices = $me.friends.filter((f) => !room.players.some((p) => p.uid === f.id))
-  $: path = '/room/' + room.id + (cfg.access === 'private' ? '/' + room.key : '')
+  $: key = cfg.access === 'private' ? room.key || secret : ''
+  $: path = '/room/' + room.id + (key ? '/' + key : '')
   $: settings = cfg.settings
   async function save(config: Config) {
     await call('play.config', { id: room.id, config })
-    toast('部屋の設定を保存しました。')
+    await reload()
   }
   async function saveTemplate() {
     if (await send('saveTemplate', { name: title })) {
@@ -101,24 +105,33 @@
   </div>
   {#if settings.openHands}
     <p class="warning" role="status">
-      <b>オープン戦</b>　対局中は全員の手札が対局者と観戦者に公開されます。
+      <b>
+        オープン戦
+      </b>　対局中は全員の手札が対局者と観戦者に公開されます。{#if settings.modules.length}追加ルールで公開対象を限定する場合があります。{/if}
     </p>
   {/if}
-  {#if !mine && spectator}
-    <p class="muted">対局が始まると自動的に観戦に切り替わります。</p>
-  {:else if !mine}
-    <form class="panel spread" on:submit|preventDefault={join}>
-      {#if full}
-        <p>現在は満席です。開始後にこの画面で観戦できます。</p>
+  {#if !mine && (spectator || room.tournament || room.restriction || (cfg.ranked && $me.guest) || full)}
+    <div class="panel stack">
+      {#if room.tournament}
+        <p>大会の出場者が対局する卓です。</p>
+      {:else if full}
+        <p>現在は満席です。</p>
       {:else if cfg.ranked && $me.guest}
         <p>レート戦に参加するには<a href="#/user">ログインまたは登録</a>してください。</p>
-      {:else}
-        {#if $me.guest}<label class="field">
-            ゲスト名<input bind:value={guestName} maxlength="24" required />
-          </label>
-        {:else}<p>{$me.name}として参加します。</p>{/if}
-        <button class="primary" disabled={busy}>参加する</button>
+      {:else if room.restriction === 'friends'}
+        <p>通信対局にはホストのフレンドだけが参加できます。</p>
+      {:else if spectator}
+        <a href={'#' + path}>待合室を開く</a>
       {/if}
+      <p class="muted">対局が始まると自動的に観戦に切り替わります。</p>
+    </div>
+  {:else if !mine}
+    <form class="panel spread" on:submit|preventDefault={join}>
+      {#if $me.guest}<label class="field">
+          ゲスト名<input bind:value={guestName} maxlength="24" required />
+        </label>
+      {:else}<p>{$me.name}として参加します。</p>{/if}
+      <button class="primary" disabled={busy}>参加する</button>
     </form>
   {/if}
   <div class="layout">
@@ -294,55 +307,7 @@
             <dd>{settings.penalty < 0 ? '出した枚数' : settings.penalty + '枚'}</dd>
           {/if}
         </dl>
-        <details>
-          <summary>ルールの詳細</summary>
-          <dl>
-            {#if settings.preset === 'classic'}
-              <dt>特殊役</dt>
-              <dd>8切り・3スペ返し・階段革命</dd>
-            {:else}
-              <dt>進数</dt>
-              <dd>{settings.base}進数</dd>
-              <dt>出せる数</dt>
-              <dd>
-                {settings.allow
-                  .map((x) => ({ prime: '素数', composite: '合成数', semiprime: '半素数' })[x])
-                  .join('・')}
-              </dd>
-              <dt>合成数出し</dt>
-              <dd>{settings.factors ? 'あり' : 'なし'}</dd>
-              <dt>57切り</dt>
-              <dd>{settings.cut57 ? 'あり' : 'なし'}</dd>
-              <dt>1729革命</dt>
-              <dd>{settings.revolution1729 ? 'あり' : 'なし'}</dd>
-              <dt>パス後</dt>
-              <dd>{settings.lockPass ? '場流しまで待機' : '再び出せる'}</dd>
-              <dt>山札補充</dt>
-              <dd>
-                {settings.refill === 'fifo'
-                  ? '古い順'
-                  : settings.refill === 'shuffle'
-                    ? 'シャッフル'
-                    : 'なし'}
-              </dd>
-            {/if}
-            <dt>デッキ数</dt>
-            <dd>{settings.decks || '自動'}</dd>
-            <dt>札</dt>
-            <dd class="number">{settings.deck}</dd>
-            <dt>ジョーカー</dt>
-            <dd>{settings.jokers}枚</dd>
-            <dt>終局</dt>
-            <dd>{settings.firstWin ? '最初の1人が上がる' : '全員の順位が決まる'}</dd>
-          </dl>
-          {#each settings.modules as mod}
-            <h3>{mod.name}</h3>
-            <small class="muted number">{mod.hash}</small>
-            {#each mod.params as param}<p>
-                {param.description}　{settings.params[param.key] ?? param.default}
-              </p>{/each}
-          {/each}
-        </details>
+        <RuleDetails {settings} />
         {#if mine}
           <details bind:open={templatePanel}>
             <summary>部屋テンプレート</summary>
@@ -437,7 +402,6 @@
   details {
     font-size: var(--sm);
   }
-  details > dl,
   details > form {
     margin-block: 12px;
   }

@@ -30,6 +30,14 @@ export interface Template {
   config: Config
   bots: number[]
 }
+
+const limits = {
+  full: '満席',
+  tournament: '大会出場者のみ',
+  rated: '登録者のみ',
+  friends: 'ホストのフレンドのみ',
+}
+type Restriction = keyof typeof limits
 export interface Summary extends Omit<Config, 'settings' | 'first'> {
   id: string
   host: string
@@ -37,6 +45,7 @@ export interface Summary extends Omit<Config, 'settings' | 'first'> {
   label: string
   official: boolean
   openHands: boolean
+  restriction?: Restriction | null
   phase: 'waiting' | 'playing'
   joined: boolean
   invited: boolean
@@ -89,6 +98,7 @@ export interface Room {
   config: Config
   phase: 'waiting' | 'playing' | 'finished'
   setupRevision: number
+  restriction?: Restriction | null
   official: boolean
   label: string
   tournament: boolean
@@ -134,6 +144,30 @@ export function clockLabel(clock: Clock): string {
 }
 export function roomName(room: Pick<Summary, 'title' | 'host'>) {
   return room.title || room.host + 'の部屋'
+}
+
+interface RoomEntry {
+  action: 'join' | 'watch' | 'resume'
+  label: string
+  reason: string
+}
+export function roomEntry(room: Summary): RoomEntry {
+  if (room.joined) return { action: 'resume', label: '戻る', reason: '' }
+  if (room.phase === 'playing') return { action: 'watch', label: '観戦', reason: '' }
+  const restriction =
+    room.restriction ??
+    (room.tournament
+      ? 'tournament'
+      : room.capacity > 0 && room.seats >= room.capacity
+        ? 'full'
+        : null)
+  if (restriction) return { action: 'watch', label: '観戦', reason: limits[restriction] }
+  return { action: 'join', label: '参加', reason: '' }
+}
+export async function enterRoom(room: Summary): Promise<void> {
+  const { action } = roomEntry(room)
+  if (action === 'join') return join(room.id)
+  go((action === 'watch' ? '/watch/' : '/room/') + room.id)
 }
 
 async function open(op: string, data: object) {

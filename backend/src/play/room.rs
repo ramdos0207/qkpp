@@ -282,6 +282,29 @@ impl Room {
         }
     }
 
+    // Project eligibility for this visitor without handing out a friend list.
+    // Joining is still checked against the latest state in validate_players.
+    pub(super) fn restriction(&self, db: &Db, uid: &str) -> Option<&'static str> {
+        if self.game.is_some() || self.seat(uid).is_some() {
+            return None;
+        }
+        let cfg = &self.config;
+        let guest = db.users.get(uid).is_none_or(|user| user.handle.is_empty());
+        if self.tournament {
+            Some("tournament")
+        } else if cfg.capacity > 0 && self.players.len() >= cfg.capacity {
+            Some("full")
+        } else if cfg.ranked && guest {
+            Some("rated")
+        } else if cfg.clock.mode == Mode::Correspondence
+            && (guest || !crate::friends(db, &self.host, uid))
+        {
+            Some("friends")
+        } else {
+            None
+        }
+    }
+
     pub fn summary(&self, db: &Db, uid: &str) -> Value {
         let cfg = &self.config;
         let host = db
@@ -303,6 +326,7 @@ impl Room {
             "label": cfg.settings.preset_label(),
             "official": cfg.settings.official(),
             "openHands": cfg.settings.open_hands,
+            "restriction": self.restriction(db, uid),
             "phase": self.phase(),
             "joined": seat.is_some(),
             "invited": self.invited.iter().any(|id| id == uid),

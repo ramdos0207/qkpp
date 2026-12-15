@@ -86,6 +86,7 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             // Streaming overlays may be running in the player's own browser.
             let viewer = if data["spectator"] == true { "" } else { uid };
             let mut out = room.view(db, viewer);
+            out["restriction"] = json!(room.restriction(db, uid));
             out["now"] = json!(now());
             Ok(out)
         }
