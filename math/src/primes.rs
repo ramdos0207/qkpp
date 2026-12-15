@@ -170,20 +170,26 @@ pub fn factor(n: &BigUint) -> Option<Vec<BigUint>> {
     Some(out)
 }
 
-pub fn is_semiprime(n: &BigUint) -> bool {
+/// None means the divisor search ran out of work, never a proven negative.
+pub fn check_semiprime(n: &BigUint) -> Option<bool> {
     if n.bits() < 3 {
-        return false;
+        return Some(false);
     }
     for p in BASES {
         if (n % p).is_zero() {
-            return is_prime(&(n / p));
+            return Some(is_prime(&(n / p)));
         }
     }
     if is_prime(n) {
-        return false;
+        return Some(false);
     }
     let mut fuel = if n.bits() <= 88 { 2_100_000 } else { 262_144 };
-    split(n, &mut fuel).is_some_and(|p| is_prime(&p) && is_prime(&(n / p)))
+    split(n, &mut fuel).map(|p| is_prime(&p) && is_prime(&(n / p)))
+}
+
+/// Convenience for hint generation. Use check_semiprime for adjudication.
+pub fn is_semiprime(n: &BigUint) -> bool {
+    check_semiprime(n).unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -218,6 +224,16 @@ mod tests {
             assert!(!is_prime(&n.into()), "{n}");
         }
         assert!(is_prime(&BigUint::from((1u128 << 89) - 1)));
+    }
+    #[test]
+    fn semiprime_certainty() {
+        for n in [0u64, 1, 2, 3, 8, 12, 13, 1729] {
+            assert_eq!(check_semiprime(&n.into()), Some(false));
+        }
+        for n in [4u64, 6, 9, 15, 57, 1009 * 1009] {
+            assert_eq!(check_semiprime(&n.into()), Some(true));
+        }
+        assert_eq!(split(&BigUint::from(1009 * 1013u64), &mut 0), None);
     }
     #[test]
     fn factorization() {

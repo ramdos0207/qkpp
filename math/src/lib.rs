@@ -5,7 +5,7 @@ mod tools;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
-pub use primes::{factor, is_prime, is_semiprime, prime_u64};
+pub use primes::{check_semiprime, factor, is_prime, is_semiprime, prime_u64};
 pub use tools::evaluate;
 
 /// Byte-for-byte compatible JSON for the browser and native clients.
