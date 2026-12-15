@@ -223,6 +223,7 @@ enum Command {
     },
     Action {
         index: usize,
+        seat: Option<usize>,
         action: Action,
     },
     Auto {
@@ -366,12 +367,18 @@ impl Trial {
                     trial.round += 1;
                     trial.continuation = None;
                 }
-                Command::Action { index, action } => {
+                Command::Action {
+                    index,
+                    seat,
+                    action,
+                } => {
                     trial.can_act()?;
                     if trial.game.log.len() != index {
                         return Err("手番が変わりました。もう一度選んでください。".into());
                     }
-                    trial.game.act(trial.game.turn, action)?;
+                    // A recorded resignation can occur on another seat's
+                    // turn. Game::act rejects any other out-of-turn move.
+                    trial.game.act(seat.unwrap_or(trial.game.turn), action)?;
                     trial.continuation = None;
                 }
                 Command::Seek { index } => {
