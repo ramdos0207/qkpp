@@ -340,6 +340,49 @@ pub(super) fn known(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
     rank_options(g, level, false)
 }
 
+// In a custom game the legal plays already collected by the bot are a
+// useful source of short plans. Pick one pair that spends exactly the
+// actual cards in hand. Recheck the sequence, including changes in public
+// state, just once. Never ask a guest to search an entire continuation tree.
+fn guest_plan(g: &Game, live: bool, choices: &mut [(i32, Candidate, Effects)]) {
+    let hand = &g.hands[g.turn];
+    if !(2..=128).contains(&hand.len()) || choices.first().is_none_or(|a| a.0 >= FINISH) {
+        return;
+    }
+    let mut whole = hand.iter().collect::<Vec<_>>();
+    whole.sort_unstable();
+    let mut order = (0..choices.len())
+        .filter(|&i| choices[i].2.clears || !live && i < 6)
+        .collect::<Vec<_>>();
+    order.sort_by_key(|&i| !choices[i].2.clears);
+    for i in order {
+        let first = &choices[i].1.action;
+        let left = first.used();
+        for (_, other, _) in choices.iter() {
+            let mut combined = other.action.used();
+            if combined.len() + left.len() != whole.len() {
+                continue;
+            }
+            combined.extend_from_slice(&left);
+            combined.sort_unstable();
+            if combined != whole {
+                continue;
+            }
+            if let Some(line) = super::review::pair(g, first, &other.action) {
+                let (score, c, _) = &mut choices[i];
+                let direct = !line.contains(&Action::Pass);
+                c.line = line;
+                super::review::describe_line(c);
+                if direct {
+                    *score += FINISH / 2;
+                    choices[..=i].rotate_right(1);
+                }
+            }
+            return;
+        }
+    }
+}
+
 // Live beginners may use a few extra patterns or practise harder arithmetic
 // after a long stalemate. Reviews keep the selected syllabus at every move.
 fn rank_options(g: &Game, level: u8, live: bool) -> Vec<(i32, Candidate)> {
@@ -408,6 +451,9 @@ fn rank_options(g: &Game, level: u8, live: bool) -> Vec<(i32, Candidate)> {
         strategic(g, level, &mut candidates);
     }
     candidates.sort_by_cached_key(|(s, c, _)| (std::cmp::Reverse(*s), c.text.clone()));
+    if custom {
+        guest_plan(g, live, &mut candidates);
+    }
     candidates.dedup_by(|a, b| a.1.text == b.1.text);
     candidates
         .into_iter()

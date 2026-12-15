@@ -7,7 +7,7 @@ use super::{
     strategy::{known, playable_alone, signature, unanswerable},
 };
 use crate::{
-    cards::{assemble, letter, rank},
+    cards::{letter, rank},
     Action, Candidate, Game, MoveRecord,
 };
 
@@ -16,17 +16,24 @@ const MAX_LINE: usize = 32;
 
 pub(super) fn candidates(g: &Game, level: u8) -> Vec<Candidate> {
     let mut ranked = known(g, level);
-    if !g.settings.official() {
-        // Modules can define their own goals, visibility and priorities.
-        // A number-based continuation might contradict one of those rules.
-        return ranked
-            .into_iter()
-            .take(MAX_CHOICES)
-            .map(|(_, c)| c)
-            .collect();
-    }
+    let official = g.settings.official();
     let hand = g.hands[g.turn].len();
-    if !g.settings.is_classic() && ranked.len() > MAX_CHOICES {
+    if !official && ranked.len() > MAX_CHOICES {
+        // Custom rules may inspect suits or finish the game even with
+        // cards left. Keep winning moves and compare physical cards.
+        let mut sets = std::collections::HashSet::new();
+        ranked.sort_by_cached_key(|(score, c)| {
+            let mut used = c.action.used();
+            used.sort_unstable();
+            if *score >= super::FINISH {
+                0
+            } else if sets.insert(used.into_iter().cloned().collect::<Vec<_>>()) {
+                1
+            } else {
+                2
+            }
+        });
+    } else if !g.settings.is_classic() && ranked.len() > MAX_CHOICES {
         // Reordering three identical cards changes the declared number but
         // offers no new way to spend those cards. Prefer different leaves
         // without hiding an immediate win or altering the very best move.
@@ -47,11 +54,20 @@ pub(super) fn candidates(g: &Game, level: u8) -> Vec<Candidate> {
         .take(MAX_CHOICES)
         .map(|(_, c)| c)
         .collect::<Vec<_>>();
+    // Guest continuations have a separate, much smaller budget shared
+    // with the bot. They have already been checked in rank_options.
+    if !g.settings.modules.is_empty() {
+        return choices;
+    }
     for c in &mut choices {
         if c.action.used().len() < hand {
             c.line = line(g, level, &c.action).unwrap_or_default();
         }
-        explain::candidate(g, level, c);
+        if official {
+            explain::candidate(g, level, c);
+        } else {
+            describe_line(c);
+        }
     }
     choices
 }
@@ -59,18 +75,8 @@ pub(super) fn candidates(g: &Game, level: u8) -> Vec<Candidate> {
 // Only one round of hypothetical passes is allowed. Beyond that point every
 // intermediate move must really cut the table. All card identities come from
 // our own hand, including the suits of duplicate ranks and assigned jokers.
-fn line(g: &Game, level: u8, first: &Action) -> Option<Vec<Action>> {
+fn lead(g: &Game, first: &Action) -> Option<(Game, Vec<Action>)> {
     let actor = g.turn;
-    let remaining = g.hands[actor].len() - first.used().len();
-    let limit = match level {
-        1 => 4,
-        2 => 8,
-        3 => 10,
-        _ => 22,
-    };
-    if remaining > limit {
-        return None;
-    }
     let mut next = g.clone();
     next.act(actor, first.clone()).ok()?;
     if next.log.last()?.penalty {
@@ -81,9 +87,46 @@ fn line(g: &Game, level: u8, first: &Action) -> Option<Vec<Action>> {
         next.act(next.turn, Action::Pass).ok()?;
         path.push(Action::Pass);
     }
-    if next.finished() || next.turn != actor || next.field.is_some() {
+    if next.finished() || next.turn != actor || next.field.is_some() || path.len() >= MAX_LINE {
         return None;
     }
+    Some((next, path))
+}
+
+pub(super) fn describe_line(c: &mut Candidate) {
+    if immediate(c) {
+        c.reason
+            .push_str("相手に手番を渡さず、残りも出し切れます。");
+    } else if c.line.contains(&Action::Pass) {
+        c.reason.push_str("全員がパスすれば、残りも出し切れます。");
+    }
+}
+
+// The two plays have already been accepted in the original position.
+// The first may change public counts, order, or the rule's internal
+// conditions, so replay both in sequence before suggesting the line.
+pub(super) fn pair(g: &Game, first: &Action, second: &Action) -> Option<Vec<Action>> {
+    let (mut next, mut path) = lead(g, first)?;
+    next.act(g.turn, second.clone()).ok()?;
+    if next.log.last()?.penalty || !next.hands[g.turn].is_empty() {
+        return None;
+    }
+    path.push(second.clone());
+    Some(path)
+}
+
+fn line(g: &Game, level: u8, first: &Action) -> Option<Vec<Action>> {
+    let remaining = g.hands[g.turn].len() - first.used().len();
+    let limit = match level {
+        1 => 4,
+        2 => 8,
+        3 => 10,
+        _ => 22,
+    };
+    if remaining > limit {
+        return None;
+    }
+    let (next, mut path) = lead(g, first)?;
     let mut budget = match level {
         1 | 2 => 2,
         3 => 3,
@@ -124,10 +167,7 @@ fn finish(g: &Game, level: u8, budget: &mut usize, path: &mut Vec<Action>) -> bo
             .take(32)
             .collect::<Vec<_>>()
     } else {
-        ["57", "X"]
-            .into_iter()
-            .filter_map(|p| assemble(hand, p))
-            .collect()
+        super::variants::cuts(g)
     };
     for cut in cuts {
         if *budget == 0 || cut.used().len() >= hand.len() {
@@ -184,6 +224,14 @@ pub(super) fn feedback(g: &Game, m: &MoveRecord, candidates: &[Candidate]) -> (b
         return explain::penalty(g, m, candidates.is_empty());
     }
     if !official {
+        if m.action == Action::Pass {
+            if let Some(c) = candidates.iter().find(|c| immediate(c)) {
+                return (
+                    false,
+                    format!("{} から相手に手番を渡さずに上がる手順もあります。", c.text),
+                );
+            }
+        }
         return Default::default();
     }
     if !m.clear || m.action == Action::Pass {

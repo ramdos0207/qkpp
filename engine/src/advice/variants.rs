@@ -90,6 +90,32 @@ fn named_number(g: &Game, value: u32, actions: &mut Vec<Action>) {
     }
 }
 
+// These templates are used only when no module overrides the actual
+// effects. A displayed "57" must still mean fifty-seven in the chosen base.
+pub(super) fn cuts(g: &Game) -> Vec<Action> {
+    let mut out = Vec::new();
+    if g.settings.has_rule(SystemRule::Cut57) {
+        named_number(g, 57, &mut out);
+        out.dedup();
+    }
+    if g.settings.has_rule(SystemRule::JokerCut) {
+        out.extend(assemble(&g.hands[g.turn], "X"));
+    }
+    out
+}
+
+pub(super) fn extend_endings(g: &Game, out: &mut Vec<Action>) {
+    if g.settings.is_classic() {
+        return;
+    }
+    if g.settings.base != 10 || !g.settings.has_rule(SystemRule::NumberKind) {
+        out.extend(configured(g));
+    }
+    if crate::rules::classification(&g.settings).1 {
+        out.retain(|a| cheap_semiprime(a, &g.settings));
+    }
+}
+
 fn configured(g: &Game) -> Vec<Action> {
     let s = &g.settings;
     let hand = &g.hands[g.turn];

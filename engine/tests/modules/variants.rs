@@ -147,3 +147,75 @@ fn large_repeated_decks_allow_the_full_group_and_exact_width() {
         assert_eq!(g.hands[0].len(), 44 - expected);
     }
 }
+
+fn paired_rule(first_only: bool) -> Settings {
+    let condition = if first_only {
+        "i32.const 21 i32.const 0 call $get i32.or"
+    } else {
+        ""
+    };
+    let mut s = configuration(&format!(
+        r#"
+        (import "qk" "get" (func $get (param i32 i32)(result i32)))
+        (func (export "rule") (result i32)
+            i32.const 0 i32.const 0 call $get i32.const 2 i32.gt_u
+            {condition}
+            if (result i32) i32.const 128 else i32.const 0 end)
+    "#
+    ));
+    s.system_rules = Some(vec![
+        qk_engine::SystemRule::JokerCut,
+        qk_engine::SystemRule::Discard,
+    ]);
+    s
+}
+
+#[test]
+fn a_guest_pair_must_still_be_legal_when_the_second_turn_arrives() {
+    let mut g = variant_table(paired_rule(false), "X 8 9", "");
+    let c = &g.review(0).candidates[0];
+    assert_eq!(
+        c.line.iter().map(Action::notation).collect::<Vec<_>>(),
+        ["X", "89"]
+    );
+    assert!(c.reason.contains("手番を渡さず"));
+    let x = g.bot_position().bot(5).0;
+    assert_eq!(x, play("X"));
+    g.act(0, x).unwrap();
+    let rest = g.bot_position().bot(5).0;
+    assert_eq!(rest.notation(), "89");
+    g.act(0, rest).unwrap();
+    assert_eq!(g.rank, [0, 1]);
+
+    let g = variant_table(paired_rule(true), "X 8 9", "");
+    assert!(g.review(0).candidates.iter().all(|c| c.line.is_empty()));
+}
+
+#[test]
+fn replay_lines_follow_enabled_parts_and_the_selected_base() {
+    let s = Settings {
+        base: 14,
+        ..Settings::default()
+    };
+    let r = variant_table(s, "4 A 2", "").review_at_level(0, 1);
+    let cut = r.candidates.iter().find(|c| c.text == "4A").unwrap();
+    assert_eq!(
+        cut.line,
+        [
+            Action::Play {
+                cards: vec!["4".into(), "A".into()],
+                jokers: vec![],
+                factors: vec![]
+            },
+            play("2")
+        ]
+    );
+    let s = Settings {
+        system_rules: Some(vec![]),
+        ..Settings::default()
+    };
+    let r = variant_table(s, "X 7", "").review_at_level(0, 1);
+    let x = r.candidates.iter().find(|c| c.text == "X").unwrap();
+    assert_eq!(x.line, [play("X"), Action::Pass, play("7")]);
+    assert!(x.reason.contains("全員がパスすれば"));
+}

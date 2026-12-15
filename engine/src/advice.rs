@@ -32,9 +32,9 @@ impl Game {
         let n = self.hands[self.turn].len();
         let extra = self.additional();
         if extra != 0
-            && options
-                .first()
-                .is_none_or(|(score, best)| *score < FINISH && best.action.used().len() < n)
+            && options.first().is_none_or(|(score, best)| {
+                *score < FINISH && best.action.used().len() < n && best.line.is_empty()
+            })
         {
             // Preserve the best play. Shed an unmatched card first,
             // prioritizing even ranks that cannot be played alone.

@@ -205,9 +205,14 @@ pub(super) fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<A
 pub(super) fn endings(g: &Game, level: u8) -> Vec<Action> {
     let n = g.hands[g.turn].len();
     let mut moves = recall_matching(g, level, None, true);
-    moves.retain(|a| {
-        a.used().len() == n && (level != 1 || g.settings.is_classic() || introductory(a))
-    });
+    if !g.settings.official() {
+        super::variants::extend_endings(g, &mut moves);
+    }
+    let simple = level == 1
+        && !g.settings.is_classic()
+        && g.settings.has_rule(SystemRule::NumberKind)
+        && g.settings.base == 10;
+    moves.retain(|a| a.used().len() == n && (!simple || introductory(a)));
     moves
 }
 
