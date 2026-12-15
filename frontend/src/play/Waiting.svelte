@@ -38,7 +38,11 @@
     }
   }
   async function apply() {
-    if (!chosen || !confirm('現在のルール・bot・招待リンクを置き換えますか？')) return
+    if (
+      !chosen ||
+      !confirm('現在のルール・bot・招待リンクを置き換えますか？チャット履歴も消えます。')
+    )
+      return
     if (await send('applyTemplate', { template: chosen })) {
       chosen = ''
       toast('テンプレートを適用しました。')
@@ -57,9 +61,12 @@
   $: key = cfg.access === 'private' ? room.key || secret : ''
   $: path = '/room/' + room.id + (key ? '/' + key : '')
   $: settings = cfg.settings
-  async function save(config: Config) {
-    await call('play.config', { id: room.id, config })
-    await reload()
+  async function save(config: Config, setupRevision: number) {
+    try {
+      await call('play.config', { id: room.id, config, setupRevision })
+    } finally {
+      await reload()
+    }
   }
   async function saveTemplate() {
     if (await send('saveTemplate', { name: title })) {
@@ -337,7 +344,9 @@
       </div>
     </section>
     {#if room.chat}
-      <div class="stack"><Chat {room} {send} {busy} messages={room.chat} /></div>
+      {#key room.key}
+        <div class="stack"><Chat {room} {send} {busy} messages={room.chat} /></div>
+      {/key}
     {/if}
   </div>
   <div class="spread">

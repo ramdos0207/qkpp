@@ -400,6 +400,13 @@ impl Room {
         self.unready();
     }
 
+    /// A new audience must not inherit the old invitations or conversation.
+    fn reset_audience(&mut self) {
+        self.key = id();
+        self.invited.clear();
+        self.chat.clear();
+    }
+
     fn rematch(&mut self, db: &mut Db, uid: &str, now: i64) -> Reply {
         if !self.done() || self.tournament || self.practice {
             return Err("この卓では再戦できません。新しい部屋を作ってください。".into());
@@ -513,10 +520,20 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                 }
             }
         }
-        // A host can reconfigure the table while somebody else is pressing
-        // Ready. Never mistake consent to a normal game for an open-hand game.
+        // Readiness, configuration edits and messages refer to the room as
+        // seen by the sender. A concurrent change can even open a private room.
         let ready = op == "play.ready" && data["ready"] == true;
-        if (ready || matches!(op, "play.seat" | "play.remove" | "play.start"))
+        let check_setup = ready
+            || matches!(
+                op,
+                "play.seat"
+                    | "play.remove"
+                    | "play.start"
+                    | "play.config"
+                    | "play.applyTemplate"
+                    | "play.chat"
+            );
+        if check_setup
             && (data.get("setupRevision").is_some() || ready && room.config.settings.open_hands)
             && data["setupRevision"].as_u64() != Some(room.setup_revision)
         {
@@ -563,23 +580,23 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                 guard_waiting(&room, uid)?;
                 match op {
                     "play.config" => {
-                        let old_access = room.config.access;
-                        room.config = parse(&data["config"])?;
+                        let config: Config = parse(&data["config"])?;
+                        if room.config.access != config.access
+                            || config.access == Access::Club && room.config.club != config.club
+                        {
+                            room.reset_audience();
+                        }
+                        room.config = config;
                         room.config.title = room.config.title.trim().to_owned();
                         if !room.config.settings.official() {
                             room.config.ranked = false;
-                        }
-                        if old_access != room.config.access {
-                            room.key = id();
-                            room.invited.clear();
                         }
                         room.validate(db)?;
                         room.unready();
                     }
                     "play.applyTemplate" => {
                         apply_template(db, uid, string(data, "template"), &mut room)?;
-                        room.key = id();
-                        room.invited.clear();
+                        room.reset_audience();
                         room.reset_series();
                     }
                     "play.bot" => {

@@ -133,6 +133,126 @@ fn private_link_required_but_a_member_can_reconnect_without_it() {
 }
 
 #[test]
+fn changing_audience_clears_chat_and_rejects_delayed_edits_and_messages() {
+    let (mut db, id) = setup();
+    let room = json!({"id":id});
+    let private_config = json!({"access":"private","title":"友人戦"});
+    write(
+        &mut db,
+        "alice",
+        "play.saveTemplate",
+        &json!({"id":id,"name":"公開戦"}),
+    )
+    .unwrap();
+    let template = read(&db, "alice", "play.templates", &json!({})).unwrap()[0]["id"].clone();
+    let before = read(&db, "alice", "play.room", &room).unwrap();
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({
+            "id":id,"setupRevision":before["setupRevision"],"config":private_config
+        }),
+    )
+    .unwrap();
+    let key = db.play.rooms[&id].key.clone();
+    let revision = db.play.rooms[&id].setup_revision;
+    for (op, data) in [
+        (
+            "play.config",
+            json!({"id":id, "config":before["config"], "setupRevision":before["setupRevision"]}),
+        ),
+        (
+            "play.applyTemplate",
+            json!({"id":id,"template":template,"setupRevision":before["setupRevision"]}),
+        ),
+    ] {
+        assert!(write(&mut db, "alice", op, &data).is_err());
+    }
+    assert_eq!(db.play.rooms[&id].setup_revision, revision);
+    assert_eq!(db.play.rooms[&id].key, key);
+    assert!(!public(&db, &id));
+    write(&mut db, "bob", "play.join", &json!({"id":id,"key":key})).unwrap();
+    write(
+        &mut db,
+        "bob",
+        "play.chat",
+        &json!({"id":id,"body":"参加者だけの会話"}),
+    )
+    .unwrap();
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":{"access":"private","title":"別名"}}),
+    )
+    .unwrap();
+    assert_eq!(db.play.rooms[&id].chat.len(), 1);
+    assert_eq!(db.play.rooms[&id].key, key);
+    // A failed change cannot clear the existing chat.
+    assert!(
+        write(
+            &mut db,
+            "alice",
+            "play.config",
+            &json!({"id":id,"config":{"capacity":1}})
+        )
+        .is_err()
+    );
+    assert_eq!(db.play.rooms[&id].chat.len(), 1);
+    let old = db.play.rooms[&id].setup_revision;
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":{},"setupRevision":old}),
+    )
+    .unwrap();
+    assert_ne!(db.play.rooms[&id].key, key);
+    assert!(
+        write(
+            &mut db,
+            "bob",
+            "play.chat",
+            &json!({"id":id,"body":"変更前","setupRevision":old})
+        )
+        .is_err()
+    );
+    write(&mut db, "eve", "play.join", &room).unwrap();
+    assert_eq!(
+        read(&db, "eve", "play.room", &room).unwrap()["chat"],
+        json!([])
+    );
+    for uid in ["eve", "bob"] {
+        write(&mut db, uid, "play.leave", &room).unwrap();
+    }
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":private_config}),
+    )
+    .unwrap();
+    write(
+        &mut db,
+        "alice",
+        "play.chat",
+        &json!({"id":id,"body":"公開しない"}),
+    )
+    .unwrap();
+    let current = db.play.rooms[&id].setup_revision;
+    write(
+        &mut db,
+        "alice",
+        "play.applyTemplate",
+        &json!({"id":id,"template":template,"setupRevision":current}),
+    )
+    .unwrap();
+    assert!(public(&db, &id));
+    assert!(db.play.rooms[&id].chat.is_empty());
+}
+
+#[test]
 fn guest_ranked_rejected_and_custom_settings_downgrade_to_casual() {
     let (mut db, id) = setup();
     let config = json!({"ranked":true,"capacity":2});

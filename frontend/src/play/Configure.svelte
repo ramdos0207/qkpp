@@ -7,24 +7,35 @@
   import { accessLabels, modeLabels, type Room, type Config } from './api'
 
   export let room: Room
-  export let save: (config: Config) => Promise<void>
+  export let save: (config: Config, setupRevision: number) => Promise<void>
   export let close: () => void
 
   let draft: Config = structuredClone(room.config)
+  let setupRevision = room.setupRevision
   let modal: HTMLDialogElement
   let saving = false
   let failure = ''
   onMount(() => modal.showModal())
+  $: stale = setupRevision !== room.setupRevision
+  $: changingAudience =
+    draft.access !== room.config.access ||
+    (draft.access === 'club' && draft.club !== room.config.club)
   $: canRank = !modified(draft.settings) && room.players.every((p) => !p.guest)
   $: if (!canRank) draft.ranked = false
   $: correspondence = draft.clock.mode === 'correspondence'
+  function resetDraft() {
+    draft = structuredClone(room.config)
+    setupRevision = room.setupRevision
+    failure = ''
+    modal.scrollTo(0, 0)
+  }
   function setClock() {
     if (draft.clock.mode === 'correspondence') draft.clock.seconds = 86400
     else if (draft.clock.mode === 'fischer') draft.clock.seconds = 300
     else draft.clock.seconds = 60
   }
   async function submit() {
-    if (saving) return
+    if (saving || stale) return
     failure = validateDraft(draft.settings)
     if (failure) return
     if (!Number.isSafeInteger(draft.capacity) || draft.capacity < 0 || draft.capacity === 1) {
@@ -44,7 +55,7 @@
     }
     saving = true
     try {
-      await save(draft)
+      await save(draft, setupRevision)
       close()
     } catch (e) {
       failure = (e as Error).message
@@ -138,7 +149,9 @@
         通信対局にはフレンドだけが参加できます。手番ごとに通知します。
       </small>{/if}
     <hr />
-    <Rules bind:config={draft.settings} />
+    {#key setupRevision}
+      <Rules bind:config={draft.settings} />
+    {/key}
     <div>
       <label class="check">
         <input type="checkbox" disabled={!canRank} bind:checked={draft.ranked} />レート戦
@@ -148,12 +161,24 @@
         </small>{/if}
     </div>
     <div class="actions">
-      {#if failure}<p class="error" role="alert">{failure}</p>{/if}
+      {#if stale && !saving}
+        <p class="error" role="alert">
+          部屋の設定か席順が変わりました。最新の内容を確認してください。
+        </p>
+      {:else if failure}
+        <p class="error" role="alert">{failure}</p>
+      {:else if changingAudience}
+        <p class="warning" role="status">
+          公開範囲を変えると、招待リンクが更新され、チャット履歴が消えます。
+        </p>
+      {/if}
       <div class="spread">
-        {#if room.players.some((p) => !p.level && p.uid !== room.host)}
+        {#if stale && !saving}
+          <button on:click={resetDraft}>入力を破棄して読み直す</button>
+        {:else if room.players.some((p) => !p.level && p.uid !== room.host)}
           <small class="muted">変更すると、参加者の準備が解除されます。</small>
         {/if}
-        <button class="primary" disabled={saving} on:click={submit}>設定を保存</button>
+        <button class="primary" disabled={saving || stale} on:click={submit}>設定を保存</button>
       </div>
     </div>
   </div>

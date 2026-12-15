@@ -85,7 +85,9 @@
     if (busy || !$online) return false
     busy = true
     try {
-      const setupRevision = ['ready', 'seat', 'remove', 'start'].includes(op)
+      const setupRevision = ['ready', 'seat', 'remove', 'start', 'applyTemplate', 'chat'].includes(
+        op,
+      )
         ? room?.setupRevision
         : undefined
       await call('play.' + op, { id, key: secret, setupRevision, ...data })

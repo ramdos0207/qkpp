@@ -292,6 +292,7 @@ paths:
                 id: {type: string}
                 key: {type: string}
                 body: {type: string, maxLength: 280, minLength: 1}
+                setupRevision: {type: integer, minimum: 0, description: 部屋設定が送信時から変わった場合は投稿を拒否します。}
             result: {$ref: '#/components/schemas/Id'}
           play.ready:
             summary: 準備完了状態を更新する。大会卓は全員の準備完了で開始。手札公開の部屋の準備完了には最新の setupRevision が必須
@@ -354,7 +355,7 @@ paths:
                 template: {type: string}
             result: {$ref: '#/components/schemas/Empty'}
           play.config:
-            summary: 部屋設定を置き換える。非公式設定ではレート戦を無効化
+            summary: 部屋設定を置き換える。非公式設定ではレート戦を無効化。公開範囲や対象クラブを変えると招待とチャットをリセット
             access: 待合室のホスト
             effect: write
             request:
@@ -364,9 +365,10 @@ paths:
                 id: {type: string}
                 key: {type: string}
                 config: {$ref: '#/components/schemas/Config'}
+                setupRevision: {type: integer, minimum: 0, description: 編集開始時の設定の版。現在と異なると上書きを拒否します。}
             result: {$ref: '#/components/schemas/Id'}
           play.applyTemplate:
-            summary: 自分の部屋テンプレートを適用する
+            summary: 自分の部屋テンプレートを適用し、招待とチャットをリセットする
             access: 待合室のホスト
             effect: write
             request:
@@ -376,6 +378,7 @@ paths:
                 id: {type: string}
                 key: {type: string}
                 template: {type: string}
+                setupRevision: {type: integer, minimum: 0}
             result: {$ref: '#/components/schemas/Id'}
           play.bot:
             summary: botを追加する
