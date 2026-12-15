@@ -52,7 +52,13 @@ test("all bundled rules can be checked and played locally from the browser binar
     });
     const later = play("auto", { count: 3, level: 3 });
     assert.ok(later.view.log.length > 0, example.name);
-    assert.deepEqual(play("seek", { index: 0 }), first);
+    // Seeking preserves a redo path until the first new action.
+    assert.deepEqual(play("seek", { index: 0 }), {
+      ...first,
+      length: later.view.log.length,
+    });
+    assert.deepEqual(play("seek", { index: later.view.log.length }), later);
+    play("seek", { index: 0 });
     assert.deepEqual(play("auto", { count: 3, level: 3 }), later);
   }
 });
@@ -149,6 +155,8 @@ test("editor, trial, rewind and spectator agree on an extra draw", () => {
     assert.equal(row.drawRequested, 2);
     assert.equal(row.drawCount, 1);
     assert.equal(row.trace.at(-1).drawCount, 1);
+    assert.ok(row.trace.at(-1).reads.includes("param(1) → 2"));
+    assert.equal(row.trace.at(-2).reads, undefined);
   }
   sample.remaining = 0;
   const empty = inspect();
@@ -165,10 +173,61 @@ test("editor, trial, rewind and spectator agree on an extra draw", () => {
   });
   const after = play("action", { index: 0, action: sample.action });
   assert.equal(after.view.log[0].drawCount, 1);
+  const debug = play("inspectPlay", { index: 0 });
+  assert.ok(debug.trace.at(-1).reads.includes("get(6, 0) → 2"));
+  assert.ok(debug.trace.at(-1).reads.includes("param(1) → 2"));
   const spectator = play("spectate");
   assert.equal(spectator.log[0].drawTo, 0);
+  assert.ok(!JSON.stringify(spectator).includes("reads"));
   assert.deepEqual(spectator.hands[0], ["?", "?"]);
   assert.ok(!JSON.stringify(spectator).includes("9c"));
-  assert.deepEqual(play("seek", { index: 0 }), opening);
+  assert.deepEqual(play("seek", { index: 0 }), { ...opening, length: 1 });
   assert.deepEqual(play("action", { index: 0, action: sample.action }), after);
+});
+
+test("a traced hand lists the distinct host reads for each individual hook", () => {
+  const play = table();
+  const inspect = (name, cards, trace = true) =>
+    play("inspectTurn", {
+      module: modules.find((m) => m.name === name),
+      players: 2,
+      sample: {
+        action: { type: "play", cards },
+        hand: cards.length + 1,
+        drew: false,
+        revolution: false,
+        remaining: 10,
+      },
+      trace,
+    });
+  const first = inspect("指定した並びで場流し", ["As", "Ah", "3d"]);
+  const last = first.trace.at(-1);
+  assert.ok(last.reads.includes("param(0) → 3"));
+  assert.ok(last.reads.includes("card(0, 2) → 3"));
+  assert.ok(first.trace.slice(0, -1).every((t) => !t.reads));
+  const twin = inspect("双子素数縛り", ["5s", "9s"]);
+  assert.deepEqual(twin.trace.at(-1).reads, [
+    "get(9, 0) → 1",
+    "primeOffset(-2) → 0",
+    "primeOffset(2) → 1",
+  ]);
+  const penalty = inspect("誤宣言で半分引く", ["4s", "6s"]);
+  assert.deepEqual(penalty.trace.at(-1).reads, ["get(47, 0) → 2"]);
+  const noop = inspect("次の人が2枚引く", ["7s"]);
+  assert.equal(noop.drawTo, undefined);
+  assert.ok(noop.trace.at(-1).reads.includes("get(1, 0) → 7"));
+  const views = inspect("観戦者には手札を伏せる", ["7s"]);
+  assert.deepEqual(views.hookReads, [
+    { hook: "conceal", module: 0, reads: ["get(31, 0) → 0"] },
+    { hook: "conceal(spectator)", module: 0, reads: ["get(31, 0) → -1"] },
+  ]);
+  const quiet = inspect("観戦者には手札を伏せる", ["7s"], false);
+  assert.equal(quiet.trace, undefined);
+  assert.equal(quiet.hookReads, undefined);
+  assert.equal(quiet.flags, views.flags);
+  assert.equal(quiet.spectator, views.spectator);
+  const long = inspect("倍数で特殊役", Array(18).fill("3s")).trace.at(-1);
+  assert.equal(long.reads.length, 16);
+  assert.equal(new Set(long.reads).size, 16);
+  assert.equal(long.readsTruncated, true);
 });

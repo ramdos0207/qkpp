@@ -2,7 +2,7 @@
 //! the move record, so every viewer can share exactly this public effect.
 //! Replay draws from the original deck using the previously recorded count.
 
-use super::{custom, Facts, Module, Trace, BAD};
+use super::{custom, Facts, Module, Reads, Trace, BAD};
 use crate::{Action, Game, MoveRecord};
 
 #[derive(Clone, Copy)]
@@ -57,9 +57,13 @@ pub(super) fn resolve<T: Trace>(
         let mut runner = custom(m)?;
         let f = runner.draw_for.ok_or(BAD)?;
         (facts.params, facts.lists) = game.settings.arguments(m);
+        facts.reads = Reads::new(T::ENABLED);
         let code = runner.execute(f, facts)?;
         match code {
-            0 => continue,
+            0 => {
+                trace.draw(i, flags, None, true, &facts.reads);
+                continue;
+            }
             -1 => selected = None,
             _ => {
                 let id = code >> 8;
@@ -69,15 +73,16 @@ pub(super) fn resolve<T: Trace>(
                     || id as usize == game.turn + 1
                     || !(1..=4).contains(&requested)
                 {
-                    return Err(format!(
+                    return Err(facts.reads.failure(&format!(
                         "「{}」の drawFor で、自分以外の席と1〜4枚を指定してください。",
                         m.name
-                    ));
+                    )));
                 }
                 let seat = id as usize - 1;
                 // A previously selected seat may have left or finished
                 // while this rule was waiting to fire. Skip this effect.
                 if game.rank.contains(&seat) || game.left.contains(&seat) {
+                    trace.draw(i, flags, None, true, &facts.reads);
                     continue;
                 }
                 selected = Some(DrawFor {
@@ -87,7 +92,7 @@ pub(super) fn resolve<T: Trace>(
                 });
             }
         }
-        trace.draw(i, flags, selected);
+        trace.draw(i, flags, selected, false, &facts.reads);
     }
     Ok(selected)
 }

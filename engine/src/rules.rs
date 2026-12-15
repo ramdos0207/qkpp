@@ -12,9 +12,11 @@ use std::cell::RefCell;
 use wasmi::{Caller, Config, Engine, Linker, Store, StoreLimits, StoreLimitsBuilder, TypedFunc};
 
 mod draw_for;
+mod reads;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod trace;
 pub(crate) use draw_for::DrawFor;
+use reads::Reads;
 
 const OFFICIAL: &[u8] = include_bytes!("../../rules/official.wasm");
 const BAD: &str = "ルールを実行できません。設定とWasmの形式・処理量を確認してください。";
@@ -40,6 +42,7 @@ pub(crate) fn penalty_size(s: &Settings, flags: i32, used: usize) -> usize {
 
 #[derive(Default)]
 struct Facts {
+    reads: Reads,
     slots: [i32; 32],
     args: [i32; 5],
     cards: Vec<(i32, i32)>,
@@ -250,28 +253,32 @@ impl Runner {
     fn instantiate(module: wasmi::Module) -> Result<Self, wasmi::Error> {
         let engine = module.engine().clone();
         let mut linker = Linker::new(&engine);
-        linker.func_wrap("qk", "get", |c: Caller<'_, Context>, slot: i32, i: i32| {
-            c.data().facts.get(slot, i)
-        })?;
-        linker.func_wrap("qk", "param", |c: Caller<'_, Context>, key: i32| {
-            c.data()
-                .facts
-                .params
-                .get(key as usize)
-                .copied()
-                .unwrap_or(0)
+        linker.func_wrap(
+            "qk",
+            "get",
+            |mut c: Caller<'_, Context>, slot: i32, i: i32| {
+                let facts = &mut c.data_mut().facts;
+                let value = facts.get(slot, i);
+                facts.reads.value("get", slot, Some(i), value)
+            },
+        )?;
+        linker.func_wrap("qk", "param", |mut c: Caller<'_, Context>, key: i32| {
+            let facts = &mut c.data_mut().facts;
+            let value = facts.params.get(key as usize).copied().unwrap_or(0);
+            facts.reads.value("param", key, None, value)
         })?;
         linker.func_wrap(
             "qk",
             "card",
-            |c: Caller<'_, Context>, key: i32, index: i32| {
-                c.data()
-                    .facts
+            |mut c: Caller<'_, Context>, key: i32, index: i32| {
+                let facts = &mut c.data_mut().facts;
+                let value = facts
                     .lists
                     .get(key as usize)
                     .and_then(|list| list.get(index as usize))
                     .copied()
-                    .unwrap_or(0) as i32
+                    .unwrap_or(0) as i32;
+                facts.reads.value("card", key, Some(index), value)
             },
         )?;
         linker.func_wrap(
@@ -282,7 +289,8 @@ impl Runner {
                 if c.data().prime_calls > 64 {
                     return Err(wasmi::Error::new("prime call limit"));
                 }
-                Ok((n >= 2 && qk_math::prime_u64(n as u64)) as i32)
+                let value = (n >= 2 && qk_math::prime_u64(n as u64)) as i32;
+                Ok(c.data_mut().facts.reads.value("prime", n, None, value))
             },
         )?;
         // Adjacent primes around the declaration itself may have more than
@@ -295,17 +303,19 @@ impl Runner {
                 if c.data().offset_calls > 2 {
                     return Err(wasmi::Error::new("primeOffset call limit"));
                 }
-                let Some(value) = c.data().facts.value else {
-                    return Ok(-1);
+                let facts = &mut c.data_mut().facts;
+                let result = match facts.value {
+                    None => -1,
+                    Some(value) => match value.checked_add_signed(i128::from(delta)) {
+                        None if delta < 0 => 0,
+                        None => -1,
+                        Some(n) => match u64::try_from(n) {
+                            Ok(small) => qk_math::prime_u64(small) as i32,
+                            Err(_) => qk_math::is_prime(&n.into()) as i32,
+                        },
+                    },
                 };
-                let Some(n) = value.checked_add_signed(i128::from(delta)) else {
-                    return Ok(if delta < 0 { 0 } else { -1 });
-                };
-                Ok(if let Ok(n) = u64::try_from(n) {
-                    qk_math::prime_u64(n)
-                } else {
-                    qk_math::is_prime(&n.into())
-                } as i32)
+                Ok(facts.reads.value("primeOffset", delta, None, result))
             },
         )?;
         let limits = StoreLimitsBuilder::new()
@@ -367,11 +377,9 @@ impl Runner {
         self.store.data_mut().prime_calls = 0;
         self.store.data_mut().offset_calls = 0;
         std::mem::swap(facts, &mut self.store.data_mut().facts);
-        let result = function
-            .call(&mut self.store, ())
-            .map_err(|_| BAD.to_string());
+        let result = function.call(&mut self.store, ());
         std::mem::swap(facts, &mut self.store.data_mut().facts);
-        result
+        result.map_err(|_| facts.reads.failure(BAD))
     }
 }
 
@@ -461,11 +469,11 @@ pub(crate) fn decide(s: &Settings, query: Policy, args: &[i32]) -> i32 {
 /// result is checked in its own domain. In particular nothing supplied by
 /// the guest is ever used unchecked as a seat number or a drain length.
 pub(crate) fn resolve(s: &Settings, query: Policy, args: &[i32]) -> Result<i32, String> {
-    resolve_policy(s, query, args, None)
+    resolve_policy(s, query, args, None, &mut Reads::default())
 }
 
 pub(crate) fn operation(g: &Game, query: Policy, args: &[i32]) -> Result<i32, String> {
-    resolve_policy(&g.settings, query, args, Some(g))
+    resolve_policy(&g.settings, query, args, Some(g), &mut Reads::default())
 }
 
 fn resolve_policy(
@@ -473,6 +481,7 @@ fn resolve_policy(
     query: Policy,
     args: &[i32],
     game: Option<&Game>,
+    reads: &mut Reads,
 ) -> Result<i32, String> {
     use SystemRule::*;
     let (id, max) = match query {
@@ -508,12 +517,14 @@ fn resolve_policy(
     facts.slots[26] = s.hand_size as i32;
     facts.slots[27] = query as i32;
     facts.args[..args.len()].copy_from_slice(args);
+    facts.reads = std::mem::take(reads);
     let value = runner.execute(hook, &mut facts)?;
+    *reads = facts.reads;
     if !(0..=max).contains(&value) {
-        return Err(format!(
+        return Err(reads.failure(&format!(
             "「{}」の policy() は0〜{}の整数を返してください。",
             m.name, max
-        ));
+        )));
     }
     Ok(value)
 }
@@ -865,7 +876,15 @@ pub(crate) fn classification(s: &Settings) -> (bool, bool) {
 // JSON allocations and extra Wasmi calls.
 trait Trace {
     const ENABLED: bool;
-    fn draw(&mut self, _module: usize, _flags: i32, _draw: Option<DrawFor>) {}
+    fn draw(
+        &mut self,
+        _module: usize,
+        _flags: i32,
+        _draw: Option<DrawFor>,
+        _unchanged: bool,
+        _reads: &Reads,
+    ) {
+    }
     fn step(
         &mut self,
         _part: (Option<SystemRule>, Option<usize>),
@@ -893,6 +912,7 @@ fn hand_rules<T: Trace>(
     use SystemRule::*;
     let active = s.applicable_mask();
     let bundled = |facts: &mut Facts, bits: i32, prior: i32| {
+        facts.reads = Reads::default();
         facts.params.clear();
         facts.params.extend_from_slice(&[
             (active & ClassicGroups.bit() != 0) as i32,
@@ -953,6 +973,7 @@ fn hand_rules<T: Trace>(
         let m = &s.modules[i];
         facts.slots[25] = flags;
         (facts.params, facts.lists) = s.arguments(m);
+        facts.reads = Reads::new(T::ENABLED);
         let change = custom(m)?.run(facts)?;
         let verdict = change & 255;
         // The two shape builders may return a group strength (0..13)
@@ -963,7 +984,9 @@ fn hand_rules<T: Trace>(
             || change & !valid != 0
             || (change >> 16) & 15 > 13
         {
-            return Err(format!("「{}」の判定値と効果を確認してください。", m.name));
+            return Err(facts
+                .reads
+                .failure(&format!("「{}」の判定値と効果を確認してください。", m.name)));
         }
         if verdict != 0 {
             flags = flags & !255 | verdict;
@@ -1111,10 +1134,11 @@ impl Game {
             if runner.draw_for.is_some() {
                 draws.push((i, m));
             }
+            facts.reads = Reads::new(T::ENABLED);
             let change = runner.run(&mut facts)?;
             let verdict = change & 255;
             if !matches!(verdict, 0 | 1 | 2 | 128) || !(0..32768).contains(&change) {
-                return Err(BAD.into());
+                return Err(facts.reads.failure(BAD));
             }
             if verdict != 0 {
                 flags = flags & !255 | verdict;
@@ -1164,7 +1188,14 @@ impl Game {
                     .any(|m| m.replaces == Some(SystemRule::Penalty)))
         {
             facts.slots[25] = flags;
-            facts.penalty = resolve(s, Policy::Penalty, &[facts.slots[19]])?;
+            facts.reads = Reads::new(T::ENABLED);
+            facts.penalty = resolve_policy(
+                s,
+                Policy::Penalty,
+                &[facts.slots[19]],
+                None,
+                &mut facts.reads,
+            )?;
             let replaced = s
                 .modules
                 .iter()
@@ -1186,6 +1217,7 @@ impl Game {
                 let mut runner = custom(m)?;
                 let f = runner.penalty.ok_or(BAD)?;
                 (facts.params, facts.lists) = s.arguments(m);
+                facts.reads = Reads::new(T::ENABLED);
                 let amount = runner.execute(f, &mut facts)?;
                 trace.step(
                     (None, Some(i)),
@@ -1199,10 +1231,10 @@ impl Game {
                     continue;
                 }
                 if !(0..=54).contains(&amount) {
-                    return Err(format!(
+                    return Err(facts.reads.failure(&format!(
                         "「{}」のペナルティは0〜54枚か変更なしの-1を指定してください。",
                         m.name
-                    ));
+                    )));
                 }
                 facts.penalty = amount;
                 flags = (flags & !PENALTY_MASK) | ((amount + 1) << 21);
@@ -1314,25 +1346,28 @@ pub(crate) fn inspect_turn(
     let verdict = result?;
     let flags = verdict.flags;
     let module = &game.settings.modules[0];
+    let mut hooks = Vec::new();
     let policy = if let Some(id) = module.replaces.filter(|id| id.policy()) {
-        let settings = &game.settings;
         let n = game.hands.len() as i32;
-        Some(match id {
-            SystemRule::DealAll => resolve(settings, Policy::HandSize, &[])?,
-            SystemRule::DiamondStart => resolve(settings, Policy::First, &[0, 1, n])?,
-            SystemRule::Exchange => resolve(settings, Policy::Exchange, &[0, n])?,
-            SystemRule::ExchangeOrder => resolve(settings, Policy::ExchangeOrder, &[2])?,
-            SystemRule::Draw => resolve(settings, Policy::Draw, &[0, 0, 1])?,
-            SystemRule::Refill => resolve(settings, Policy::Refill, &[])?,
-            SystemRule::FirstWin => resolve(settings, Policy::FirstWin, &[1, 1, n - 1, 2, 1])?,
-            SystemRule::Give => operation(&game, Policy::Give, &game.give_choices())?,
-            SystemRule::Discard => operation(&game, Policy::Discard, &game.discard_conditions())?,
-            SystemRule::PassLock => resolve(settings, Policy::Turn, &[0])?,
-            SystemRule::Penalty => {
-                resolve(settings, Policy::Penalty, &[action.used().len() as i32])?
-            }
+        let (query, args) = match id {
+            SystemRule::DealAll => (Policy::HandSize, vec![]),
+            SystemRule::DiamondStart => (Policy::First, vec![0, 1, n]),
+            SystemRule::Exchange => (Policy::Exchange, vec![0, n]),
+            SystemRule::ExchangeOrder => (Policy::ExchangeOrder, vec![2]),
+            SystemRule::Draw => (Policy::Draw, vec![0, 0, 1]),
+            SystemRule::Refill => (Policy::Refill, vec![]),
+            SystemRule::FirstWin => (Policy::FirstWin, vec![1, 1, n - 1, 2, 1]),
+            SystemRule::Give => (Policy::Give, game.give_choices().to_vec()),
+            SystemRule::Discard => (Policy::Discard, game.discard_conditions().to_vec()),
+            SystemRule::PassLock => (Policy::Turn, vec![0]),
+            SystemRule::Penalty => (Policy::Penalty, vec![action.used().len() as i32]),
             _ => unreachable!(),
-        })
+        };
+        let current = matches!(query, Policy::Give | Policy::Discard).then_some(&game);
+        let mut reads = Reads::new(trace);
+        let value = resolve_policy(&game.settings, query, &args, current, &mut reads)?;
+        reads.hook(&mut hooks, "policy", 0);
+        Some(value)
     } else {
         None
     };
@@ -1345,30 +1380,34 @@ pub(crate) fn inspect_turn(
     facts.slots[7] = game.hands.len() as i32;
     facts.slots[20] = game.settings.base as i32;
     facts.slots[26] = game.settings.hand_size as i32;
-    let run = |mut facts: Facts,
-               hook: fn(&Runner) -> Option<TypedFunc<(), i32>>|
+    let mut run = |name: &str,
+                   mut facts: Facts,
+                   hook: fn(&Runner) -> Option<TypedFunc<(), i32>>|
      -> Result<i32, String> {
         let mut runner = custom(module)?;
         if let Some(f) = hook(&runner) {
-            runner.execute(f, &mut facts)
+            facts.reads = Reads::new(trace);
+            let value = runner.execute(f, &mut facts)?;
+            facts.reads.hook(&mut hooks, name, 0);
+            Ok(value)
         } else {
             Ok(0)
         }
     };
-    let setup = run(facts, |r| r.setup)?;
+    let setup = run("setup", facts, |r| r.setup)?;
     if setup & !0x7fffff7f != 0 || setup >> 8 & 255 > 54 {
         return Err("setup の返り値を確認してください。".into());
     }
-    let forbidden = run(public_turn(&game, module), |r| r.forbid)?;
+    let forbidden = run("forbid", public_turn(&game, module), |r| r.forbid)?;
     if forbidden & !97 != 0 {
         return Err("forbid の返り値を確認してください。".into());
     }
     let mut seat_view = public_turn(&game, module);
     seat_view.slots[31] = game.turn as i32;
-    let conceal = run(seat_view, |r| r.conceal)?;
+    let conceal = run("conceal", seat_view, |r| r.conceal)?;
     let mut spectator_view = public_turn(&game, module);
     spectator_view.slots[31] = -1;
-    let spectator = run(spectator_view, |r| r.conceal)?;
+    let spectator = run("conceal(spectator)", spectator_view, |r| r.conceal)?;
     if [conceal, spectator].iter().any(|&n| n < 0 || n & 248 != 0) {
         return Err("conceal の返り値を確認してください。".into());
     }
@@ -1381,6 +1420,9 @@ pub(crate) fn inspect_turn(
     }
     if trace {
         response["trace"] = serde_json::Value::Array(steps);
+        if !hooks.is_empty() {
+            response["hookReads"] = serde_json::Value::Array(hooks);
+        }
     }
     Ok(response)
 }
