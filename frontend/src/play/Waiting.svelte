@@ -15,6 +15,7 @@
   import Avatar from '../Avatar.svelte'
   import Configure from './Configure.svelte'
   import Share from './Share.svelte'
+  import SaveTemplate from './SaveTemplate.svelte'
   import StreamLinks from './StreamLinks.svelte'
   import RuleDetails from './RuleDetails.svelte'
   import RuleLink from './RuleLink.svelte'
@@ -60,7 +61,6 @@
     if (await send('bot', { seat: editSeat, level: strength, setupRevision: editRevision }))
       editSeat = -1
   }
-  let title = ''
   let templates: Template[] = []
   let chosen = ''
   let templatePanel = false
@@ -136,14 +136,6 @@
       await call('play.config', { id: room.id, config, setupRevision })
     } finally {
       await reload()
-    }
-  }
-  async function saveTemplate() {
-    if (await send('saveTemplate', { name: title })) {
-      title = ''
-      chosen = ''
-      await fetchTemplates()
-      toast('ロビーから同じ設定で部屋を作れます。')
     }
   }
   async function rename() {
@@ -536,17 +528,15 @@
                 {/if}
               </div>
             {/if}
-            <form class="row invite" on:submit|preventDefault={saveTemplate}>
-              <input
-                aria-label="テンプレート名"
-                placeholder="テンプレート名"
-                bind:value={title}
-                maxlength="32"
-                required
-              />
-              <button disabled={busy || !title.trim()}>保存</button>
-            </form>
-            <small class="muted">同じ名前で保存すると上書きします。</small>
+            <SaveTemplate
+              {room}
+              {send}
+              {busy}
+              afterSave={() => {
+                chosen = ''
+                if (owner) void fetchTemplates()
+              }}
+            />
           </details>
         {/if}
       </div>
@@ -644,11 +634,8 @@
   details {
     font-size: var(--sm);
   }
-  details > form,
   .templates {
     margin-block: 12px;
-  }
-  .templates {
     gap: 8px;
   }
   .invite {

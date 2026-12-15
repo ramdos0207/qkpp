@@ -1,5 +1,5 @@
 import { get } from 'svelte/store'
-import { call, go, me } from '../app'
+import { call, go, me, identityVersion } from '../app'
 import type { Action, Field, Settings, View } from '../rules/types'
 
 export const levels = ['', '入門', '初級', '中級', '上級', '達人']
@@ -208,39 +208,65 @@ export async function create(data: object = {}) {
 export async function join(id: string, key = '') {
   await open('join', { id, key })
 }
-export async function rematch(source: Room, quick: boolean) {
+// A fresh template or rematch may have been opened or edited by another
+// client while this request was in flight. Only start the reviewed, bot-only
+// configuration. All other outcomes fall back to the normal waiting room.
+async function enterPrepared(
+  op: 'play.create' | 'play.rematch',
+  data: object,
+  match?: (next: Room) => boolean,
+) {
   const route = location.hash
   const account = get(me).id
-  const current = () => location.hash === route && get(me).id === account
-  const { id } = await call<{ id: string }>('play.rematch', { id: source.id })
+  const context = get(identityVersion)
+  const current = () =>
+    location.hash === route && get(me).id === account && get(identityVersion) === context
+  const { id } = await call<{ id: string }>(op, data)
   try {
-    if (!current() || !quick || source.rematch || source.config.ranked) return
-    // Another tab may have opened this rematch already. Only skip the waiting
-    // room for the exact same bot table, and guard the read–start interval.
+    if (!current() || !match) return
     const next = await call<Room>('play.room', { id })
     if (
       current() &&
       next.phase === 'waiting' &&
       next.host === account &&
       next.me !== null &&
-      next.me === source.me &&
-      next.round === source.round + 1 &&
+      !next.config.ranked &&
       !next.practice &&
       !next.tournament &&
       Number.isSafeInteger(next.setupRevision) &&
-      next.players.length === source.players.length &&
-      next.players.every(
-        (p, i) =>
-          p.ready &&
-          p.uid === source.players[i].uid &&
-          p.level === source.players[i].level &&
-          (i === next.me || p.level > 0),
-      ) &&
-      JSON.stringify(source.config) === JSON.stringify(next.config)
+      next.players.length > 1 &&
+      next.players.every((p, i) => p.ready && (i === next.me || p.level > 0)) &&
+      match(next)
     ) {
       await call('play.start', { id, setupRevision: next.setupRevision })
     }
   } finally {
     if (current()) go('/room/' + id)
   }
+}
+
+export async function rematch(source: Room, quick: boolean) {
+  const same = (next: Room) =>
+    next.me === source.me &&
+    next.round === source.round + 1 &&
+    next.players.length === source.players.length &&
+    next.players.every(
+      (p, i) => p.uid === source.players[i].uid && p.level === source.players[i].level,
+    ) &&
+    JSON.stringify(source.config) === JSON.stringify(next.config)
+  await enterPrepared(
+    'play.rematch',
+    { id: source.id },
+    quick && !source.rematch && !source.config.ranked ? same : undefined,
+  )
+}
+
+export async function startTemplate(item: Template) {
+  const same = (next: Room) =>
+    next.me === 0 &&
+    next.round === 1 &&
+    next.players.length === item.bots.length + 1 &&
+    item.bots.every((level, i) => next.players[i + 1].level === level) &&
+    JSON.stringify(item.config) === JSON.stringify(next.config)
+  await enterPrepared('play.create', { template: item.id }, same)
 }

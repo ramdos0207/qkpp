@@ -11,6 +11,7 @@
   import Played from './Played.svelte'
   import HandFlow from './HandFlow.svelte'
   import ResultImage from './ResultImage.svelte'
+  import SaveTemplate from './SaveTemplate.svelte'
   import PracticeMove from '../numbers/PracticeMove.svelte'
   import Share from './Share.svelte'
   import RuleLink from './RuleLink.svelte'
@@ -131,6 +132,12 @@
         </table>
       </div>
       <HandFlow {room} {privateKey} />
+      {#if replayable}
+        <details>
+          <summary>部屋テンプレートに保存</summary>
+          <SaveTemplate {room} {send} {busy} fromResult />
+        </details>
+      {/if}
       {#if room.me !== null && !classic}
         <section class="panel stack">
           <h2>{room.practice ? '練習で出した数' : '今日の出会い'}</h2>

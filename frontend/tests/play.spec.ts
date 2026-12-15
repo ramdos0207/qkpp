@@ -718,6 +718,34 @@ test('A bot acts after a pass and the hand remains playable', async ({ page }) =
   await leave(page)
 })
 
+test('A player can save a finished table and relaunch only the reviewed bot lineup', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 })
+  const config = await room(page)
+  await config.getByLabel('公開範囲').selectOption('private')
+  await button(page, '設定を保存').click()
+  await button(page, 'botを追加').click()
+  await button(page, '対局開始').click()
+  const first = page.url()
+  await leave(page)
+  await page.getByText('部屋テンプレートに保存').click()
+  const name = page.getByLabel('テンプレート名')
+  await expect(name).toHaveValue(/初級bot/)
+  await name.fill('練習用')
+  await button(page, '保存').click()
+  await page.getByRole('link', { name: 'ロビーで見る' }).click()
+  await button(page, 'テンプレート 1件').click()
+  await expect(page.getByText('練習用', { exact: true })).toBeVisible()
+  await noOverflow(page)
+  await button(page, 'botとすぐ対局').click()
+  await expect(button(page, '引く')).toBeEnabled()
+  await expect(page).not.toHaveURL(first)
+  await expect(page.getByText('初級bot 1', { exact: true })).toBeVisible()
+  await leave(page)
+  await expect(page.getByRole('link', { name: '第1局の結果' })).toHaveCount(0)
+})
+
 test('A private challenge link opens the chosen turn and resumes without a second draw', async ({
   page,
   browser,

@@ -17,6 +17,7 @@
     roomEntry,
     create,
     quickBot,
+    startTemplate,
     levels,
     type Lobby,
     type Room,
@@ -34,6 +35,32 @@
     clearPlay()
   }
   let templates: Template[] = []
+  let templateList: HTMLHeadingElement
+  let templateSearch = ''
+  $: matchingTemplates = templates.filter((t) =>
+    [
+      t.name,
+      t.config.title,
+      presetLabel(t.config.settings),
+      ...t.config.settings.modules.map((m) => m.name),
+      clockLabel(t.config.clock),
+      accessLabels[t.config.access],
+      ...t.bots.map((n) => levels[n] + 'bot'),
+    ]
+      .join(' ')
+      .toLowerCase()
+      .includes(templateSearch.trim().toLowerCase()),
+  )
+  function quickTemplate(t: Template) {
+    const cfg = t.config
+    return (
+      t.bots.length > 0 &&
+      !cfg.ranked &&
+      cfg.clock.mode !== 'correspondence' &&
+      (cfg.first === null || cfg.first <= t.bots.length) &&
+      !seating(cfg.settings, t.bots.length + 1, [], cfg.capacity).warning
+    )
+  }
   let loaded = false
   let busy = false
   let filter: 'waiting' | 'playing' | 'mine' = 'waiting'
@@ -180,16 +207,21 @@
     <a href="#/history">対局履歴・名局</a>
     <a href="#/rules">名前付きルール</a>
     <a href="#/learn">学習</a>
+    {#if templates.length}
+      <button
+        class="link"
+        on:click={() => {
+          templateList.focus({ preventScroll: true })
+          templateList.scrollIntoView({ block: 'start' })
+        }}
+      >
+        テンプレート {templates.length}件
+      </button>
+    {/if}
   </nav>
   {#if imported}
     {#key imported}
-      <ImportPlay
-        value={imported}
-        rooms={waiting}
-        {busy}
-        {run}
-        close={dismiss}
-      />
+      <ImportPlay value={imported} rooms={waiting} {busy} {run} close={dismiss} />
     {/key}
   {/if}
   <div class="stack">
@@ -288,8 +320,18 @@
 
   {#if templates.length}
     <div class="stack">
-      <h2>部屋テンプレート</h2>
-      {#each templates as t (t.id)}
+      <div class="spread">
+        <h2 bind:this={templateList} tabindex="-1">部屋テンプレート</h2>
+        {#if templates.length > 4 || templateSearch}
+          <input
+            type="search"
+            aria-label="テンプレートを絞り込み"
+            placeholder="名前・ルール・botで検索"
+            bind:value={templateSearch}
+          />
+        {/if}
+      </div>
+      {#each matchingTemplates as t (t.id)}
         <div class="spread">
           <div>
             <div class="row">
@@ -303,12 +345,18 @@
               </button>
             </div>
             <small class="muted">
-              {clockLabel(t.config.clock)} ・ bot {t.bots.length}人 ・ {accessLabels[
-                t.config.access
-              ]}
+              {t.config.title ? t.config.title + ' ・ ' : ''}{clockLabel(t.config.clock)} ・ bot {t
+                .bots.length}人 ・ {accessLabels[t.config.access]}{t.config.ranked
+                ? ' ・ レート戦'
+                : ''}{t.config.settings.openHands ? ' ・ 手札公開' : ''}
             </small>
           </div>
           <div class="row">
+            {#if quickTemplate(t)}
+              <button disabled={busy || !$online} on:click={() => run(() => startTemplate(t))}>
+                botとすぐ対局
+              </button>
+            {/if}
             <button
               disabled={busy || !$online}
               on:click={() => run(() => create({ template: t.id }))}
@@ -319,6 +367,8 @@
             </button>
           </div>
         </div>
+      {:else}
+        <p class="muted">一致するテンプレートがありません。検索語を変えてください。</p>
       {/each}
     </div>
   {/if}
