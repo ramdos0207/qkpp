@@ -1,0 +1,471 @@
+//! Server-authoritative online rooms. Never serialize Play/Room directly onto
+//! a socket: the public projections in room.rs hide the deck and private hands.
+mod bot;
+mod clock;
+mod room;
+mod turns;
+
+use crate::{Db, id, notify, now};
+use clock::Mode;
+use qk_engine::{Action, Field, Game, Settings};
+use room::{Access, Config, Message, Player, Room};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+
+type Reply = Result<Value, String>;
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Play {
+    rooms: HashMap<String, Room>,
+    templates: HashMap<String, Vec<Template>>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Template {
+    id: String,
+    name: String,
+    config: Config,
+    bots: Vec<u8>,
+}
+
+#[derive(Deserialize)]
+struct Position {
+    settings: Settings,
+    hands: Vec<Vec<String>>,
+    deck: Vec<String>,
+    field: Option<Field>,
+    turn: usize,
+    revolution: bool,
+}
+
+fn parse<T: DeserializeOwned>(value: &Value) -> Result<T, String> {
+    serde_json::from_value(value.clone())
+        .map_err(|_| "入力の形式を読み取れません。値を確認してもう一度お試しください。".into())
+}
+
+fn string<'a>(data: &'a Value, field: &str) -> &'a str {
+    data[field].as_str().unwrap_or_default()
+}
+
+fn find<'a>(db: &'a Db, uid: &str, data: &Value) -> Result<&'a Room, String> {
+    db.play
+        .rooms
+        .get(string(data, "id"))
+        .filter(|r| r.visible(db, uid, string(data, "key")))
+        .ok_or_else(|| "部屋が見つかりません。招待リンクかロビーをご確認ください。".into())
+}
+
+pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
+    match op {
+        "play.lobby" => {
+            let mut rooms: Vec<_> = db
+                .play
+                .rooms
+                .values()
+                .filter(|r| !r.done() && r.visible(db, uid, ""))
+                .collect();
+            rooms.sort_by_key(|r| std::cmp::Reverse((r.seat(uid).is_some(), r.created)));
+            let rooms: Vec<_> = rooms.into_iter().map(|r| r.summary(db, uid)).collect();
+            Ok(json!({"online":db.online.len(),"rooms":rooms}))
+        }
+        "play.templates" => Ok(json!(
+            db.play.templates.get(uid).map_or(&[][..], |x| x.as_slice())
+        )),
+        "play.room" => {
+            let room = find(db, uid, data)?;
+            // Streaming overlays may be running in the player's own browser.
+            let viewer = if data["spectator"] == true { "" } else { uid };
+            let mut out = room.view(db, viewer);
+            out["now"] = json!(now());
+            Ok(out)
+        }
+        "play.review" => {
+            let room = find(db, uid, data)?;
+            if !room.done() {
+                return Err("まだ対局中です。終局後に検討できます。".into());
+            }
+            let game = room.game.as_ref().unwrap();
+            let index = parse(&data["index"])?;
+            if index > game.log.len() {
+                return Err("指定した手がありません。手数を確認してください。".into());
+            }
+            Ok(json!(game.review(index)))
+        }
+        _ => Err("unknown".into()),
+    }
+}
+
+fn insert(db: &mut Db, room: Room) -> Reply {
+    let answer = json!({"id":room.id});
+    db.play.rooms.insert(room.id.clone(), room);
+    Ok(answer)
+}
+
+pub fn tournament(db: &mut Db, players: &[String], preset: &str) -> Result<String, String> {
+    if players.len() < 2 {
+        return Err("参加者が不足しています。2人以上で組み合わせを作ってください。".into());
+    }
+    let mut room = Room::new(&players[0], now());
+    room.tournament = true;
+    room.config.settings = Settings::preset(preset);
+    room.config.capacity = players.len();
+    room.config.title = "大会卓".into();
+    room.players = players
+        .iter()
+        .map(|uid| Player::human(uid, false))
+        .collect();
+    room.validate(db)?;
+    let id = room.id.clone();
+    insert(db, room)?;
+    Ok(id)
+}
+
+fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply {
+    let level = parse(&data["level"])?;
+    let mut room = Room::new(uid, now);
+    room.config.access = Access::Private;
+    room.config.clock.mode = Mode::None;
+    if practice {
+        let pos: Position = parse(&data["position"])?;
+        let seat: usize = parse(&data["seat"])?;
+        if seat >= pos.hands.len() {
+            return Err("自分の席がありません。局面を確認してください。".into());
+        }
+        room.practice = true;
+        room.config.settings = pos.settings.clone();
+        pos.settings.validate()?;
+        let count = pos.hands.len();
+        let game = Game::position(
+            pos.settings,
+            pos.hands,
+            pos.deck,
+            pos.field,
+            pos.turn,
+            pos.revolution,
+        )?;
+        for _ in 1..count {
+            room.add_bot(level)?;
+        }
+        room.players.swap(0, seat);
+        room.begin(db, game, now);
+    } else {
+        room.add_bot(level)?;
+        room.config.first = Some(0);
+        room.start(db, now)?;
+    }
+    insert(db, room)
+}
+
+fn apply_template(db: &Db, uid: &str, template: &str, room: &mut Room) -> Result<(), String> {
+    let t = db
+        .play
+        .templates
+        .get(uid)
+        .and_then(|entries| entries.iter().find(|x| x.id == template))
+        .ok_or("テンプレートがありません。一覧を更新してください。")?;
+    if room.players.iter().any(|p| p.level == 0 && p.uid != uid) {
+        return Err("ほかの参加者がいます。テンプレートは1人のときに適用してください。".into());
+    }
+    room.config = t.config.clone();
+    room.players.retain(|p| p.level == 0);
+    for &level in &t.bots {
+        room.add_bot(level)?;
+    }
+    if room.config.first.is_some_and(|i| i >= room.players.len()) {
+        room.config.first = None;
+    }
+    room.validate(db)
+}
+
+fn guard_waiting(room: &Room, uid: &str) -> Result<(), String> {
+    if room.game.is_some() || room.tournament || uid != room.host {
+        return Err("この設定は待合室のホストだけが変更できます。部屋を確認してください。".into());
+    }
+    Ok(())
+}
+
+fn save_template(db: &mut Db, uid: &str, room: &Room, data: &Value) -> Reply {
+    let name = string(data, "name").trim();
+    if name.is_empty() || name.chars().count() > 32 {
+        return Err("テンプレート名を1〜32文字で入力してください。".into());
+    }
+    let list = db.play.templates.entry(uid.into()).or_default();
+    list.retain(|t| t.name != name);
+    if list.len() >= 30 {
+        return Err("保存数が30件に達しました。不要なテンプレートを削除してください。".into());
+    }
+    list.push(Template {
+        id: id(),
+        name: name.into(),
+        config: room.config.clone(),
+        bots: room
+            .players
+            .iter()
+            .filter(|p| p.level > 0)
+            .map(|p| p.level)
+            .collect(),
+    });
+    Ok(json!({}))
+}
+
+fn new_room(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
+    let mut room = Room::new(uid, now);
+    let template = string(data, "template");
+    if !template.is_empty() {
+        apply_template(db, uid, template, &mut room)?;
+    }
+    let club = string(data, "club");
+    if !club.is_empty() {
+        room.config.access = Access::Club;
+        room.config.club = club.into();
+    }
+    let invite = string(data, "invite");
+    if !invite.is_empty() {
+        room.config.access = Access::Private;
+        room.config.clock.mode = Mode::Correspondence;
+        room.config.clock.seconds = 86_400;
+        room.config.capacity = 2;
+        room.config.title = "通信対局".into();
+        room.invite(db, uid, invite)?;
+    }
+    room.validate(db)?;
+    insert(db, room)
+}
+
+impl Room {
+    fn invite(&mut self, db: &mut Db, uid: &str, to: &str) -> Result<(), String> {
+        if !crate::friends(db, uid, to) || self.seat(to).is_some() {
+            return Err("招待先を確認してください。まだ参加していないフレンドを選べます。".into());
+        }
+        if self.config.access == Access::Club && !crate::member(db, &self.config.club, to) {
+            return Err("クラブのメンバーだけを招待できます。名簿を確認してください。".into());
+        }
+        if self.invited.iter().any(|id| id == to) {
+            return Err("すでに招待しています。参加をお待ちください。".into());
+        }
+        self.invited.push(to.into());
+        let title = if self.config.clock.mode == Mode::Correspondence {
+            "通信対局"
+        } else {
+            "対局"
+        };
+        let message = format!("{}さんから{title}への招待です。", db.users[uid].name);
+        notify(db, to, "invite", &message, &format!("/room/{}", self.id));
+        Ok(())
+    }
+
+    fn chat(&mut self, uid: &str, data: &Value, now: i64) -> Result<(), String> {
+        let body = string(data, "body").trim();
+        if body.is_empty() || body.chars().count() > 280 || body.contains(char::is_control) {
+            return Err("メッセージは改行なしで1〜280文字にしてください。".into());
+        }
+        if self
+            .chat
+            .iter()
+            .rev()
+            .find(|m| m.uid == uid)
+            .is_some_and(|m| now - m.at < 500)
+        {
+            return Err("短時間に続けて送信されています。少し待ってから送ってください。".into());
+        }
+        self.chat.push(Message {
+            uid: uid.into(),
+            body: body.into(),
+            at: now,
+        });
+        if self.chat.len() > 100 {
+            self.chat.remove(0);
+        }
+        Ok(())
+    }
+
+    fn remove(&mut self, seat: usize) {
+        self.players.remove(seat);
+        self.config.first = self.config.first.and_then(|i| {
+            if seat == i {
+                None
+            } else if seat < i {
+                Some(i - 1)
+            } else {
+                Some(i)
+            }
+        });
+        if let Some(p) = self.players.iter().find(|p| p.level == 0) {
+            if !self.players.iter().any(|player| player.uid == self.host) {
+                self.host = p.uid.clone();
+            }
+        }
+        self.reset_series();
+    }
+
+    fn reset_series(&mut self) {
+        self.round = 1;
+        self.previous.clear();
+        for p in &mut self.players {
+            p.wins = 0;
+        }
+        self.unready();
+    }
+
+    fn rematch(&mut self, db: &mut Db, uid: &str, now: i64) -> Reply {
+        if !self.done() || self.tournament || self.practice {
+            return Err("この卓では再戦できません。新しい部屋を作ってください。".into());
+        }
+        if let Some(id) = &self.rematch {
+            if db.play.rooms.contains_key(id) {
+                return Ok(json!({"id":id}));
+            }
+        }
+        let mut next = Room::new(uid, now);
+        next.config = self.config.clone();
+        next.players = self.players.clone();
+        next.round = self.round + 1;
+        next.previous = self.game.as_ref().unwrap().rank.clone();
+        next.unready();
+        for p in &next.players {
+            if p.level == 0 && p.uid != uid {
+                notify(
+                    db,
+                    &p.uid,
+                    "invite",
+                    "再戦の申し込みが届きました。",
+                    &format!("/room/{}", next.id),
+                );
+            }
+        }
+        self.rematch = Some(next.id.clone());
+        insert(db, next)
+    }
+}
+
+pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
+    let now = now();
+    match op {
+        "play.create" => return new_room(db, uid, data, now),
+        "play.solo" | "play.practice" => return solo(db, uid, data, op == "play.practice", now),
+        "play.deleteTemplate" => {
+            if let Some(templates) = db.play.templates.get_mut(uid) {
+                templates.retain(|t| t.id != string(data, "template"));
+            }
+            return Ok(json!({}));
+        }
+        _ => {}
+    }
+    let mut room = find(db, uid, data)?.clone();
+    let mut answer = json!({"id":room.id});
+    if op == "play.join" {
+        if room.game.is_some() || room.tournament {
+            return Err("この部屋には参加できません。観戦に切り替えてください。".into());
+        }
+        if room.seat(uid).is_some() {
+            return Ok(answer);
+        }
+        room.players.push(Player::human(uid, false));
+        room.validate_players(db)?;
+        room.invited.retain(|id| id != uid);
+        room.reset_series();
+    } else {
+        let me = room
+            .seat(uid)
+            .ok_or("参加者だけが操作できます。待合室で参加してください。")?;
+        match op {
+            "play.chat" => room.chat(uid, data, now)?,
+            "play.leave" if room.game.is_some() => room.act(db, me, Action::Leave, now)?,
+            "play.leave" if !room.tournament => {
+                room.remove(me);
+                if !room.players.iter().any(|p| p.level == 0) {
+                    db.play.rooms.remove(&room.id);
+                    return Ok(answer);
+                }
+            }
+            "play.ready" if room.game.is_none() => {
+                room.players[me].ready = parse(&data["ready"])?;
+                if room.tournament && room.players.iter().all(|p| p.ready) {
+                    room.start(db, now)?;
+                }
+            }
+            "play.resume" if room.paused => {
+                room.resume(now);
+            }
+            "play.action" => {
+                let action: Action = parse(&data["action"])?;
+                if matches!(action, Action::Timeout | Action::Leave) {
+                    return Err("無効な操作です。卓を開き直してください。".into());
+                }
+                let index: usize = parse(&data["index"])?;
+                if room.game.as_ref().is_none_or(|g| g.log.len() != index) {
+                    return Err("局面が変化しました。現在の手番を確認してください。".into());
+                }
+                if room.paused || room.timer.expired(now) {
+                    return Err("持ち時間を使い切りました。次の手番をお待ちください。".into());
+                }
+                room.act(db, me, action, now)?;
+            }
+            "play.rematch" => answer = room.rematch(db, uid, now)?,
+            "play.saveTemplate" => return save_template(db, uid, &room, data),
+            _ => {
+                guard_waiting(&room, uid)?;
+                match op {
+                    "play.config" => {
+                        let old_access = room.config.access;
+                        room.config = parse(&data["config"])?;
+                        room.config.title = room.config.title.trim().to_owned();
+                        if !room.config.settings.official() {
+                            room.config.ranked = false;
+                        }
+                        if old_access != room.config.access {
+                            room.key = id();
+                            room.invited.clear();
+                        }
+                        room.validate(db)?;
+                        room.unready();
+                    }
+                    "play.applyTemplate" => {
+                        apply_template(db, uid, string(data, "template"), &mut room)?;
+                        room.key = id();
+                        room.invited.clear();
+                        room.reset_series();
+                    }
+                    "play.bot" => {
+                        room.add_bot(parse(&data["level"])?)?;
+                        room.validate_players(db)?;
+                        room.reset_series();
+                    }
+                    "play.invite" => room.invite(db, uid, string(data, "uid"))?,
+                    "play.remove" => {
+                        let seat: usize = parse(&data["seat"])?;
+                        if seat >= room.players.len() || seat == me {
+                            return Err("退出させる席を確認してください。".into());
+                        }
+                        room.remove(seat);
+                    }
+                    "play.seat" => {
+                        let from: usize = parse(&data["from"])?;
+                        let to: usize = parse(&data["to"])?;
+                        if from.max(to) >= room.players.len() {
+                            return Err("席が見つかりません。席順を確認してください。".into());
+                        }
+                        room.players.swap(from, to);
+                        for seat in &mut room.previous {
+                            if *seat == from {
+                                *seat = to;
+                            } else if *seat == to {
+                                *seat = from;
+                            }
+                        }
+                        room.unready();
+                    }
+                    "play.start" => room.start(db, now)?,
+                    _ => return Err("今は操作できません。卓の状態を確認してください。".into()),
+                }
+            }
+        }
+    }
+    room.modified = now;
+    db.play.rooms.insert(room.id.clone(), room);
+    Ok(answer)
+}
+
+pub use turns::tick;

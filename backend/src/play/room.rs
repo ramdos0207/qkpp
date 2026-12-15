@@ -1,0 +1,347 @@
+use super::{
+    bot,
+    clock::{Clock, Mode, Timers},
+};
+use crate::Db;
+use qk_engine::{Game, Settings};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+pub const LEVELS: [&str; 6] = ["", "入門", "初級", "中級", "上級", "達人"];
+
+#[derive(Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Access {
+    #[default]
+    Public,
+    Private,
+    Club,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Config {
+    pub title: String,
+    pub capacity: usize, // Zero means no fixed seat count.
+    pub ranked: bool,
+    pub access: Access,
+    pub club: String,
+    pub first: Option<usize>,
+    pub clock: Clock,
+    pub settings: Settings,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            capacity: 0,
+            ranked: false,
+            access: Access::Public,
+            club: String::new(),
+            first: None,
+            clock: Clock::default(),
+            settings: Settings::default(),
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Player {
+    pub uid: String,
+    pub level: u8,
+    pub ready: bool,
+    pub wins: usize,
+}
+impl Player {
+    pub fn human(uid: &str, ready: bool) -> Self {
+        Self {
+            uid: uid.into(),
+            level: 0,
+            ready,
+            wins: 0,
+        }
+    }
+
+    pub fn name(&self, db: &Db) -> String {
+        if self.level > 0 {
+            return self.uid.trim_start_matches("bot:").to_owned();
+        }
+        db.users
+            .get(&self.uid)
+            .map(|u| u.name.clone())
+            .unwrap_or_else(|| "退会したユーザー".into())
+    }
+
+    pub fn guest(&self, db: &Db) -> bool {
+        self.level == 0 && db.users.get(&self.uid).is_none_or(|u| u.handle.is_empty())
+    }
+
+    pub fn public(&self, db: &Db) -> Value {
+        let mut value = json!(self);
+        let user = db.users.get(&self.uid);
+        value["name"] = json!(self.name(db));
+        value["guest"] = json!(self.guest(db));
+        value["icon"] = json!(user.map_or("", |u| u.icon.as_str()));
+        value["handle"] = json!(user.map_or("", |u| u.handle.as_str()));
+        value
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Message {
+    pub uid: String,
+    pub body: String,
+    pub at: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Room {
+    pub id: String,
+    pub key: String,
+    pub created: i64,
+    pub modified: i64,
+    pub host: String,
+    pub invited: Vec<String>,
+    pub config: Config,
+    pub players: Vec<Player>,
+    pub chat: Vec<Message>,
+    pub game: Option<Game>,
+    pub timer: Timers,
+    pub result: Value,
+    pub tournament: bool,
+    pub practice: bool,
+    pub round: usize,
+    #[serde(default)]
+    pub paused: bool,
+    pub rematch: Option<String>,
+    pub previous: Vec<usize>,
+    #[serde(skip)]
+    pub bot: Option<bot::Job>,
+}
+
+impl Room {
+    pub fn new(uid: &str, now: i64) -> Self {
+        Self {
+            id: super::id(),
+            key: super::id(),
+            created: now,
+            modified: now,
+            host: uid.into(),
+            invited: Vec::new(),
+            config: Config::default(),
+            players: vec![Player::human(uid, true)],
+            chat: Vec::new(),
+            game: None,
+            timer: Timers::default(),
+            result: Value::Null,
+            tournament: false,
+            practice: false,
+            round: 1,
+            paused: false,
+            rematch: None,
+            previous: Vec::new(),
+            bot: None,
+        }
+    }
+
+    pub fn seat(&self, uid: &str) -> Option<usize> {
+        self.players.iter().position(|p| p.uid == uid)
+    }
+
+    pub fn visible(&self, db: &Db, uid: &str, key: &str) -> bool {
+        if self.seat(uid).is_some() {
+            return true;
+        }
+        match self.config.access {
+            Access::Public => true,
+            Access::Private => key == self.key || self.invited.iter().any(|id| id == uid),
+            Access::Club => crate::member(db, &self.config.club, uid),
+        }
+    }
+
+    pub fn validate_players(&self, db: &Db) -> Result<(), String> {
+        let cfg = &self.config;
+        if cfg.capacity == 1 || cfg.capacity != 0 && cfg.capacity < self.players.len() {
+            return Err("定員を参加人数以上、かつ2人以上にしてください。".into());
+        }
+        if cfg.first.is_some_and(|i| i >= self.players.len()) {
+            return Err("先手の席がありません。先手を選び直してください。".into());
+        }
+        for p in &self.players {
+            if p.guest(db) && cfg.ranked {
+                return Err(
+                    "ゲストはレート戦に参加できません。登録してから参加してください。".into(),
+                );
+            }
+            if p.level != 0 {
+                continue;
+            }
+            if cfg.access == Access::Club && !crate::member(db, &cfg.club, &p.uid) {
+                return Err(
+                    "クラブに所属していない参加者がいます。参加者を確認してください。".into(),
+                );
+            }
+            if cfg.clock.mode == Mode::Correspondence
+                && (p.guest(db) || p.uid != self.host && !crate::friends(db, &self.host, &p.uid))
+            {
+                return Err("通信対局はフレンド同士で参加してください。".into());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self, db: &Db) -> Result<(), String> {
+        let cfg = &self.config;
+        if cfg.title.chars().count() > 40 || cfg.title.contains(char::is_control) {
+            return Err("部屋名は改行なしで40文字以内にしてください。".into());
+        }
+        if cfg.ranked && !cfg.settings.official() {
+            return Err(
+                "ルールが変更されています。レート戦は公式プリセットを選んでください。".into(),
+            );
+        }
+        self.validate_players(db)?;
+        cfg.clock.validate()?;
+        cfg.settings.validate()
+    }
+
+    pub fn add_bot(&mut self, level: u8) -> Result<(), String> {
+        if !(1..=5).contains(&level) {
+            return Err("botの強さを1から5の中から選んでください。".into());
+        }
+        let mut number = 1;
+        let name = LEVELS[level as usize];
+        let uid = loop {
+            let candidate = format!("bot:{name}bot {number}");
+            if self.seat(&candidate).is_none() {
+                break candidate;
+            }
+            number += 1;
+        };
+        self.players.push(Player {
+            uid,
+            level,
+            ready: true,
+            wins: 0,
+        });
+        Ok(())
+    }
+
+    pub fn unready(&mut self) {
+        for p in &mut self.players {
+            p.ready = p.level > 0 || p.uid == self.host;
+        }
+    }
+
+    /// Line breaks, colons and duplicate display names cannot identify players
+    /// uniquely in the plain-text score sheet.
+    pub fn names(&self, db: &Db) -> Vec<String> {
+        let mut names = Vec::new();
+        for p in &self.players {
+            let base = p.name(db).replace(':', "：").replace(char::is_control, " ");
+            let mut name = base.clone();
+            let mut i = 1;
+            while names.contains(&name) {
+                i += 1;
+                name = format!("{base} ({i})");
+            }
+            names.push(name);
+        }
+        names
+    }
+
+    pub fn done(&self) -> bool {
+        self.game.as_ref().is_some_and(|g| g.finished())
+    }
+
+    pub fn phase(&self) -> &'static str {
+        if self.game.is_none() {
+            "waiting"
+        } else if self.done() {
+            "finished"
+        } else {
+            "playing"
+        }
+    }
+
+    pub fn summary(&self, db: &Db, uid: &str) -> Value {
+        let cfg = &self.config;
+        let host = db
+            .users
+            .get(&self.host)
+            .map(|u| u.name.as_str())
+            .unwrap_or("退会したユーザー");
+        let seat = self.seat(uid);
+        json!({
+            "id": self.id,
+            "host": host,
+            "title": cfg.title,
+            "seats": self.players.len(),
+            "capacity": cfg.capacity,
+            "ranked": cfg.ranked,
+            "access": cfg.access,
+            "club": cfg.club,
+            "clock": cfg.clock,
+            "label": cfg.settings.preset_label(),
+            "official": cfg.settings.official(),
+            "phase": self.phase(),
+            "joined": seat.is_some(),
+            "invited": self.invited.iter().any(|id| id == uid),
+            "myTurn": self.game.as_ref().is_some_and(|g| !g.finished() && Some(g.turn)==seat),
+            "tournament": self.tournament,
+            "round": self.round,
+            "created": self.created,
+            "bots": self.players.iter().filter(|p| p.level>0).count(),
+        })
+    }
+
+    pub fn view(&self, db: &Db, uid: &str) -> Value {
+        let me = self.seat(uid);
+        let watch = me.is_none();
+        let delay = if watch && !self.done() && (self.config.ranked || self.tournament) {
+            2
+        } else {
+            0
+        };
+        let view = self.game.as_ref().map(|game| game.view(me, delay));
+        let players: Vec<Value> = self.players.iter().map(|p| p.public(db)).collect();
+        let mut out = json!({
+            "id": self.id, "me": me, "host": self.host,
+            "players": players, "config": self.config, "phase": self.phase(),
+            "official": self.config.settings.official(), "label": self.config.settings.preset_label(),
+            "tournament": self.tournament, "practice": self.practice,
+            "round": self.round, "rematch": self.rematch, "delay": delay, "paused": self.paused,
+            "view": view,
+        });
+        if !watch {
+            out["key"] = json!(self.key);
+            out["chat"] = json!(self.chat.iter().map(|msg| {
+                json!({
+                    "uid": msg.uid, "body": msg.body, "at": msg.at,
+                    "name": db.users.get(&msg.uid).map_or("退会したユーザー", |u| u.name.as_str()),
+                })
+            }).collect::<Vec<_>>());
+        }
+        if delay == 0 {
+            out["timer"] = json!(self.timer);
+        }
+        if self.done() {
+            out["score"] = json!(self.game.as_ref().unwrap().score_sheet(&self.names(db)));
+            // The list of new encounters belongs to the player. Only rating
+            // deltas, already public for ranked games, are shared with others.
+            let mut result = json!({});
+            if let Some(entries) = self.result.as_object() {
+                for (id, details) in entries {
+                    if id == uid {
+                        result[id] = details.clone();
+                    } else if self.config.ranked {
+                        result[id] = json!({"delta":details["delta"]});
+                    }
+                }
+            }
+            out["result"] = result;
+        }
+        out
+    }
+}
