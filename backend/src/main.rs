@@ -151,7 +151,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             ticker.tick().await;
         }
     });
-    let addr = std::env::var("QK_BIND").unwrap_or_else(|_| "127.0.0.1:3000".into());
+    let addr = std::env::var("QK_BIND").unwrap_or_else(|_| "127.0.0.1:34157".into());
     let listener = tokio::net::TcpListener::bind(addr).await?;
     println!("QK++ listening on {}", listener.local_addr()?);
     axum::serve(
