@@ -30,6 +30,7 @@
   import { notation } from '../numbers/notation'
   import ReviewSearch from './ReviewSearch.svelte'
   import SuggestedMove from './SuggestedMove.svelte'
+  import Knowledge from './Knowledge.svelte'
   import { saveScore } from './download'
   import { eventLabel } from './draft'
   import { queueRefresh } from './refresh'
@@ -705,6 +706,19 @@
               <small class="muted">
                 {classic ? 'そのレベルの候補探索で見つけた手を表示します。' : knowledge[repertoire]}
               </small>
+              {#key cursor}
+                <Knowledge
+                  {room}
+                  secret={key}
+                  index={cursor}
+                  current={pos}
+                  level={loadedLevel}
+                  busy={busy || cursor !== index}
+                  {pause}
+                  {inspect}
+                  {tryLine}
+                />
+              {/key}
               {#key [cursor, loadedLevel].join(':')}
                 {#each pos.candidates as candidate, i}
                   <div class="suggestion">
