@@ -6,6 +6,7 @@
   import { localTable } from '../play/local'
   import { cardsOnly } from '../play/mode'
   import { openRuleEditor } from '../rules/launch'
+  import type { Scenario } from '../rules/samples'
   import { systemRules, type Action, type SystemRule } from '../rules/types'
   import { editPosition } from './api'
   import LearningTable from './LearningTable.svelte'
@@ -13,6 +14,7 @@
   import { resultLabel, type Checked } from './position-orders'
   import { example } from './position-scenario'
   import {
+    cases,
     evaluate,
     exercises,
     goalLabel,
@@ -43,6 +45,8 @@
   let impact: Impact[] = []
   let room: ReturnType<typeof localTable> | undefined
   let feedback: Checked | undefined
+  let initialAction: Action | undefined
+  let suite: Scenario[] | undefined
   let busy = false
   let error = ''
   let saved = true
@@ -57,6 +61,7 @@
   function reset(ids: SystemRule[]) {
     chosen = ids
     reports = []
+    suite = undefined
     impact = []
     feedback = undefined
     error = ''
@@ -95,8 +100,10 @@
 
   function judge() {
     return run(async () => {
-      reports = await evaluate(engine, lesson, chosen)
+      const outcome = await evaluate(engine, lesson, chosen)
+      reports = outcome.reports
       if (reports.every((r) => r.matched)) {
+        suite = cases(outcome.view, lesson)
         complete = { ...complete, [lesson.id]: chosen }
         saved = remember(storage, complete)
       }
@@ -109,10 +116,11 @@
     })
   }
 
-  function trial() {
+  function trial(action?: Action) {
     return run(async () => {
       const { view } = await engine.start(setup)
       room = localTable(view, setup.settings, ['あなた', '相手'], lesson.title)
+      initialAction = action
       feedback = undefined
       window.scrollTo(0, 0)
     })
@@ -132,7 +140,7 @@
   }
 
   function edit(action?: Action) {
-    const sample = action && room ? example(room.view, { seat: 0, action }) : undefined
+    const sample = action && room ? example(room.view, { seat: 0, action }) : suite
     openRuleEditor(setup.settings, 'edit', lesson.title, 2, sample)
   }
 </script>
@@ -146,6 +154,7 @@
     {room}
     {busy}
     {act}
+    {initialAction}
     exercise={{ pass: false, draw: false, feedback: true, offline: true }}
     subtitle="ルールを試す"
   >
@@ -215,6 +224,9 @@
           <span>空</span>
         {/each}
       </div>
+      <small>
+        例の番号を選ぶと、卓でその手を試せます。{#if lesson.id === 'factor'}式を試すには「合成数出し」を選びます。{/if}
+      </small>
       <table>
         <thead>
           <tr><th>例</th><th>出す手</th><th>目標</th></tr>
@@ -223,7 +235,17 @@
           {#each lesson.examples as sample, i}
             {@const report = reports[i]}
             <tr>
-              <th scope="row">{i + 1}</th>
+              <th scope="row">
+                <button
+                  class="link"
+                  aria-label={'例' + (i + 1) + 'を卓で試す'}
+                  disabled={busy ||
+                    (!!sample.action.factors?.length && !chosen.includes('factors'))}
+                  on:click={() => trial(sample.action)}
+                >
+                  {i + 1}
+                </button>
+              </th>
               <td><Played action={sample.action} classic base={10} size={32} /></td>
               <td>
                 <strong>{goalLabel(sample.goal)}</strong>
@@ -277,7 +299,7 @@
         {:else if !success}
           <button class="primary" on:click={judge} disabled={busy}>判定を確かめる</button>
         {/if}
-        <button on:click={trial} disabled={busy}>卓で手を試す</button>
+        <button on:click={() => trial()} disabled={busy}>卓で手を試す</button>
         <button class="link" on:click={() => (showHint = !showHint)} aria-expanded={showHint}>
           {showHint ? 'ヒントを閉じる' : 'ヒント'}
         </button>
@@ -327,7 +349,9 @@
     </div>
   </div>
   <div class="row">
-    <button on:click={() => edit()} disabled={busy}>選んだ設定でルールを作る</button>
+    <button on:click={() => edit()} disabled={busy}>
+      {suite ? '例と目標をルールの比較へ' : '選んだ設定でルールを作る'}
+    </button>
     <button on:click={() => editPosition(setup)} disabled={busy}>局面を編集する</button>
   </div>
   <small>達成した組み合わせは、この端末だけに記録します。</small>
@@ -368,6 +392,9 @@
   }
   .why {
     padding: 8px 4px;
+  }
+  th .link {
+    min-width: 36px;
   }
   @media (max-width: 767px) {
     .intro,

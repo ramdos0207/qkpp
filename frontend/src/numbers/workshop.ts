@@ -1,5 +1,6 @@
 import type { Position } from '../play/api'
-import { preset, type Action, type SystemRule } from '../rules/types'
+import { preset, type Action, type SystemRule, type View } from '../rules/types'
+import { example } from './position-scenario'
 import { parse } from './position'
 import type { Checked } from './position-orders'
 import type { PositionLab } from './position-lab'
@@ -45,7 +46,7 @@ export const exercises: Exercise[] = [
   {
     id: 'prime',
     title: '大きい素数で返す',
-    aim: '小さい数は出せず、合成数を宣言すると1枚引くゲームにします。',
+    aim: '小さい数は出せず、合成数の8を宣言すると1枚引くゲームにします。',
     hint: '数の大小、素数かどうか、誤宣言で引く枚数は別々の判定です。',
     hand: '3c7s8d9s',
     field: '5h',
@@ -96,14 +97,14 @@ export const exercises: Exercise[] = [
     id: 'revolution',
     title: '1729で革命を起こす',
     aim: '素数を出すゲームに、1729で数の強さが逆転するルールを足します。',
-    hint: '同じ札でも1729と1279の違いを確認します。17は素数で6は合成数です。',
+    hint: '場の5より大きな素数で返します。1279は素数で、合成数の1729は特別扱いします。',
     hand: 'As7h2s9d6c',
-    field: '',
-    options: ['numberKind', 'revolution1729', 'cut57', 'jokerCut'],
+    field: '5s',
+    options: ['numberKind', 'revolution1729', 'numberOrder', 'jokerCut'],
     examples: [
       test('As7h2s9d', '革命'),
       test('As2s7h9d', '受理'),
-      test('As7h', '受理'),
+      test('2s', '拒否'),
       test('6c', '誤宣言'),
     ],
   },
@@ -151,7 +152,10 @@ export const exercises: Exercise[] = [
 
 export function workshopPosition(task: Exercise, rules: SystemRule[]): Position {
   return {
-    settings: { ...preset(), systemRules: rules.slice() },
+    settings: {
+      ...preset(task.options.includes('classicGroups') ? 'classic' : 'standard'),
+      systemRules: rules.slice(),
+    },
     hands: [parse(task.hand), ['Kd', 'Qs', '4c']],
     field: task.field
       ? { seat: 1, cards: parse(task.field), jokers: [], stair: false, value: '' }
@@ -180,8 +184,24 @@ export function goalLabel(goal: Goal) {
 export type Report = { actual: Checked; matched: boolean }
 export type Impact = { id: SystemRule; changed: number[] }
 
+const expectations: Record<Goal, string> = {
+  受理: '=受理',
+  拒否: 'reject',
+  誤宣言: 'penalty',
+  誤宣言で1枚引く: '=誤宣言・1枚',
+  場流し: 'cut',
+  革命: 'flip',
+}
+
+export function cases(view: View, lesson: Exercise) {
+  return lesson.examples.map(({ action, goal }) => ({
+    ...example(view, { seat: 0, action }),
+    expect: expectations[goal],
+  }))
+}
+
 export async function evaluate(lab: PositionLab, lesson: Exercise, ids: SystemRule[]) {
-  await lab.start(workshopPosition(lesson, ids))
+  const { view } = await lab.start(workshopPosition(lesson, ids))
   const reports: Report[] = []
   for (const { action, goal } of lesson.examples) {
     const actual = await lab.probe(0, action)
@@ -189,7 +209,7 @@ export async function evaluate(lab: PositionLab, lesson: Exercise, ids: SystemRu
       throw new Error('この手の判定を読み取れません。もう一度お試しください。')
     reports.push({ actual, matched: assessment(actual, goal) })
   }
-  return reports
+  return { reports, view }
 }
 
 // Check each subtraction against the original selection. Removing two
@@ -197,7 +217,7 @@ export async function evaluate(lab: PositionLab, lesson: Exercise, ids: SystemRu
 export async function subtract(lab: PositionLab, lesson: Exercise, ids: SystemRule[]) {
   const impact: Impact[] = []
   for (const id of ids) {
-    const without = await evaluate(
+    const { reports: without } = await evaluate(
       lab,
       lesson,
       ids.filter((rule) => rule !== id),
