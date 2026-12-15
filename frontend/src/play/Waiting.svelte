@@ -17,7 +17,9 @@
   import RuleDetails from './RuleDetails.svelte'
   import SetupChanges from './SetupChanges.svelte'
   import { openRuleEditor } from '../rules/launch'
-  import { openHandsNotice, seating } from './setup'
+  import { hasRule } from '../rules/types'
+  import { moduleName, openHandsNotice, ruleNames, seating } from './setup'
+  import { penaltyText } from './mode'
 
   export let room: Room
   export let spectator = false
@@ -195,7 +197,7 @@
                 >
                   名前を変更
                 </button>{/if}
-              {#if cfg.first === i && settings.preset !== 'classic'}<span class="tag">
+              {#if cfg.first === i && !hasRule(settings, 'diamondStart')}<span class="tag">
                   先手
                 </span>{/if}
               {#if plan.team}<span class="tag">{i % 2 ? 'B組' : 'A組'}</span>{/if}
@@ -323,8 +325,13 @@
         <div>
           <strong>{room.label}</strong>
           {#if !room.official}<small class="warning">改変あり</small>{/if}
+          {#if settings.systemRules}
+            <p class="modules">
+              {ruleNames(settings) || (settings.modules.length ? '' : '空のゲーム')}
+            </p>
+          {/if}
           {#if settings.modules.length}
-            <p class="modules">{settings.modules.map((mod) => mod.name).join(' ＋ ')}</p>
+            <p class="modules">{settings.modules.map(moduleName).join(' ＋ ')}</p>
           {/if}
         </div>
         <dl>
@@ -334,22 +341,29 @@
           <dd>{cfg.ranked ? 'あり' : 'なし'}</dd>
           <dt>先手</dt>
           <dd>
-            {settings.preset === 'classic'
-              ? 'ダイヤの3'
-              : cfg.first === null
-                ? 'ランダム'
-                : room.players[cfg.first]?.name}
+            {#if hasRule(settings, 'diamondStart')}ダイヤの3<br /><small>
+                なければ{cfg.first === null ? 'ランダム' : room.players[cfg.first]?.name}
+              </small>
+            {:else}{cfg.first === null ? 'ランダム' : room.players[cfg.first]?.name}{/if}
           </dd>
-          {#if settings.preset !== 'classic'}
-            <dt>配札</dt>
+          <dt>配札</dt>
+          {#if hasRule(settings, 'dealAll')}
+            <dd>全札配り</dd>
+          {:else}
             <dd>{settings.handSize}枚{plan.uncertain || plan.extra.size ? '（基本）' : ''}</dd>
-            <dt>ペナルティ</dt>
-            <dd>{settings.penalty < 0 ? '出した枚数' : settings.penalty + '枚'}</dd>
+          {/if}
+          {#if hasRule(settings, 'penalty')}
+            <dt>誤宣言</dt>
+            <dd>{penaltyText(settings)}</dd>
+          {/if}
+          {#if hasRule(settings, 'exchange') && room.previous.length}
+            <dt>札交換</dt>
+            <dd>前局の順位に従って交換</dd>
           {/if}
           {#if !plan.uncertain && room.players.length >= 2 && !plan.warning && (!room.official || room.round > 1)}
             <dt>使用する札</dt>
             <dd>{plan.perDeck}枚 × {plan.copies}組</dd>
-            {#if settings.preset !== 'classic'}
+            {#if !hasRule(settings, 'dealAll') && (hasRule(settings, 'draw') || hasRule(settings, 'penalty'))}
               <dt>開始時の山札</dt>
               <dd>{plan.remaining}枚</dd>
             {/if}

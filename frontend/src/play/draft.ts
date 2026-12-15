@@ -175,7 +175,7 @@ export function eventLabel(m: MoveRecord) {
     case 'discard':
       return '捨てる'
     case 'play': {
-      if (m.penalty) return '誤宣言・' + m.drawn.length + '枚引く'
+      if (m.penalty) return m.drawn.length ? '誤宣言・' + m.drawn.length + '枚引く' : '誤宣言'
       if (m.out) return m.clear ? '場流し・上がり' : '上がり'
       if (m.clear) return '場流し'
       if (m.action.factors?.length) return '合成数出し'

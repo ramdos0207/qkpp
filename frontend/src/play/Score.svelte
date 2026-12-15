@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsOnly } from './mode'
   import { tick } from 'svelte'
   import Card from '../Card.svelte'
   import Played from './Played.svelte'
@@ -127,7 +128,7 @@
           {#if m.action.type === 'play'}
             <Played
               action={m.action}
-              classic={room.config.settings.preset === 'classic'}
+              classic={cardsOnly(room.config.settings)}
               base={room.config.settings.base}
               size={32}
             />

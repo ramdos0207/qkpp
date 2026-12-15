@@ -2,7 +2,8 @@
   import Card from '../Card.svelte'
   import Avatar from '../Avatar.svelte'
   import { prefs } from '../app'
-  import type { View } from '../rules/types'
+  import { hasRule, type View } from '../rules/types'
+  import { cardsOnly, opening, response } from './mode'
   import type { Config, Player, Timer } from './api'
   import { clockText, eventLabel, renderBase, status } from './draft'
 
@@ -25,7 +26,8 @@
   let width = 640
 
   $: field = view.field
-  $: classic = config.settings.preset === 'classic'
+  $: symbolsOnly = cardsOnly(config.settings)
+  $: drawEnabled = hasRule(config.settings, 'draw')
   $: base = config.settings.base
   $: latest = view.log.at(-1)
   $: mine = me === view.turn
@@ -37,12 +39,8 @@
       Math.max(32, (width - 16) / Math.max(1, field?.cards.length ?? 1) - 8),
     ),
   )
-  $: shown = field ? renderBase(field.value, base) : ''
-  $: lead = classic
-    ? '組か階段を出せます'
-    : config.settings.allow
-        .map((k) => ({ prime: '素数', semiprime: '半素数', composite: '合成数' })[k])
-        .join('・') + 'を出せます'
+  $: shown = field && !symbolsOnly ? renderBase(field.value, base) : ''
+  $: lead = opening(config.settings)
 </script>
 
 <div
@@ -102,7 +100,7 @@
           <strong class:own={mine}>{mine ? 'あなた' : player.name}の手番</strong>
           {#if delayed}<small>2手遅れ</small>{/if}
           {#if view.reverse}<small>逆回り</small>{/if}
-          {#if view.noDraw && !classic}<small>ドローなし</small>{/if}
+          {#if view.noDraw && drawEnabled}<small>ドローなし</small>{/if}
           {#if view.revolution}<strong class="flip">革命中</strong>{/if}
         {/if}
       </div>
@@ -124,7 +122,7 @@
         <div class="cards scroll">
           {#each field.cards as card}<Card {card} {size} />{/each}
         </div>
-        {#if !classic}
+        {#if !symbolsOnly}
           <div class="value num scroll">
             {#if inspect && field.value !== 'X'}
               <button
@@ -151,13 +149,7 @@
           {:else if hint}{hint}
           {:else if config.settings.modules.length}
             {#if $prefs.smartHints}場に{field.cards.length}枚　{/if}追加ルールあり
-          {:else if classic}
-            {#if $prefs.smartHints}{field.cards.length}枚{field.stair ? 'の階段' : ''}
-            {:else}{field.stair ? '階段' : '同じ数字の組'}{/if}
-          {:else if field.value === 'X'}もう1枚のXで場流し
-          {:else}{#if $prefs.smartHints}{field.cards.length}枚で、{/if}これより{view.revolution
-              ? '小さい'
-              : '大きい'}数{/if}
+          {:else}{response(config.settings, field, view.revolution, $prefs.smartHints)}{/if}
         </small>
       {:else if view.finished}
         <strong>
@@ -181,7 +173,7 @@
           配札完了
         {/if}
       </div>
-      {#if !classic && !hideDeck}
+      {#if !hideDeck && (drawEnabled || hasRule(config.settings, 'penalty'))}
         {#if draw}
           <button class="bare num deck" aria-label="山札から1枚引く" on:click={draw}>
             <span class="backs" aria-hidden="true"><Card card="?" size={20} /></span>

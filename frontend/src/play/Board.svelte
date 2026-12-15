@@ -2,6 +2,9 @@
   import { onMount } from 'svelte'
   import { cached, me as user, online, prefs, remember, sound } from '../app'
   import { timeToWarn, vibrate } from './alerts'
+  import { hasRule, isClassic } from '../rules/types'
+  import { moduleName, ruleNames } from './setup'
+  import { opening } from './mode'
   import type { Active, Send } from './api'
   import { clockLabel } from './api'
   import Chat from './Chat.svelte'
@@ -123,7 +126,9 @@
       {#if playing}
         {#if latest?.penalty && latest.seat === me}
           <div class="error" role="alert">
-            誤宣言で{latest.drawn.length}枚引きました。札を選び直してください。
+            {latest.drawn.length
+              ? '誤宣言で' + latest.drawn.length + '枚引きました。'
+              : '誤宣言で手番を消費しました。'}札を選び直してください。
           </div>
         {/if}
         <Hand {room} {send} {busy} {syncing} now={now + clockOffset} />
@@ -141,7 +146,10 @@
         {:else if !settings.modules.length}
           <section class="rules">
             <h2>この卓のルール</h2>
-            {#if settings.preset === 'classic'}
+            {#if settings.systemRules}
+              <p>{opening(settings)}。</p>
+              <p>{ruleNames(settings) || '場の枚数や強さに制限はありません。'}</p>
+            {:else if isClassic(settings)}
               <p>同じ数字の組か、同じスートで3枚以上続く階段を出します。</p>
               <p>8切り・3スペ返し・階段革命があります。</p>
             {:else}
@@ -153,11 +161,13 @@
                   : ''}
               </p>
               <p><b>X</b>　1枚で出すとすぐ場が流れます。</p>
-              {#if settings.cut57}<p><b class="num">57</b>　場を流し、続けて出せます。</p>{/if}
-              {#if settings.revolution1729}<p>
+              {#if hasRule(settings, 'cut57')}<p>
+                  <b class="num">57</b>　場を流し、続けて出せます。
+                </p>{/if}
+              {#if hasRule(settings, 'revolution1729')}<p>
                   <b class="num">1729</b>　強さの順が逆になります。
                 </p>{/if}
-              {#if settings.factors}<p>
+              {#if hasRule(settings, 'factors')}<p>
                   <b>合成数出し</b>　残りの札で素因数分解の式を作ると、式の札も出せます。
                 </p>{/if}
               {#if settings.penalty !== 0}<p class="muted">
@@ -171,7 +181,7 @@
         {#if settings.modules.length}
           <div class="rules">
             <h2>追加ルール</h2>
-            {#each settings.modules as mod}<b>{mod.name}</b>{/each}
+            {#each settings.modules as mod}<b>{moduleName(mod)}</b>{/each}
             <RuleDetails {settings} />
           </div>
         {:else}

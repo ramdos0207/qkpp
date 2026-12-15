@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsOnly } from './mode'
   import { prefs } from '../app'
   import type { Active } from './api'
   import { clockText, renderBase } from './draft'
@@ -24,7 +25,7 @@
     <div class="scroll num">
       {#if field}
         場 <b>
-          {settings.preset === 'classic'
+          {cardsOnly(settings)
             ? field.cards.map((c) => c[0]).join('')
             : renderBase(field.value, settings.base)}
         </b>

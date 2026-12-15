@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { cardsOnly } from './mode'
+  import { hasRule } from '../rules/types'
   import type { Active } from './api'
   import { positions, searchTerms, type MoveFilter } from './replay'
 
@@ -39,11 +41,11 @@
       <select bind:value={filter} aria-label="手の種類">
         <option value="all">すべての手</option>
         <option value="play">札を出した手</option>
-        {#if room.config.settings.factors}
+        {#if !cardsOnly(room.config.settings) && hasRule(room.config.settings, 'factors')}
           <option value="factor">合成数出し</option>
         {/if}
         <option value="joker">Xを使った手</option>
-        <option value="draw">ドロー</option>
+        {#if hasRule(room.config.settings, 'draw')}<option value="draw">ドロー</option>{/if}
         <option value="pass">パス・時間切れ</option>
         {#if room.config.settings.modules.length}
           <option value="transfer">渡す・捨てる</option>
@@ -56,9 +58,7 @@
       <input
         type="search"
         aria-label="数や数譜で絞り込み"
-        placeholder={room.config.settings.preset === 'classic'
-          ? '数譜で探す'
-          : '数や数譜で探す　例 1213、QK'}
+        placeholder={cardsOnly(room.config.settings) ? '数譜で探す' : '数や数譜で探す　例 1213、QK'}
         bind:value={query}
         maxlength="256"
         autocomplete="off"

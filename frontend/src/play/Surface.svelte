@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Active, Send } from './api'
-  import type { View } from '../rules/types'
+  import { hasRule, type View } from '../rules/types'
   import Stage from './Stage.svelte'
 
   export let room: Active
@@ -31,7 +31,7 @@
     !view.drew &&
     view.remaining > 0 &&
     !view.noDraw &&
-    room.config.settings.preset !== 'classic'
+    hasRule(room.config.settings, 'draw')
   function draw() {
     if (canDraw) void send('action', { index: view.log.length, action: { type: 'draw' } })
   }

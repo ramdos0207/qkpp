@@ -1,3 +1,4 @@
+import { cardsOnly } from './mode'
 import { get } from 'svelte/store'
 import { prefs } from '../app'
 import type { Active } from './api'
@@ -93,9 +94,9 @@ export async function saveImage(room: Active, anonymous: boolean) {
 
   if (spotlight) {
     const s = room.config.settings
-    const classic = s.preset === 'classic'
+    const symbols = cardsOnly(s)
     const { move, index, label } = spotlight
-    const line = played(move.action, classic, s.base)
+    const line = played(move.action, symbols, s.base)
     ctx.fillStyle = color('surface')
     ctx.beginPath()
     ctx.roundRect(640, 232, 512, 352, 16)
@@ -150,7 +151,7 @@ export async function saveImage(room: Active, anonymous: boolean) {
       x += width + 8
     }
     if (abbreviated) text('…', x, 416, 32)
-    if (classic || line.text === 'X') {
+    if (symbols || line.text === 'X') {
       text(displayName(room.players[move.seat], move.seat, anonymous), 672, 540, 40, 'text', 448)
     } else {
       const pieces = line.text.split(/([=*^])/)

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { cardsOnly } from './mode'
+  import { hasRule } from '../rules/types'
   import { onMount, tick } from 'svelte'
   import { ArrowLeft, ArrowRight, Redo2, Undo2, X } from 'lucide-svelte'
   import { prefs, sound } from '../app'
@@ -40,15 +42,15 @@
 
   $: hand = room.view.hands[room.me!]
   $: settings = room.config.settings
-  $: classic = settings.preset === 'classic'
-  $: factors = settings.factors && !classic
+  $: symbolsOnly = cardsOnly(settings)
+  $: factors = hasRule(settings, 'factors') && !symbolsOnly
   $: tokens = current.tokens
   $: cursor = current.card
   $: chosen = tokens.filter(numeric)
   $: used = new Set(chosen)
   $: remaining = order.filter((i) => !used.has(i) && hand[i])
   $: pos = chosen.indexOf(cursor)
-  $: made = draft(tokens, hand, current.declared, settings.base, classic)
+  $: made = draft(tokens, hand, current.declared, settings.base, symbolsOnly)
   $: marker = boundary(tokens, cursor)
   $: reverse = reverseNumber(tokens, cursor)
   $: leading = atStart(tokens, cursor)

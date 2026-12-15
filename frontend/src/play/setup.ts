@@ -1,9 +1,16 @@
 import builtins from '../rules/builtins.json'
+import { allowedKinds, cardsOnly, penaltyText } from './mode'
 import {
+  activeRules,
   cardList,
+  classicRules,
+  hasRule,
+  isClassic,
   moduleKey,
+  numberRules,
   parameterList,
-  presets,
+  presetLabel,
+  systemRules,
   type Module,
   type Param,
   type Settings,
@@ -14,8 +21,31 @@ import {
 const known = new Map((builtins as Module[]).map((mod) => [moduleKey(mod), mod.name]))
 const name = (mod: Module) => known.get(moduleKey(mod))
 const ranks = 'A23456789TJQKX'
-const allowed = { prime: '素数', composite: '合成数', semiprime: '半素数' }
 const refill = { fifo: '古い順', shuffle: 'シャッフル', none: '補充なし' }
+
+export function moduleName(mod: Module) {
+  return mod.replaces ? mod.name + '（' + systemRules[mod.replaces].name + 'を差し替え）' : mod.name
+}
+
+/** A saved draft may retain both families. Only one representation can be
+ * evaluated on this table, even while the other remains in the editor. */
+export function dormantRules(settings: Settings) {
+  const skipped = isClassic(settings) ? numberRules : classicRules
+  return activeRules(settings).filter((id) => skipped.includes(id))
+}
+
+export function includedRules(settings: Settings) {
+  const skipped = dormantRules(settings)
+  return activeRules(settings).filter(
+    (id) => !skipped.includes(id) && !settings.modules.some((mod) => mod.replaces === id),
+  )
+}
+
+export function ruleNames(settings: Settings) {
+  return includedRules(settings)
+    .map((id) => systemRules[id].name)
+    .join('・')
+}
 
 function value(cfg: Settings, key: string) {
   if (Object.hasOwn(cfg.params, key)) return cfg.params[key]
@@ -96,7 +126,7 @@ export function seating(settings: Settings, players: number, previous: number[],
   const seats = team ? 4 : Math.max(players, 2)
   const extra = new Map<number, number>()
   const noX = new Set<number>()
-  const classic = settings.preset === 'classic'
+  const all = hasRule(settings, 'dealAll')
   const uncertain = rules.includes(undefined)
   const { plain, jokers, perDeck } = deck(settings)
   let warning = ''
@@ -118,12 +148,12 @@ export function seating(settings: Settings, players: number, previous: number[],
     }
   }
   const added = [...extra.values()].reduce((sum, n) => sum + n, 0)
-  const required = (classic ? 1 : settings.handSize) * seats + added
+  const required = (all ? 1 : settings.handSize) * seats + added
   const minimum = Math.max(1, Math.ceil(required / perDeck))
   const copies = settings.decks || Math.max(Math.ceil(seats / 4), minimum)
   const total = copies * perDeck
-  if (classic && (added || noX.size)) {
-    warning ||= '普通の大富豪では追加配札やXなしのハンデを指定できません。'
+  if (all && (added || noX.size)) {
+    warning ||= '全札配りでは追加配札やXなしのハンデを指定できません。'
   } else if (minimum > copies) {
     warning ||=
       seats +
@@ -151,7 +181,7 @@ export function seating(settings: Settings, players: number, previous: number[],
     jokers,
     copies,
     total,
-    remaining: classic ? 0 : total - required,
+    remaining: all ? 0 : total - required,
   }
 }
 
@@ -160,28 +190,26 @@ export function ruleChanges(before: Settings, after: Settings) {
   function compare(label: string, a: string, b: string) {
     if (a !== b) changed.push(label + '　' + a + ' → ' + b)
   }
-  compare('プリセット', presets[before.preset], presets[after.preset])
+  compare('ルール', presetLabel(before), presetLabel(after))
+  const oldRules = includedRules(before)
+  const current = includedRules(after)
+  const removed = oldRules.filter((id) => !current.includes(id))
+  const added = current.filter((id) => !oldRules.includes(id))
+  if (removed.length)
+    changed.push('外したルール　' + removed.map((id) => systemRules[id].name).join('・'))
+  if (added.length)
+    changed.push('加えたルール　' + added.map((id) => systemRules[id].name).join('・'))
   const describe = (cfg: Settings) => ({
-    配札: cfg.handSize + '枚',
-    誤宣言: cfg.penalty < 0 ? '出した枚数' : cfg.penalty + '枚',
-    進数: cfg.base + '進数',
-    出せる数: cfg.allow.map((a) => allowed[a]).join('・'),
-    合成数出し: cfg.factors ? 'あり' : 'なし',
-    '57切り': cfg.cut57 ? 'あり' : 'なし',
-    '1729革命': cfg.revolution1729 ? 'あり' : 'なし',
-    山札の補充: refill[cfg.refill],
+    配札: hasRule(cfg, 'dealAll') ? '全札配り' : cfg.handSize + '枚',
+    誤宣言: penaltyText(cfg),
+    進数: cardsOnly(cfg) ? '使用しない' : cfg.base + '進数',
+    出せる数: cardsOnly(cfg) ? '札で判定' : allowedKinds(cfg),
+    山札の補充: hasRule(cfg, 'refill') ? refill[cfg.refill] : '補充なし',
   })
-  if (after.preset !== 'classic') {
-    const initial = describe(before)
-    const next = describe(after)
-    for (const key of Object.keys(next) as (keyof typeof next)[])
-      compare(key, initial[key], next[key])
-  }
-  compare(
-    'パス後',
-    before.lockPass ? '流れるまで待機' : '再参加可',
-    after.lockPass ? '流れるまで待機' : '再参加可',
-  )
+  const initial = describe(before)
+  const next = describe(after)
+  for (const key of Object.keys(next) as (keyof typeof next)[])
+    compare(key, initial[key], next[key])
   compare(
     '終局',
     before.firstWin ? '1人上がり' : '全員の順位決定',

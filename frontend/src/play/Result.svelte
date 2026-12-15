@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsOnly } from './mode'
   import { Download, FileImage } from 'lucide-svelte'
   import { me, numberInfo, toast } from '../app'
   import { rematch, type Active, type Send } from './api'
@@ -36,7 +37,7 @@
     .slice(room.practiceFrom || 0)
     .filter((m) => m.seat === room.me && !m.penalty && m.value && m.value !== 'X')
   $: values = Array.from(new Set(mine.map((m) => m.value)))
-  $: classic = room.config.settings.preset === 'classic'
+  $: classic = cardsOnly(room.config.settings)
   $: replayable = room.me !== null && !room.tournament && !room.practice
   async function again() {
     if (busy || opening) return

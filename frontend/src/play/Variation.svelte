@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsOnly } from './mode'
   import { onDestroy, onMount } from 'svelte'
   import { call, online, toast, numberInfo } from '../app'
   import type { Action, Review } from '../rules/types'
@@ -21,7 +22,7 @@
   export let challenge: boolean
   export let close: () => void
 
-  const classic = room.config.settings.preset === 'classic'
+  const classic = cardsOnly(room.config.settings)
   const base = room.config.settings.base
   const begin = position.view.turn
   const initial = continuation(start, position, [position.winRates])

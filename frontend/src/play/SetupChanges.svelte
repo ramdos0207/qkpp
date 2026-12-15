@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hasRule } from '../rules/types'
   import { accessLabels, clockLabel, type Room } from './api'
   import { ruleChanges } from './setup'
 
@@ -20,11 +21,8 @@
         時計: clockLabel(cfg.clock),
         定員: cfg.capacity ? cfg.capacity + '人' : '制限なし',
         先手:
-          cfg.settings.preset === 'classic'
-            ? 'ダイヤの3'
-            : cfg.first === null
-              ? 'ランダム'
-              : cfg.first + 1 + '席',
+          (hasRule(cfg.settings, 'diamondStart') ? 'ダイヤの3を優先・' : '') +
+          (cfg.first === null ? 'ランダム' : cfg.first + 1 + '席'),
         自分の席: (state.me ?? 0) + 1 + '席',
       },
     }

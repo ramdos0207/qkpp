@@ -4,7 +4,7 @@
   import { me } from '../app'
   import Rules from '../rules/Rules.svelte'
   import Trial from '../rules/Trial.svelte'
-  import { modified, presets, validateDraft, type Settings } from '../rules/types'
+  import { modified, hasRule, presetLabel, validateDraft, type Settings } from '../rules/types'
   import { accessLabels, modeLabels, type Room, type Config } from './api'
   import { seating } from './setup'
 
@@ -154,7 +154,7 @@
     <div class="practice">
       <Trial
         settings={trial.settings}
-        name={presets[trial.settings.preset] + '（保存前）'}
+        name={presetLabel(trial.settings) + '（保存前）'}
         seats={trial.seats}
         close={endTrial}
       />
@@ -195,15 +195,11 @@
         </label>
       {/if}
       <label class="field">
-        先手
-        {#if draft.settings.preset === 'classic'}
-          <span>ダイヤの3を持っている人</span>
-        {:else}
-          <select bind:value={draft.first}>
-            <option value={null}>ランダム</option>
-            {#each seats as p, i}<option value={i}>{i + 1}. {p.name}</option>{/each}
-          </select>
-        {/if}
+        {hasRule(draft.settings, 'diamondStart') ? 'ダイヤの3がないときの先手' : '先手'}
+        <select bind:value={draft.first}>
+          <option value={null}>ランダム</option>
+          {#each seats as p, i}<option value={i}>{i + 1}. {p.name}</option>{/each}
+        </select>
       </label>
     </div>
     <div class="form-grid">
@@ -249,9 +245,15 @@
     {/key}
     {#if plan?.warning}
       <p class="warning" role="status">{plan.warning}</p>
-    {:else if plan && !plan.uncertain && draft.settings.preset !== 'classic'}
+    {:else if plan && !plan.uncertain && !hasRule(draft.settings, 'dealAll')}
       <small class="muted">
-        {plan.seats}人で開始した場合　{plan.perDeck}枚 × {plan.copies}組　配札後の山札 {plan.remaining}枚
+        {plan.seats}人で開始した場合　{plan.perDeck}枚 × {plan.copies}組　{hasRule(
+          draft.settings,
+          'draw',
+        ) || hasRule(draft.settings, 'penalty')
+          ? '配札後の山札'
+          : '配らない札'}
+        {plan.remaining}枚
       </small>
     {/if}
     {#if plan?.team && draft.capacity !== 4 && room.players.length <= 4}

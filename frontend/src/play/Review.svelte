@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsOnly } from './mode'
   import {
     ChevronLeft,
     ChevronRight,
@@ -64,7 +65,7 @@
       record.penalty || record.action.type === 'timeout' ? [i] : [],
     ),
   )
-  const classic = room.config.settings.preset === 'classic'
+  const classic = cardsOnly(room.config.settings)
   $: key = room.config.access === 'private' ? room.key || secret : ''
   let index = Math.min(len, Math.max(0, Math.floor(Number($route[2]) || 0)))
   $: challenge = predict && index < len

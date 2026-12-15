@@ -1,3 +1,4 @@
+import { cardsOnly } from './mode'
 import type { MoveRecord } from '../rules/types'
 import type { Active } from './api'
 import { changesOrder } from './draft'
@@ -32,10 +33,11 @@ function normalized(text: string) {
 /** A finished game never changes. Index the actual declaration, the displayed
  * expression (including X values), and its decimal value once per replay. */
 export function searchTerms(room: Active) {
-  const { base, preset } = room.config.settings
+  const { base } = room.config.settings
+  const symbols = cardsOnly(room.config.settings)
   return room.view.log.map((m) => {
     const parts = [m.text]
-    if (m.action.type === 'play' && preset !== 'classic') {
+    if (m.action.type === 'play' && !symbols) {
       parts.push(m.value, played(m.action, false, base).text)
     }
     return normalized(parts.join('\n|\n'))

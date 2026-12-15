@@ -3,7 +3,8 @@
   import { onMount, tick } from 'svelte'
   import HandCards from './HandCards.svelte'
   import { call, online, prefs, sound, toast } from '../app'
-  import type { Action, Candidate, View } from '../rules/types'
+  import { hasRule, isClassic, type Action, type Candidate, type View } from '../rules/types'
+  import { cardsOnly } from './mode'
   import type { Exercise } from './local'
   import type { Active, Send } from './api'
   import {
@@ -67,7 +68,7 @@
   async function openNotation() {
     const version = handVersion
     mistake = ''
-    written = writePlay(tokens, hand, declared, classic)
+    written = writePlay(tokens, hand, declared, symbolsOnly)
     await tick()
     if (!notation || syncing || version !== handVersion) return
     notation.showModal()
@@ -79,7 +80,7 @@
     if (syncing) return
     try {
       const available = [...indices, ...sortedHand.filter((i) => !indices.includes(i))]
-      const selection = readPlay(written, hand, available, settings.factors, classic)
+      const selection = readPlay(written, hand, available, allowFactors, symbolsOnly)
       accept(selection)
       notation.close()
     } catch (e) {
@@ -92,12 +93,14 @@
   $: giveTo = view.giveTo == null ? undefined : room.players[view.giveTo]
   $: hand = view.hands[seat]
   $: settings = room.config.settings
-  $: classic = settings.preset === 'classic'
+  $: classic = isClassic(settings)
+  $: symbolsOnly = cardsOnly(settings)
+  $: allowFactors = !symbolsOnly && hasRule(settings, 'factors')
+  $: drawEnabled = (exercise?.draw ?? true) && hasRule(settings, 'draw')
   $: canPass = exercise?.pass ?? true
-  $: canDraw =
-    (exercise?.draw ?? true) && !classic && !view.noDraw && !view.drew && view.remaining > 0
+  $: canDraw = drawEnabled && !view.noDraw && !view.drew && view.remaining > 0
   $: checkHand(view, seat)
-  $: made = draft(tokens, hand, declared, settings.base, classic)
+  $: made = draft(tokens, hand, declared, settings.base, symbolsOnly)
   $: preview = made.text
   $: if (summary && preview) void revealEnd(preview)
   $: factors = tokens.includes('=')
@@ -107,12 +110,13 @@
       s.tokens.length === tokens.length &&
       s.tokens.every((t, i) => t === tokens[i] && (!numeric(t) || declared[t] === s.declared[t])),
   )
-  $: required = view.field?.cards.length
+  $: required = hasRule(settings, 'sameCount') ? view.field?.cards.length : undefined
   $: mismatched = !!required && required !== made.count && !settings.modules.length
   $: weak =
     !!view.field &&
     !settings.modules.length &&
-    !classic &&
+    !symbolsOnly &&
+    hasRule(settings, 'numberOrder') &&
     made.complete &&
     !mismatched &&
     !beatsField(made.text === 'X' ? 'X' : made.decimal, view.field.value, view.revolution)
@@ -285,7 +289,7 @@
     else if (key === $prefs.drawKey.toLowerCase()) void act('draw')
     else if (key === 'escape') clear()
     else if (key === 'backspace') undo()
-    else if (settings.factors && (key === '=' || key === '*' || key === '^')) op(key)
+    else if (allowFactors && (key === '=' || key === '*' || key === '^')) op(key)
     else if (/^[0-9atjqkx]$/.test(key)) {
       const rank = key === '1' ? 'A' : key === '0' ? 'T' : key.toUpperCase()
       const next = sortedHand.find((i) => hand[i][0] === rank && !indices.includes(i))
@@ -309,7 +313,7 @@
           </small>
         </div>
         <small class="muted">
-          {#if $prefs.decimal && settings.base !== 10 && made.complete && !classic && made.text !== 'X'}
+          {#if $prefs.decimal && settings.base !== 10 && made.complete && !symbolsOnly && made.text !== 'X'}
             <span class="num">（10進数 {made.decimal}）</span>
           {/if}
           {#if made.leadingZero}<span class="error">先頭の0を変更してください。</span>
@@ -321,7 +325,7 @@
               : view.revolution
                 ? '場より小さく'
                 : '場より大きく'}
-          {:else if $prefs.smartHints && !classic && made.text === 'X' && !settings.modules.length}出すとすぐ場が流れます。{/if}
+          {:else if $prefs.smartHints && hasRule(settings, 'jokerCut') && made.text === 'X' && !settings.modules.length}出すとすぐ場が流れます。{/if}
         </small>
       {:else}
         <small class="muted">
@@ -337,7 +341,7 @@
     </div>
     <div class="row tools">
       <button class="edit" on:click={() => (editing = true)}>
-        {settings.factors && !classic ? '札と式を編集' : '選んだ札を編集'}
+        {allowFactors ? '札と式を編集' : '選んだ札を編集'}
       </button>
       <button
         class="icon"
@@ -406,7 +410,7 @@
     help={() => options.showModal()}
   />
   <div class="actions">
-    {#if settings.factors && !classic}
+    {#if allowFactors}
       {#if factors}
         <button on:click={removeFormula}>式を外す</button>
         <button on:click={() => op('*')} disabled={!canSeparate(tokens, '*')}>×</button>
@@ -416,10 +420,7 @@
       {/if}
     {/if}
     <div class="controls">
-      {#if !classic && (exercise?.draw ?? true)}<button
-          on:click={() => act('draw')}
-          disabled={disabled || !canDraw}
-        >
+      {#if drawEnabled}<button on:click={() => act('draw')} disabled={disabled || !canDraw}>
           {view.noDraw
             ? 'ドロー不可'
             : view.drew && mine
@@ -537,13 +538,11 @@
       />
     </label>
     <small class="muted">
-      A、2〜9、T、J、Q、K、Xの順に札を表します。{#if settings.factors && !classic}合成数出しは <span
-          class="num"
-        >
+      A、2〜9、T、J、Q、K、Xの順に札を表します。{#if allowFactors}合成数出しは <span class="num">
           6=2*3
         </span>
         や <span class="num">8=2^3</span> のように入力します。{/if}
-      {#if !classic}Xの宣言は <span class="num">X3|X=2</span> のように追加できます。未定なら
+      {#if !symbolsOnly}Xの宣言は <span class="num">X3|X=2</span> のように追加できます。未定なら
         <span class="num">|X=?</span> と書けます。{/if}
     </small>
     <small>
@@ -563,11 +562,11 @@
     </div>
     <p>札を押すと選択、もう一度押すと解除します。相手が考えている間も出す札を用意できます。</p>
     <p>
-      「{settings.factors && !classic
+      「{allowFactors
         ? '札と式を編集'
         : '選んだ札を編集'}」では、選んだ札を動かしたり、途中に別の札を入れたりできます。「選択に反映」を押すまで元の選択は変わりません。
     </p>
-    {#if !classic && !settings.modules.length}
+    {#if !symbolsOnly}
       <details>
         <summary>数の作り方</summary>
         <div class="stack notes">
@@ -578,9 +577,9 @@
               </b>。4桁ですが、場には2枚として出します。{:else}各札を{settings.base}進数で表して、その順につなぎます。{/if}
           </p>
           <p>
-            Xを1枚で出すと、相手の手番を挟まずに場が流れます。ほかの札と使うときは0〜13を宣言します。数の先頭に0は使えません。
+            {#if hasRule(settings, 'jokerCut') && !settings.modules.length}Xを1枚で出すと、相手の手番を挟まずに場が流れます。{/if}Xをほかの札と使うときは0〜13を宣言します。数の先頭に0は使えません。
           </p>
-          {#if settings.factors && settings.base === 10}
+          {#if allowFactors && settings.base === 10}
             <p>
               6を選んで「分解する」を押し、2、×、3と選ぶと
               <b class="num">6 = 2 × 3</b>。場に残るのは6の1枚で、手札からは3枚減ります。
@@ -594,10 +593,10 @@
       <BookmarkPlus
         size={16}
         aria-hidden="true"
-      />「手を控える」で、考え中の手を3つまで残せます。控えを押すと札と宣言が戻ります。ドロー後も残りますが、別のタブも含めて札を出すと、誤宣言でも消えます。{#if settings.modules.length}札を渡す・捨てる場合も同じです。{/if}ページを離れると消えます。
+      />「手を控える」で、考え中の手を3つまで残せます。控えを押すと札と宣言が戻ります。{#if drawEnabled}ドロー後も残ります。{/if}別のタブも含めて札を出すと、誤宣言でも消えます。{#if settings.modules.length}札を渡す・捨てる場合も同じです。{/if}ページを離れると消えます。
     </p>
     <p>選んだ札は「数譜入力」で編集できます。入力後に手札で確認し、「出す」を押してください。</p>
-    {#if settings.factors && !classic}
+    {#if allowFactors}
       <p>
         合成数出しは、数を作って「分解する」を押し、残りの札で式を作ります。「×」で次の素因数、「指数」で累乗を入力します。
       </p>
@@ -620,7 +619,7 @@
         <dd>{$prefs.playKey}</dd>
         <dt>パス</dt>
         <dd>{$prefs.passKey}</dd>
-        {#if !classic}<dt>引く</dt>
+        {#if drawEnabled}<dt>引く</dt>
           <dd>{$prefs.drawKey}</dd>{/if}
         <dt>取り消し</dt>
         <dd>Backspace、Escで全解除</dd>
