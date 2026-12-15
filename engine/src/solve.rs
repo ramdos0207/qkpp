@@ -1,3 +1,4 @@
+mod short;
 use crate::Action;
 use serde::{Deserialize, Serialize};
 
@@ -164,6 +165,9 @@ impl Game {
             checks: 0,
             start: Instant::now(),
         };
+        if let Some(proof) = short::prove(self, &mut budget)? {
+            return Ok(proof);
+        }
         graph.add(self.clone());
         let mut depth = 0;
         while !graph.frontier.is_empty() {

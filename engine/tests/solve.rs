@@ -78,3 +78,21 @@ fn bigger_puzzles_use_bounded_search_and_wide_numbers() {
     assert_eq!(g.solve().unwrap().winner, Some(0));
     assert!(pos("4", "K", "723456789TJQKA2").solve().is_err());
 }
+
+#[test]
+fn divisible_by_three_still_requires_checking_all_equations_before_a_draw() {
+    let mut g = pos("A2345678", "K", "7");
+    let proof = g.solve().unwrap();
+    assert_eq!(proof.line.len(), 2);
+    assert_eq!(proof.best, Action::Draw);
+    for a in proof.line {
+        g.act(g.turn, a).unwrap();
+    }
+    assert_eq!(g.rank.first(), Some(&0));
+    let mut g = pos("A23456789", "K", "7");
+    let proof = g.solve().unwrap();
+    assert_eq!(proof.line.len(), 1);
+    assert!(matches!(&proof.best,Action::Play{factors,..} if !factors.is_empty()));
+    g.act(0, proof.best).unwrap();
+    assert_eq!(g.rank.first(), Some(&0));
+}
