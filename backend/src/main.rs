@@ -1,1 +1,166 @@
-fn main() {}
+//! QK++ game server. Only data projected for the requesting identity is exposed.
+mod auth;
+mod events;
+mod learning;
+mod play;
+mod social;
+mod stats;
+mod storage;
+mod transport;
+
+pub use auth::User;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+pub use social::{friends, member, notify};
+pub use stats::{encounter, finish};
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use tokio::sync::{RwLock, Semaphore, watch};
+
+type Reply = Result<Value, String>;
+
+pub fn now() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+pub fn id() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+pub fn day(time: i64) -> i64 {
+    (time + 9 * 3_600_000).div_euclid(86_400_000)
+}
+fn field<'a>(data: &'a Value, key: &str) -> &'a str {
+    data[key].as_str().unwrap_or_default().trim()
+}
+fn text(data: &Value, key: &str, limit: usize) -> Result<String, String> {
+    let value = field(data, key);
+    if value.is_empty() || value.chars().count() > limit || value.chars().any(char::is_control) {
+        return Err(format!(
+            "入力が不正です。1〜{limit}文字で入力してください。"
+        ));
+    }
+    Ok(value.into())
+}
+fn registered(db: &Db, uid: &str) -> Result<(), String> {
+    if !db.users.get(uid).is_some_and(User::registered) {
+        Err("登録者限定の機能です。アカウントを作成するかログインしてください。".into())
+    } else {
+        Ok(())
+    }
+}
+
+#[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Db {
+    pub users: HashMap<String, User>,
+    sessions: HashMap<String, auth::Session>,
+    pub play: play::Play,
+    pub learning: learning::Learning,
+    social: social::Social,
+    stats: stats::Stats,
+    events: events::Events,
+    #[serde(skip)]
+    pub online: HashSet<String>,
+    #[serde(skip)]
+    peers: HashMap<String, u32>,
+}
+
+impl Db {
+    fn read(&self, uid: &str, op: &str, data: &Value) -> Reply {
+        match op {
+            "me" => Ok(auth::me(self, uid)),
+            x if x.starts_with("play.") => play::read(self, uid, op, data),
+            x if x.starts_with("math.") || x.starts_with("learn.") => {
+                learning::read(self, uid, op, data)
+            }
+            x if x.starts_with("events.") => events::read(self, uid, op, data),
+            x if x.starts_with("stats.") => stats::read(self, uid, op, data),
+            _ => social::read(self, uid, op, data),
+        }
+    }
+    fn write(&mut self, uid: &str, op: &str, data: &Value) -> Reply {
+        match op {
+            "guest.name" if self.users[uid].handle.is_empty() => {
+                let name = auth::display_name(data)?;
+                self.users.get_mut(uid).unwrap().name = name;
+                Ok(auth::me(self, uid))
+            }
+            x if x.starts_with("play.") => play::write(self, uid, op, data),
+            x if x.starts_with("math.") || x.starts_with("learn.") => {
+                learning::write(self, uid, op, data)
+            }
+            x if x.starts_with("events.") => events::write(self, uid, op, data),
+            x if x.starts_with("stats.") => stats::write(self, uid, op, data),
+            _ => social::write(self, uid, op, data),
+        }
+    }
+}
+struct Server {
+    store: storage::Store,
+    db: RwLock<Db>,
+    changed: watch::Sender<u64>,
+    compute: Arc<Semaphore>,
+    passwords: Arc<Semaphore>,
+    limiter: transport::Limiter,
+}
+type App = Arc<Server>;
+impl Server {
+    fn new(store: storage::Store, db: Db) -> App {
+        let (changed, _) = watch::channel(0u64);
+        Arc::new(Self {
+            store,
+            db: RwLock::new(db),
+            changed,
+            compute: Arc::new(Semaphore::new(4)),
+            passwords: Arc::new(Semaphore::new(2)),
+            limiter: Default::default(),
+        })
+    }
+    fn refresh(&self) {
+        self.changed.send_modify(|n| *n = n.wrapping_add(1))
+    }
+    async fn commit(&self, current: &mut Db, updated: Db) -> Result<(), String> {
+        self.store.save(&updated).await.map_err(|error| {
+            eprintln!("Failed to save state: {error}");
+            "記録を保存できませんでした。時間をおいて再度お試しください。".to_string()
+        })?;
+        *current = updated;
+        self.refresh();
+        Ok(())
+    }
+    async fn tick(&self) {
+        let mut db = self.db.write().await;
+        let mut next = db.clone();
+        if play::tick(&mut next) {
+            let _ = self.commit(&mut db, next).await;
+        } else {
+            // Room-local bot search handles are intentionally ephemeral.
+            db.play = next.play;
+        }
+    }
+}
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let (store, db) = storage::Store::open().await?;
+    let server = Server::new(store, db);
+    let ticker = server.clone();
+    tokio::spawn(async move {
+        let mut clock = tokio::time::interval(std::time::Duration::from_millis(500));
+        clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            clock.tick().await;
+            ticker.tick().await;
+        }
+    });
+    let addr = std::env::var("QK_BIND").unwrap_or_else(|_| "127.0.0.1:3000".into());
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    println!("QK++ listening on {}", listener.local_addr()?);
+    axum::serve(
+        listener,
+        transport::router(server).into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await?;
+    Ok(())
+}

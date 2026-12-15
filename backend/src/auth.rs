@@ -1,0 +1,394 @@
+use crate::{App, Db, Reply, field, id, now, social, stats, text, transport};
+use argon2::{
+    Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
+    password_hash::{SaltString, rand_core::OsRng},
+};
+use axum::{
+    Json,
+    extract::{ConnectInfo, State},
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{collections::HashMap, net::SocketAddr};
+
+const SESSION_MS: i64 = 30 * 86_400_000;
+const BAD_LOGIN: &str = "メールアドレスまたはパスワードが違います。入力を確認してください。";
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct User {
+    pub id: String,
+    pub name: String,
+    pub handle: String,
+    pub icon: String,
+    pub email: String,
+    pub(crate) password: String,
+    pub prefs: Value,
+    pub privacy: HashMap<String, String>,
+    pub favorite: String,
+    pub bio: String,
+    pub created: i64,
+    pub deleted: bool,
+    pub suspended: bool,
+}
+impl User {
+    pub fn registered(&self) -> bool {
+        !self.handle.is_empty() && !self.deleted
+    }
+    pub fn admin(&self) -> bool {
+        self.registered()
+            && std::env::var("QK_ADMIN_ID").is_ok_and(|id| !id.is_empty() && id == self.id)
+    }
+    pub fn identity(&self) -> Value {
+        json!({"id":self.id,"name":self.name,"handle":self.handle,"icon":self.icon})
+    }
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Session {
+    pub uid: String,
+    pub expires: i64,
+}
+fn digest(value: &str) -> String {
+    format!("{:x}", Sha256::digest(value.as_bytes()))
+}
+pub fn cookie(headers: &HeaderMap) -> String {
+    headers
+        .get(header::COOKIE)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| {
+            h.split(';')
+                .find_map(|s| s.trim().strip_prefix("qk_session="))
+        })
+        .map(digest)
+        .unwrap_or_default()
+}
+pub fn identify(db: &Db, token: &str) -> Option<String> {
+    let session = db.sessions.get(token)?;
+    let u = db.users.get(&session.uid)?;
+    (session.expires > now() && !u.deleted && !u.suspended).then(|| session.uid.clone())
+}
+pub fn display_name(data: &Value) -> Result<String, String> {
+    let name = text(data, "name", 24)?;
+    if name.contains(':') || name.starts_with("bot:") || name == "退会したユーザー" {
+        return Err("この表示名は使えません。別の名前を入力してください。".into());
+    }
+    Ok(name)
+}
+fn handle(data: &Value) -> Result<String, String> {
+    let h = field(data, "handle").to_ascii_lowercase();
+    if !(3..=24).contains(&h.len())
+        || !h.bytes().all(|b| b.is_ascii_alphanumeric())
+        || [
+            "login", "register", "edit", "admin", "search", "privacy", "settings", "friends",
+        ]
+        .contains(&h.as_str())
+    {
+        return Err("ユーザーIDは3〜24文字の英数字で、別のIDを指定してください。".into());
+    }
+    Ok(h)
+}
+fn email(data: &Value) -> Result<String, String> {
+    let address = field(data, "email").to_ascii_lowercase();
+    if address.len() > 254
+        || address.contains(char::is_whitespace)
+        || !address.split_once('@').is_some_and(|(name, host)| {
+            !name.is_empty()
+                && !host.contains('@')
+                && host.contains('.')
+                && !host.starts_with('.')
+                && !host.ends_with('.')
+        })
+    {
+        return Err("メールアドレスの形式を確認してください。".into());
+    }
+    Ok(address)
+}
+async fn credentials(
+    server: &App,
+    password: &str,
+    old: String,
+    new: &str,
+) -> Result<String, String> {
+    if password.len() > 1024 {
+        return Err(BAD_LOGIN.into());
+    }
+    if !new.is_empty() && (new.chars().count() < 10 || new.len() > 1024) {
+        return Err("新しいパスワードは10文字以上、1024バイト以内で設定してください。".into());
+    }
+    let slot = server
+        .passwords
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|_| "時間をおいてお試しください。")?;
+    let password = password.to_owned();
+    let new = new.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        let kdf = Argon2::default();
+        if !old.is_empty() {
+            let hash = PasswordHash::new(&old).map_err(|_| BAD_LOGIN)?;
+            kdf.verify_password(password.as_bytes(), &hash)
+                .map_err(|_| BAD_LOGIN)?;
+        }
+        if new.is_empty() {
+            return Ok(old);
+        }
+        let salt = SaltString::generate(&mut OsRng);
+        Ok(kdf
+            .hash_password(new.as_bytes(), &salt)
+            .map_err(|_| "登録できません。時間をおいてお試しください。")?
+            .to_string())
+    })
+    .await
+    .map_err(|_| "時間をおいてお試しください。")?
+}
+pub fn me(db: &Db, uid: &str) -> Value {
+    let user = &db.users[uid];
+    let mut identity = user.identity();
+    let (clubs, friends, unread, latest) = social::summary(db, uid);
+    identity["guest"] = json!(!user.registered());
+    identity["admin"] = json!(user.admin());
+    identity["email"] = json!(user.email);
+    identity["prefs"] = user.prefs.clone();
+    identity["privacy"] = json!(user.privacy);
+    identity["favorite"] = json!(user.favorite);
+    identity["bio"] = json!(user.bio);
+    identity["clubs"] = clubs;
+    identity["friends"] = friends;
+    identity["unread"] = json!(unread);
+    identity["lastNotice"] = latest;
+    identity
+}
+
+async fn perform(
+    server: &App,
+    token: &str,
+    data: &Value,
+) -> Result<(Value, Option<String>), String> {
+    let action = field(data, "action");
+    let snapshot = server.db.read().await;
+    let existing = identify(&snapshot, token);
+    if action == "start"
+        && let Some(ref uid) = existing
+    {
+        return Ok((me(&snapshot, uid), None));
+    }
+    let pwd = data["password"].as_str().unwrap_or_default();
+    let (target, old, new) = match action {
+        "register" => {
+            if pwd.is_empty() {
+                return Err("パスワードを入力してください。".into());
+            }
+            if existing
+                .as_ref()
+                .is_some_and(|i| snapshot.users[i].registered())
+            {
+                return Err("すでに登録済みです。別の登録にはログアウトしてください。".into());
+            }
+            (existing.clone().unwrap_or_else(id), String::new(), pwd)
+        }
+        "login" => {
+            let address = email(data)?;
+            let user = snapshot
+                .users
+                .values()
+                .find(|u| u.registered() && u.email == address && !u.suspended)
+                .ok_or(BAD_LOGIN)?;
+            (user.id.clone(), user.password.clone(), "")
+        }
+        "change" | "delete" => {
+            let uid = existing.as_ref().ok_or(BAD_LOGIN)?;
+            crate::registered(&snapshot, uid)?;
+            (
+                uid.clone(),
+                snapshot.users[uid].password.clone(),
+                data["newPassword"].as_str().unwrap_or_default(),
+            )
+        }
+        "start" | "logout" => (id(), String::new(), ""),
+        _ => return Err("操作が不明です。再読み込みしてください。".into()),
+    };
+    drop(snapshot);
+    let hash = if !old.is_empty() || !new.is_empty() {
+        credentials(server, pwd, old.clone(), new).await?
+    } else {
+        String::new()
+    };
+    let mut current = server.db.write().await;
+    if existing != identify(&current, token)
+        || (!old.is_empty()
+            && !current
+                .users
+                .get(&target)
+                .is_some_and(|u| u.password == old && !u.deleted && !u.suspended))
+    {
+        return Err("認証情報が変わりました。再度ログインしてください。".into());
+    }
+    let mut db = current.clone();
+    let mut uid = target;
+    if action == "register" || action == "change" {
+        let mail = email(data)?;
+        if db.users.values().any(|u| u.id != uid && u.email == mail) {
+            return Err("このメールアドレスは使えません。別のアドレスでお試しください。".into());
+        }
+        if action == "register" {
+            let handle = handle(data)?;
+            if db.users.values().any(|u| u.handle == handle) {
+                return Err("このユーザーIDは使用中です。別のIDを入力してください。".into());
+            }
+            let name = display_name(data)?;
+            let u = db.users.entry(uid.clone()).or_default();
+            u.name = name;
+            u.id = uid.clone();
+            u.created = now();
+            u.handle = handle;
+            if data["prefs"].is_object() && data["prefs"].to_string().len() <= 4096 {
+                u.prefs = data["prefs"].clone()
+            }
+        }
+        let user = db.users.get_mut(&uid).unwrap();
+        user.email = mail;
+        user.password = hash;
+        if action == "register" {
+            stats::transfer(&mut db, &uid);
+        }
+    }
+    if action == "delete" || action == "change" {
+        db.sessions.retain(|_, s| s.uid != uid);
+    }
+    if action == "delete" {
+        social::remove(&mut db, &uid);
+        db.users.insert(
+            uid.clone(),
+            User {
+                id: uid,
+                name: "退会したユーザー".into(),
+                deleted: true,
+                ..User::default()
+            },
+        );
+        uid = id();
+    }
+    db.users.entry(uid.clone()).or_insert_with(|| User {
+        id: uid.clone(),
+        name: "ゲスト".into(),
+        created: now(),
+        ..Default::default()
+    });
+    db.sessions
+        .retain(|key, s| key != token && s.expires > now());
+    let secret = format!("{}{}", id(), id());
+    db.sessions.insert(
+        digest(&secret),
+        Session {
+            uid: uid.clone(),
+            expires: now() + SESSION_MS,
+        },
+    );
+    let result = me(&db, &uid);
+    server.commit(&mut current, db).await?;
+    Ok((result, Some(secret)))
+}
+pub async fn session(
+    State(server): State<App>,
+    headers: HeaderMap,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Json(data): Json<Value>,
+) -> Response {
+    if !transport::allowed(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let ip = transport::remote(peer, &headers);
+    let allowed = if data["action"] == "start" {
+        server.limiter.allow(ip, "start", 240)
+    } else {
+        server.limiter.allow(ip, "auth", 30)
+    };
+    let reply = if allowed {
+        perform(&server, &cookie(&headers), &data).await
+    } else {
+        Err("試行回数が多すぎます。1分待ってから再度お試しください。".into())
+    };
+    let mut out = HeaderMap::new();
+    out.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    let result: Reply = reply.map(|(user, secret)| {
+        if let Some(secret) = secret {
+            let secure = if std::env::var("QK_SECURE_COOKIE").as_deref() == Ok("1")
+                || headers
+                    .get(header::ORIGIN)
+                    .is_some_and(|v| v.as_bytes().starts_with(b"https://"))
+            {
+                "; Secure"
+            } else {
+                ""
+            };
+            out.insert(
+                header::SET_COOKIE,
+                format!(
+                    "qk_session={secret}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{}",
+                    SESSION_MS / 1000,
+                    secure
+                )
+                .parse()
+                .unwrap(),
+            );
+        }
+        user
+    });
+    (out, Json(transport::response(0, result))).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Server, encounter, storage::Store};
+    use uuid::Uuid;
+    #[tokio::test]
+    async fn guest_upgrade_and_revocation() {
+        let app = Server::new(Store::Memory, Db::default());
+        let (guest, token) = perform(&app, "", &json!({"action":"start"})).await.unwrap();
+        let uid = guest["id"].as_str().unwrap();
+        let before = digest(&token.unwrap());
+        let password = Uuid::new_v4().to_string();
+        let email = "guest@example.invalid";
+        let user = json!({"action":"register","name":"新規","handle":"user1","email":email,"password":password});
+        {
+            let mut db = app.db.write().await;
+            encounter(&mut db, uid, "lookup", "23", "23", "/math");
+            encounter(&mut db, uid, "play", "47", "47", "/replay/id/1");
+            assert_eq!(stats::profile(&db, uid)["count"], 0);
+        }
+        let (member, member_token) = perform(&app, &before, &user).await.unwrap();
+        assert_eq!(member["id"], uid);
+        assert_eq!(member["guest"], false);
+        let member_token = digest(&member_token.unwrap());
+        {
+            let db = app.db.read().await;
+            assert!(identify(&db, &before).is_none());
+            assert_eq!(stats::profile(&db, uid)["count"], 1);
+            assert_eq!(stats::profile(&db, uid)["discoveries"], 1);
+            assert!(!serde_json::to_string(&*db).unwrap().contains(&password));
+        }
+        let login = json!({"action":"login","email":email,"password":password});
+        let (_, another) = perform(&app, "", &login).await.unwrap();
+        perform(
+            &app,
+            &member_token,
+            &json!({"action":"delete","password":password}),
+        )
+        .await
+        .unwrap();
+        let db = app.db.read().await;
+        assert!(identify(&db, &member_token).is_none());
+        assert!(identify(&db, &digest(&another.unwrap())).is_none());
+        assert!(db.users[uid].email.is_empty());
+        let value = db
+            .read(uid, "stats.detail", &json!({"number":"47"}))
+            .unwrap();
+        assert_eq!(value["first"]["name"], "退会したユーザー");
+    }
+}

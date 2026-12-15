@@ -1,0 +1,313 @@
+use super::*;
+use crate::social::{identity, visible};
+
+fn target<'a>(db: &'a Db, uid: &'a str, data: &Value, kind: &str) -> Result<&'a str, String> {
+    let handle = field(data, "handle");
+    if handle.is_empty() {
+        return Ok(uid);
+    }
+    let u = db
+        .users
+        .values()
+        .find(|u| u.handle == handle && u.registered())
+        .ok_or("ユーザーが見つかりません。IDを確認してください。")?;
+    if !visible(db, uid, &u.id, kind) {
+        return Err("非公開です。別のユーザーを選択してください。".into());
+    }
+    Ok(&u.id)
+}
+fn discovery(db: &Db, n: &str) -> Value {
+    db.stats
+        .first
+        .get(n)
+        .map(|uid| identity(db, uid))
+        .unwrap_or_default()
+}
+fn details(db: &Db, uid: &str, data: &Value) -> Reply {
+    let value = field(data, "number");
+    let subject = target(db, uid, data, "book")?;
+    let personal: Vec<_> = logs(db, subject)
+        .iter()
+        .rev()
+        .filter(|e| {
+            e.number == value
+                && (uid == subject
+                    || matches!(e.kind.as_str(), "play" | "offline" | "seen" | "miss"))
+        })
+        .map(|e| {
+            let mut row = json!(e);
+            if let Some(room) = e
+                .link
+                .strip_prefix("/replay/")
+                .and_then(|s| s.split('/').next())
+            {
+                if uid == subject || play::public(db, room) {
+                    if let Some(g) = db.stats.games.iter().find(|g| g.id == room) {
+                        row["opponents"] = json!(
+                            g.players
+                                .iter()
+                                .filter(|u| u.as_str() != subject)
+                                .map(|u| identity(db, u)["name"].clone())
+                                .collect::<Vec<_>>()
+                        );
+                    }
+                } else {
+                    row["link"] = Value::Null;
+                }
+            } else if uid != subject {
+                row["link"] = Value::Null;
+            }
+            row
+        })
+        .collect();
+    let mut site = vec![];
+    for g in db
+        .stats
+        .games
+        .iter()
+        .rev()
+        .filter(|g| play::public(db, &g.id))
+    {
+        for h in g.hands.iter().filter(|h| h.number == value && !h.penalty) {
+            let person = if g.ranked || visible(db, uid, &h.uid, "history") {
+                identity(db, &h.uid)
+            } else {
+                Value::Null
+            };
+            site.push(json!({"at":g.at,"user":person,"link":format!("/replay/{}/{}",g.id,h.step),"cards":h.cards}));
+        }
+        if site.len() >= 100 {
+            break;
+        }
+    }
+    Ok(json!({"personal":personal,"site":site,"first":discovery(db,value)}))
+}
+
+fn book(db: &Db, uid: &str, data: &Value) -> Reply {
+    let all = data["scope"] == "all";
+    let person = target(db, uid, data, "book")?;
+    #[derive(Default, Serialize)]
+    struct Item<'a> {
+        number: &'a str,
+        prime: bool,
+        last: i64,
+        count: usize,
+        hnp: bool,
+        discovery: bool,
+        kinds: HashSet<&'a str>,
+        recipes: HashSet<&'a str>,
+    }
+    let mut entries = HashMap::new();
+    let mut pairs = two_cards();
+    let total = pairs.len();
+    for (user, log) in &db.stats.logs {
+        if !all && person != user {
+            continue;
+        }
+        for e in log {
+            if all
+                && (!matches!(e.kind.as_str(), "play" | "miss")
+                    || !db
+                        .users
+                        .get(user)
+                        .is_some_and(|u| u.registered() || u.deleted))
+            {
+                continue;
+            }
+            if !all
+                && person != uid
+                && !matches!(e.kind.as_str(), "play" | "offline" | "seen" | "miss")
+            {
+                continue;
+            }
+            let entry = entries.entry(e.number.as_str()).or_insert_with(|| Item {
+                number: &e.number,
+                prime: e.prime,
+                ..Default::default()
+            });
+            entry.last = entry.last.max(e.at);
+            entry.count += 1;
+            entry.hnp |= e.hnp;
+            entry.discovery |= e.discovery;
+            entry.kinds.insert(e.kind.as_str());
+            if !e.cards.is_empty() && e.kind == "play" {
+                entry.recipes.insert(e.cards.as_str());
+                if e.cards.len() == 2 && !e.cards.contains('X') && e.prime {
+                    pairs.remove(&e.number);
+                }
+            }
+        }
+    }
+    let mut entries = entries.into_values().collect::<Vec<_>>();
+    entries.sort_by_key(|v| std::cmp::Reverse((v.last, v.number.len(), v.number)));
+    let mut missing = pairs.into_iter().collect::<Vec<_>>();
+    missing.sort_by_key(|s| s.parse::<u32>().unwrap());
+    Ok(json!({"entries":entries,"missing":missing,"total":total,"owner":identity(db,person)}))
+}
+fn history(db: &Db, uid: &str, data: &Value) -> Reply {
+    let archive = data["archive"] == true;
+    let handle = field(data, "handle");
+    let owner = if handle.is_empty() {
+        uid
+    } else {
+        &db.users
+            .values()
+            .find(|u| u.handle == handle)
+            .ok_or("ユーザーIDを確認してください。")?
+            .id
+    };
+    let stars = db.stats.stars.get(uid);
+    let mut result = vec![];
+    for g in db.stats.games.iter().rev() {
+        let public = play::public(db, &g.id);
+        let hall = db.stats.hall.contains(&g.id);
+        let votes = db
+            .stats
+            .stars
+            .values()
+            .filter(|ids| ids.contains(&g.id))
+            .count();
+        let starred = stars.is_some_and(|s| s.contains(&g.id));
+        if archive {
+            if !public || (!hall && votes == 0) {
+                continue;
+            }
+        } else {
+            if !g.players.iter().any(|p| p == owner) || day(g.at) < day(db.users[owner].created) {
+                continue;
+            }
+            if owner != uid && !g.ranked && (!public || !visible(db, uid, owner, "history")) {
+                continue;
+            }
+        }
+        let names = g
+            .players
+            .iter()
+            .map(|u| identity(db, u))
+            .collect::<Vec<_>>();
+        result.push(json!({"id":g.id,"at":g.at,"rank":g.players.iter().position(|u|u==owner).map(|v|v+1),
+            "players":names,"label":g.label,"preset":g.preset,"ranked":g.ranked,"official":g.official,
+            "delta":g.deltas.get(owner),"rating":g.points.get(owner),"public":public,"hall":hall,"votes":votes,
+            "stars":starred,"moves":g.hands.len(),"left":g.left.iter().any(|u|u==owner)}));
+    }
+    Ok(json!(result))
+}
+fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
+    let all = data["scope"] == "all";
+    let preset = field(data, "preset");
+    let people = data["people"].as_u64().unwrap_or_default() as usize;
+    let mut freq: [HashMap<&str, usize>; 3] = Default::default();
+    let mut tactic: HashMap<usize, (usize, usize, usize, usize)> = HashMap::new();
+    let (mut count, mut wins) = (0, 0);
+    for g in &db.stats.games {
+        if !all && !g.players.iter().any(|u| u == uid)
+            || !preset.is_empty() && g.preset != preset
+            || people > 0 && g.players.len() != people
+        {
+            continue;
+        }
+        count += 1;
+        wins += usize::from(g.players[0] == uid);
+        let mut counted = HashSet::new();
+        for h in &g.hands {
+            if !all && h.uid != uid || h.uid.starts_with("bot:") {
+                continue;
+            }
+            let group = if h.penalty {
+                2
+            } else if h.prime {
+                0
+            } else {
+                1
+            };
+            *freq[group].entry(&h.number).or_default() += 1;
+            let entry = tactic.entry(h.cards.len()).or_default();
+            entry.2 += 1;
+            if h.penalty {
+                entry.3 += 1;
+                continue;
+            }
+            if counted.insert((&h.uid, h.cards.len())) {
+                entry.0 += 1;
+                entry.1 += usize::from(h.uid == g.players[0])
+            }
+        }
+    }
+    let lists = freq.map(|f| {
+        let mut sorted = f.into_iter().collect::<Vec<_>>();
+        sorted.sort_by_key(|&(n, c)| (std::cmp::Reverse(c), n.len(), n));
+        sorted.truncate(30);
+        sorted
+    });
+    Ok(json!({"games":count,"wins":wins,"lists":lists,"tactic":tactic}))
+}
+fn leaders(db: &Db, data: &Value) -> Reply {
+    let key = field(data, "key");
+    let mut largest = vec![];
+    let mut counts = vec![];
+    let mut ratings = vec![];
+    for (uid, user) in &db.users {
+        if !user.registered() {
+            continue;
+        }
+        let profile = user.identity();
+        let mut found: Vec<_> = logs(db, uid).iter().filter(|e| e.hnp).collect();
+        found.sort_by_key(|e| (e.number.len(), e.number.as_str()));
+        if let Some(n) = found.last() {
+            largest.push((n.number.as_str(), profile.clone()));
+            counts.push((found.len(), profile.clone()));
+        }
+        if let Some(r) = db.stats.ratings.get(uid).and_then(|m| m.get(key)) {
+            ratings.push((r.rating.round() as i64, profile));
+        }
+    }
+    largest.sort_by_key(|(v, _)| std::cmp::Reverse((v.len(), *v)));
+    counts.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+    ratings.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+    largest.truncate(100);
+    counts.truncate(100);
+    ratings.truncate(100);
+    Ok(
+        json!({"largest":largest,"counts":counts,"ratings":ratings,"puzzles":crate::learning::ranking(db)}),
+    )
+}
+
+pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
+    match op {
+        "stats.profile" => Ok(profile(db, uid)),
+        "stats.detail" => details(db, uid, data),
+        "stats.book" => book(db, uid, data),
+        "stats.history" => history(db, uid, data),
+        "stats.numbers" => numbers(db, uid, data),
+        "stats.leaders" => leaders(db, data),
+        "stats.awards" => {
+            let total = db.users.values().filter(|u| u.registered()).count();
+            let awards=BADGES.iter().enumerate().map(|(i,(name,desc))|{
+                let at=db.stats.awards.get(uid).and_then(|m|m.get(*name));
+                let secret=i>=10&&at.is_none();
+                let count=db.stats.awards.iter().filter(|(user,set)|set.contains_key(*name)&&db.users[*user].registered()).count();
+                json!({"name":if secret{"？？？"}else{name},"description":if secret{"隠し実績"}else{desc},"at":at,"total":total,"count":count})
+            }).collect::<Vec<_>>();
+            Ok(json!(awards))
+        }
+        _ => Err("unknown".into()),
+    }
+}
+pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
+    registered(db, uid)?;
+    let room = field(data, "id");
+    if !play::public(db, room) || !db.stats.games.iter().any(|g| g.id == room) {
+        return Err("公開対局の終了後に選択してください。".into());
+    }
+    let list = match op {
+        "stats.star" => db.stats.stars.entry(uid.into()).or_default(),
+        "stats.hall" if db.users[uid].admin() => &mut db.stats.hall,
+        _ => return Err("この操作は使えません。管理者にご相談ください。".into()),
+    };
+    if data["active"] == true {
+        list.insert(room.into());
+    } else {
+        list.remove(room);
+    }
+    Ok(json!({}))
+}

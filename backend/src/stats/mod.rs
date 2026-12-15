@@ -1,0 +1,427 @@
+mod rating;
+mod views;
+use crate::{Db, Reply, User, day, events, field, now, play, registered, social};
+use qk_engine::{Action, Game};
+use rating::Rating;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+pub use views::{read, write};
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Encounter {
+    at: i64,
+    kind: String,
+    number: String,
+    prime: bool,
+    cards: String,
+    link: String,
+    hnp: bool,
+    discovery: bool,
+}
+#[derive(Clone, Serialize, Deserialize)]
+struct Match {
+    id: String,
+    at: i64,
+    players: Vec<String>,
+    preset: String,
+    label: String,
+    ranked: bool,
+    official: bool,
+    deltas: HashMap<String, i64>,
+    points: HashMap<String, i64>,
+    hands: Vec<Hand>,
+    left: Vec<String>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+struct Hand {
+    uid: String,
+    number: String,
+    prime: bool,
+    cards: String,
+    penalty: bool,
+    out: bool,
+    factors: bool,
+    revolution: bool,
+    step: usize,
+}
+#[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Stats {
+    logs: HashMap<String, Vec<Encounter>>,
+    first: HashMap<String, String>,
+    games: Vec<Match>,
+    awards: HashMap<String, HashMap<String, i64>>,
+    ratings: HashMap<String, HashMap<String, Rating>>,
+    stars: HashMap<String, HashSet<String>>,
+    hall: HashSet<String>,
+}
+
+pub fn encounter(db: &mut Db, uid: &str, kind: &str, value: &str, cards: &str, link: &str) {
+    if !db.users.get(uid).is_some_and(|u| !u.deleted)
+        || value.len() > 512
+        || value.is_empty()
+        || !value.bytes().all(|b| b.is_ascii_digit())
+        || cards.len() > 512
+        || link.len() > 256
+    {
+        return;
+    }
+    let prime = value.parse().is_ok_and(|n| qk_math::is_prime(&n));
+    let registered = db.users[uid].registered();
+    let stats = &mut db.stats;
+    let logs = stats.logs.entry(uid.into()).or_default();
+    let hnp =
+        prime && kind == "play" && registered && !logs.iter().any(|n| n.hnp && n.number == value);
+    let discovery = hnp && !stats.first.contains_key(value);
+    if discovery {
+        stats.first.insert(value.into(), uid.into());
+    }
+    logs.push(Encounter {
+        at: now(),
+        kind: kind.into(),
+        number: value.into(),
+        prime,
+        cards: cards.into(),
+        link: link.into(),
+        hnp,
+        discovery,
+    });
+}
+pub fn transfer(db: &mut Db, uid: &str) {
+    let today = day(now());
+    let stats = &mut db.stats;
+    if let Some(logs) = stats.logs.get_mut(uid) {
+        logs.retain(|e| day(e.at) == today);
+        let mut seen = HashSet::new();
+        for e in logs {
+            if e.kind == "play" && e.prime && seen.insert(e.number.clone()) {
+                e.hnp = true;
+                if !stats.first.contains_key(&e.number) {
+                    stats.first.insert(e.number.clone(), uid.into());
+                    e.discovery = true;
+                }
+            }
+        }
+    }
+    award(db, uid);
+}
+fn games<'a>(db: &'a Db, uid: &'a str) -> impl DoubleEndedIterator<Item = &'a Match> {
+    let first_day = db
+        .users
+        .get(uid)
+        .map(|u| {
+            if u.registered() {
+                day(u.created)
+            } else {
+                day(now())
+            }
+        })
+        .unwrap_or(i64::MAX);
+    db.stats
+        .games
+        .iter()
+        .filter(move |g| day(g.at) >= first_day && g.players.iter().any(|x| x == uid))
+}
+fn logs<'a>(db: &'a Db, uid: &str) -> &'a [Encounter] {
+    db.stats
+        .logs
+        .get(uid)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+pub fn club_rating(db: &Db, uid: &str) -> i64 {
+    db.stats
+        .ratings
+        .get(uid)
+        .and_then(|m| m.get("standard:2"))
+        .map(|r| r.rating.round() as i64)
+        .unwrap_or(1500)
+}
+
+const BADGES: [(&str, &str); 12] = [
+    ("初めての出会い", "対局で素数を出す"),
+    ("新種発見", "サイトで初めての素数を出す"),
+    ("2枚の達人", "ジョーカーなしの2枚素数をすべて出す"),
+    ("大きな一手", "10枚以上で素数を出す"),
+    ("百の出会い", "100種類の素数を出す"),
+    ("初勝利", "対局で1位になる"),
+    ("革命家", "1729で革命を起こした対局で勝つ"),
+    ("等式の美", "合成数出しで上がる"),
+    ("双子の星", "双子素数を両方出す"),
+    ("鏡の中", "2桁以上の回文素数で上がる"),
+    ("グロタンディーク", "57を出す"),
+    ("QK++", "QとKだけで1213を出して上がる"),
+];
+fn two_cards() -> HashSet<String> {
+    (1..=13)
+        .flat_map(|a| (1..=13).map(move |b| format!("{a}{b}")))
+        .filter(|n| social::valid_prime(n))
+        .collect()
+}
+fn award(db: &mut Db, uid: &str) -> Vec<String> {
+    if !db.users.get(uid).is_some_and(User::registered) {
+        return vec![];
+    }
+    let mut eligible = [false; BADGES.len()];
+    let mut primes = HashSet::new();
+    let mut pairs = two_cards();
+    for entry in logs(db, uid) {
+        if entry.hnp {
+            primes.insert(entry.number.clone());
+        }
+        eligible[1] |= entry.discovery;
+        if entry.kind == "play" && entry.prime {
+            if entry.cards.len() == 2 && !entry.cards.contains('X') {
+                pairs.remove(&entry.number);
+            }
+            eligible[3] |= entry.cards.len() >= 10;
+        }
+    }
+    eligible[0] = !primes.is_empty();
+    eligible[2] = pairs.is_empty();
+    eligible[4] = primes.len() >= 100;
+    eligible[8] = primes.iter().any(|n| {
+        n.parse::<num_bigint::BigUint>()
+            .is_ok_and(|v| primes.contains(&(v + 2u8).to_string()))
+    });
+    for game in games(db, uid) {
+        let win = game.players[0] == uid;
+        eligible[5] |= win;
+        for h in &game.hands {
+            if h.uid != uid || h.penalty {
+                continue;
+            }
+            eligible[6] |= win && h.revolution;
+            eligible[7] |= h.out && h.factors;
+            eligible[9] |= h.prime
+                && h.out
+                && h.number.len() > 1
+                && h.number.chars().eq(h.number.chars().rev());
+            eligible[10] |= h.number == "57";
+            eligible[11] |= h.out && h.cards == "QK" && h.number == "1213";
+        }
+    }
+    let mut fresh = vec![];
+    let badges = db.stats.awards.entry(uid.into()).or_default();
+    for (i, eligible) in eligible.into_iter().enumerate() {
+        let name = BADGES[i].0;
+        if eligible && !badges.contains_key(name) {
+            badges.insert(name.into(), now());
+            fresh.push(name.to_owned());
+        }
+    }
+    fresh
+}
+
+pub fn profile(db: &Db, uid: &str) -> Value {
+    let games: Vec<_> = games(db, uid).collect();
+    let wins = games.iter().filter(|g| g.players[0] == uid).count();
+    let logs = logs(db, uid);
+    let ratings = db.stats.ratings.get(uid);
+    let total = ratings
+        .map(|m| m.values().map(|r| r.games).sum::<usize>())
+        .unwrap_or(0);
+    let best = ratings
+        .into_iter()
+        .flat_map(|m| m.values())
+        .filter(|r| r.games >= 5)
+        .map(|r| r.rating.round() as i64)
+        .max();
+    let rank = match best {
+        None => "未認定".to_string(),
+        Some(n) if n < 1600 => format!("{}級", ((1599 - n) / 100 + 1).min(10)),
+        Some(n) => format!("{}段", ((n - 1600) / 100 + 1).min(10)),
+    };
+    json!({"games":games.len(),"wins":wins,"count":logs.iter().filter(|e|e.hnp).count(),
+        "discoveries":logs.iter().filter(|e|e.discovery).count(),"rank":rank,"ratedGames":total,
+        "awards":db.stats.awards.get(uid),"ratings":ratings,"standard":club_rating(db,uid)})
+}
+
+pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: bool) -> Value {
+    if game.rank.len() != players.len() || db.stats.games.iter().any(|g| g.id == room) {
+        return json!({});
+    }
+    let ordered: Vec<_> = game.rank.iter().map(|&i| players[i].clone()).collect();
+    let ranked = ranked
+        && game.settings.official()
+        && players
+            .iter()
+            .all(|u| u.starts_with("bot:") || db.users.get(u).is_some_and(User::registered));
+    let mut deltas = HashMap::new();
+    let mut points = HashMap::new();
+    if ranked {
+        let key = format!("{}:{}", game.settings.preset, players.len());
+        let before: Vec<_> = players
+            .iter()
+            .map(|u| {
+                db.stats
+                    .ratings
+                    .get(u)
+                    .and_then(|r| r.get(&key))
+                    .copied()
+                    .unwrap_or_default()
+            })
+            .collect();
+        let after = rating::update(&before, &game.rank);
+        for (i, uid) in players.iter().enumerate() {
+            let value = after[i].rating.round() as i64;
+            let delta = value - before[i].rating.round() as i64;
+            db.stats
+                .ratings
+                .entry(uid.clone())
+                .or_default()
+                .insert(key.clone(), after[i]);
+            deltas.insert(uid.clone(), delta);
+            points.insert(uid.clone(), value);
+        }
+    }
+    let mut hands = vec![];
+    let mut outcomes = json!({});
+    let mut revolution = false;
+    for (i, m) in game.log.iter().enumerate() {
+        let Action::Play { cards, factors, .. } = &m.action else {
+            continue;
+        };
+        if game.settings.preset == "classic" || m.value.is_empty() || m.value == "X" {
+            continue;
+        }
+        let uid = &players[m.seat];
+        let recipe: String = cards.iter().filter_map(|s| s.chars().next()).collect();
+        let step = i + 1;
+        let link = format!("/replay/{room}/{step}");
+        let prime = m.value.parse().is_ok_and(|n| qk_math::is_prime(&n));
+        hands.push(Hand {
+            uid: uid.clone(),
+            number: m.value.clone(),
+            prime,
+            cards: recipe.clone(),
+            penalty: m.penalty,
+            out: m.out,
+            factors: !factors.is_empty(),
+            revolution: m.revolution != revolution && m.value == "1729",
+            step,
+        });
+        revolution = m.revolution;
+        for user in players {
+            let kind = if user == uid {
+                if m.penalty { "miss" } else { "play" }
+            } else if !m.penalty {
+                "seen"
+            } else {
+                continue;
+            };
+            encounter(db, user, kind, &m.value, &recipe, &link)
+        }
+    }
+    if ranked && players.len() == 2 && hands.len() < 2 && !game.left.is_empty() {
+        for &seat in &game.left {
+            let uid = &players[seat];
+            let recent = games(db, uid)
+                .take(5)
+                .filter(|g| g.ranked && g.left.contains(uid) && g.hands.len() < 2)
+                .count();
+            if recent >= 2 {
+                social::report(
+                    db,
+                    "system",
+                    uid,
+                    room,
+                    "直近の対局で開始直後の退出が繰り返されています。",
+                )
+            }
+        }
+    }
+    db.stats.games.push(Match {
+        id: room.into(),
+        at: now(),
+        players: ordered.clone(),
+        preset: game.settings.preset.clone(),
+        label: game.settings.preset_label(),
+        ranked,
+        official: game.settings.official(),
+        deltas: deltas.clone(),
+        points,
+        hands,
+        left: game.left.iter().map(|&i| players[i].clone()).collect(),
+    });
+    let prefix = format!("/replay/{room}/");
+    for uid in players {
+        let achievements = award(db, uid);
+        let current = logs(db, uid)
+            .iter()
+            .rev()
+            .take_while(|e| e.link.starts_with(&prefix));
+        let hnp: Vec<_> = current
+            .clone()
+            .filter(|e| e.hnp)
+            .map(|e| &e.number)
+            .collect();
+        let discoveries: Vec<_> = current.filter(|e| e.discovery).map(|e| &e.number).collect();
+        outcomes[uid] = json!({"delta":deltas.get(uid).copied().unwrap_or_default(),"achievements":achievements,"hnp":hnp,"discoveries":discoveries});
+    }
+    events::completed(db, room, &ordered[0]);
+    outcomes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use qk_engine::Settings;
+    fn add(db: &mut Db, uid: &str) {
+        db.users.insert(
+            uid.into(),
+            User {
+                id: uid.into(),
+                handle: uid.into(),
+                name: uid.into(),
+                created: now(),
+                ..Default::default()
+            },
+        );
+    }
+    #[test]
+    fn only_matching_personal_online_plays_discover() {
+        let mut db = Db::default();
+        add(&mut db, "alice");
+        add(&mut db, "bob");
+        for kind in [
+            "lookup", "learn", "seen", "factor", "miss", "import", "offline",
+        ] {
+            encounter(&mut db, "alice", kind, "1213", "QK", "/math");
+        }
+        assert_eq!(profile(&db, "alice")["count"], 0);
+        let mut g = Game::position(
+            Settings::default(),
+            vec![vec!["Q".into(), "K".into()], vec!["5".into()]],
+            vec![],
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        g.act(
+            0,
+            Action::Play {
+                cards: vec!["Q".into(), "K".into()],
+                jokers: vec![],
+                factors: vec![],
+            },
+        )
+        .unwrap();
+        let outcome = finish(&mut db, "match", &g, &["alice".into(), "bob".into()], true);
+        assert_eq!(outcome["alice"]["discoveries"], json!(["1213"]));
+        assert_eq!(outcome["bob"]["hnp"], json!([]));
+        assert_eq!(profile(&db, "alice")["games"], 1);
+        assert!(club_rating(&db, "alice") > 1500);
+        assert!(club_rating(&db, "bob") < 1500);
+        encounter(&mut db, "bob", "play", "1213", "A2K", "/replay/2/5");
+        assert_eq!(profile(&db, "bob")["count"], 1);
+        assert_eq!(profile(&db, "bob")["discoveries"], 0);
+        encounter(&mut db, "alice", "play", "1213", "QA3", "/replay/3/1");
+        assert_eq!(profile(&db, "alice")["count"], 1);
+        let reloaded: Db = serde_json::from_slice(&serde_json::to_vec(&db).unwrap()).unwrap();
+        let result = read(&reloaded, "alice", "stats.book", &json!({})).unwrap();
+        assert_eq!(result["entries"][0]["recipes"].as_array().unwrap().len(), 2);
+    }
+}

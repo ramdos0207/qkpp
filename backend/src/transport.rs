@@ -1,0 +1,206 @@
+use crate::{App, Reply, auth};
+use axum::{
+    Json, Router,
+    extract::{
+        ConnectInfo, DefaultBodyLimit, State,
+        ws::{Message, WebSocket, WebSocketUpgrade},
+    },
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    net::{IpAddr, SocketAddr},
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+pub fn router(state: App) -> Router {
+    Router::new()
+        .route("/api/health", get(|| async { Json(json!({"ok":true})) }))
+        .route("/api/session", post(auth::session))
+        .route("/api/ws", get(upgrade))
+        .route("/api/math", post(math))
+        .layer(DefaultBodyLimit::max(32 * 1024))
+        .with_state(state)
+}
+
+#[derive(Default)]
+pub struct Limiter(Mutex<RequestWindows>);
+type RequestWindows = HashMap<(IpAddr, &'static str), (Instant, usize)>;
+impl Limiter {
+    pub fn allow(&self, ip: IpAddr, kind: &'static str, limit: usize) -> bool {
+        let mut map = self.0.lock().unwrap();
+        if map.len() > 2048 {
+            map.retain(|_, v| v.0.elapsed().as_secs() < 60);
+        }
+        let entry = map.entry((ip, kind)).or_insert((Instant::now(), 0));
+        if entry.0.elapsed().as_secs() >= 60 {
+            *entry = (Instant::now(), 0)
+        }
+        entry.1 += 1;
+        entry.1 <= limit
+    }
+}
+pub fn remote(peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
+    if std::env::var("QK_BEHIND_PROXY").as_deref() == Ok("1")
+        && let Some(ip) = headers
+            .get("x-real-ip")
+            .and_then(|v| v.to_str().ok()?.parse().ok())
+    {
+        return ip;
+    }
+    peer.ip()
+}
+pub fn allowed(headers: &HeaderMap) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN) else {
+        return true;
+    };
+    let Ok(origin) = origin.to_str() else {
+        return false;
+    };
+    if let Ok(required) = std::env::var("QK_ORIGIN") {
+        return origin == required;
+    }
+    let Some(host) = headers.get(header::HOST).and_then(|h| h.to_str().ok()) else {
+        return false;
+    };
+    origin == format!("https://{host}") || origin == format!("http://{host}")
+}
+pub fn response(id: u64, result: Reply) -> Value {
+    match result {
+        Ok(data) => json!({"id":id,"ok":true,"data":data}),
+        Err(error) => json!({"id":id,"ok":false,"error":error}),
+    }
+}
+
+async fn math(State(state): State<App>, Json(data): Json<Value>) -> Json<Value> {
+    let Ok(slot) = state.compute.clone().try_acquire_owned() else {
+        return Json(response(
+            0,
+            Err("判定が混み合っています。少し待ってからお試しください。".into()),
+        ));
+    };
+    let reply = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        qk_math::evaluate(&data)
+    })
+    .await
+    .unwrap_or_else(|_| Err("計算に失敗しました。入力を短くしてお試しください。".into()));
+    Json(response(0, reply))
+}
+async fn upgrade(
+    State(state): State<App>,
+    ws: WebSocketUpgrade,
+    headers: HeaderMap,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+) -> Response {
+    if !allowed(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if !state.limiter.allow(remote(peer, &headers), "connect", 240) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    let token = auth::cookie(&headers);
+    let Some(uid) = auth::identify(&*state.db.read().await, &token) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    ws.max_message_size(192 * 1024)
+        .max_frame_size(192 * 1024)
+        .on_upgrade(move |socket| run(state, socket, uid, token))
+}
+
+#[derive(Deserialize)]
+struct Request {
+    id: u64,
+    op: String,
+    #[serde(default)]
+    data: Value,
+}
+
+async fn process(server: &App, uid: &str, token: &str, request: Request) -> Reply {
+    if request.op.len() > 64 {
+        return Err("操作を確認できません。再読み込みしてください。".into());
+    }
+    let Request { op, data, .. } = request;
+    // A read never triggers a broadcast. A write revalidates the session after
+    // lock promotion so a revoked identity cannot mutate state.
+    let view = server.db.read().await;
+    if auth::identify(&view, token).as_deref() != Some(uid) {
+        return Err("再度ログインしてください。".into());
+    }
+    let result = view.read(uid, &op, &data);
+    if result.as_ref().err().map(String::as_str) != Some("unknown") {
+        return result;
+    }
+    drop(view);
+    let mut current = server.db.write().await;
+    if auth::identify(&current, token).as_deref() != Some(uid) {
+        return Err("再度ログインしてください。".into());
+    }
+    let mut db = current.clone();
+    let result = db.write(uid, &op, &data)?;
+    server.commit(&mut current, db).await?;
+    Ok(result)
+}
+
+async fn send(ws: &mut WebSocket, msg: Message) -> bool {
+    matches!(
+        tokio::time::timeout(Duration::from_secs(8), ws.send(msg)).await,
+        Ok(Ok(()))
+    )
+}
+async fn run(server: App, mut socket: WebSocket, uid: String, token: String) {
+    let mut changes = server.changed.subscribe();
+    {
+        let mut db = server.db.write().await;
+        *db.peers.entry(uid.clone()).or_default() += 1;
+        if db.online.insert(uid.clone()) {
+            server.refresh()
+        }
+    }
+    let mut ping = tokio::time::interval(Duration::from_secs(20));
+    let mut last = Instant::now();
+    let mut window = Instant::now();
+    let mut count = 0;
+    loop {
+        tokio::select! {
+            received=socket.recv()=>{
+                let Some(Ok(message))=received else{break};
+                last=Instant::now();
+                match message{
+                    Message::Text(bytes)=>{
+                        if window.elapsed().as_secs()>=1{count=0;window=Instant::now();}
+                        count+=1;
+                        if count>60{break}
+                        let Ok(req)=serde_json::from_str::<Request>(&bytes) else{break};
+                        let id=req.id;
+                        let result=process(&server,&uid,&token,req).await;
+                        if !send(&mut socket,Message::Text(response(id,result).to_string().into())).await {break}
+                    }
+                    Message::Close(_)=>break,
+                    _=>{}
+                }
+            }
+            _=changes.changed()=>{
+                if auth::identify(&*server.db.read().await,&token).as_deref()!=Some(&uid){break}
+                if !send(&mut socket,Message::Text(r#"{"changed":true}"#.into())).await {break}
+            }
+            _=ping.tick()=>{
+                if last.elapsed().as_secs()>55 || !send(&mut socket,Message::Ping(Default::default())).await{break}
+            }
+        }
+    }
+    let mut db = server.db.write().await;
+    if let Some(n) = db.peers.get_mut(&uid) {
+        *n -= 1;
+        if *n == 0 {
+            db.peers.remove(&uid);
+            db.online.remove(&uid);
+            server.refresh();
+        }
+    }
+}
