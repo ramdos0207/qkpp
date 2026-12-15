@@ -1,0 +1,150 @@
+import { compute } from '../numbers/compute'
+import type { Module, Param } from './types'
+export const examples: { name: string; source: string; params: Param[]; test: string }[] = [
+  {
+    name: '出す枚数の上限',
+    source: `export function rule(): i32 {
+  return get(0, 0) > param(0) ? 128 : 0
+}`,
+    params: [
+      {
+        key: 'maxCards',
+        kind: 'integer',
+        description: '1回に出せる枚数',
+        min: 1,
+        max: 54,
+        default: 3,
+      },
+    ],
+    test: 'KJQJ',
+  },
+  {
+    name: '末尾で場を流す',
+    source: `export function rule(): i32 {
+  const count = get(0, 0)
+  const last = get(1, count - 1)
+  return (param(0) & (1 << (last-1))) ? 256 : 0
+}`,
+    params: [{ key: 'ends', kind: 'cards', description: '最後の札で場流し', default: 64 }],
+    test: '47',
+  },
+  {
+    name: '双子素数縛り',
+    source: `export function rule(): i32 {
+  const n = get(8, 0)
+  if (n < 2 || n > 2147483645) return 128
+  if (prime(n - 2) || prime(n + 2)) return 0
+  return 128
+}`,
+    params: [],
+    test: '59',
+  },
+  {
+    name: '偶数枚で逆回り',
+    source: `export function rule(): i32 {
+  return get(0, 0) % 2 == 0 ? 1024 : 0
+}`,
+    params: [],
+    test: 'QK',
+  },
+  {
+    name: '小さい数で返す',
+    source: `export function rule(): i32 {
+  if (get(3, 0) == 0 || get(12, 0)) return 0
+  if (get(3, 0) != get(0, 0)) return 128
+  if (get(4, 0) >= 0) return 128
+  return (get(9, 0) & 1) ? 1 : 2
+}`,
+    params: [],
+    test: '23',
+  },
+]
+
+export interface Build {
+  wasm: string
+  hash: string
+  prior: number
+  flags: number
+}
+
+export async function build(
+  source: string,
+  params: Param[],
+  sample: string,
+  prev: string,
+): Promise<Build> {
+  if (new TextEncoder().encode(source).byteLength > 8192)
+    throw new Error('ソースが長すぎます。8KiB以内にしてください。')
+  const ranks = (str: string) => {
+    const list = Array.from(str.trim().toUpperCase().replaceAll('1', 'A'), (c) =>
+      '0A23456789TJQK'.indexOf(c),
+    )
+    if (list.some((x) => x < 1) || list.length > 11)
+      throw new Error('テストにはA〜Kの札を11枚以内で使ってください。')
+    return list
+  }
+  const cards = ranks(sample),
+    field = ranks(prev)
+  if (!cards.length) throw new Error('テストで出す札を入力してください。')
+  const n = BigInt(cards.join('')),
+    compare = BigInt(field.join(''))
+  const { prime } = await compute<{ prime: boolean }>({ op: 'prime', input: n.toString() })
+  const facts: Record<number, number | number[]> = {
+    0: cards.length,
+    1: cards,
+    2: cards.map(() => 1),
+    3: field.length,
+    4: field.length ? (n > compare ? 1 : n < compare ? -1 : 0) : 0,
+    7: 2,
+    8: n > 2147483647n ? -1 : Number(n),
+    9: prime ? 1 : n > 1n ? 4 : 0,
+    16: [11, 11],
+    18: 32,
+    19: cards.length,
+    20: 10,
+    22: Number(compare),
+  }
+  return new Promise<Build>((resolve, reject) => {
+    const worker = new Worker(new URL('./compile.worker.ts', import.meta.url), { type: 'module' })
+    function stop() {
+      clearTimeout(timer)
+      worker.terminate()
+    }
+    const timer = setTimeout(() => {
+      stop()
+      reject(new Error('処理時間を超えました。ループを短くしてください。'))
+    }, 15000)
+    worker.onerror = () => {
+      stop()
+      reject(new Error('コンパイラを読み込めません。接続を確認して再試行してください。'))
+    }
+    worker.onmessage = ({ data }) => {
+      stop()
+      if (data.error) reject(new Error(data.error))
+      else resolve(data)
+    }
+    worker.postMessage({ source, facts, params: params.map((p) => p.default) })
+  })
+}
+
+export function describe(code: number): string {
+  const verdict = code & 255
+  if (verdict === 2) return '誤宣言'
+  if (verdict !== 1) return '出せません'
+  const effects = ['受理']
+  for (const [i, effect] of [
+    '場流し',
+    '革命',
+    '逆回り',
+    '1人飛ばす',
+    '連続手番',
+    '終局',
+  ].entries()) {
+    if (code & (256 << i)) effects.push(effect)
+  }
+  return effects.join('・')
+}
+
+export function moduleOf(name: string, params: Param[], result: Build): Module {
+  return { name, params, hash: result.hash, wasm: result.wasm }
+}

@@ -452,6 +452,25 @@ impl Game {
                             && m.action.used().len() < g.hands[g.turn].len()
                     })
         });
+        let win_rates = g.win_rates();
+        let deck = g
+            .deck
+            .iter()
+            .chain(&g.discard)
+            .take(g.remaining())
+            .cloned()
+            .collect();
+        Review {
+            view: g.redact(None, true),
+            deck,
+            win_rates,
+            candidates,
+            mistake,
+        }
+    }
+
+    pub(crate) fn win_rates(&self) -> Vec<f32> {
+        let g = self;
         // A public-information estimate for display, not a calibrated model.
         let mut win_rates = g
             .hands
@@ -476,19 +495,6 @@ impl Game {
         for v in &mut win_rates {
             *v = 100.0 * *v / sum;
         }
-        let deck = g
-            .deck
-            .iter()
-            .chain(&g.discard)
-            .take(g.remaining())
-            .cloned()
-            .collect();
-        Review {
-            view: g.redact(None, true),
-            deck,
-            win_rates,
-            candidates,
-            mistake,
-        }
+        win_rates
     }
 }

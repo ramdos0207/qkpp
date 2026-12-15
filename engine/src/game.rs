@@ -390,7 +390,18 @@ impl Game {
     }
 
     pub(crate) fn at(&self, index: usize) -> Self {
+        self.replay(index, |_| {})
+    }
+
+    pub fn win_history(&self) -> Vec<Vec<f32>> {
+        let mut history = Vec::with_capacity(self.log.len() + 1);
+        self.replay(self.log.len(), |g| history.push(g.win_rates()));
+        history
+    }
+
+    fn replay(&self, index: usize, mut visit: impl FnMut(&Self)) -> Self {
         let mut game = Self::open(self.settings.clone(), self.opening.clone());
+        visit(&game);
         for (record, flags) in self.log.iter().zip(&self.effects).take(index) {
             let verdict = if let Action::Play { cards, jokers, .. } = &record.action {
                 Some(Verdict {
@@ -412,6 +423,7 @@ impl Game {
                 None
             };
             game.apply(record.seat, record.action.clone(), verdict);
+            visit(&game);
         }
         game
     }

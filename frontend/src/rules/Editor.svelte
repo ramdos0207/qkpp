@@ -1,0 +1,406 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { call, go, toast, route } from '../app'
+  import { build, describe, examples, moduleOf, type Build } from './compiler'
+  import { preset, presets, validateDraft, type Shared, type Settings, type Param } from './types'
+  import Rules from './Rules.svelte'
+  import Parameters from './Parameters.svelte'
+
+  type Section = 'list' | 'preset' | 'code'
+  let section: Section = 'list'
+  let saved: Shared[] = []
+  let loading = true
+  let busy = false
+  let failure = ''
+  let search = ''
+  let config: Settings = preset()
+  let name = ''
+  let sample = 'KJQJ'
+  let field = ''
+  let params: Param[] = []
+  let source = ''
+  let result: Build | undefined
+  let compiled = ''
+  let confirm = ''
+  let selected = 0
+  let own = false
+  let dest = ''
+  $: fingerprint = JSON.stringify([source, params, sample, field])
+  $: valid = !!result && compiled === fingerprint
+  $: rows = saved.filter(
+    (r) =>
+      (!own || r.own) &&
+      [r.name, r.author, presets[r.settings.preset]]
+        .join(' ')
+        .toLowerCase()
+        .includes(search.trim().toLowerCase()),
+  )
+  onMount(() => {
+    void refresh($route[1])
+  })
+
+  async function refresh(id?: string) {
+    loading = true
+    failure = ''
+    try {
+      saved = await call<Shared[]>('rules.list')
+      if (id) {
+        const item = saved.find((x) => x.id === id)
+        if (item) edit(item)
+        else failure = '指定のルールがありません。一覧から選んでください。'
+      }
+    } catch (e) {
+      failure = (e as Error).message
+    } finally {
+      loading = false
+    }
+  }
+  function show(next: Section) {
+    if (busy) return
+    section = next
+    failure = ''
+    confirm = ''
+    if (next === 'code' && !source) applyExample(0)
+    if (next === 'list' && $route[1]) go('/rules')
+  }
+  function applyExample(i: number) {
+    selected = i
+    const example = structuredClone(examples[i])
+    name = example.name
+    source = example.source
+    params = example.params
+    sample = example.test
+    field = i === 4 ? '47' : ''
+    result = undefined
+    failure = ''
+  }
+  function edit(r: Shared) {
+    config = structuredClone(r.settings)
+    if (r.source && config.modules.length === 1) {
+      show('code')
+      source = r.source
+      params = structuredClone(config.modules[0].params)
+      selected = -1
+      result = undefined
+    } else show('preset')
+    name = r.name
+  }
+  async function test() {
+    busy = true
+    failure = ''
+    result = undefined
+    const key = fingerprint
+    try {
+      result = await build(source, params, sample, field)
+      compiled = key
+    } catch (e) {
+      failure = (e as Error).message
+    } finally {
+      busy = false
+    }
+  }
+  async function save() {
+    if (!name.trim()) {
+      failure = '名前を入力してください。'
+      return
+    }
+    if (section === 'code' && !valid) {
+      failure = '公開前にビルドして判定を確認してください。'
+      return
+    }
+    if (section === 'preset' && validateDraft(config)) {
+      failure = validateDraft(config)
+      return
+    }
+    busy = true
+    failure = ''
+    try {
+      const settings =
+        section === 'preset'
+          ? config
+          : { ...preset(), modules: [moduleOf(name.trim(), params, result!)] }
+      const { id } = await call<{ id: string }>('rules.save', {
+        settings,
+        name: name.trim(),
+        source: section === 'code' ? source : '',
+      })
+      dest = id
+      toast('公開しました。待合室のルールから選べます。')
+      busy = false
+      show('list')
+      own = false
+      search = ''
+      await refresh()
+    } catch (e) {
+      failure = (e as Error).message
+    } finally {
+      busy = false
+    }
+  }
+  async function remove(id: string) {
+    busy = true
+    try {
+      await call('rules.delete', { id })
+      confirm = ''
+      await refresh()
+    } catch (e) {
+      failure = (e as Error).message
+    } finally {
+      busy = false
+    }
+  }
+  async function copy(id: string) {
+    try {
+      await navigator.clipboard.writeText(location.origin + location.pathname + '#/rules/' + id)
+      toast('リンクをコピーしました。')
+    } catch {
+      failure = 'リンクをコピーできません。名前のリンクからURLをコピーしてください。'
+    }
+  }
+</script>
+
+<div class="page">
+  <div class="spread">
+    <h1>ルール</h1>
+    <a href="#/play">ロビーへ</a>
+  </div>
+  <div class="tabs">
+    <button class:active={section === 'list'} on:click={() => show('list')}>みんなのルール</button>
+    <button class:active={section === 'preset'} on:click={() => show('preset')}>
+      プリセットを組む
+    </button>
+    <button class:active={section === 'code'} on:click={() => show('code')}>ルールを作る</button>
+  </div>
+  {#if section === 'list'}
+    <div class="spread">
+      <input
+        class="search"
+        type="search"
+        aria-label="ルールを検索"
+        placeholder="名前・作者で検索"
+        bind:value={search}
+      />
+      <label class="check"><input type="checkbox" bind:checked={own} />自分の作品</label>
+    </div>
+    {#if loading}
+      <p class="muted">ルールを読み込んでいます。</p>
+    {:else if failure}
+      <div class="row">
+        <p class="error" role="alert">{failure}</p>
+        <button on:click={() => refresh()}>再読み込み</button>
+      </div>
+    {:else if !rows.length}
+      <div class="panel stack">
+        {#if !saved.length}
+          <h2>共有ルールはまだありません</h2>
+          <p>公式ルールの配札や特殊役を変更して、対局に使えるプリセットを公開できます。</p>
+          <div>
+            <button class="primary" on:click={() => show('preset')}>プリセットを組む</button>
+          </div>
+        {:else}
+          <p>条件に合う作品がありません。検索条件を変更してください。</p>
+        {/if}
+      </div>
+    {:else}
+      <div aria-live="polite">
+        {#each rows as r (r.id)}
+          <article class:recent={r.id === dest}>
+            <div class="spread">
+              <div class="row">
+                <h2><a href={'#/rules/' + r.id} on:click={() => edit(r)}>{r.name}</a></h2>
+                <span class="tag">{r.source ? '名前付きルール' : 'プリセット'}</span>
+              </div>
+              <small class="muted">{r.author}</small>
+            </div>
+            <p>
+              {presets[r.settings.preset]} / {r.settings.preset === 'classic'
+                ? '全札配り'
+                : r.settings.handSize + '枚配り・' + r.settings.base + '進数'}
+            </p>
+            {#each r.settings.modules as m}
+              <small class="muted">
+                {m.name}　<span class="number">{m.hash.slice(0, 12)}</span>
+              </small>
+            {/each}
+            <div class="row">
+              <button on:click={() => edit(r)}>{r.source ? 'ソースを見る' : '詳細を見る'}</button>
+              {#if r.source}<button
+                  on:click={() => {
+                    config = structuredClone(r.settings)
+                    name = ''
+                    show('preset')
+                  }}
+                >
+                  組み込む
+                </button>{/if}
+              <button on:click={() => copy(r.id)}>リンクをコピー</button>
+              {#if r.own}
+                {#if confirm === r.id}
+                  <button disabled={busy} class="danger" on:click={() => remove(r.id)}>
+                    削除を確定
+                  </button>
+                  <button on:click={() => (confirm = '')}>キャンセル</button>
+                {:else}
+                  <button on:click={() => (confirm = r.id)}>削除</button>
+                {/if}
+              {/if}
+            </div>
+          </article>
+        {/each}
+      </div>
+    {/if}
+  {:else}
+    <div class="layout">
+      <div class="stack">
+        {#if section === 'preset'}
+          <Rules bind:config expanded />
+        {:else}
+          <label class="field">
+            ひな形
+            <select value={selected} on:change={(e) => applyExample(Number(e.currentTarget.value))}>
+              {#if selected === -1}<option value={-1}>公開済みのルール</option>{/if}
+              {#each examples as item, i}<option value={i}>{item.name}</option>{/each}
+            </select>
+          </label>
+          <label class="field">
+            AssemblyScript
+            <textarea bind:value={source} rows="9" spellcheck="false" autocapitalize="off"
+            ></textarea>
+          </label>
+          <Parameters bind:params />
+          <h2>手元で試す</h2>
+          <div class="form-grid">
+            <label class="field">
+              出す札<input bind:value={sample} maxlength="11" placeholder="KJQJ" />
+            </label>
+            <label class="field">
+              場の札<input bind:value={field} maxlength="11" placeholder="空の場" />
+            </label>
+          </div>
+          <small class="muted">
+            標準ルールの2人対局で、A〜Kの札をスペードとして試します。判定には設定の既定値を使います。
+          </small>
+          <div>
+            <button class="primary" on:click={test} disabled={busy}>
+              {busy && !valid ? 'ビルド中…' : 'ビルドして判定'}
+            </button>
+          </div>
+          {#if result && valid}
+            <div class="panel stack" role="status">
+              <div class="row"><span>公式</span><strong>{describe(result.prior)}</strong></div>
+              <div class="row">
+                <span>追加後</span><strong class="accent">{describe(result.flags)}</strong>
+              </div>
+              <small class="muted number">SHA-256　{result.hash}</small>
+            </div>
+          {/if}
+        {/if}
+        <hr />
+        <label class="field">
+          {section === 'code' ? 'ルール名' : 'プリセット名'}<input
+            maxlength="40"
+            bind:value={name}
+          />
+        </label>
+        <small class="muted">
+          作者名と設定{section === 'code'
+            ? '・ソースコード'
+            : ''}を全員に公開します。個人情報や秘密の情報は含めないでください。
+        </small>
+        {#if failure}<pre class="error" role="alert">{failure}</pre>{/if}
+        <div class="row">
+          <button
+            class="primary"
+            disabled={busy || !name.trim() || (section === 'code' && !valid)}
+            on:click={save}
+          >
+            {saved.some((r) => r.name === name.trim() && r.own) ? '同名の作品を更新' : '公開する'}
+          </button>
+          <button disabled={busy} on:click={() => show('list')}>一覧へ戻る</button>
+        </div>
+      </div>
+      <aside class="panel stack">
+        {#if section === 'code'}
+          <h2>ルールの書き方</h2>
+          <p>札を出すたびに <code>rule()</code> を実行します。すべての入出力は整数です。</p>
+          <h3>値を読む</h3>
+          <p>
+            <code>get(0, 0)</code> で出す枚数、<code>get(1, i)</code> で左から i 番目の札を読みます。位置は0から数えます。
+          </p>
+          <details>
+            <summary>読み取れる値</summary>
+            <table>
+              <tbody>
+                {#each ['出す枚数', '札の数（Xは14）', 'スート（♠♥♦♣が1〜4）', '場の枚数', '大小（小・同・大が-1・0・1）', '革命中', '現在の席', '対局人数', '出す数（32ビット超は-1）', '素数1・半素数2・合成数4の和', 'ジョーカー宣言数', '因数の有無', 'Xの1枚出し', '場がX', '式が正しい', 'Xの宣言値', '各席の手札枚数', 'ドロー済み', '引ける枚数', '式を含む枚数', '進数', '操作数', '場の数', '場が階段', 'Xの1枚出し連続回数', '直前の判定'] as label, i}
+                  <tr><td>{i}</td><td>{label}</td></tr>
+                {/each}
+              </tbody>
+            </table>
+          </details>
+          <p><code>prime(n)</code> は素数なら1、それ以外は0を返します。1手64回までです。</p>
+          <p>
+            <code>param(i)</code> は待合室の設定を読みます。同じ共有キーは値を共有します。複数選択は先頭から順に1、2、4…を足した値です。
+          </p>
+          <h3>返り値</h3>
+          <p>判定は0で変更なし、1で受理、2で誤宣言、128で拒否します。</p>
+          <p>場流し256、革命512、逆回り1024、1人飛ばす2048、連続手番4096、終局8192を足せます。</p>
+        {:else}
+          <h2>対局で使うには</h2>
+          <p>公開すると、部屋の設定にある「共有プリセット」から選べます。</p>
+          <p>設定を変えた対局はレートに反映されません。</p>
+          <p>名前付きルールを4つまで追加できます。同じ共有キーの設定は一緒に変わります。</p>
+        {/if}
+      </aside>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .search {
+    max-width: 420px;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 32px;
+  }
+  .layout > * {
+    min-width: 0;
+  }
+  aside {
+    font-size: var(--sm);
+  }
+  article {
+    display: grid;
+    gap: 8px;
+    padding: 24px 0;
+    border-bottom: 2px solid var(--line);
+  }
+  article:first-child {
+    border-top: 2px solid var(--line);
+  }
+  article.recent {
+    border-top-color: var(--accent);
+  }
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  code,
+  textarea {
+    font-family: monospace;
+    letter-spacing: 0;
+    font-weight: 400;
+  }
+  textarea {
+    resize: vertical;
+    line-height: 1.7;
+  }
+  @media (max-width: 767px) {
+    .layout {
+      grid-template-columns: 1fr;
+      gap: 24px;
+    }
+  }
+</style>
