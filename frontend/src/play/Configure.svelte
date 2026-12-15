@@ -6,7 +6,7 @@
   import Trial from '../rules/Trial.svelte'
   import { modified, hasRule, presetLabel, validateDraft, type Settings } from '../rules/types'
   import { accessLabels, modeLabels, type Room, type Config } from './api'
-  import { proposalChanges, seating } from './setup'
+  import { proposalChanges, seating, usesDeck } from './setup'
   import { replaced } from './mode'
 
   export let room: Room
@@ -258,10 +258,7 @@
       <p class="warning" role="status">{plan.warning}</p>
     {:else if plan && !plan.uncertain && !hasRule(draft.settings, 'dealAll')}
       <small class="muted">
-        {plan.seats}人で開始した場合　{plan.perDeck}枚 × {plan.copies}組　{hasRule(
-          draft.settings,
-          'draw',
-        ) || hasRule(draft.settings, 'penalty')
+        {plan.seats}人で開始した場合　{plan.perDeck}枚 × {plan.copies}組　{usesDeck(draft.settings)
           ? '配札後の山札'
           : '配らない札'}
         {plan.remaining}枚

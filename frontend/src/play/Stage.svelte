@@ -5,6 +5,7 @@
   import { hasRule, type View } from '../rules/types'
   import { cardsOnly } from './mode'
   import { fieldHint } from './conditions'
+  import { usesDeck } from './setup'
   import type { Config, Player, Timer } from './api'
   import { clockText, eventLabel, renderBase, status } from './draft'
 
@@ -29,6 +30,7 @@
   $: field = view.field
   $: symbolsOnly = cardsOnly(config.settings)
   $: drawEnabled = hasRule(config.settings, 'draw')
+  $: hasDeck = usesDeck(config.settings)
   $: base = config.settings.base
   $: latest = view.log.at(-1)
   $: mine = me === view.turn
@@ -70,6 +72,9 @@
           </div>
           <div class="row">
             <strong class="num">{view.hands[i].length}枚</strong>
+            {#if latest?.drawTo === i && latest.drawCount}
+              <small class="status num">追加 +{latest.drawCount}枚</small>
+            {/if}
             {#if config.clock.mode === 'fischer' && timer && !syncing && !view.finished && $prefs.liveClock}
               <small class="muted num">
                 {clockText(i === view.turn && left !== null && !paused ? left : timer.bank[i])}
@@ -172,7 +177,7 @@
           配札完了
         {/if}
       </div>
-      {#if !hideDeck && (drawEnabled || hasRule(config.settings, 'penalty'))}
+      {#if !hideDeck && hasDeck}
         {#if draw}
           <button class="bare num deck" aria-label="山札から1枚引く" on:click={draw}>
             <span class="backs" aria-hidden="true"><Card card="?" size={20} /></span>

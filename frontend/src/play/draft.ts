@@ -1,5 +1,5 @@
 import type { Preferences } from '../app'
-import type { Action, Factor, MoveRecord, View } from '../rules/types'
+import type { Action, DrawEffect, Factor, MoveRecord, View } from '../rules/types'
 
 // Index by physical position in the server hand. Distinct cards may have the
 // same rank AND suit when more than one deck is in play.
@@ -161,7 +161,23 @@ export function changesOrder(log: MoveRecord[], index: number, practice = false)
   if (!move || move.penalty || move.action.type !== 'play') return false
   return index === 0 ? !practice && move.revolution : move.revolution !== log[index - 1].revolution
 }
-export function eventLabel(m: MoveRecord, players?: readonly { name: string }[]) {
+type Names = readonly { name: string }[]
+function seatName(seat: number, players?: Names) {
+  const name = players?.[seat]?.name
+  return seat + 1 + '席' + (name ? '（' + name + '）' : '')
+}
+
+// An additional draw is part of the accepted play. It has no separate
+// score-sheet token or public list of drawn cards, even after the game.
+export function extraDrawLabel(m: DrawEffect, players?: Names) {
+  if (m.drawTo == null) return ''
+  const count = m.drawCount ?? 0
+  const requested = m.drawRequested ?? count
+  const shortage = count < requested ? '（指定' + requested + '枚・山札不足）' : ''
+  return seatName(m.drawTo, players) + 'に追加ドロー' + count + '枚' + shortage
+}
+
+export function eventLabel(m: MoveRecord, players?: Names) {
   switch (m.action.type) {
     case 'leave':
       return '途中退出'
@@ -173,17 +189,18 @@ export function eventLabel(m: MoveRecord, players?: readonly { name: string }[])
       return '1枚ドロー'
     case 'give': {
       if (m.giveTo == null) return '次の人に渡す'
-      const name = players?.[m.giveTo]?.name
-      return m.giveTo + 1 + '席' + (name ? '（' + name + '）' : '') + 'に渡す'
+      return seatName(m.giveTo, players) + 'に渡す'
     }
     case 'discard':
       return '捨てる'
     case 'play': {
       if (m.penalty) return m.drawn.length ? '誤宣言・' + m.drawn.length + '枚引く' : '誤宣言'
-      if (m.out) return m.clear ? '場流し・上がり' : '上がり'
-      if (m.clear) return '場流し'
-      if (m.action.factors?.length) return '合成数出し'
-      return ''
+      const parts = []
+      if (m.clear) parts.push('場流し')
+      if (m.out) parts.push('上がり')
+      if (!parts.length && m.action.factors?.length) parts.push('合成数出し')
+      if (m.drawTo != null) parts.push(extraDrawLabel(m, players))
+      return parts.join('・')
     }
   }
 }

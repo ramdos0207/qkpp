@@ -6,6 +6,7 @@
   import { saveScore, saveImage } from './download'
   import Chat from './Chat.svelte'
   import { highlights } from './highlights'
+  import { extraDrawLabel } from './draft'
   import { replayPath } from './replay'
   import Played from './Played.svelte'
   import HandFlow from './HandFlow.svelte'
@@ -203,6 +204,9 @@
                   <small class="muted num">{moment.count}枚</small>
                 </div>
                 <small>{room.players[m.seat].name}</small>
+                {#if m.drawTo != null}
+                  <small>{extraDrawLabel(m, room.players)}</small>
+                {/if}
                 <Played action={m.action} {classic} base={room.config.settings.base} size={40} />
                 <a href={'#' + replayPath(room.id, moment.index, false, privateKey)}>
                   {moment.index + 1}手目を検討

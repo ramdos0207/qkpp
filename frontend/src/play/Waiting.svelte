@@ -30,6 +30,7 @@
     openHandsNotice,
     ruleNames,
     seating,
+    usesDeck,
   } from './setup'
   import { penaltyText, replaced } from './mode'
   import { clearPlay, receivedPlay } from './launch'
@@ -479,7 +480,7 @@
           {#if !plan.uncertain && room.players.length >= 2 && !plan.warning && (!room.official || room.round > 1)}
             <dt>使用する札</dt>
             <dd>{plan.perDeck}枚 × {plan.copies}組</dd>
-            {#if !hasRule(settings, 'dealAll') && (hasRule(settings, 'draw') || hasRule(settings, 'penalty'))}
+            {#if !hasRule(settings, 'dealAll') && usesDeck(settings)}
               <dt>開始時の山札</dt>
               <dd>{plan.remaining}枚</dd>
             {/if}

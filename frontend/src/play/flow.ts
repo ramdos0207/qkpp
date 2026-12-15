@@ -7,6 +7,8 @@ const groups = {
   clear: '場流し',
   revolution: '革命・革命返し',
   draw: 'ドロー',
+  effect: '追加ドローを発動',
+  target: '追加ドローの対象',
   pass: 'パス',
   error: '誤宣言',
   timeout: '時間切れ',
@@ -42,6 +44,7 @@ export function handFlow(
   let known = true
   let played = 0
   let penalty = 0
+  let extra = 0
   let current = remaining
   let peak = current
   let biggest = 0
@@ -50,6 +53,15 @@ export function handFlow(
     const m = log[index]
     const type = m.action.type
     const mark = (category: Category) => events.get(category)!.push(index + 1)
+    if (m.drawTo != null) {
+      if (m.seat === seat) mark('effect')
+      if (m.drawTo === seat) {
+        const received = m.drawCount ?? 0
+        extra += received
+        current -= received
+        mark('target')
+      }
+    }
     if (type === 'give') {
       // Old logs did not record who received the card. A guess can distort
       // the whole line, especially after a reversal or a resignation.
@@ -94,6 +106,7 @@ export function handFlow(
     peak,
     played,
     penalty,
+    extra,
     biggest,
     biggestIndex,
   }

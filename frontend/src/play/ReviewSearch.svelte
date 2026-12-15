@@ -3,6 +3,7 @@
   import { hasRule } from '../rules/types'
   import type { Active } from './api'
   import { positions, searchTerms, type MoveFilter } from './replay'
+  import { extraDrawLabel } from './draft'
 
   export let room: Active
   export let index: number
@@ -15,6 +16,7 @@
   let open = false
   let query = ''
   let terms: string[] | undefined
+  $: extra = open && room.view.log.some((move) => move.drawTo != null)
   $: if (open && query && !terms) terms = searchTerms(room)
   $: choices = open
     ? positions(room.view.log, seat, filter, flagged, room.practice, query, terms)
@@ -46,8 +48,9 @@
         {/if}
         <option value="joker">Xを使った手</option>
         {#if hasRule(room.config.settings, 'draw')}<option value="draw">ドロー</option>{/if}
+        {#if extra}<option value="extra">追加ドローを発動した手</option>{/if}
         <option value="pass">パス・時間切れ</option>
-        {#if room.config.settings.modules.length}
+        {#if room.config.settings.modules.length || hasRule(room.config.settings, 'give') || hasRule(room.config.settings, 'discard')}
           <option value="transfer">渡す・捨てる</option>
         {/if}
         <option value="penalty">誤宣言</option>
@@ -74,7 +77,11 @@
         <option value={-1} disabled>手を選んで直前へ移動</option>
         {#each choices as i}
           {@const move = room.view.log[i]}
-          <option value={i}>{i + 1}手目　{room.players[move.seat].name}　{move.text}</option>
+          <option value={i}>
+            {i + 1}手目　{room.players[move.seat].name}　{move.text}{move.drawTo != null
+              ? '　' + extraDrawLabel(move)
+              : ''}
+          </option>
         {/each}
       </select>
     {/if}

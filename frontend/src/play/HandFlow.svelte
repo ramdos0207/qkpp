@@ -78,7 +78,7 @@
             </button>
           {/each}
         </div>
-        {#if flow.biggest || flow.penalty}
+        {#if flow.biggest || flow.penalty || flow.extra}
           <div class="row">
             {#if flow.biggest}
               <button class="link" on:click={() => seek(flow!.biggestIndex)}>
@@ -87,6 +87,9 @@
             {/if}
             {#if flow.penalty}
               <span class="num">誤宣言で引いた札 {flow.penalty}枚</span>
+            {/if}
+            {#if flow.extra}
+              <span class="num">追加ドローで引いた札 {flow.extra}枚</span>
             {/if}
           </div>
         {/if}

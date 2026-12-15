@@ -1,12 +1,41 @@
 import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { beatsField, draft, readPlay, remapOrder, writePlay } from '../src/play/draft'
+import { beatsField, draft, eventLabel, readPlay, remapOrder, writePlay } from '../src/play/draft'
+import type { MoveRecord } from '../src/rules/types'
+import { handFlow } from '../src/play/flow'
+import { positions } from '../src/play/replay'
 import { queueRefresh } from '../src/play/refresh'
 import { timeToWarn } from '../src/play/alerts'
 
 function button(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true })
 }
+
+test('Extra draws keep the original move, credit seat zero and count only dealt cards', () => {
+  const play: MoveRecord = {
+    seat: 1,
+    action: { type: 'play', cards: ['2d'] },
+    value: '2',
+    text: '2',
+    clear: false,
+    penalty: false,
+    out: false,
+    revolution: false,
+    drawn: [],
+  }
+  const target = { ...play, drawTo: 0, drawRequested: 2 }
+  const log = [play, { ...target, drawCount: 1, clear: true }, target]
+  expect(eventLabel(log[1], [{ name: '青' }])).toBe(
+    '場流し・1席（青）に追加ドロー1枚（指定2枚・山札不足）',
+  )
+  expect(eventLabel(log[2])).toContain('1席に追加ドロー0枚')
+  expect(positions(log, 1, 'extra', new Set())).toEqual([1, 2])
+  expect(positions(log, 0, 'extra', new Set())).toEqual([])
+  expect(positions(log, -1, 'draw', new Set())).toEqual([])
+  expect(handFlow(log, 0, 0, 6, false).counts).toEqual([5, 5, 6, 6])
+  expect(handFlow(log, 1, 0, 6, true).extra).toBe(1)
+  expect(handFlow(log, 0, 1, 2, false).counts).toEqual([5, 4, 3, 2])
+})
 
 test('A burst of room revisions results in one pending refresh', async () => {
   let updates = 0

@@ -18,6 +18,7 @@ export type MoveFilter =
   | 'joker'
   | 'penalty'
   | 'draw'
+  | 'extra'
   | 'pass'
   | 'transfer'
 
@@ -69,6 +70,7 @@ export function positions(
     )
       continue
     if (filter === 'draw' && m.action.type !== 'draw') continue
+    if (filter === 'extra' && m.drawTo == null) continue
     if (filter === 'pass' && !['pass', 'timeout'].includes(m.action.type)) continue
     if (filter === 'transfer' && !['give', 'discard'].includes(m.action.type)) continue
     if (filter === 'penalty' && !m.penalty) continue

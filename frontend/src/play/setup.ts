@@ -49,6 +49,19 @@ export function ruleNames(settings: Settings) {
     .join('・')
 }
 
+// A module can draw from the common pile on an accepted move even if neither
+// the normal draw action nor a penalty draw is enabled.
+export function usesDeck(settings: Settings) {
+  return (
+    hasRule(settings, 'draw') ||
+    hasRule(settings, 'penalty') ||
+    settings.modules.some((mod) => {
+      const name = builtinName(mod)
+      return !name || name === '次の人が2枚引く'
+    })
+  )
+}
+
 export function closing(settings: Settings) {
   const rules = settings.modules.map(builtinName)
   if (rules.includes('2対2のチーム戦') || rules.includes('2対2で味方の手札だけ公開'))
@@ -122,6 +135,14 @@ export function ruleDescription(mod: Module) {
       return '場の札に合わせて、出せるスートや色を絞ります。'
     case '素数の桁数制限':
       return '場に出す数をこの卓の進数で表したときの桁数を制限します。Xの1枚出しは対象外です。'
+    case '同じマークで縛り':
+      return '同じ場で先頭のスートや色が続くと、その次に出す札の先頭もそろえます。'
+    case '一手だけ札を禁止':
+      return '指定の札が出たら、その次の手で使える札が制限されます。パスやドローを挟んでも続きます。'
+    case '前の場の札を封じる':
+      return '新しい場の最初の手では、前の場で最後に出た札と同じ数字を使えません。'
+    case '次の人が2枚引く':
+      return '指定の札が出ると、対象の人が山札から追加で引きます。山札が足りないときは引ける分だけです。'
     default:
       return ''
   }

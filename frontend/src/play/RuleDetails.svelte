@@ -12,6 +12,7 @@
     parameter,
     ruleChanges,
     ruleDescription,
+    usesDeck,
   } from './setup'
 
   export let settings: Settings
@@ -77,7 +78,7 @@
     <dd>{ruleLabel(settings, 'passLock', '場流しまで待機', '再び出せる')}</dd>
     <dt>誤宣言</dt>
     <dd>{penaltyText(settings)}</dd>
-    {#if hasRule(settings, 'draw') || hasRule(settings, 'penalty')}
+    {#if usesDeck(settings)}
       <dt>山札補充</dt>
       <dd>
         {replaced(settings, 'refill')
