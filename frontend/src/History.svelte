@@ -3,6 +3,7 @@
   import { query, mutate } from './query'
   import type { Sheet } from './stats/model'
   import { presets } from './rules/types'
+  import Trend from './stats/Trend.svelte'
   import { Star } from 'lucide-svelte'
   let preset = ''
   let ranked = false
@@ -58,6 +59,9 @@
   </div>
   {#if $request.error}<p class="error">{$request.error}</p>
   {:else if $request.data}
+    {#if !archive && ranked && list.length}
+      <Trend history={list} />
+    {/if}
     {#if archive}<p class="muted">
         プレイヤーが推薦した公開対局です。星を押すと推薦を切り替えます。
       </p>{/if}

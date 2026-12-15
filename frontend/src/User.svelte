@@ -1,6 +1,8 @@
 <script lang="ts">
   import { me, account, prefs, call, go, route, ready, toast, numberInfo } from './app'
   import { query, mutate } from './query'
+  import Trend from './stats/Trend.svelte'
+  import type { Sheet } from './stats/model'
   import Avatar from './Avatar.svelte'
   import { create } from './play/api'
   import { presets, type Preset } from './rules/types'
@@ -58,11 +60,21 @@
     }
     tab = section === 'register' ? 'register' : 'login'
   }
-  $: person = query('users.profile', { handle: publicHandle })
-  $: contacts = query<any[]>('users.search', { filter, q })
-  const reports = query<any[]>('reports.list')
+  $: browsing = !pages.includes(section) || ['login', 'register'].includes(section)
+  $: person = query('users.profile', { handle: publicHandle }, browsing)
+  $: contacts = query<any[]>('users.search', { filter, q }, section === 'search')
+  $: reports = query<any[]>('reports.list', {}, section === 'admin' && $me.admin)
   $: current = $person.data
   $: profile = current?.profile
+  $: history = query<Sheet[]>('stats.history', { handle: publicHandle }, !!profile?.ratedGames)
+  async function copyText(value: string, message: string) {
+    try {
+      await navigator.clipboard.writeText(value)
+      toast(message)
+    } catch {
+      toast('コピーできませんでした。ブラウザの権限を確認してください。', true)
+    }
+  }
 
   async function auth(action: string) {
     if (saving) return
@@ -267,6 +279,13 @@
           <div><strong>{$me.name}</strong>　@{$me.handle}</div>
           <button on:click={() => auth('logout')}>ログアウト</button>
         </div>
+        <details>
+          <summary>アカウントの内部ID</summary>
+          <div class="row">
+            <code>{$me.id}</code>
+            <button on:click={() => copyText($me.id, '内部IDをコピーしました。')}>コピー</button>
+          </div>
+        </details>
         <form class="stack" on:submit|preventDefault={() => auth('change')}>
           <label class="field">
             メールアドレス<input type="email" required bind:value={email} autocomplete="email" />
@@ -382,7 +401,17 @@
           </div>
           {#if current.online && !mine}<span class="tag accent">オンライン</span>{/if}
         </div>
-        {#if !mine && !$me.guest}
+        {#if mine}
+          <button
+            on:click={() =>
+              copyText(
+                location.origin + location.pathname + '#/user/' + current.handle,
+                'プロフィールのリンクをコピーしました。',
+              )}
+          >
+            リンクをコピー
+          </button>
+        {:else if !$me.guest}
           <div class="row">
             {#if current.friend}<button on:click={() => invite(current.id)}>通信対局</button>{/if}
             <button class:primary={!current.following} on:click={() => follow(current)}>
@@ -435,6 +464,9 @@
           {:else}<p class="muted">
               レート戦の記録はまだありません。各区分で5局指すと段級位が付きます。
             </p>{/if}
+          {#if $history.data?.length}
+            <Trend history={$history.data} compact />
+          {/if}
           <h2>獲得した実績</h2>
           <div class="row">
             {#each Object.keys(profile.awards || {}) as badge}<span class="tag">{badge}</span>

@@ -174,3 +174,74 @@ test('in-person event runs from enrollment to a PDF award', async ({ page, brows
     await other.close()
   }
 })
+
+// Prepare multiple completed matches using exactly the same public API as
+// the table. Never inject state directly into the client or database.
+async function operation(page: Page, op: string, data: object = {}) {
+  return page.evaluate(
+    ({ op, data }) =>
+      new Promise<any>((resolve, reject) => {
+        const url = new URL('/api/ws', location.href)
+        url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+        const socket = new WebSocket(url)
+        socket.onopen = () => socket.send(JSON.stringify({ id: 1, op, data }))
+        socket.onmessage = ({ data }) => {
+          const response = JSON.parse(data)
+          if (response.id !== 1) return
+          socket.close()
+          if (response.ok) resolve(response.data)
+          else reject(new Error(op + ' ' + response.error))
+        }
+        socket.onclose = () => reject(new Error('Disconnected during ' + op))
+      }),
+    { op, data },
+  )
+}
+
+test('ranked history keeps a progression, rank, and links after five games', async ({
+  page,
+  browser,
+}) => {
+  const second = await browser.newPage()
+  try {
+    await page.setViewportSize({ width: 360, height: 800 })
+    const first = await register(page)
+    await register(second)
+    const rooms: string[] = []
+    for (let i = 0; i < 5; i++) {
+      const { id } = await operation(page, 'play.create')
+      rooms.push(id)
+      const { config } = await operation(page, 'play.room', { id })
+      config.ranked = true
+      config.first = 0
+      await operation(page, 'play.config', { id, config })
+      await operation(second, 'play.join', { id })
+      const { setupRevision } = await operation(second, 'play.room', { id })
+      await operation(second, 'play.ready', { id, ready: true, setupRevision })
+      await operation(page, 'play.start', { id })
+      await operation(i % 2 ? page : second, 'play.leave', { id })
+    }
+    const profile = await operation(page, 'stats.profile')
+    expect(profile.ratedGames).toEqual(5)
+    expect(profile.rank).not.toBe('未認定')
+    await page.goto('/#/history')
+    await page.getByRole('checkbox', { name: 'レート戦' }).check()
+    const trend = page.getByRole('region', { name: 'レートの推移' })
+    await expect(trend).toContainText('通算5局')
+    await expect(trend).toContainText('第5局')
+    await trend.getByRole('slider').press('ArrowLeft')
+    await expect(trend).toContainText('第4局')
+    await expect(trend.getByRole('link')).toHaveAttribute('href', '#/replay/' + rooms[3])
+    await fits(page)
+    await page.goto('/#/user/' + first.handle)
+    await expect(trend).toContainText('通算5局')
+    await fits(page)
+    await link(page, '段級位の免状').click()
+    await expect(page.getByRole('heading', { name: profile.rank, exact: true })).toBeVisible()
+    const download = page.waitForEvent('download')
+    await button(page, '免状をPDFで保存').click()
+    expect((await download).suggestedFilename()).toMatch(/\.pdf$/)
+  } finally {
+    await second.close()
+  }
+})
