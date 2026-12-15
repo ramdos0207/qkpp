@@ -115,6 +115,7 @@ pub(super) fn load<'de, D: Deserializer<'de>>(
 mod tests {
     use super::*;
     use crate::learning::puzzles::Puzzles;
+    use qk_engine::{Action, Factor};
     use std::collections::HashSet;
     #[test]
     fn every_official_line_wins_and_fits_one_deck() {
@@ -155,7 +156,7 @@ mod tests {
             }
             assert!(g.finished() && g.rank[0] == 0, "{}", p.id);
         }
-        assert_eq!(ids.len(), 45);
+        assert_eq!(ids.len(), 50);
     }
     #[test]
     fn stored_attempt_statistics_survive_catalog_updates() {
@@ -166,9 +167,113 @@ mod tests {
         p.rating = 1149;
         p.votes.insert("one".into(), 5);
         let loaded: Puzzles = serde_json::from_value(serde_json::to_value(old).unwrap()).unwrap();
-        assert_eq!(loaded.items.len(), 45);
+        assert_eq!(loaded.items.len(), 50);
         assert_eq!(loaded.items["cut"].attempts, 42);
         assert_eq!(loaded.items["cut"].rating, 1149);
         assert_eq!(loaded.items["cut"].votes["one"], 5);
+    }
+
+    // The shortest engine line can differ from the example in an explanation.
+    // Replay the authors' lines too. In this fixture + draws, % passes and
+    // :n specifies the number declared for a joker.
+    fn action(example: &str) -> Action {
+        match example {
+            "+" => return Action::Draw,
+            "%" => return Action::Pass,
+            _ => {}
+        }
+        let (example, jokers) = example
+            .split_once(':')
+            .map_or((example, vec![]), |(s, j)| (s, vec![j.parse().unwrap()]));
+        let mut expression = example.split('=');
+        Action::Play {
+            cards: cards(expression.next().unwrap()),
+            jokers,
+            factors: expression
+                .flat_map(|f| f.split('*'))
+                .map(|f| {
+                    let (base, exponent) = f.split_once('^').unwrap_or((f, ""));
+                    Factor {
+                        cards: cards(base),
+                        exponent: cards(exponent),
+                    }
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn examples_in_the_explanations_keep_the_win_at_each_step() {
+        let examples = [
+            ("single", "J"),
+            ("reverse-two", "3A"),
+            ("avoid-91", "A9"),
+            ("unit", "47"),
+            ("five", "59"),
+            ("ten", "T3"),
+            ("pair", "QK"),
+            ("eight", "88A"),
+            ("double-four", "443"),
+            ("draw", "+ 47"),
+            ("two-plus", "+ 27A"),
+            ("two-plus", "+ A27"),
+            ("times", "6=2*3"),
+            ("times", "263"),
+            ("cut", "57 3"),
+            ("sweep", "57 3K"),
+            ("pocket", "QK % 2"),
+            ("reversed", "A3"),
+            ("under", "2 % QK"),
+            ("power", "A6=2^4"),
+            ("queen", "Q=2^2*3"),
+            ("queen", "Q=2*2*3"),
+            ("square", "8A=3^4"),
+            ("sixty-four", "64=2^6"),
+            ("queen-low", "Q=2*2*3"),
+            ("wild-single", "X"),
+            ("wild-ten", "TX:13"),
+            ("wild-eight", "8X:9"),
+            ("wild-eight", "8X:11"),
+            ("wild-zero", "3X7:0"),
+            ("face-three", "KKJ"),
+            ("face-four", "KJQJ"),
+            ("hundred-one", "JJ=J*TA"),
+            ("over-qk", "KK=K*TA"),
+            ("div-seven", "928A"),
+            ("div-eleven", "9283"),
+            ("div-thirteen", "7243"),
+            ("two-divisors", "8287"),
+            ("king-lead", "K % K7"),
+            ("odd-pair", "6K % AA"),
+            ("recycle", "J K % + J + K % 7"),
+            ("high-draw", "+ J % K % 5"),
+            ("detour", "+ 24 % 43 % 2"),
+            ("sacrifice", "5 K % + 5 + K % 67"),
+            ("revolution", "A729 % 2"),
+            ("face-five", "KKQTJ"),
+            ("face-six", "KKKKTJ"),
+            ("alternate", "32768=2^A5"),
+            ("alternate", "8762523A"),
+            ("long-power", "KKKQ=2^4*3*273569"),
+            ("classic-two", "77"),
+            ("classic-eight", "8 3"),
+            ("semi-square", "25"),
+            ("semi-even", "T6"),
+            ("semi", "9A"),
+        ];
+        let mut tested = HashSet::new();
+        for (id, line) in examples {
+            tested.insert(id);
+            let mut game = OFFICIAL[id].position.game().unwrap();
+            for play in line.split_ascii_whitespace() {
+                game.act(game.turn, action(play))
+                    .unwrap_or_else(|e| panic!("{id} {line}, {play}: {e}"));
+                if !game.finished() {
+                    assert_eq!(game.solve().unwrap().winner, Some(0), "{id} {line}, {play}");
+                }
+            }
+            assert!(game.finished() && game.rank[0] == 0, "{id} {line}");
+        }
+        assert_eq!(tested.len(), LESSONS.len());
     }
 }
