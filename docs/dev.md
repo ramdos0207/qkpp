@@ -67,7 +67,7 @@ QK_PORT=8081 docker compose -p qkpp-restore up -d --build
 
 `POST /api/session` でセッションを取得してから `/api/ws` に接続します。要求は `{"id":1,"op":"play.lobby","data":{}}` の形式で、応答は同じ `id` と `ok`、`data` または `error` を含みます。更新通知 `{"changed":true}` を受けたら表示中のデータを再取得します。コマンド一覧は [OpenAPI](openapi.yaml) を参照してください。
 
-`mise run --skip-tools wasm` は Rust のブラウザ用モジュールを生成します。公式ルールを変更したら `mise run --skip-tools rules` で `rules/official.wasm` を再生成し、ソースとともにコミットします。サーバーは投稿者のソースをコンパイルしません。
+`mise run --skip-tools wasm` は 数の計算用の `qk_math.wasm` と、名前付きルールの動作確認用の `qk_engine.wasm` を生成します。どちらもフロントのビルドに必要です。公式ルールを変更したら `mise run --skip-tools rules` で `rules/official.wasm` を再生成し、ソースとともにコミットします。サーバーは投稿者のソースをコンパイルしません。
 
 ## テスト
 

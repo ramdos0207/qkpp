@@ -3,9 +3,11 @@
   import { query } from '../query'
   import { numeric, sources, type Book } from './model'
   import Sky from './Sky.svelte'
+  import Pairs from './Pairs.svelte'
   import { Search } from 'lucide-svelte'
 
   export let sky = false
+  export let pairs = false
   let scope = 'me'
   let filter = 'all'
   let search = ''
@@ -16,6 +18,12 @@
   $: book = $request.data
   $: own = scope === 'me' && (!handle || handle === $me.handle)
   $: subject = scope === 'all' ? '*' : own ? '' : handle
+  $: suffix = handle ? '/' + handle : ''
+  $: if (
+    scope === 'all' &&
+    !['all', 'primes', 'composites', 'hnp', 'discoveries', 'play', 'miss'].includes(filter)
+  )
+    filter = 'all'
   $: found = book?.entries.filter((e) => e.hnp).length || 0
   $: visible = (book?.entries || [])
     .filter((e) => {
@@ -60,22 +68,26 @@
     <h2>
       {scope === 'all' ? 'サイト全体' : own ? '自分' : (book?.owner.name || '') + 'さん'}の{sky
         ? '夜空'
-        : '図鑑'}
+        : pairs
+          ? '2枚素数'
+          : '図鑑'}
     </h2>
     <div class="row">
       <select aria-label="図鑑の範囲" bind:value={scope}>
         <option value="me">{!handle || handle === $me.handle ? '自分' : '個人'}</option>
         <option value="all">サイト全体</option>
       </select>
-      <a class="button" href={'#/stats/' + (sky ? 'book' : 'sky') + (handle ? '/' + handle : '')}>
-        {sky ? '図鑑' : '夜空ビュー'}
-      </a>
+      {#if pairs || sky}<a class="button" href={'#/stats/book' + suffix}>図鑑</a>{/if}
+      {#if !pairs}<a class="button" href={'#/stats/pairs' + suffix}>2枚素数表</a>{/if}
+      {#if !sky}<a class="button" href={'#/stats/sky' + suffix}>夜空ビュー</a>{/if}
     </div>
   </div>
   {#if $request.error}
     <p class="error">{$request.error}</p>
   {:else if book}
-    {#if sky}
+    {#if pairs}
+      <Pairs {book} {subject} />
+    {:else if sky}
       <Sky entries={book.entries} {subject} />
     {:else}
       <div class="panel overview">
@@ -95,7 +107,11 @@
             {Math.floor(((book.total - book.missing.length) * 100) / book.total)}%
             <small>（{book.total - book.missing.length}/{book.total}）</small>
           </b>
-          <progress max={book.total} value={book.total - book.missing.length}></progress>
+          <progress
+            aria-label="2枚素数の達成率"
+            max={book.total}
+            value={book.total - book.missing.length}
+          ></progress>
         </div>
       </div>
       {#if $me.guest && own}

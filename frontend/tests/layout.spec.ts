@@ -10,6 +10,7 @@ const paths = [
   'math/import',
   'stats',
   'stats/sky',
+  'stats/pairs',
   'stats/numbers',
   'stats/leaders',
   'stats/awards',

@@ -337,3 +337,56 @@ test('credential changes invalidate open devices and withdrawal requires separat
     await device.close()
   }
 })
+
+test('a custom AA deck against a bot fills the two-card chart after guest registration', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 760 })
+  await page.goto('/#/stats')
+  await link(page, '2枚素数表').click()
+  const chart = page.getByRole('table', { name: '先頭と末尾の札で引く2枚素数' })
+  await expect(chart.getByRole('button')).toHaveCount(39)
+  await expect(chart.getByText('113', { exact: true })).toHaveCount(2)
+  const room = await operation(page, 'play.create')
+  const { config } = await operation(page, 'play.room', room)
+  config.first = 0
+  config.settings.handSize = 2
+  config.settings.deck = '4*A'
+  config.settings.jokers = 0
+  await operation(page, 'play.config', { ...room, config })
+  await operation(page, 'play.bot', { ...room, level: 1 })
+  await operation(page, 'play.start', room)
+  const { view } = await operation(page, 'play.room', room)
+  await operation(page, 'play.action', {
+    ...room,
+    index: 0,
+    action: { type: 'play', cards: view.hands[0] },
+  })
+  const guest = await operation(page, 'stats.book')
+  expect(guest.entries[0]).toMatchObject({ number: '11', hnp: false })
+  expect(guest.missing).toContain('11')
+  await register(page)
+  const practice = await operation(page, 'play.practice', {
+    position: { hands: [['A', 'K'], ['3']], deck: [], turn: 0, settings: {}, revolution: false },
+    level: 1,
+    seat: 0,
+  })
+  await operation(page, 'play.action', {
+    ...practice,
+    index: 0,
+    action: { type: 'play', cards: ['A', 'K'] },
+  })
+  await page.goto('/#/stats/pairs')
+  await expect(chart.getByRole('button', { name: 'AとAで11 達成' })).toBeVisible()
+  await expect(chart.getByRole('button', { name: 'AとKで113 未達成' })).toBeVisible()
+  await expect(page.getByRole('progressbar', { name: '数の種類' })).toHaveAttribute('max', '38')
+  await expect(page.getByRole('progressbar', { name: '数の種類' })).toHaveAttribute('value', '1')
+  await expect(page.getByRole('progressbar', { name: '札の並び' })).toHaveAttribute('value', '1')
+  await page.getByRole('combobox', { name: '使う札で絞り込み' }).selectOption('Q')
+  await expect(button(page, 'Q・K')).toBeVisible()
+  await expect(button(page, 'J・3')).not.toBeVisible()
+  await chart.getByRole('button', { name: 'AとAで11 達成' }).click()
+  await expect(page.getByRole('dialog')).toContainText('HNP')
+  await page.keyboard.press('Escape')
+  await fits(page)
+})

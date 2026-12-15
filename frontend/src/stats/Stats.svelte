@@ -82,15 +82,15 @@
   <nav class="tabs" aria-label="統計">
     {#each tabs as [slug, label]}
       <a
-        class:active={slug === page}
+        class:active={slug === page || (slug === 'book' && page === 'pairs')}
         href={'#/stats/' + slug + (owner && ['book', 'sky'].includes(slug) ? '/' + owner : '')}
       >
         {label}
       </a>
     {/each}
   </nav>
-  {#if ['book', 'sky'].includes(page)}
-    <Book sky={page === 'sky'} />
+  {#if ['book', 'sky', 'pairs'].includes(page)}
+    <Book sky={page === 'sky'} pairs={page === 'pairs'} />
   {:else if page === 'numbers'}
     <div class="row">
       <select aria-label="集計範囲" bind:value={scope}>
