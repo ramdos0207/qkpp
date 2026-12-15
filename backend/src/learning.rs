@@ -26,9 +26,8 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             records::read(db, uid, op, data)
         }
         "learn.scores" => race::scores(db, data),
-        "learn.catalog" | "learn.puzzle" | "learn.verify" | "learn.poll" | "learn.move" => {
-            puzzles::read(db, uid, op, data)
-        }
+        "learn.catalog" | "learn.puzzle" | "learn.verify" | "learn.analyze" | "learn.poll"
+        | "learn.move" => puzzles::read(db, uid, op, data),
         _ => Err("unknown".into()),
     }
 }
