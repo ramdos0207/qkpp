@@ -30,6 +30,7 @@ const comments = {
   refill: "山札の補充方法です。0で補充なし、1で古い順、2でシャッフルします。",
   passLock: "1でパスした人は場が流れるまで休み、0ですぐに再参加できます。",
   penalty: "arg(0)は誤宣言に使った枚数です。引く枚数を0〜128で返します。",
+  firstWin: "手番の後、arg(0)は今回の上がり、arg(1)は上がった人数、arg(2)は残り人数、arg(3)は操作の種類、arg(4)は操作数。1で終局します。",
   sameCount: "場の枚数と違う場合に拒否します。",
   jokerCut: "Xの1枚出しだけで場を流します。",
   numberOrder: "通常時は大きい数、革命中は小さい数で返します。",
@@ -49,8 +50,8 @@ const comments = {
 
 const fragments = Object.fromEntries(
   Object.entries(comments).map(([name, description]) => {
-    const policy = Object.keys(comments).indexOf(name) < 7;
-    const body = fn(name).replace(/param\((4|7|8)\)/g, "param(0)");
+    const policy = Object.keys(comments).indexOf(name) < Object.keys(comments).indexOf("sameCount");
+    const body = fn(name).replace(/param\((4|7|8|15)\)/g, "param(0)");
     const prior = body.includes("(prior: i32)");
     const extras = [];
     if (body.includes("fact(")) extras.push(publicValue);

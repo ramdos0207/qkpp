@@ -400,13 +400,19 @@ impl Game {
             }
             _ => None,
         };
-        self.apply(seat, action, verdict);
+        self.apply(seat, action, verdict, None);
         Ok(())
     }
 
     // After validation this transition is infallible. Reuse it for both
     // replay and live play so the two cannot diverge on a penalty or refill.
-    pub(crate) fn apply(&mut self, seat: usize, action: Action, verdict: Option<Verdict>) {
+    fn apply(
+        &mut self,
+        seat: usize,
+        action: Action,
+        verdict: Option<Verdict>,
+        replay_flags: Option<i32>,
+    ) {
         let mut flags = 0;
         let mut value = String::new();
         let mut drawn = vec![];
@@ -486,6 +492,43 @@ impl Game {
                 self.extra_used = false;
             }
             let active = self.hands.len() - self.rank.len() - self.left.len();
+            if self.settings.has_rule(SystemRule::FirstWin)
+                && !self.team()
+                && action != Action::Leave
+            {
+                let kind = match action {
+                    Action::Play { .. } if penalty => 8,
+                    Action::Play { .. } => 2,
+                    Action::Pass => 3,
+                    Action::Timeout => 4,
+                    _ => unreachable!(),
+                };
+                let custom = self
+                    .settings
+                    .modules
+                    .iter()
+                    .any(|m| m.replaces == Some(SystemRule::FirstWin));
+                // Only a custom policy needs its answer saved. Existing
+                // firstWin logs predate this bit and use the bundled policy.
+                let end_now = if let Some(stored) = replay_flags.filter(|_| custom) {
+                    stored & rules::EARLY_END != 0
+                } else {
+                    resolve(
+                        &self.settings,
+                        Policy::FirstWin,
+                        &[
+                            out as i32,
+                            self.rank.len() as i32,
+                            active as i32,
+                            kind,
+                            (self.log.len() + 1) as i32,
+                        ],
+                    ) == Ok(1)
+                };
+                if end_now {
+                    flags |= rules::EARLY_END;
+                }
+            }
             let end = decide(
                 &self.settings,
                 Policy::End,
@@ -643,7 +686,7 @@ impl Game {
             } else {
                 None
             };
-            game.apply(record.seat, record.action.clone(), verdict);
+            game.apply(record.seat, record.action.clone(), verdict, Some(*flags));
             visit(&game);
         }
         game

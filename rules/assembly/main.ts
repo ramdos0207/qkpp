@@ -49,6 +49,10 @@ function penalty(): i32 {
   return param(8) < 0 ? arg(0) : param(8)
 }
 
+function firstWin(): i32 {
+  return arg(0) && arg(1) >= max(1, param(15)) ? 1 : 0
+}
+
 // Hand parts return a verdict and/or effects. Zero keeps the earlier
 // decision. Rank groups also write their strength and staircase marker.
 function sameCount(): i32 {
@@ -206,13 +210,15 @@ export function policy(): i32 {
       return arg(0) ? 2 : (param(11) ? 1 : 0)
     case 10:
       if (arg(3) && (arg(1) || arg(4) || (arg(2) & 8192))) return 2
-      return arg(0) <= 1 || (arg(1) && param(10)) || (arg(2) & 8192) ? 1 : 0
+      return arg(0) <= 1 || (!param(13) && arg(1) && param(10)) || (arg(2) & (8192 | (1 << 29))) ? 1 : 0
     case 11:
       return arg(0) > 1 && !arg(1) ? arg(2) & 96 : 0
     case 12:
       return arg(0) ? arg(0) : param(12)
     case 13:
       return strength(arg(0))
+    case 14:
+      return active(20, param(10) != 0) ? firstWin() : 0
   }
   return 0
 }

@@ -148,7 +148,7 @@ impl Settings {
             return Err("出せる数の条件を1つ以上選んでください。".into());
         }
         if let Some(ids) = &self.system_rules {
-            if ids.len() != self.rule_mask().count_ones() as usize {
+            if ids.len() != ids.iter().collect::<HashSet<_>>().len() {
                 return Err("同じ基本ルールは1回だけ指定できます。".into());
             }
         }

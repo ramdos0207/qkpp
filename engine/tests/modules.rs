@@ -987,3 +987,62 @@ fn replacing_one_rule_does_not_skip_the_others() {
     rejected.modules[0].replaces = Some(DealAll);
     assert!(Game::new(rejected, 2, None).is_err());
 }
+
+#[test]
+fn first_finish_and_replaced_endings_work_on_old_and_new_presets() {
+    use qk_engine::SystemRule::FirstWin;
+    let table = |s| {
+        Game::position(
+            s,
+            vec![
+                vec!["2".into()],
+                vec!["3".into()],
+                vec!["4".into(), "5".into()],
+                vec!["6".into()],
+            ],
+            vec![],
+            None,
+            0,
+            false,
+        )
+        .unwrap()
+    };
+    for (legacy, ids) in [
+        (true, None),
+        (true, Some(vec![])),
+        (false, Some(vec![FirstWin])),
+    ] {
+        let mut g = table(Settings {
+            first_win: legacy,
+            system_rules: ids,
+            ..Settings::default()
+        });
+        g.act(0, play("2")).unwrap();
+        assert_eq!(g.rank, [0, 1, 3, 2]);
+        let mut wire = serde_json::to_value(&g).unwrap();
+        // Archived firstWin games have no private policy-result bit.
+        wire["effects"][0] = serde_json::json!(1);
+        let restored: Game = serde_json::from_value(wire).unwrap();
+        assert_eq!(restored.review(1).view.rank, g.rank);
+    }
+    let mut s = configuration(
+        r#"
+        (import "qk" "get" (func $get (param i32 i32)(result i32)))
+        (func (export "rule") (result i32) i32.const 0)
+        (func (export "policy") (result i32)
+          i32.const 28 i32.const 1 call $get i32.const 2 i32.ge_s)
+    "#,
+    );
+    s.first_win = true;
+    s.modules[0].replaces = Some(FirstWin);
+    let mut g = table(s);
+    g.act(0, play("2")).unwrap();
+    assert_eq!(g.rank, [0]);
+    g.act(1, play("3")).unwrap();
+    assert_eq!(g.rank, [0, 1, 3, 2]);
+    assert_eq!(g.review(1).view.rank, [0]);
+    assert_eq!(g.review(2).view.rank, g.rank);
+    let mut branch = g.branch(1).unwrap();
+    branch.act(1, Action::Pass).unwrap();
+    assert!(!branch.finished());
+}

@@ -9,6 +9,7 @@ const trials: Record<SystemRule, string> = {
   refill: 'QK',
   passLock: '5',
   penalty: '46',
+  firstWin: '57',
   sameCount: 'QK',
   jokerCut: 'X',
   numberOrder: '47',
@@ -26,6 +27,15 @@ const trials: Record<SystemRule, string> = {
 
 export function systemSource(cfg: Settings, id: SystemRule) {
   const params: Param[] = []
+  if (id === 'firstWin')
+    params.push({
+      key: 'partFinishers',
+      description: '何人上がったら終局するか',
+      kind: 'integer',
+      min: 1,
+      max: 16,
+      default: 1,
+    })
   if (id === 'numberKind')
     params.push({
       key: 'partNumbers',

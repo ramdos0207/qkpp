@@ -29,6 +29,7 @@ pub enum SystemRule {
     Spade3,
     Cut8,
     ClassicRevolution,
+    FirstWin,
 }
 
 use SystemRule::*;
@@ -37,11 +38,8 @@ impl SystemRule {
     pub(crate) const fn bit(self) -> i32 {
         1 << self as u8
     }
-    pub(crate) const fn policy(self) -> bool {
-        matches!(
-            self,
-            DealAll | DiamondStart | Exchange | Draw | Refill | PassLock | Penalty
-        )
+    pub(crate) fn policy(self) -> bool {
+        POLICY_RULES.contains(&self)
     }
 
     #[cfg(any(test, target_arch = "wasm32"))]
@@ -49,9 +47,31 @@ impl SystemRule {
         let classic = m.replaces.is_some_and(|id| {
             (GROUPS | CLASSIC | PassLock.bit()) & id.bit() != 0 && id != SameCount
         });
-        Settings::preset(if classic { "classic" } else { "standard" })
+        let mut settings = Settings::preset(if classic { "classic" } else { "standard" });
+        if let Some(id) = m.replaces.filter(|&id| !settings.has_rule(id)) {
+            let mut rules: Vec<_> = POLICY_RULES
+                .iter()
+                .chain(&HAND_RULES)
+                .copied()
+                .filter(|&r| settings.has_rule(r))
+                .collect();
+            rules.push(id);
+            settings.system_rules = Some(rules);
+        }
+        settings
     }
 }
+
+const POLICY_RULES: &[SystemRule] = &[
+    DealAll,
+    DiamondStart,
+    Exchange,
+    Draw,
+    Refill,
+    PassLock,
+    Penalty,
+    FirstWin,
+];
 
 pub(crate) const HAND_RULES: [SystemRule; 13] = [
     SameCount,
@@ -89,8 +109,11 @@ impl Settings {
     /// Explicit configurations start with a blank table. Only omitted lists
     /// use the legacy switches, including for archived custom presets.
     pub(crate) fn rule_mask(&self) -> i32 {
+        // Before this slot existed, explicit configurations could use
+        // firstWin directly. A saved true value still enables the slot.
+        let finish = self.first_win as i32 * FirstWin.bit();
         if let Some(ids) = &self.system_rules {
-            return ids.iter().fold(0, |mask, id| mask | id.bit());
+            return ids.iter().fold(finish, |mask, id| mask | id.bit());
         }
         let mut enabled = if self.preset == "classic" {
             CLASSIC
@@ -103,7 +126,7 @@ impl Settings {
         if self.lock_pass {
             enabled |= PassLock.bit();
         }
-        enabled
+        enabled | finish
     }
     pub fn has_rule(&self, id: SystemRule) -> bool {
         self.rule_mask() & id.bit() != 0

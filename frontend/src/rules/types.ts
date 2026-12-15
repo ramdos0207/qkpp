@@ -43,6 +43,11 @@ export const systemRules = {
     description: '誤宣言で指定枚数を引きます。外すと手番だけを消費します。',
     group: '進行',
   },
+  firstWin: {
+    name: '1人上がったら終局',
+    description: '最初の人が上がると終局します。残りの人は手札が少ない順に並びます。',
+    group: '進行',
+  },
   sameCount: {
     name: '同じ枚数で返す',
     description: '場と同じ枚数の札を出します。式の右辺は数えません。',
@@ -128,12 +133,16 @@ export const classicRules: SystemRule[] = [
 ]
 
 export function activeRules(cfg: Settings): SystemRule[] {
-  if (cfg.systemRules) return cfg.systemRules
+  if (cfg.systemRules)
+    return cfg.firstWin && !cfg.systemRules.includes('firstWin')
+      ? [...cfg.systemRules, 'firstWin']
+      : cfg.systemRules
   const classic = cfg.preset === 'classic'
   const rules: SystemRule[] = classic
     ? ['dealAll', 'diamondStart', 'exchange', 'sameCount', ...classicRules]
     : ['draw', 'refill', 'sameCount', 'numberOrder', 'numberKind', 'jokerCut', 'penalty']
   if (cfg.lockPass) rules.push('passLock')
+  if (cfg.firstWin) rules.push('firstWin')
   if (!classic) {
     if (cfg.factors) rules.push('factors')
     if (cfg.cut57) rules.push('cut57')

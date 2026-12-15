@@ -24,6 +24,9 @@ pub(crate) const END: i32 = 8192;
 // Guest return values never reach these bits. Persist the resolved override
 // in the private replay stream alongside the public play flags.
 pub(crate) const PENALTY_MASK: i32 = 255 << 21;
+// Like the penalty, the answer to a custom ending policy is recorded
+// privately for exact replay. It does not declare the acting seat a winner.
+pub(crate) const EARLY_END: i32 = 1 << 29;
 pub(crate) fn penalty_size(s: &Settings, flags: i32, used: usize) -> usize {
     let resolved = (flags & PENALTY_MASK) >> 21;
     if resolved != 0 {
@@ -334,7 +337,7 @@ thread_local! {
 }
 
 /// Numeric ABI of the immutable official policy export. Only the trusted
-/// bundled module can affect information flow. Seven bounded policy choices
+/// bundled module can affect information flow. Bounded policy choices
 /// may be replaced, but extra operations still require card ownership.
 #[derive(Clone, Copy)]
 #[repr(i32)]
@@ -353,6 +356,7 @@ pub(crate) enum Policy {
     Extra,
     Jokers,
     Strength,
+    FirstWin,
 }
 
 const EXPLICIT: i32 = 1 << 24;
@@ -379,6 +383,8 @@ pub(crate) fn decide(s: &Settings, query: Policy, args: &[i32]) -> i32 {
             s.open_hands as i32,
             s.jokers as i32,
             EXPLICIT | enabled,
+            0, // reserved for hand-rule dispatch
+            1, // number of finishers for the built-in firstWin rule
         ],
         ..Facts::default()
     };
@@ -409,6 +415,7 @@ pub(crate) fn resolve(s: &Settings, query: Policy, args: &[i32]) -> Result<i32, 
         Policy::Refill => (Refill, 2),
         Policy::Turn => (PassLock, 1),
         Policy::Penalty => (Penalty, 128),
+        Policy::FirstWin => (FirstWin, 1),
         _ => return Ok(decide(s, query, args)),
     };
     let Some(m) = s.modules.iter().find(|m| m.replaces == Some(id)) else {
@@ -1203,6 +1210,7 @@ pub(crate) fn inspect_turn(
             SystemRule::Exchange => resolve(settings, Policy::Exchange, &[0, n])?,
             SystemRule::Draw => resolve(settings, Policy::Draw, &[0, 0, 1])?,
             SystemRule::Refill => resolve(settings, Policy::Refill, &[])?,
+            SystemRule::FirstWin => resolve(settings, Policy::FirstWin, &[1, 1, n - 1, 2, 1])?,
             SystemRule::PassLock => resolve(settings, Policy::Turn, &[0])?,
             SystemRule::Penalty => {
                 resolve(settings, Policy::Penalty, &[action.used().len() as i32])?

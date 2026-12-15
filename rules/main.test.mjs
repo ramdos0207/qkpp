@@ -75,3 +75,10 @@ test('table effects, safe visibility and optional actions', () => {
   assert.equal(policy(11,[2,0,96]),96)
   assert.equal(policy(11,[2,1,96]),0)
 })
+
+test('early finish is optional and distinct from claiming victory', () => {
+  assert.equal(policy(14,[1,1,3,2,1]),0)
+  assert.equal(policy(14,[1,1,3,2,1],{13:1<<20}),1)
+  assert.equal(policy(14,[0,1,3,3,2],{13:1<<20}),0)
+  assert.equal(policy(10,[3,0,1<<29,0,0]),1)
+})
