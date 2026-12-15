@@ -12,9 +12,11 @@
   } from './setup'
 
   export let settings: Settings
+  export let showChanges = true
 
   $: pack = deck(settings)
-  $: changes = settings.systemRules ? [] : ruleChanges(preset(settings.preset), settings)
+  $: changes =
+    !showChanges || settings.systemRules ? [] : ruleChanges(preset(settings.preset), settings)
   $: included = includedRules(settings)
   $: dormant = dormantRules(settings)
 </script>

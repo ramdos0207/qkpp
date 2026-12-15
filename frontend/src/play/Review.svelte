@@ -16,6 +16,7 @@
   import { branch, levels, type Active } from './api'
   import Variation from './Variation.svelte'
   import Share from './Share.svelte'
+  import RuleLink from './RuleLink.svelte'
   import Score from './Score.svelte'
   import Stage from './Stage.svelte'
   import Played from './Played.svelte'
@@ -255,7 +256,10 @@
     <div class="spread">
       <div>
         <h1>局後検討</h1>
-        <small class="muted">{room.label} ・ 第{room.round}局</small>
+        <div class="row">
+          <small class="muted">{room.label} ・ 第{room.round}局</small>
+          <RuleLink {room} {pause} compact reuse />
+        </div>
       </div>
       <div class="row">
         <Share

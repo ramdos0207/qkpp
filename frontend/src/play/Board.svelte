@@ -13,6 +13,8 @@
   import Surface from './Surface.svelte'
   import Score from './Score.svelte'
   import RuleDetails from './RuleDetails.svelte'
+  import RuleLink from './RuleLink.svelte'
+  import { notable } from './guide'
   import Hand from './Hand.svelte'
 
   export let room: Active
@@ -75,6 +77,11 @@
 </script>
 
 {#if overlay}
+  {#if !room.official}
+    <div class="overlay-note">
+      <b>{room.label}</b>　{notable(settings).slice(0, 3).join('・')}
+    </div>
+  {/if}
   <Stage
     view={room.view}
     players={room.players}
@@ -98,7 +105,10 @@
           </span>{/if}
         {#if room.tournament}<span class="tag">大会</span>{/if}
         {#if config.ranked}<span class="tag">レート戦</span>{/if}
-        {#if !room.official}<span class="tag">改変あり</span>{/if}
+        {#if !room.official}
+          <span class="tag">改変あり</span>
+          <RuleLink {room} reuse={me === null} />
+        {/if}
         {#if settings.openHands}<span class="tag">手札公開</span>{/if}
         {#if room.round > 1}<small>第{room.round}局</small>{/if}
       </div>
@@ -209,6 +219,16 @@
 {/if}
 
 <style>
+  .overlay-note {
+    background: var(--bg);
+    font-size: var(--sm);
+    padding: 8px 12px;
+    border-radius: var(--radius);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    margin-bottom: 8px;
+  }
   .table {
     gap: 12px;
   }

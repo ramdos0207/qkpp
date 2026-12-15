@@ -9,6 +9,7 @@
   import { replayPath } from './replay'
   import Played from './Played.svelte'
   import Share from './Share.svelte'
+  import RuleLink from './RuleLink.svelte'
   export let room: Active
   export let busy: boolean
   export let send: Send
@@ -56,7 +57,10 @@
   <div class="spread">
     <div>
       <h1>対局結果</h1>
-      <small class="muted">{room.label} ・ 第{room.round}局 ・ {view.log.length}手</small>
+      <div class="row">
+        <small class="muted">{room.label} ・ 第{room.round}局 ・ {view.log.length}手</small>
+        <RuleLink {room} compact reuse />
+      </div>
     </div>
     <div class="row">
       <a href={'#' + replay} class="button" class:primary={!replayable}>局後検討</a>

@@ -15,6 +15,7 @@
   import Configure from './Configure.svelte'
   import Share from './Share.svelte'
   import RuleDetails from './RuleDetails.svelte'
+  import RuleLink from './RuleLink.svelte'
   import SetupChanges from './SetupChanges.svelte'
   import SwapSeats from './SwapSeats.svelte'
   import { openRuleEditor } from '../rules/launch'
@@ -143,6 +144,7 @@
         </span>{#if room.round > 1}<span class="tag">第{room.round}局</span>{/if}
       </div>
       <h1>{cfg.title || host.name + 'の部屋'}</h1>
+      {#if !room.official}<RuleLink {room} />{/if}
     </div>
     {#if mine && !room.tournament}<Share {path} share label="招待リンクをコピー" />{/if}
   </div>
