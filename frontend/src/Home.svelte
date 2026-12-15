@@ -12,7 +12,7 @@
     roomName,
     clockLabel,
   } from './play/api'
-  import { call } from './app'
+  import { call, jstDay } from './app'
   import { onDestroy } from 'svelte'
   import { queueRefresh } from './play/refresh'
   import { ulam } from './stats/model'
@@ -30,6 +30,7 @@
   const queue = queueRefresh(refresh)
   onDestroy(queue.stop)
   let lastRead = 0
+  let date = -1
   let lastUser = ''
   $: if ($online) void queue.load($revision)
   async function refresh() {
@@ -38,9 +39,10 @@
       if (!queue.active) return
       lobby = state
       loaded = true
-      if (lastUser === $me.id && Date.now() - lastRead < 5000) return
+      if (date === $jstDay && lastUser === $me.id && Date.now() - lastRead < 5000) return
       const [profile, catalog] = await Promise.all([call('stats.profile'), call('learn.catalog')])
       if (!queue.active) return
+      date = $jstDay
       lastRead = Date.now()
       lastUser = $me.id
       collected = profile.count

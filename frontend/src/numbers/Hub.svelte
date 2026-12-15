@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
-  import { cached, call, remember, route, toast } from '../app'
+  import { online, jstDay, cached, call, remember, route, toast } from '../app'
   import { quickBot, levels } from '../play/api'
   import type { Catalog } from './learn'
   import Card from '../Card.svelte'
@@ -10,14 +9,15 @@
   let busy = false
   let error = ''
   $: daily = catalog?.items.find((p) => p.id === catalog?.today)
-  async function load() {
+  async function load(_day: number) {
     try {
       catalog = await call('learn.catalog')
+      error = ''
     } catch (e) {
       error = (e as Error).message
     }
   }
-  onMount(() => void load())
+  $: if ($online) void load($jstDay)
   async function bot() {
     busy = true
     remember('level', level)

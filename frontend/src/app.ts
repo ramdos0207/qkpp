@@ -30,6 +30,22 @@ const guest: Me = {
 export const me = writable<Me>(guest)
 export const online = writable(false)
 export const revision = writable(0)
+// All daily deals and provisional guest records roll over at midnight JST.
+// Keep a long-lived tab current even if the browser suspended its timers.
+const dayMs = 86400000
+const dayInJapan = () => Math.floor((Date.now() + 9 * 3600000) / dayMs)
+export const jstDay = writable(dayInJapan())
+let dayTimer: number
+function checkDay() {
+  clearTimeout(dayTimer)
+  const day = dayInJapan()
+  if (day !== get(jstDay)) {
+    jstDay.set(day)
+    refresh()
+  }
+  dayTimer = window.setTimeout(checkDay, (day + 1) * dayMs - 9 * 3600000 - Date.now() + 1200)
+}
+checkDay()
 export const ready = writable(false)
 const parts = () =>
   location.hash
@@ -319,6 +335,7 @@ window.addEventListener('pageshow', connect)
 window.addEventListener('pagehide', () => socket?.close())
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
+    checkDay()
     if (get(online)) refresh()
     else void connect()
   }
