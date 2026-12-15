@@ -1,16 +1,20 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { call } from '../app'
+  import { call, me } from '../app'
+  import { drafts } from './drafts'
+  import Deck from './Deck.svelte'
   import { ArrowUp, ArrowDown } from 'lucide-svelte'
   import builtins from './builtins.json'
   import {
     modified,
+    moduleKey,
     numbers,
     parameterList,
     preset,
     presets,
     switches,
     validateDraft,
+    withModules,
     type Preset,
     type Settings,
     type Shared,
@@ -21,6 +25,11 @@
   let shared: Shared[] = []
   let error = ''
   let selected = ''
+  $: personal = drafts($me.id).flatMap((d) =>
+    d.project.kind === 'preset' && !validateDraft(d.project.settings)
+      ? [{ name: d.name, settings: d.project.settings }]
+      : [],
+  )
 
   let details = expanded
   onMount(() => {
@@ -47,42 +56,19 @@
       details = true
     }
   }
-  function identity(m: Module) {
-    return JSON.stringify([
-      m.hash,
-      m.params.map((p) => [p.key, p.kind, p.min, p.max, p.default, p.options ?? [], p.list]),
-    ])
-  }
   function modules(list: Shared[], chosen: Module[]) {
-    const seen = new Set(chosen.map(identity))
+    const seen = new Set(chosen.map(moduleKey))
     const bundled = (builtins as Module[]).map((m) => ({ m, author: '' }))
     const user = list.flatMap((r) => r.settings.modules.map((m) => ({ m, author: r.author })))
     return [...bundled, ...user].filter(({ m }) => {
-      const key = identity(m)
+      const key = moduleKey(m)
       if (seen.has(key)) return false
       seen.add(key)
       return true
     })
   }
   function change(next: Module[]) {
-    config.modules = next
-    config.params = Object.fromEntries(
-      parameterList(config)
-        .filter((p) => p.kind !== 'list')
-        .map((p) => [
-          p.key,
-          Object.hasOwn(config.params, p.key) ? config.params[p.key] : p.default,
-        ]),
-    )
-    config.lists = Object.fromEntries(
-      parameterList(config)
-        .filter((p) => p.kind === 'list' && p.key !== 'deck')
-        .map((p) => [
-          p.key,
-          Object.hasOwn(config.lists ?? {}, p.key) ? config.lists[p.key] : (p.list ?? ''),
-        ]),
-    )
-    config = { ...config }
+    config = withModules(config, next)
   }
   function add(select: HTMLSelectElement) {
     const item = available[Number(select.value)]
@@ -97,6 +83,7 @@
   $: available = modules(shared, config.modules)
   $: classic = config.preset === 'classic'
   $: changed = modified(config)
+  $: parameters = parameterList(config)
   $: invalid = validateDraft(config)
   $: needsOpen =
     !config.openHands &&
@@ -139,6 +126,23 @@
             <option value={item.id}>{item.name} / {item.author}</option>
           {/each}
         </select>
+      </label>
+    {/if}
+    {#if personal.length && !expanded}
+      <label class="field">
+        端末の下書き
+        <select
+          on:change={(e) => {
+            config = structuredClone(personal[Number(e.currentTarget.value)].settings)
+            selected = ''
+            e.currentTarget.value = ''
+            details = true
+          }}
+        >
+          <option value="" selected disabled>未公開のプリセットを使う</option>
+          {#each personal as item, i}<option value={i}>{item.name}</option>{/each}
+        </select>
+        <small class="muted">部屋に保存すると、参加者と観戦者も設定を確認できます。</small>
       </label>
     {/if}
   </div>
@@ -191,6 +195,7 @@
         <input class="number" bind:value={config.deck} spellcheck="false" maxlength="2048" />
         <small class="muted">カンマ区切りで入力します。4*A はAを4枚入れる指定です。</small>
       </label>
+      <Deck bind:config />
       {#if !classic}
         <fieldset>
           <legend>出せる数</legend>
@@ -271,7 +276,13 @@
       {#if needsOpen}
         <small>手札の限定公開を使うには、ルールの詳細で「オープン戦」を有効にしてください。</small>
       {/if}
-      {#each parameterList(config) as p}
+      {#each parameters as p}
+        {@const owners = config.modules.filter((m) => m.params.some((item) => item.key === p.key))}
+        {#if owners.length > 1}
+          <small class="muted">
+            「{p.description}」は{owners.map((m) => '「' + m.name + '」').join('と')}で共通です。
+          </small>
+        {/if}
         {@const value = Object.hasOwn(config.params, p.key) ? config.params[p.key] : p.default}
         {#if p.kind === 'integer'}
           <label class="field">

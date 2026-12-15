@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { call, go, toast, route } from '../app'
+  import { call, go, toast, route, me, dateText } from '../app'
+  import { drafts, saveDraft, removeDraft, type Draft } from './drafts'
+  import { takeLaunch } from './launch'
   import {
     build,
     describe,
@@ -11,7 +13,17 @@
     moduleOf,
     type Build,
   } from './compiler'
-  import { preset, presets, validateDraft, type Shared, type Settings, type Param } from './types'
+  import {
+    preset,
+    presets,
+    validateDraft,
+    moduleKey,
+    withModules,
+    type Shared,
+    type Settings,
+    type Param,
+    type Module,
+  } from './types'
   import Rules from './Rules.svelte'
   import Parameters from './Parameters.svelte'
   import Trial from './Trial.svelte'
@@ -66,7 +78,7 @@
     '指数の札のスート',
     '現在のペナルティ枚数（penalty）',
   ]
-  type Section = 'list' | 'preset' | 'code'
+  type Section = 'list' | 'preset' | 'code' | 'drafts'
   let section: Section = 'list'
   let trial: { name: string; settings: Settings; seats: number } | undefined
   let saved: Shared[] = []
@@ -76,6 +88,10 @@
   let search = ''
   let config: Settings = preset()
   let name = ''
+  let presetName = ''
+  let codeName = ''
+  let seatCount = 2
+  let local: Draft[] = []
   let sample = 'KJQJ'
   let field = ''
   let params: Param[] = []
@@ -83,9 +99,11 @@
   let result: Build | undefined
   let compiled = ''
   let confirm = ''
-  let selected = 0
+  let selected = -1
   let own = false
   let dest = ''
+  $: local = drafts($me.id)
+  $: updating = local.some((d) => d.name === name.trim())
   $: fingerprint = JSON.stringify([source, params, sample, field])
   $: valid = !!result && compiled === fingerprint
   $: rows = saved.filter(
@@ -97,6 +115,14 @@
         .includes(search.trim().toLowerCase()),
   )
   onMount(() => {
+    const launch = takeLaunch()
+    if (launch) {
+      config = launch.settings
+      seatCount = launch.seats
+      show('preset')
+      name = launch.title
+      if (launch.mode === 'trial') preview()
+    }
     void refresh($route[1])
   })
 
@@ -105,24 +131,88 @@
     failure = ''
     try {
       saved = await call<Shared[]>('rules.list')
-      if (id) {
+      if (id && section === 'list') {
         const item = saved.find((x) => x.id === id)
         if (item) edit(item)
         else failure = '指定のルールがありません。一覧から選んでください。'
       }
     } catch (e) {
-      failure = (e as Error).message
+      if (section === 'list') failure = (e as Error).message
     } finally {
       loading = false
     }
   }
   function show(next: Section) {
     if (busy) return
+    if (section === 'preset') presetName = name
+    if (section === 'code') codeName = name
     section = next
     failure = ''
     confirm = ''
-    if (next === 'code' && !source) applyExample(0)
+    if (next === 'preset') name = presetName
+    if (next === 'code') {
+      name = codeName
+      if (selected === -1 && !source && !params.length && !codeName) applyExample(0)
+    }
+    if (next === 'drafts') local = drafts($me.id)
     if (next === 'list' && $route[1]) go('/rules')
+  }
+  function keep() {
+    if (!name.trim()) {
+      failure = '下書きに名前を付けてください。'
+      return
+    }
+    try {
+      const project: Draft['project'] =
+        section === 'preset'
+          ? { kind: 'preset', settings: config }
+          : { kind: 'code', editor: { source, params, sample, field } }
+      saveDraft($me.id, { name: name.trim(), at: Date.now(), project })
+      local = drafts($me.id)
+      failure = ''
+      toast('この端末に下書きを保存しました。')
+    } catch (e) {
+      failure = (e as Error).message
+    }
+  }
+  function resume(d: Draft) {
+    const project = structuredClone(d.project)
+    show(project.kind)
+    name = d.name
+    if (project.kind === 'preset') {
+      config = project.settings
+      seatCount = 2
+    } else {
+      source = project.editor.source
+      params = project.editor.params
+      sample = project.editor.sample
+      field = project.editor.field
+      selected = -1
+      result = undefined
+    }
+  }
+  function discard(d: Draft) {
+    try {
+      removeDraft($me.id, d)
+      local = drafts($me.id)
+      confirm = ''
+    } catch (e) {
+      failure = (e as Error).message
+    }
+  }
+  function combine(m: Module) {
+    if (config.modules.some((item) => moduleKey(item) === moduleKey(m))) {
+      show('preset')
+      toast('同じルールが設定済みです。')
+      return
+    }
+    if (config.modules.length >= 4) {
+      failure = '編集中のプリセットに4つのルールがあります。1つ外してから追加してください。'
+      return
+    }
+    config = withModules(config, [...config.modules, structuredClone(m)])
+    show('preset')
+    toast('編集中のプリセットに追加しました。')
   }
   function applyExample(i: number) {
     selected = i
@@ -136,14 +226,17 @@
     failure = ''
   }
   function edit(r: Shared) {
-    config = structuredClone(r.settings)
-    if (r.source && config.modules.length === 1) {
+    if (r.source && r.settings.modules.length === 1) {
       show('code')
       source = r.source
-      params = structuredClone(config.modules[0].params)
+      params = structuredClone(r.settings.modules[0].params)
       selected = -1
       result = undefined
-    } else show('preset')
+    } else {
+      show('preset')
+      config = structuredClone(r.settings)
+      seatCount = 2
+    }
     name = r.name
   }
   async function test() {
@@ -177,7 +270,7 @@
     trial = {
       name: item?.name ?? name,
       settings: structuredClone(settings),
-      seats: code && result && result.setup & 4 ? 4 : 2,
+      seats: code && result && result.setup & 4 ? 4 : item || code ? 2 : seatCount,
     }
   }
   async function save() {
@@ -246,7 +339,12 @@
   <div class="page">
     <div class="spread">
       <h1>ルール</h1>
-      <a href="#/play">ロビーへ</a>
+      <div class="row">
+        <button aria-pressed={section === 'drafts'} on:click={() => show('drafts')}>
+          下書き{local.length ? ' ' + local.length : ''}
+        </button>
+        <a href="#/play">ロビーへ</a>
+      </div>
     </div>
     <div class="tabs">
       <button class:active={section === 'list'} on:click={() => show('list')}>
@@ -257,7 +355,32 @@
       </button>
       <button class:active={section === 'code'} on:click={() => show('code')}>ルールを作る</button>
     </div>
-    {#if section === 'list'}
+    {#if section === 'drafts'}
+      <h2>この端末の下書き</h2>
+      <p class="muted">下書きは公開されません。待合室では、保存したプリセットを直接選べます。</p>
+      {#if failure}<p class="error" role="alert">{failure}</p>{/if}
+      {#each local as d}
+        <article>
+          <div class="spread">
+            <h3>{d.name}</h3>
+            <small class="muted">
+              {d.project.kind === 'preset' ? 'プリセット' : '名前付きルール'}　{dateText(d.at)}
+            </small>
+          </div>
+          <div class="row">
+            <button on:click={() => resume(d)}>編集を再開</button>
+            {#if confirm === d.name}
+              <button class="danger" on:click={() => discard(d)}>削除を確定</button>
+              <button on:click={() => (confirm = '')}>キャンセル</button>
+            {:else}
+              <button on:click={() => (confirm = d.name)}>削除</button>
+            {/if}
+          </div>
+        </article>
+      {:else}
+        <p>下書きはまだありません。編集中に名前を入力し、「下書き保存」を押してください。</p>
+      {/each}
+    {:else if section === 'list'}
       <div class="spread">
         <input
           class="search"
@@ -310,12 +433,8 @@
               {/each}
               <div class="row">
                 <button on:click={() => edit(r)}>{r.source ? 'ソースを見る' : '詳細を見る'}</button>
-                {#if r.source}<button
-                    on:click={() => {
-                      config = structuredClone(r.settings)
-                      name = ''
-                      show('preset')
-                    }}
+                {#if r.source && r.settings.modules.length === 1}<button
+                    on:click={() => combine(r.settings.modules[0])}
                   >
                     組み込む
                   </button>{/if}
@@ -348,7 +467,7 @@
                 value={selected}
                 on:change={(e) => applyExample(Number(e.currentTarget.value))}
               >
-                {#if selected === -1}<option value={-1}>公開済みのルール</option>{/if}
+                {#if selected === -1}<option value={-1}>編集中のルール</option>{/if}
                 {#each examples as item, i}<option value={i}>{item.name}</option>{/each}
               </select>
             </label>
@@ -419,6 +538,9 @@
           </small>
           {#if failure}<pre class="error" role="alert">{failure}</pre>{/if}
           <div class="row">
+            <button disabled={busy || !name.trim()} on:click={keep}>
+              {updating ? '同名の下書きを更新' : '下書き保存'}
+            </button>
             <button
               class="primary"
               disabled={busy || !name.trim() || (section === 'code' && !valid)}
@@ -429,6 +551,14 @@
             <button disabled={busy || (section === 'code' && !valid)} on:click={() => preview()}>
               試し対局
             </button>
+            {#if section === 'code' && valid && result}
+              <button
+                disabled={busy || !name.trim()}
+                on:click={() => combine(moduleOf(name.trim(), params, result!))}
+              >
+                プリセットに追加
+              </button>
+            {/if}
             <button disabled={busy} on:click={() => show('list')}>一覧へ戻る</button>
           </div>
         </div>

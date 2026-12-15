@@ -150,6 +150,35 @@ export function parameterList(cfg: Settings): Param[] {
   return Array.from(map.values())
 }
 
+/** Keep overrides for shared keys in use, and drop the rest on removal. */
+export function withModules(cfg: Settings, modules: Module[]): Settings {
+  const parameters = parameterList({ ...cfg, modules })
+  return {
+    ...cfg,
+    modules,
+    params: Object.fromEntries(
+      parameters
+        .filter((p) => p.kind !== 'list')
+        .map((p) => [p.key, Object.hasOwn(cfg.params, p.key) ? cfg.params[p.key] : p.default]),
+    ),
+    lists: Object.fromEntries(
+      parameters
+        .filter((p) => p.kind === 'list' && p.key !== 'deck')
+        .map((p) => [
+          p.key,
+          Object.hasOwn(cfg.lists ?? {}, p.key) ? cfg.lists[p.key] : (p.list ?? ''),
+        ]),
+    ),
+  }
+}
+
+export function moduleKey(m: Module) {
+  return JSON.stringify([
+    m.hash,
+    m.params.map((p) => [p.key, p.kind, p.min, p.max, p.default, p.options ?? [], p.list]),
+  ])
+}
+
 export const numbers = [
   { key: 'handSize', label: '配札', min: 1, max: 54, unit: '枚' },
   { key: 'base', label: '進数', min: 2, max: 36, unit: '進数' },
