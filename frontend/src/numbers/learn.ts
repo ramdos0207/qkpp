@@ -1,0 +1,74 @@
+import { call } from '../app'
+import type { Position } from '../play/api'
+import type { Action, Field, MoveRecord, Preset } from '../rules/types'
+
+export type Puzzle = {
+  id: string
+  title: string
+  author: string
+  handle: string | null
+  official: boolean
+  mine: boolean
+  collection: string
+  preset: Preset
+  rating: number
+  attempts: number
+  solves: number
+  average: number | null
+  votes: number
+  vote: number | null
+  attempted: boolean
+  solved: boolean
+}
+export type Catalog = { today: string | null; rating: number; items: Puzzle[]; solved: number }
+export type Proof = { winner: number | null; best: Action; winning: Action[]; line: Action[] }
+export type Attempt = {
+  puzzle: Puzzle
+  hands: string[][]
+  deck: string[]
+  discard: string[]
+  field: Field | null
+  drew: boolean
+  revolution: boolean
+  log: MoveRecord[]
+  nonce: string
+  finished: boolean
+  won: boolean
+  gaveUp: boolean
+  delta: number
+  intended?: string
+  solution?: Proof
+  position?: Position
+}
+export type Run = {
+  id: string
+  hand: string[]
+  step: number
+  log: string[]
+  penalty: number
+  elapsed: number
+  remaining: number
+  mistake: boolean
+  record: boolean
+}
+export type Score = { name: string; handle: string; time: number; steps: number; at: number }
+
+export async function solver(op: 'learn.move' | 'learn.verify', payload: object) {
+  const { ticket } = await call<{ ticket: string }>(op, payload)
+  for (let i = 0; i < 100; i++) {
+    await new Promise<void>((resolve) => setTimeout(resolve, i < 5 ? 100 : 300))
+    const row = await call<{ ready: boolean; proof?: Proof }>('learn.poll', { ticket })
+    if (row.ready) return { ticket, proof: row.proof }
+  }
+  throw new Error('計算に時間がかかっています。手札を減らしてやり直してください。')
+}
+export function elapsed(ms: number) {
+  const value = Math.max(0, Math.floor(ms / 10))
+  return (
+    Math.floor(value / 6000) +
+    ':' +
+    String(Math.floor(value / 100) % 60).padStart(2, '0') +
+    '.' +
+    String(value % 100).padStart(2, '0')
+  )
+}

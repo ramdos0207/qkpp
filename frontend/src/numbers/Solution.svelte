@@ -1,0 +1,38 @@
+<script lang="ts">
+  import { notation } from './notation'
+  import type { Proof } from './learn'
+  export let proof: Proof
+  export let intended = ''
+  $: choices = [...new Set(proof.winning.map(notation))]
+</script>
+
+<div class="stack panel">
+  {#if intended}
+    <h3>作者の想定手順</h3>
+    <p>{intended}</p>
+  {/if}
+  <h3>双方が最善を尽くすと</h3>
+  <div class="row">
+    {#each proof.line as action, i}
+      {#if i}→{/if}
+      <strong class="number">{notation(action)}</strong>
+    {/each}
+  </div>
+  {#if choices.length > 1}
+    <h3>見つかった勝ち初手</h3>
+    <div class="row">
+      {#each choices as item}<span class="number">{item}</span>{/each}
+    </div>
+  {/if}
+</div>
+
+<style>
+  p {
+    white-space: pre-wrap;
+  }
+  .number {
+    background: var(--bg);
+    border-radius: var(--radius);
+    padding: 4px 8px;
+  }
+</style>
