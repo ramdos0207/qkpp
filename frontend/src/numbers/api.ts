@@ -1,22 +1,26 @@
 import { get } from 'svelte/store'
 import { call, go, online, me } from '../app'
 import type { Position } from '../play/api'
+import type { MoveRecord } from '../rules/types'
+
+export type EditSource = Position & { reference?: MoveRecord[] }
 
 // Copies from a finished game stay in this tab, scoped to the current
 // account. Navigating back to the editor cannot pick up another user's hand.
-const incoming = new Map<string, Position>()
-export function editPosition(position: Position) {
+const incoming = new Map<string, EditSource>()
+export function editPosition(position: Position, reference?: MoveRecord[]) {
   const owner = get(me).id || 'guest'
-  incoming.set(owner, structuredClone(position))
+  const payload = structuredClone({ ...position, reference: reference?.slice(0, 32) })
+  incoming.set(owner, payload)
   try {
-    sessionStorage.setItem('qk.edit.' + owner, JSON.stringify(position))
+    sessionStorage.setItem('qk.edit.' + owner, JSON.stringify(payload))
   } catch {
     // Memory is sufficient for navigating within this session.
   }
   go('/learn/editor/replay')
 }
 
-export function takePosition(owner: string): Position | undefined {
+export function takePosition(owner: string): EditSource | undefined {
   let pending = incoming.get(owner)
   incoming.delete(owner)
   try {

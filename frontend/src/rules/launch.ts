@@ -1,6 +1,7 @@
 import { get } from 'svelte/store'
 import { go, me } from '../app'
 import type { Settings } from './types'
+import type { Scenario } from './samples'
 
 interface Launch {
   owner: string
@@ -8,17 +9,20 @@ interface Launch {
   settings: Settings
   title: string
   seats: number
+  sample?: Scenario
 }
 
 let pending: Launch | undefined
 
-// Only a copy of the public rule settings crosses over from the room.
-// Keep room ids, invite credentials, hands and user identities out of the URL.
+// A room can send its rule settings. The position lab can additionally
+// include one declaration and field, all in memory. Never include room
+// ids, invite credentials, private hands or user identities in the URL.
 export function openRuleEditor(
   settings: Settings,
   mode: Launch['mode'],
   title: string,
   seats: number,
+  sample?: Scenario,
 ) {
   pending = {
     owner: get(me).id,
@@ -26,6 +30,7 @@ export function openRuleEditor(
     settings: structuredClone(settings),
     title: title.slice(0, 40),
     seats: Math.max(2, Math.min(seats, 16)),
+    sample: sample && structuredClone(sample),
   }
   go('/rules')
 }
