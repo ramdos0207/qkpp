@@ -108,6 +108,14 @@ pub fn member(db: &Db, club: &str, uid: &str) -> bool {
         .iter()
         .any(|c| c.id == club && c.members.iter().any(|m| m == uid))
 }
+/// A lineup is signed by the current club manager, not by the event host.
+pub fn event_club<'a>(db: &'a Db, id: &str) -> Option<(&'a str, &'a str)> {
+    db.social
+        .clubs
+        .iter()
+        .find(|c| c.id == id)
+        .map(|c| (c.name.as_str(), c.owner.as_str()))
+}
 pub fn visible(db: &Db, viewer: &str, user: &str, kind: &str) -> bool {
     if viewer == user {
         return true;

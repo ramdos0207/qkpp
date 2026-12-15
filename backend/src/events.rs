@@ -1,5 +1,10 @@
 //! The host releases one round at a time. Online tables feed the standings
 //! from game completion. For in-person tables the host enters the winner.
+mod lineups;
+mod pairing;
+#[cfg(test)]
+mod tests;
+
 use crate::{
     Db, Reply, field, id, notify, now, play, registered,
     social::{identity, member},
@@ -15,6 +20,10 @@ pub struct Events {
     list: Vec<Event>,
 }
 
+fn individual() -> usize {
+    1
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Event {
     id: String,
@@ -28,14 +37,28 @@ struct Event {
     rounds: usize,
     preset: String,
     club: String,
+    #[serde(default = "individual")]
+    team_size: usize,
+    #[serde(default)]
+    teams: Vec<Team>,
     entries: Vec<String>,
     checked: Vec<String>,
+    // Frozen at the first draw. Player ids for singles, club ids for teams.
     players: Vec<String>,
     tables: Vec<Table>,
     round: usize,
     ended: bool,
     cancelled: bool,
 }
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Team {
+    club: String,
+    name: String,
+    version: String,
+    members: Vec<String>,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Table {
     id: String,
@@ -46,102 +69,26 @@ struct Table {
     winner: String,
     #[serde(default)]
     forfeit: bool,
+    #[serde(default)]
+    clubs: Vec<String>,
+    #[serde(default)]
+    role: String,
 }
+
 fn missing() -> String {
     "大会が見つかりません。一覧を確認してください。".into()
 }
+
 impl Event {
     fn table(&self, key: &str) -> Result<&Table, String> {
         self.tables.iter().find(|t| t.id == key).ok_or_else(missing)
     }
     fn done(&self) -> bool {
-        self.tables.iter().all(|t| !t.winner.is_empty())
-    }
-    fn wins(&self, uid: &str) -> usize {
-        self.tables.iter().filter(|t| t.winner == uid).count()
-    }
-    fn opponents(&self, uid: &str) -> impl Iterator<Item = &String> {
         self.tables
             .iter()
-            .filter(move |t| t.players.iter().any(|p| p == uid))
-            .flat_map(|t| &t.players)
-            .filter(move |p| p.as_str() != uid)
-    }
-    fn score(&self, uid: &str) -> (usize, usize, usize) {
-        let wins = self.wins(uid);
-        let buchholz = self.opponents(uid).map(|u| self.wins(u)).sum();
-        let reached = if self.mode == "knockout" {
-            self.tables
-                .iter()
-                .filter(|t| t.winner == uid)
-                .map(|t| t.round)
-                .max()
-                .unwrap_or(0)
-        } else {
-            0
-        };
-        (reached, wins, buchholz)
-    }
-    fn ordered(&self) -> Vec<String> {
-        let mut users = self.players.clone();
-        users.sort_by_cached_key(|u| std::cmp::Reverse(self.score(u)));
-        users
-    }
-    fn pairs(&self) -> Vec<Vec<String>> {
-        let mut users = match self.mode.as_str() {
-            "knockout" if self.round > 0 => self
-                .tables
-                .iter()
-                .filter(|t| t.round == self.round)
-                .map(|t| t.winner.clone())
-                .collect(),
-            "swiss" => self.ordered(),
-            _ => self.players.clone(),
-        };
-        let mut pairs = vec![];
-        if self.mode == "league" {
-            if users.len() % 2 == 1 {
-                users.push(String::new())
-            }
-            let n = users.len();
-            users[1..].rotate_right(self.round % (n - 1));
-            for i in 0..n / 2 {
-                let a = &users[i];
-                let b = &users[n - 1 - i];
-                // A league bye gives no point, unlike a Swiss bye.
-                if !a.is_empty() && !b.is_empty() {
-                    pairs.push(vec![a.clone(), b.clone()])
-                }
-            }
-        } else if self.mode == "swiss" {
-            if users.len() % 2 == 1 {
-                let bye = users
-                    .iter()
-                    .rposition(|u| {
-                        !self
-                            .tables
-                            .iter()
-                            .any(|t| t.players.len() == 1 && t.winner == *u)
-                    })
-                    .unwrap_or(users.len() - 1);
-                pairs.push(vec![users.remove(bye)]);
-            }
-            while !users.is_empty() {
-                let a = users.remove(0);
-                let b = users
-                    .iter()
-                    .position(|u| !self.opponents(&a).any(|seen| seen == u))
-                    .unwrap_or_default();
-                pairs.push(vec![a, users.remove(b)]);
-            }
-        } else {
-            let byes = users.len().next_power_of_two() - users.len();
-            for user in users.drain(0..byes) {
-                pairs.push(vec![user]);
-            }
-            pairs.extend(users.chunks(2).map(|p| p.to_vec()));
-        }
-        pairs
+            .rev()
+            .take_while(|t| t.round == self.round)
+            .all(|t| !t.winner.is_empty())
     }
     fn status(&self) -> &str {
         if self.cancelled {
@@ -155,39 +102,60 @@ impl Event {
         }
     }
     fn summary(&self, db: &Db, uid: &str) -> Value {
+        let qualified = if self.round == 0 {
+            self.entrants(db).len()
+        } else {
+            self.players.len()
+        };
         json!({"id":self.id,"name":self.name,"owner":identity(db,&self.owner),"start":self.start,
             "status":self.status(),"entries":self.entries.len(),"checked":self.checked.len(),
             "round":self.round,"rounds":self.rounds,"onsite":self.onsite,"venue":self.venue,
             "mode":self.mode,"preset":self.preset,"club":self.club,"joined":self.entries.iter().any(|p|p==uid),
-            "ready":self.checked.iter().any(|p|p==uid),"canAdvance":self.done()&&!self.ended&&!self.cancelled})
+            "teamSize":self.team_size,"teamCount":self.teams.len(),"qualified":qualified,
+            "ready":self.checked.iter().any(|p|p==uid),"canAdvance":qualified>=2&&self.done()&&!self.ended&&!self.cancelled})
     }
+
     fn detail(&self, db: &Db, uid: &str) -> Value {
         let mut v = self.summary(db, uid);
         v["about"] = json!(self.about);
+        v["roles"] = json!(self.roles());
+        v["teams"] =
+            json!(self.teams.iter().map(|team|json!({
+            "id":team.club,"name":team.name,"members":team.members,"version":team.version,
+            "ready":self.team_ready(db,team)
+        })).collect::<Vec<_>>());
         v["entrants"] = json!(
             self.entries
                 .iter()
-                .map(|p| json!({"user":identity(db,p),"checked":self.checked.contains(p)}))
+                .map(|p| json!({"user":identity(db,p),"checked":self.checked.contains(p),"eligible":self.eligible(db,p)}))
                 .collect::<Vec<_>>()
         );
         v["tables"] = json!(self.tables);
+        v["fixtures"] = json!(self.fixture_views());
         v["standings"] = json!(
-            self.ordered()
-                .iter()
-                .map(|p| {
-                    let (_, wins, tie) = self.score(p);
-                    let games = self
-                        .tables
-                        .iter()
-                        .filter(|t| !t.winner.is_empty() && t.players.contains(p))
-                        .count();
-                    json!({"user":identity(db,p),"wins":wins,"losses":games-wins,"tie":tie})
-                })
+            self.individual_scores()
+                .into_iter()
+                .map(|(p,score)| json!({"user":identity(db,p),"wins":score.wins,"losses":score.losses,"tie":score.tie}))
                 .collect::<Vec<_>>()
         );
+        v["teamStandings"] = if self.team_size > 1 {
+            json!(
+                self.ranked()
+                    .into_iter()
+                    .map(|(club, score)| {
+                        let mut row = json!(score);
+                        row["club"] = json!(club);
+                        row
+                    })
+                    .collect::<Vec<_>>()
+            )
+        } else {
+            json!([])
+        };
         v
     }
-    fn result(&mut self, key: &str, winner: &str) -> Result<(), String> {
+
+    fn result(&mut self, key: &str, winner: &str, previous: &str) -> Result<(), String> {
         let t = self
             .tables
             .iter_mut()
@@ -196,11 +164,15 @@ impl Event {
         if self.ended
             || self.cancelled
             || t.round != self.round
+            || t.players.len() != 2
             || !t.players.iter().any(|p| p == winner)
         {
             return Err(
                 "この卓の結果を更新できません。現在の回戦と選手を確認してください。".into(),
             );
+        }
+        if t.winner != previous {
+            return Err("この卓の結果が変わりました。現在の勝者を確認してください。".into());
         }
         t.winner = winner.into();
         if self.done() && self.round >= self.rounds {
@@ -208,24 +180,21 @@ impl Event {
         }
         Ok(())
     }
+
     fn advance(&mut self, db: &mut Db) -> Result<(), String> {
         if !self.done() || self.ended || self.cancelled {
             return Err("各卓の結果が確定してから進めてください。".into());
         }
         if self.round == 0 {
-            self.players = self
-                .checked
-                .iter()
-                .filter(|u| {
-                    db.users
-                        .get(*u)
-                        .is_some_and(|u| u.registered() && !u.suspended)
-                })
-                .cloned()
-                .collect();
+            self.players = self.entrants(db);
             let n = self.players.len();
             if n < 2 {
-                return Err("チェックインした選手が2人以上必要です。".into());
+                return Err(if self.team_size == 1 {
+                    "チェックインした選手が2人以上必要です。"
+                } else {
+                    "選手全員がチェックインしたクラブが2つ以上必要です。"
+                }
+                .into());
             }
             self.players.shuffle(&mut rand::thread_rng());
             self.rounds = match self.mode.as_str() {
@@ -237,46 +206,66 @@ impl Event {
         let pairs = self.pairs();
         self.round += 1;
         let mut number = 0;
-        for players in pairs {
-            let bye = players.len() == 1;
-            if !bye {
-                number += 1
+        for sides in pairs {
+            for (board, role) in self.roles().iter().enumerate() {
+                let players: Vec<String> = sides
+                    .iter()
+                    .map(|s| self.players_at(s).get(board).cloned().ok_or_else(missing))
+                    .collect::<Result<_, _>>()?;
+                let bye = players.len() == 1;
+                if !bye {
+                    number += 1
+                }
+                let room = if self.onsite || bye {
+                    String::new()
+                } else {
+                    let room = play::tournament(db, &players, &self.preset)?;
+                    let title = format!("第{}回戦 第{number}卓 {role} {}", self.round, self.name);
+                    let title: String = title.chars().take(40).collect();
+                    play::tournament_title(db, &room, &title)?;
+                    room
+                };
+                let path = if room.is_empty() {
+                    format!("/events/{}", self.id)
+                } else {
+                    format!("/room/{room}")
+                };
+                let message = if bye {
+                    format!("{}の第{}回戦は不戦勝です。", self.name, self.round)
+                } else {
+                    let seat = if role.is_empty() {
+                        String::new()
+                    } else {
+                        format!("（{role}）")
+                    };
+                    format!(
+                        "{}の第{}回戦、第{number}卓{seat}にお集まりください。",
+                        self.name, self.round
+                    )
+                };
+                for user in &players {
+                    notify(db, user, "event", &message, &path)
+                }
+                self.tables.push(Table {
+                    id: id(),
+                    table: if bye { 0 } else { number },
+                    room,
+                    round: self.round,
+                    winner: if bye {
+                        players[0].clone()
+                    } else {
+                        String::new()
+                    },
+                    players,
+                    forfeit: false,
+                    clubs: if self.team_size > 1 {
+                        sides.clone()
+                    } else {
+                        vec![]
+                    },
+                    role: role.to_string(),
+                });
             }
-            let room = if self.onsite || bye {
-                String::new()
-            } else {
-                play::tournament(db, &players, &self.preset)?
-            };
-            let path = if room.is_empty() {
-                format!("/events/{}", self.id)
-            } else {
-                format!("/room/{room}")
-            };
-            let message = if bye {
-                format!("{}の第{}回戦は不戦勝です。", self.name, self.round)
-            } else {
-                format!(
-                    "{}の第{}回戦、第{number}卓にお集まりください。",
-                    self.name, self.round
-                )
-            };
-            for user in &players {
-                notify(db, user, "event", &message, &path)
-            }
-            let winner = if bye {
-                players[0].clone()
-            } else {
-                String::new()
-            };
-            self.tables.push(Table {
-                id: id(),
-                table: if bye { 0 } else { number },
-                room,
-                round: self.round,
-                players,
-                winner,
-                forfeit: false,
-            });
         }
         Ok(())
     }
@@ -307,7 +296,8 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
                 .ok_or_else(missing)?;
             let t = e.table(field(data, "tableId"))?;
             Ok(
-                json!({"name":e.name,"table":t.table,"players":t.players.iter().map(|u|identity(db,u)).collect::<Vec<_>>(),"host":e.owner==uid}),
+                json!({"name":e.name,"table":t.table,"players":t.players.iter().map(|u|identity(db,u)).collect::<Vec<_>>(),
+                "host":e.owner==uid,"role":t.role,"clubs":t.clubs,"round":t.round}),
             )
         }
         _ => Err("unknown".into()),
@@ -319,11 +309,17 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
         let preset = field(data, "preset");
         let mode = field(data, "mode");
         let club = field(data, "club");
+        let team_size = data
+            .get("teamSize")
+            .map_or(Some(1), Value::as_u64)
+            .unwrap_or(0) as usize;
         let start = data["start"].as_i64().unwrap_or_default();
         let rounds = data["rounds"].as_u64().unwrap_or(5) as usize;
         if !matches!(mode, "swiss" | "league" | "knockout")
             || qk_engine::Settings::preset(preset).preset != preset
             || !(1..=32).contains(&rounds)
+            || !matches!(team_size, 1 | 3 | 5)
+            || (team_size > 1 && !club.is_empty())
             || start <= 0
             || start > now() + 10 * 366 * 86_400_000_i64
             || (!club.is_empty() && !member(db, club, uid))
@@ -349,6 +345,8 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
             rounds,
             preset: preset.into(),
             club: club.into(),
+            team_size,
+            teams: vec![],
             entries: vec![],
             checked: vec![],
             players: vec![],
@@ -376,31 +374,31 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
     }
     let owner = uid == e.owner;
     match op {
-        "events.enter" if e.round == 0 => {
-            if !e.club.is_empty() && !member(db, &e.club, uid) {
-                return Err(
-                    "この大会はクラブのメンバー専用です。先にクラブへ参加してください。".into(),
-                );
+        "events.lineup" if e.round == 0 && e.team_size > 1 => e.lineup(db, uid, data)?,
+        "events.enter" if e.round == 0 => e.register(
+            db,
+            uid,
+            data["enter"]
+                .as_bool()
+                .ok_or("参加するか辞退するかを選んでください。")?,
+        )?,
+        "events.check" if e.round == 0 => e.check(db, uid, data)?,
+        "events.notify" if owner && !field(data, "tableId").is_empty() => {
+            let table = e.table(field(data, "tableId"))?;
+            if table.round != e.round || !table.winner.is_empty() {
+                return Err("この卓は終了しました。進行中の卓を選んでください。".into());
             }
-            e.entries.retain(|p| p != uid);
-            if data["enter"] == true {
-                e.entries.push(uid.into());
+            let path = if e.onsite {
+                format!("/events/{}", e.id)
             } else {
-                e.checked.retain(|p| p != uid);
-            }
-        }
-        "events.check" if e.round == 0 => {
-            let user = if owner && !field(data, "uid").is_empty() {
-                field(data, "uid")
-            } else {
-                uid
+                format!("/room/{}", table.room)
             };
-            if !e.entries.iter().any(|p| p == user) {
-                return Err("先に参加登録してください。".into());
-            }
-            e.checked.retain(|p| p != user);
-            if data["checked"] == true {
-                e.checked.push(user.into());
+            let message = format!(
+                "{}の第{}回戦、第{}卓にお集まりください。",
+                e.name, e.round, table.table
+            );
+            for user in &table.players {
+                notify(db, user, "event", &message, &path);
             }
         }
         "events.notify" if owner => {
@@ -434,7 +432,7 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
             if !t.winner.is_empty() || room.is_empty() {
                 return Err("確定済みの卓です。別の卓を選んでください。".into());
             }
-            e.result(table, field(data, "winner"))?;
+            e.result(table, field(data, "winner"), "")?;
             play::cancel_tournament(db, &room)?;
             let t = e.tables.iter_mut().find(|t| t.id == table).unwrap();
             t.forfeit = true;
@@ -448,20 +446,57 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
                 )
             }
         }
-        "events.result" if owner && e.onsite => {
-            e.result(field(data, "tableId"), field(data, "winner"))?
-        }
+        "events.result" if owner && e.onsite => e.result(
+            field(data, "tableId"),
+            field(data, "winner"),
+            field(data, "previous"),
+        )?,
         _ => return Err("この操作は使えません。大会の進行状況と権限を確認してください。".into()),
+    }
+    if e.ended {
+        for user in &e.entries {
+            notify(
+                db,
+                user,
+                "event",
+                &format!("{}が終了しました。最終順位を確認できます。", e.name),
+                &format!("/events/{}", e.id),
+            );
+        }
     }
     db.events.list[index] = e;
     Ok(json!({}))
 }
+
 pub fn completed(db: &mut Db, room: &str, winner: &str) {
-    for e in &mut db.events.list {
-        if let Some(t) = e.tables.iter().find(|t| t.room == room) {
-            let key = t.id.clone();
-            let _ = e.result(&key, winner);
-            return;
+    // Most games are unrelated to an event. Only clone shared event state
+    // when the room belongs to the current round of a running event.
+    if room.is_empty() {
+        return;
+    }
+    let Some((index, key)) = db
+        .events
+        .list
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.status() == "playing")
+        .find_map(|(i, e)| {
+            e.tables
+                .iter()
+                .rev()
+                .take_while(|t| t.round == e.round)
+                .find(|t| t.room == room)
+                .map(|t| (i, t.id.clone()))
+        })
+    else {
+        return;
+    };
+    let e = &mut db.events.list[index];
+    if e.result(&key, winner, "").is_ok() && e.ended {
+        let message = format!("{}が終了しました。最終順位を確認できます。", e.name);
+        let path = format!("/events/{}", e.id);
+        for uid in e.entries.clone() {
+            notify(db, &uid, "event", &message, &path)
         }
     }
 }
@@ -475,24 +510,28 @@ pub fn withdraw(db: &mut Db, uid: &str) {
             continue;
         }
         if e.round == 0 {
-            e.entries.retain(|p| p != uid);
-            e.checked.retain(|p| p != uid);
+            e.remove_entry(uid);
         }
         if e.owner != uid {
             continue;
         }
-        let next = e.players.iter().find(|p| {
-            *p != uid
-                && db
-                    .users
-                    .get(*p)
-                    .is_some_and(|u| u.registered() && !u.suspended)
-        });
+        let next = e
+            .players
+            .iter()
+            .flat_map(|p| e.players_at(p))
+            .find(|p| {
+                *p != uid
+                    && db
+                        .users
+                        .get(*p)
+                        .is_some_and(|u| u.registered() && !u.suspended)
+            })
+            .cloned();
         let message = if let Some(next) = next {
             e.owner = next.clone();
             format!(
                 "{}の主催者が退会しました。{}さんが進行を引き継ぎます。",
-                e.name, db.users[next].name
+                e.name, db.users[&next].name
             )
         } else {
             e.cancelled = true;
@@ -506,81 +545,5 @@ pub fn withdraw(db: &mut Db, uid: &str) {
                 notify(db, &user, "event", &message, &format!("/events/{id}"));
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::HashSet;
-    fn event(n: usize, mode: &str) -> Event {
-        Event {
-            id: id(),
-            name: "test".into(),
-            owner: "a".into(),
-            about: String::new(),
-            start: 100,
-            mode: mode.into(),
-            onsite: true,
-            venue: String::new(),
-            rounds: 4,
-            preset: "standard".into(),
-            club: String::new(),
-            entries: vec![],
-            checked: vec![],
-            players: (0..n).map(|i| i.to_string()).collect(),
-            tables: vec![],
-            round: 0,
-            ended: false,
-            cancelled: false,
-        }
-    }
-    #[test]
-    fn league_meets_once() {
-        for n in 2..=20 {
-            let mut e = event(n, "league");
-            let mut opponents = HashSet::new();
-            for r in 0..((n - 1) | 1) {
-                e.round = r;
-                for mut pair in e.pairs() {
-                    pair.sort();
-                    assert!(opponents.insert(pair));
-                }
-            }
-            assert_eq!(opponents.len(), n * (n - 1) / 2);
-        }
-    }
-    #[test]
-    fn knockout_has_power_of_two_round_two() {
-        for n in 2..=20 {
-            let pairs = event(n, "knockout").pairs();
-            assert!(pairs.len().is_power_of_two());
-            assert_eq!(pairs.iter().flatten().count(), n);
-        }
-    }
-    #[test]
-    fn organizer_leaves_during_registration_or_play() {
-        let mut db = Db::default();
-        db.users.insert(
-            "1".into(),
-            crate::User {
-                id: "1".into(),
-                name: "次の主催者".into(),
-                handle: "next".into(),
-                ..Default::default()
-            },
-        );
-        let mut current = event(2, "league");
-        current.owner = "0".into();
-        current.entries = current.players.clone();
-        let mut planned = current.clone();
-        planned.players.clear();
-        current.round = 1;
-        db.events.list = vec![current, planned];
-        withdraw(&mut db, "0");
-        assert_eq!(db.events.list[0].owner, "1");
-        assert_eq!(db.events.list[0].entries.len(), 2);
-        assert!(db.events.list[1].cancelled);
-        assert_eq!(db.events.list[1].entries, vec!["1"]);
     }
 }
