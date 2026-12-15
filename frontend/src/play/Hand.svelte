@@ -1,18 +1,18 @@
 <script lang="ts">
-  import { CornerUpLeft, CircleHelp, Keyboard, X } from 'lucide-svelte'
-  import { onMount } from 'svelte'
-  import Card from '../Card.svelte'
+  import { BookmarkPlus, CornerUpLeft, Keyboard, X } from 'lucide-svelte'
+  import { tick } from 'svelte'
+  import HandCards from './HandCards.svelte'
   import { call, online, prefs, sound, toast } from '../app'
   import type { Action, Candidate } from '../rules/types'
   import type { Active, Send } from './api'
   import {
+    beatsField,
     compose,
     readPlay,
-    remapOrder,
+    writePlay,
     canSeparate,
     draft,
     numeric,
-    sorted,
     without,
     type Declared,
     type Token,
@@ -26,11 +26,10 @@
 
   let tokens: Token[] = []
   let declared: Declared = {}
-  let order: number[] = []
-  let sort = $prefs.sort
-  let dragging: number | undefined
+  type Prepared = { tokens: Token[]; declared: Declared; text: string }
+  let saved: Prepared[] = []
+  let sortedHand: number[] = []
   let sorting = false
-  let width = 640
   let lastHand: string[] = []
   let autoAt = -1
   let advising = false
@@ -42,15 +41,18 @@
   let written = ''
   let mistake = ''
   let keyboardNavigation = false
-  function openNotation() {
+  async function openNotation() {
     mistake = ''
-    written = ''
+    written = writePlay(tokens, hand, declared, classic)
+    await tick()
     notation.showModal()
     manualInput.focus()
+    manualInput.select()
   }
   function parseNotation() {
     try {
-      const selection = readPlay(written, hand, sortedHand, settings.factors, classic)
+      const available = [...indices, ...sortedHand.filter((i) => !indices.includes(i))]
+      const selection = readPlay(written, hand, available, settings.factors, classic)
       tokens = selection.tokens
       declared = selection.declared
       sorting = false
@@ -59,7 +61,6 @@
       mistake = (e as Error).message
     }
   }
-  let buttons: HTMLButtonElement[] = []
   $: view = room.view
   $: seat = room.me!
   $: mine = seat === view.turn && !room.paused
@@ -68,20 +69,28 @@
   $: settings = room.config.settings
   $: classic = settings.preset === 'classic'
   $: canDraw = !classic && !view.noDraw && !view.drew && view.remaining > 0
-  $: sortedHand = sorted(hand, sort, order, classic)
-  $: cardSize = Math.round(
-    (Math.max(44, Math.min(60, (width + 8) / Math.min(11, hand.length) - 8)) * $prefs.cardSize) /
-      100,
-  )
   $: checkHand(hand)
   $: made = draft(tokens, hand, declared, settings.base, classic)
   $: factors = tokens.includes('=')
   $: indices = tokens.filter(numeric)
+  $: alreadySaved = saved.some(
+    (s) =>
+      s.tokens.length === tokens.length &&
+      s.tokens.every((t, i) => t === tokens[i] && (!numeric(t) || declared[t] === s.declared[t])),
+  )
   $: required = view.field?.cards.length
   $: mismatched = !!required && required !== made.count && !settings.modules.length
-  $: playable = made.complete && !mismatched
+  $: weak =
+    !!view.field &&
+    !settings.modules.length &&
+    !classic &&
+    made.complete &&
+    !mismatched &&
+    !beatsField(made.text === 'X' ? 'X' : made.decimal, view.field.value, view.revolution)
+  $: playable = made.complete && !mismatched && !weak
   $: disabled = !mine || busy || (!localHints && !$online)
   $: auto =
+    !localHints &&
     $prefs.autoPass &&
     !$prefs.confirmPass &&
     !disabled &&
@@ -111,6 +120,7 @@
       const selection = compose(hand, action)
       tokens = selection.tokens
       declared = selection.declared
+      sorting = false
     } catch (e) {
       toast((e as Error).message, true)
     }
@@ -118,17 +128,12 @@
   function checkHand(next: string[]) {
     if (!lastHand.every((c, i) => next[i] === c)) {
       clear()
-      if (order.length) order = remapOrder(lastHand, order, next)
+      saved = []
       sorting = false
     }
     lastHand = next
   }
   function select(i: number) {
-    if (sorting) {
-      if (dragging === undefined) dragging = i
-      else place(i)
-      return
-    }
     if (tokens.includes(i)) {
       tokens = without(tokens, i)
       delete declared[i]
@@ -142,21 +147,20 @@
     tokens = []
     declared = {}
   }
+  function keep() {
+    if (!tokens.length || saved.length >= 3 || alreadySaved) return
+    saved = [...saved, { tokens: [...tokens], declared: { ...declared }, text: made.text }]
+    clear()
+  }
+  function restore(s: Prepared) {
+    sorting = false
+    tokens = [...s.tokens]
+    declared = { ...s.declared }
+  }
   function undo() {
     const last = tokens[tokens.length - 1]
     if (numeric(last)) delete declared[last]
     tokens = tokens.slice(0, -1)
-  }
-  function place(target: number) {
-    if (dragging === undefined) return
-    if (dragging !== target) {
-      order = [...sortedHand]
-      const index = order.indexOf(target)
-      order.splice(order.indexOf(dragging), 1)
-      order.splice(index, 0, dragging)
-      sort = 'manual'
-    }
-    dragging = undefined
   }
   function autoPass(index: number) {
     autoAt = index
@@ -184,6 +188,8 @@
     if (await send('action', { index: view.log.length, action })) clear()
   }
   function keydown(e: KeyboardEvent) {
+    if (e.key === 'Tab' || e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End')
+      keyboardNavigation = true
     if (
       !$prefs.keys ||
       e.defaultPrevented ||
@@ -194,21 +200,12 @@
       document.querySelector('dialog[open]')
     )
       return
-    if (e.key === 'Tab') keyboardNavigation = true
     const node = e.target as HTMLElement
     if (node?.closest('input,select,textarea,[contenteditable="true"],summary')) return
     const key = e.key.toLowerCase()
-    if (e.altKey) {
-      if (dragging === undefined && ['arrowleft', 'arrowright'].includes(key)) {
-        const i = buttons.indexOf(node as HTMLButtonElement)
-        const j = sortedHand.indexOf(i) + (key === 'arrowleft' ? -1 : 1)
-        if (i >= 0 && sortedHand[j] !== undefined) {
-          e.preventDefault()
-          dragging = i
-          place(sortedHand[j])
-          requestAnimationFrame(() => buttons[i]?.focus())
-        }
-      }
+    if (e.altKey) return
+    if (sorting) {
+      if (key === 'escape') sorting = false
       return
     }
     if (
@@ -231,9 +228,6 @@
     } else return
     e.preventDefault()
   }
-  onMount(() => {
-    if (sort === 'manual') order = hand.map((_, i) => i)
-  })
 </script>
 
 <svelte:window on:keydown={keydown} on:pointerdown={() => (keyboardNavigation = false)} />
@@ -249,16 +243,43 @@
             <span class="num">（10進数 {made.decimal}）</span>
           {/if}
           {#if made.leadingZero}<span class="error">先頭の0を変更してください。</span>
-          {:else if $prefs.smartHints && mismatched}　場には{required}枚で出します。
-          {:else if factors && !made.complete}　因数と指数を札で指定してください。{/if}
+          {:else if made.needs.some((i) => declared[i] === undefined)}　Xの値を宣言
+          {:else if factors && !made.complete}　{tokens.at(-1) === '^' ? '指数' : '素因数'}を選択
+          {:else if mismatched}　{$prefs.smartHints ? '場は' + required + '枚' : '枚数が違います'}
+          {:else if weak}　{view.field?.value === 'X'
+              ? 'Xのみ出せます'
+              : view.revolution
+                ? '場より小さく'
+                : '場より大きく'}{/if}
         </small>
       {:else}
         <small class="muted">
-          {sorting ? '移動する札、移動先の順に選んでください。' : '出す順に手札を選んでください。'}
+          {#if $prefs.smartHints && mine && required && required > hand.length && !settings.modules.length}
+            場は{required}枚です。{canDraw
+              ? '1枚引くかパスできます。'
+              : '枚数が足りません。パスしてください。'}
+          {:else}
+            出す順に手札を選んでください。
+          {/if}
         </small>
       {/if}
     </div>
     <div class="row">
+      {#if tokens.length}
+        <button
+          class="icon"
+          aria-label="手を控える"
+          title={alreadySaved
+            ? 'この手は控えています'
+            : saved.length >= 3
+              ? '手は3つまで控えられます'
+              : '手を控えて選択を解除'}
+          disabled={alreadySaved || saved.length >= 3}
+          on:click={keep}
+        >
+          <BookmarkPlus size={20} />
+        </button>
+      {/if}
       <button class="icon" aria-label="数譜入力" title="数譜入力" on:click={openNotation}>
         <Keyboard size={20} />
       </button>
@@ -300,71 +321,16 @@
       {/each}
     </div>
   {/if}
-  <div class="spread handinfo">
-    <h2>手札　<span class="num">{hand.length}枚</span></h2>
-    <div class="row">
-      <select
-        class="sort"
-        aria-label="手札の順序"
-        bind:value={sort}
-        on:change={() => {
-          sorting = false
-          dragging = undefined
-        }}
-      >
-        <option value="asc">昇順</option><option value="desc">降順</option><option value="suit">
-          スート順
-        </option><option value="manual">手動</option>
-      </select>
-      <button
-        class:active={sorting}
-        aria-pressed={sorting}
-        on:click={() => {
-          sorting = !sorting
-          dragging = undefined
-        }}
-      >
-        {sorting ? '並べ替え完了' : '並べ替え'}
-      </button>
-      <button
-        aria-label="操作の説明"
-        title="操作の説明"
-        class="icon"
-        on:click={() => options.showModal()}
-      >
-        <CircleHelp size={16} />
-      </button>
-    </div>
-  </div>
-  <div class="hand" bind:clientWidth={width}>
-    {#each sortedHand as i (i)}
-      {@const n = indices.indexOf(i)}
-      <button
-        class="bare card-btn"
-        class:target={sorting && dragging === i}
-        bind:this={buttons[i]}
-        aria-pressed={n !== -1}
-        draggable={$prefs.dragSort}
-        on:dragstart={(e) => {
-          if (!$prefs.dragSort) return e.preventDefault()
-          e.dataTransfer?.setData('text/plain', String(i))
-          dragging = i
-        }}
-        on:dragover|preventDefault
-        on:drop|preventDefault={() => place(i)}
-        on:dragend={() => (dragging = undefined)}
-        on:click={() => select(i)}
-      >
-        <Card card={hand[i]} size={cardSize} selected={n !== -1} />
-        {#if n !== -1}<span class="order num">{n + 1}</span>
-        {:else if mine && view.drew && view.log.at(-1)?.action.type === 'draw' && i === hand.length - 1}<span
-            class="order"
-          >
-            引
-          </span>{/if}
-      </button>
-    {/each}
-  </div>
+  <HandCards
+    {hand}
+    {classic}
+    {indices}
+    {select}
+    bind:sorting
+    bind:sortedHand
+    drawn={mine && view.drew && view.log.at(-1)?.action.type === 'draw'}
+    help={() => options.showModal()}
+  />
   <div class="actions">
     {#if settings.factors && !classic}
       {#if factors}
@@ -385,6 +351,31 @@
       </button>
     </div>
   </div>
+  {#if saved.length}
+    <div class="row" role="group" aria-label="控えた手">
+      <small class="muted">控え {saved.length}/3</small>
+      {#each saved as item, i}
+        <div class="saved">
+          <button
+            class="num scroll"
+            on:click={() => restore(item)}
+            title="選択を戻す"
+            aria-label={'控え' + (i + 1) + 'を選択 ' + item.text}
+          >
+            <Expression text={item.text} />
+          </button>
+          <button
+            class="icon"
+            on:click={() => (saved = saved.filter((s) => s !== item))}
+            title="控えを削除"
+            aria-label={'控え' + (i + 1) + 'を削除'}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      {/each}
+    </div>
+  {/if}
   {#if mine && (giveTo || view.canDiscard)}
     <div class="row">
       {#if giveTo}
@@ -458,7 +449,8 @@
           6=2*3
         </span>
         や <span class="num">8=2^3</span> のように入力します。{/if}
-      {#if !classic}Xの宣言は <span class="num">X3|X=2</span> のように追加できます。{/if}
+      {#if !classic}Xの宣言は <span class="num">X3|X=2</span> のように追加できます。未定なら
+        <span class="num">|X=?</span> と書けます。{/if}
     </small>
     <small>
       手札の選択だけを変更します。{#if room.timer?.deadline}入力中も時計は進みます。{/if}
@@ -476,14 +468,48 @@
       </button>
     </div>
     <p>札を押すと選択、もう一度押すと解除します。相手が考えている間も出す札を用意できます。</p>
+    {#if !classic && !settings.modules.length}
+      <details>
+        <summary>数の作り方</summary>
+        <div class="stack notes">
+          <p>
+            Aは1、Tは10、Jは11、Qは12、Kは13です。{#if settings.base === 10}Q、Kの順なら
+              <b class="num">
+                1213
+              </b>。4桁ですが、場には2枚として出します。{:else}各札を{settings.base}進数で表して、その順につなぎます。{/if}
+          </p>
+          <p>
+            Xは1枚なら最強です。ほかの札と使うときは0〜13を宣言します。数の先頭に0は使えません。
+          </p>
+          {#if settings.factors && settings.base === 10}
+            <p>
+              6を選んで「分解する」を押し、2、×、3と選ぶと
+              <b class="num">6 = 2 × 3</b>。場に残るのは6の1枚で、手札からは3枚減ります。
+            </p>
+          {/if}
+          <a href="#/learn/tutorial" target="_blank" rel="noopener">標準ルールの遊び方を試す</a>
+        </div>
+      </details>
+    {/if}
+    <p>
+      <BookmarkPlus
+        size={16}
+        aria-hidden="true"
+      />「手を控える」で、考え中の手を3つまで残せます。控えを押すと札と宣言が戻ります。札を出すか、このページを離れると消えます。
+    </p>
+    <p>選んだ札は「数譜入力」で編集できます。入力後に手札で確認し、「出す」を押してください。</p>
     {#if settings.factors && !classic}
       <p>
         合成数出しは、数を作って「分解する」を押し、残りの札で式を作ります。「×」で次の素因数、「指数」で累乗を入力します。
       </p>
     {/if}
     <p>
-      手札の順序を変えるには、「並べ替え」を押し、移動する札、移動先の札の順に選んでください。{#if $prefs.dragSort}ドラッグでも移動できます。{/if}
+      手札の順序を変えるには、「並べ替え」を押し、移動する札、移動先の札の順に選んでください。{#if $prefs.dragSort}タッチ操作では「並べ替え」中にドラッグでも移せます。{/if}
     </p>
+    <p>
+      2枚以上を選んでから「並べ替え」を押すと、その順にまとめることもできます。選んだ札はそのままです。
+    </p>
+    <p>矢印キーで札の間を移動できます。Homeで先頭、Endで末尾です。</p>
     {#if $prefs.keys}
       <dl>
         <dt>札</dt>
@@ -497,7 +523,7 @@
         <dt>取り消し</dt>
         <dd>Backspace、Escで全解除</dd>
         <dt>並べ替え</dt>
-        <dd>札にフォーカスしてAlt＋左右キー</dd>
+        <dd>Alt＋矢印キー、Alt＋Home、Alt＋End</dd>
       </dl>
     {/if}
     <a href="#/settings" target="_blank" rel="noopener">環境設定でキーや確認方法を変更</a>
@@ -508,7 +534,7 @@
   .composer {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    gap: 8px;
   }
   .preview {
     display: flex;
@@ -516,8 +542,8 @@
     justify-content: space-between;
     gap: 8px;
     min-width: 0;
-    padding: 8px 12px;
-    min-height: 64px;
+    padding: 4px 12px;
+    min-height: max(68px, calc(var(--xl) * 1.4 + var(--sm) * 1.7 + 8px));
     background: var(--surface);
     border-radius: var(--radius);
   }
@@ -532,28 +558,28 @@
     font-size: var(--xl);
     line-height: 1.4;
     font-weight: 700;
-    padding-top: 4px;
   }
   .expression small {
     display: block;
     overflow: auto;
   }
-  .hand {
+  .notes {
+    margin-top: 8px;
+    gap: 8px;
+  }
+  .saved {
     display: flex;
-    gap: 16px 8px;
-    flex-wrap: wrap;
-    padding: 8px 0;
-    min-width: 0;
+    max-width: 100%;
   }
-  .handinfo h2 {
-    font-size: var(--md);
+  .saved .num {
+    display: block;
+    padding-inline: 12px;
+    border-radius: var(--radius) 0 0 var(--radius);
   }
-  .handinfo button,
-  .sort {
-    width: auto;
-    min-height: 36px;
-    padding: 4px 8px;
-    font-size: var(--sm);
+  .saved .icon {
+    flex-shrink: 0;
+    border-left: 0;
+    border-radius: 0 var(--radius) var(--radius) 0;
   }
   .joker {
     font-size: var(--sm);
@@ -561,28 +587,6 @@
   }
   .joker select {
     width: auto;
-  }
-  .card-btn {
-    position: relative;
-    cursor: pointer;
-    -webkit-user-select: none;
-    user-select: none;
-  }
-  .order {
-    position: absolute;
-    top: -12px;
-    right: -4px;
-    background: var(--accent-fill);
-    color: var(--on-accent);
-    border-radius: var(--radius);
-    min-width: 20px;
-    line-height: 20px;
-    font-size: var(--xs);
-  }
-  .card-btn.target,
-  .active {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
   }
   .actions,
   .controls {
@@ -612,9 +616,6 @@
     font-weight: 700;
   }
   @media (max-width: 767px) {
-    .hand {
-      justify-content: center;
-    }
     .controls {
       flex: 1 1 212px;
     }
@@ -624,19 +625,17 @@
     .actions button {
       font-size: var(--sm);
     }
-    .composer {
-      gap: 8px;
-    }
     .controls button {
       min-width: 0;
       flex: 1;
     }
+    .controls button:first-child,
     .controls button.primary {
       min-width: 0;
       flex: 1.5;
     }
     .preview {
-      padding: 8px;
+      padding: 4px 8px;
     }
     .preview button {
       width: 36px;

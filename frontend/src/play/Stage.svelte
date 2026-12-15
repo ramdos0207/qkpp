@@ -126,7 +126,7 @@
           {:else if classic}
             {#if $prefs.smartHints}{field.cards.length}枚{field.stair ? 'の階段' : ''}
             {:else}{field.stair ? '階段' : '同じ数字の組'}{/if}
-          {:else if field.value === 'X'}ジョーカーで場流し
+          {:else if field.value === 'X'}もう1枚のXで場流し
           {:else}{#if $prefs.smartHints}{field.cards.length}枚で、{/if}これより{view.revolution
               ? '小さい'
               : '大きい'}数{/if}
@@ -176,7 +176,7 @@
     min-width: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    gap: 8px;
   }
   .players {
     display: flex;
@@ -230,11 +230,11 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
-    gap: 8px;
-    min-height: 236px;
+    gap: 4px;
+    min-height: 212px;
     background: var(--accent-fill);
     color: var(--on-accent);
-    padding: 12px 24px;
+    padding: 8px 24px;
     border-radius: var(--large-radius);
   }
   .heading {
@@ -271,7 +271,7 @@
     justify-content: center;
     align-items: center;
     gap: 4px;
-    min-height: 140px;
+    min-height: 112px;
     text-align: center;
   }
   .cards {
@@ -354,13 +354,9 @@
     font-variant-numeric: tabular-nums;
   }
   @media (max-width: 767px) {
-    .stage {
-      gap: 8px;
-    }
     .felt {
       padding: 12px;
       min-height: 196px;
-      gap: 4px;
     }
     .field {
       min-height: 100px;

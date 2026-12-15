@@ -90,7 +90,7 @@
     paused={room.paused}
   />
 {:else}
-  <div class="stack">
+  <div class="stack table">
     <div class="spread">
       <div class="row">
         <h1>{me === null ? '観戦 ・ ' : ''}{room.label}</h1>
@@ -106,7 +106,7 @@
       <small class="muted">{clockLabel(config.clock)}</small>
     </div>
     <div class="layout">
-      <div class="stack">
+      <div class="stack table">
         <Stage
           view={room.view}
           players={room.players}
@@ -215,6 +215,9 @@
 {/if}
 
 <style>
+  .table {
+    gap: 12px;
+  }
   .layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(240px, 26%);

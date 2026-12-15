@@ -124,6 +124,14 @@ export function without(tokens: Token[], index: number) {
 export function renderBase(value: string, base: number) {
   return !value || value === 'X' || base === 10 ? value : BigInt(value).toString(base).toUpperCase()
 }
+
+// Only compare the two visible values. Whether a declaration is prime or its
+// factorization is correct must remain a server decision after submission.
+export function beatsField(value: string, field: string, revolution: boolean) {
+  if (value === 'X') return true
+  if (field === 'X') return false
+  return revolution ? BigInt(value) < BigInt(field) : BigInt(value) > BigInt(field)
+}
 export function clockText(ms: number) {
   const s = Math.max(0, Math.ceil(ms / 1000))
   const pad = (n: number) => ('0' + n).slice(-2)
@@ -207,6 +215,18 @@ export function remapOrder(before: string[], order: number[], after: string[]) {
   return sorted(after, 'manual', next)
 }
 
+/** Keep a missing declaration explicit if a later X already has a value. */
+export function writePlay(tokens: Token[], hand: string[], declared: Declared, classic: boolean) {
+  const play = tokens.map((t) => (numeric(t) ? (hand[t]?.[0] ?? '') : t)).join('')
+  if (classic || tokens.length === 1) return play
+  const values = tokens
+    .filter(numeric)
+    .filter((i) => hand[i] === 'X')
+    .map((i) => declared[i])
+  while (values.length && values.at(-1) === undefined) values.pop()
+  return play + values.map((v) => '|X=' + (v ?? '?')).join('')
+}
+
 /** Read a single play in score-sheet notation, without auto-submitting it. */
 export function readPlay(
   text: string,
@@ -247,6 +267,7 @@ export function readPlay(
   if (assignments.length && (assignments.length > jokers.length || classic || tokens.length === 1))
     throw new Error('Xの枚数と宣言が合いません。不要な指定を外してください。')
   for (const [n, assignment] of assignments.entries()) {
+    if (assignment === 'X=?') continue
     const value = assignment.match(/^X=([0-9ATJQK]|1[0-3])$/)?.[1]
     if (!value) throw new Error('宣言を読めません。|X=3 のように0〜13の値を指定してください。')
     declared[jokers[n]] = /^\d+$/.test(value) ? Number(value) : ranks.indexOf(value)

@@ -232,6 +232,7 @@
       <small class="muted">標準ルール・持ち時間なし</small>
     </div>
     <div class="row">
+      <a href="#/learn/tutorial">遊び方を試す</a>
       <button disabled={busy || !$online} on:click={() => run(() => quickBot(1))}>
         入門botと対局
       </button>

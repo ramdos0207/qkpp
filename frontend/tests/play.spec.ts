@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { draft, readPlay, remapOrder } from '../src/play/draft'
+import { beatsField, draft, readPlay, remapOrder, writePlay } from '../src/play/draft'
 import { queueRefresh } from '../src/play/refresh'
 import { timeToWarn } from '../src/play/alerts'
 
@@ -491,6 +491,17 @@ test('Practice hints are editable, score input stays a preview, and the 57 cut k
   await noOverflow(page)
 })
 
+test('Comparing the main number respects revolution, huge values and lone jokers', () => {
+  const n = '9'.repeat(120)
+  expect(beatsField(n + '2', n + '1', false)).toBe(true)
+  expect(beatsField(n + '2', n + '1', true)).toBe(false)
+  expect(beatsField('57', '57', true)).toBe(false)
+  expect(beatsField('13', 'X', false)).toBe(false)
+  expect(beatsField('2', 'X', true)).toBe(false)
+  expect(beatsField('X', '13', true)).toBe(true)
+  expect(beatsField('X', 'X', true)).toBe(true)
+})
+
 test('Manual order and typed plays distinguish physical duplicates', () => {
   const hand = ['2c', 'X', '8h', 'X', '2c']
   const order = [2, 4, 3, 1, 0]
@@ -500,8 +511,179 @@ test('Manual order and typed plays distinguish physical duplicates', () => {
   expect(made.complete).toBe(true)
   expect(made.text).toBe('8=2^3')
   expect(made.action.jokers).toEqual([3])
+  expect(writePlay(selected.tokens, hand, selected.declared, false)).toBe('8=2^X|X=3')
+  const partial = writePlay([3, 1], hand, { 1: 0 }, false)
+  expect(partial).toBe('XX|X=?|X=0')
+  expect(readPlay(partial, hand, order, true, false)).toEqual({
+    tokens: [3, 1],
+    declared: { 1: 0 },
+  })
   expect(remapOrder(hand, order, ['2c', 'X', '2c', 'X'])).toEqual([0, 1, 3, 2])
   expect(() => readPlay('X2|X=14', hand, order, true, false)).toThrow()
   const zero = readPlay('X2|X=0', hand, order, true, false)
   expect(draft(zero.tokens, hand, zero.declared, 10, false).leadingZero).toBe(true)
+})
+
+async function handLabels(page: Page) {
+  return page
+    .locator('.card-btn [role="img"]')
+    .evaluateAll((cards) => cards.map((card) => card.getAttribute('aria-label')))
+}
+
+async function startSolo(page: Page) {
+  await room(page)
+  await button(page, '設定を保存').click()
+  await button(page, 'botを追加').click()
+  await button(page, '対局開始').click()
+  await expect(button(page, 'パス')).toBeEnabled()
+}
+
+test('A keyboard player can group, undo and move cards without changing a play', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await startSolo(page)
+  const cards = page.locator('.card-btn')
+  const original = await handLabels(page)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(button(page, '出す')).toBeInViewport({ ratio: 1 })
+  await cards.first().focus()
+  await page.keyboard.press('End')
+  await expect(cards.last()).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Space')
+  await expect(page.locator('.card-btn[aria-pressed=true]')).toHaveCount(2)
+  const expression = page.locator('.preview .scroll')
+  const text = await expression.innerText()
+  await button(page, '並べ替え').click()
+  await button(page, '選択順にまとめる').click()
+  expect(await handLabels(page)).toEqual([original.at(-1), ...original.slice(0, -1)])
+  await button(page, '並びを1つ戻す').click()
+  expect(await handLabels(page)).toEqual(original)
+  await button(page, '完了').click()
+  await cards.first().focus()
+  await page.keyboard.press('Alt+End')
+  await expect(cards.last()).toBeFocused()
+  expect(await handLabels(page)).toEqual([...original.slice(1), original[0]])
+  await page.keyboard.press('Alt+ArrowLeft')
+  await expect(cards.nth(9)).toBeFocused()
+  await expect(expression).toHaveText(text)
+  await expect(page.getByLabel('手札の順序')).toHaveValue('manual')
+  const arranged = await handLabels(page)
+  await button(page, '引く').click()
+  await expect(cards).toHaveCount(12)
+  expect((await handLabels(page)).slice(0, 11)).toEqual(arranged)
+  await expect(expression).toHaveText(text)
+  await page.setViewportSize({ width: 360, height: 780 })
+  // Wait for the resize observer to fit six cards in each row.
+  await expect
+    .poll(() =>
+      cards.evaluateAll(
+        (list) => list[5].getBoundingClientRect().top === list[0].getBoundingClientRect().top,
+      ),
+    )
+    .toBe(true)
+  await cards.first().focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(cards.nth(6)).toBeFocused()
+  await page.keyboard.press('Alt+ArrowUp')
+  await expect(cards.first()).toBeFocused()
+  await expect(expression).toHaveText(text)
+  await noOverflow(page)
+  await leave(page)
+})
+
+test('Touch sorting supports two taps, a cross-row drag, and cancellation', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 360, height: 780 }, hasTouch: true })
+  try {
+    await startSolo(page)
+    const cards = page.locator('.card-btn')
+    const labels = await handLabels(page)
+    await button(page, '並べ替え').tap()
+    await cards.first().tap()
+    await cards.last().tap()
+    expect(await handLabels(page)).toEqual([...labels.slice(1), labels[0]])
+    await button(page, '並びを1つ戻す').tap()
+    expect(await handLabels(page)).toEqual(labels)
+    const cdp = await page.context().newCDPSession(page)
+    const center = (i: number) =>
+      cards.nth(i).evaluate((card) => {
+        const rect = card.getBoundingClientRect()
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      })
+    async function drag(end: 'touchEnd' | 'touchCancel') {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [await center(0)],
+      })
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [await center(8)],
+      })
+      await cdp.send('Input.dispatchTouchEvent', { type: end, touchPoints: [] })
+    }
+    await drag('touchCancel')
+    expect(await handLabels(page)).toEqual(labels)
+    await drag('touchEnd')
+    await expect
+      .poll(() => handLabels(page))
+      .toEqual([...labels.slice(1, 9), labels[0], ...labels.slice(9)])
+    await expect(page.locator('.card-btn[aria-pressed=true]')).toHaveCount(0)
+    await button(page, '完了').tap()
+    await cards.nth(8).tap()
+    await expect(cards.nth(8)).toHaveAttribute('aria-pressed', 'true')
+    await noOverflow(page)
+    await leave(page)
+  } finally {
+    await page.close()
+  }
+})
+
+test('Provisional hands can be restored and edited without submission or persistence', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 })
+  const config = await room(page)
+  await config.getByText('ルールの詳細').click()
+  await config.getByLabel(/配札/).fill('3')
+  await config.getByLabel(/1組の札のリスト/).fill('8*X')
+  await button(page, '設定を保存').click()
+  await button(page, 'botを追加').click()
+  await button(page, '対局開始').click()
+  const expression = page.locator('.preview .scroll')
+  const notation = page.getByRole('textbox', { name: '札の並び' })
+  await button(page, '数譜入力').click()
+  await notation.fill('X=X*X|X=6|X=2|X=3')
+  await button(page, '札を選択').click()
+  await expect(expression).toContainText('6 = 2 × 3')
+  await button(page, '手を控える').click()
+  await expect(button(page, '出す')).toBeDisabled()
+  await page.locator('.card-btn').first().click()
+  await button(page, '手を控える').click()
+  const saved = page.getByRole('group', { name: '控えた手' })
+  await expect(saved).toContainText('控え 2/3')
+  await button(page, '引く').click()
+  await expect(button(page, 'ドロー済み')).toBeDisabled()
+  await saved.getByRole('button', { name: /控え1を選択/ }).click()
+  await expect(expression).toContainText('6 = 2 × 3')
+  await expect(button(page, '手を控える')).toBeDisabled()
+  await expect(page.getByLabel('2枚目のX')).toHaveValue('2')
+  await button(page, '数譜入力').click()
+  await expect(notation).toHaveValue('X=X*X|X=6|X=2|X=3')
+  await notation.fill('X=X^X|X=8|X=2|X=3')
+  await button(page, '札を選択').click()
+  await expect(expression.locator('sup')).toHaveText('3')
+  await button(page, '手を控える').click()
+  await expect(saved).toContainText('控え 3/3')
+  await saved.getByRole('button', { name: /控え1を選択/ }).click()
+  await expect(expression).toContainText('6 = 2 × 3')
+  await button(page, '控え2を削除').click()
+  await expect(saved).toContainText('控え 2/3')
+  await noOverflow(page)
+  await page.reload()
+  await expect(button(page, 'ドロー済み')).toBeDisabled()
+  await expect(saved).toHaveCount(0)
+  await expect(button(page, '出す')).toBeDisabled()
+  await leave(page)
 })
