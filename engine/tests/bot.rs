@@ -80,3 +80,43 @@ fn policy_request_contains_no_private_values() {
     assert_eq!(public.remaining(), 1);
     assert_eq!(public.candidates(), g.candidates());
 }
+
+#[test]
+fn position_estimate_is_public_and_review_flags_a_missed_finish() {
+    let mut g = Game::position(
+        Settings::default(),
+        vec![vec!["4".into(), "7".into()], vec!["Q".into(), "A".into()]],
+        vec!["6".into()],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    let mut alt = Game::position(
+        Settings::default(),
+        vec![vec!["7".into(), "9".into()], vec!["K".into(), "2".into()]],
+        vec!["3".into()],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    assert_eq!(g.win_history(), alt.win_history());
+    g.act(0, Action::Pass).unwrap();
+    let r = g.review(0);
+    assert!(r.mistake);
+    assert!(r.comment.contains("上がれる"));
+    assert!(r.estimate.contains("bot"));
+    assert_eq!(r.win_rates, g.win_history()[0]);
+    alt.act(
+        0,
+        Action::Play {
+            cards: vec!["7".into(), "9".into()],
+            jokers: vec![],
+            factors: vec![],
+        },
+    )
+    .unwrap();
+    assert_eq!(alt.win_history()[1], vec![100., 0.]);
+    assert!(!alt.review(0).mistake);
+}

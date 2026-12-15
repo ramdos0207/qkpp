@@ -2,6 +2,7 @@
 //! Serialize a Game only for durable storage. Send Game::view to each peer.
 mod advice;
 mod cards;
+mod estimate;
 mod game;
 mod rules;
 mod settings;
@@ -94,4 +95,8 @@ pub struct Review {
     pub candidates: Vec<Candidate>,
     pub win_rates: Vec<f32>,
     pub mistake: bool,
+    #[serde(default)]
+    pub estimate: String,
+    #[serde(default)]
+    pub comment: String,
 }

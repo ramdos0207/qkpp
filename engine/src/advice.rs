@@ -651,15 +651,42 @@ impl Game {
             .take(6)
             .map(|(_, c)| c)
             .collect::<Vec<_>>();
-        let mistake = self.log.get(index).is_some_and(|m| {
-            m.penalty
-                || m.action == Action::Timeout
-                || m.action != Action::Draw
-                    && candidates.first().is_some_and(|a| {
-                        a.action.used().len() == g.hands[g.turn].len()
-                            && m.action.used().len() < g.hands[g.turn].len()
-                    })
+        let (mistake,comment)=self.log.get(index).map_or((false,""), |m|{
+            if m.action==Action::Leave || m.out || m.seat!=g.turn {return (false,"")}
+            let hand=g.hands[g.turn].len();
+            if candidates.iter().any(|c|c.action.used().len()==hand){
+                return (true,"今の手札だけで上がれる手がありました。候補の札の並びを確認してください。")
+            }
+            if m.action==Action::Timeout {return (true,"持ち時間が切れました。次の手番に備えて札を選んでおけます。")}
+            if m.penalty {
+                if let Action::Play{cards,factors,..}=&m.action{
+                    if !factors.is_empty(){
+                        return (true,"式が成立しませんでした。素因数と指数を確認してみましょう。")
+                    }
+                    if cards.len()==hand && hand>=7{
+                        return (false,"全出しは誤宣言になりました。増えた手札から絵札や同じ枚数の切り札を探せます。")
+                    }
+                }
+                return (true,"誤宣言になりました。判定ツールで数の性質を見直せます。")
+            }
+            if m.action==Action::Pass && g.settings.preset=="standard" && g.settings.official(){
+                if candidates.iter().any(|c|c.value=="57"){
+                    return (true,"57で場を流し、もう一度自分の手番にできました。")
+                }
+                if candidates.iter().any(|c|matches!(&c.action,Action::Play{cards,..}
+                    if g.hands.iter().enumerate().all(|(i,h)|i==g.turn || h.len()+1<cards.len()))){
+                    return (true,"相手が引いても枚数が足りず、返されない候補があります。")
+                }
+            }
+            (false,"")
         });
+        let estimate = if crate::estimate::supported(&g) {
+            "標準ルールのbot対局から、手札枚数や場の数など公開情報をもとに推定した目安です。"
+        } else if g.team() {
+            "味方2人の手札枚数と手番から推定するチームの勝率です。"
+        } else {
+            "各席の手札枚数と手番から推定した目安です。"
+        };
         let win_rates = g.win_rates();
         let deck = g
             .deck
@@ -674,12 +701,17 @@ impl Game {
             win_rates,
             candidates,
             mistake,
+            comment: comment.into(),
+            estimate: estimate.into(),
         }
     }
 
     pub(crate) fn win_rates(&self) -> Vec<f32> {
         let g = self;
-        // A public-information estimate for display, not a calibrated model.
+        if !g.finished() && crate::estimate::supported(g) {
+            return crate::estimate::rates(g);
+        }
+        // Fallback for variants without held-out simulation data.
         let mut win_rates = g
             .hands
             .iter()
