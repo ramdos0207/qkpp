@@ -18,6 +18,7 @@
     line,
     splitPoint,
     snapshot,
+    storedPlan,
     activeRoom,
     type Line,
     type Plan,
@@ -40,6 +41,7 @@
   let panel: (typeof panels)[number] = '手札と山札'
   let current: Review | undefined
   let end: Line | undefined
+  let original: Line | undefined
   let branches: Variation[] = []
   let name = ''
   let level = initialLevel
@@ -83,17 +85,34 @@
   })
   async function start() {
     let checked: Line | undefined
+    let alternative: Line | undefined
     const ok = await change(async () => {
       await active.start(setup)
+      if (plan?.alternative?.length) {
+        const other = storedPlan({ log: plan.alternative, cursor: 0 })
+        alternative = await active.replay(
+          other,
+          (n) => (progress = '自分の手から' + n + '手を再現中…'),
+        )
+      }
       if (plan) {
         const size = plan.line.length
         checked = await active.replay(plan, (n) => (progress = n + ' / ' + size + '手を再現中…'))
       }
     })
     if (ok && checked) {
-      end = checked
-      store(checked, plan?.compared ? '照合した手順' : plan?.saved ? '保存した手順' : '検証手順')
-      panel = '手順'
+      original = end = checked
+      if (alternative) store(alternative, '自分の手からの応手')
+      const title =
+        plan?.origin === 'study'
+          ? '最善手順'
+          : plan?.origin === 'compared'
+            ? '照合した手順'
+            : plan?.saved
+              ? '保存した手順'
+              : '検証手順'
+      store(checked, title)
+      panel = alternative ? '比較' : '手順'
     }
   }
 
@@ -215,7 +234,14 @@
     </div>
     <button on:click={close}><ArrowLeft size={16} />編集に戻る</button>
   </div>
-  <p class="muted">この端末で各席の手を試せます。対局や図鑑には記録されません。</p>
+  {#if plan?.origin === 'study' && plan.saved}
+    <p>
+      復習で選んだ{plan.saved.cursor +
+        1}手目の直前から、最善手順や別の手を試せます。ここでの着手は問題レートや解答履歴に影響しません。
+    </p>
+  {:else}
+    <p class="muted">この端末で各席の手を試せます。対局や図鑑には記録されません。</p>
+  {/if}
   <RuleDetails {settings} />
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if busy}<small role="status">{progress || '局面を計算しています…'}</small>{/if}
@@ -235,6 +261,15 @@
         <button class="link" disabled={busy || !cursor} on:click={() => seek(0)}>
           最初に戻す
         </button>
+        {#if plan?.origin === 'study' && plan.saved && original && (cursor !== plan.saved.cursor || original !== end)}
+          <button
+            class="link"
+            disabled={busy}
+            on:click={() => seek(plan?.saved?.cursor ?? 0, original)}
+          >
+            復習した手の直前へ
+          </button>
+        {/if}
       </div>
       {#if upcoming}
         <small>
@@ -467,6 +502,9 @@
                 <b>{branch.name}</b>
                 <small>{branch.end.log.length}手</small>
               </div>
+              {#if branch.end.winner !== undefined}
+                <strong>{zoneName(branch.end.winner)}が1位</strong>
+              {/if}
               {#if different}
                 <span class="number">
                   {first + 1}手目　{zoneName(different.seat)}　{label(different, symbolsOnly)}
@@ -481,10 +519,15 @@
                 {/each}
               </div>
               <div class="row">
+                {#if different}
+                  <button disabled={busy} on:click={() => seek(first + 1, branch.end)}>
+                    {first + 1}手目を試す
+                  </button>
+                {/if}
                 <button disabled={busy} on:click={() => seek(branch.end.log.length, branch.end)}>
                   再現する
                 </button>
-                {#if different && first !== cursor}
+                {#if first !== cursor}
                   <button class="link" disabled={busy} on:click={() => seek(first)}>
                     分岐点へ
                   </button>

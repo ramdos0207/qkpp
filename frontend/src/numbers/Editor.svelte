@@ -86,6 +86,14 @@
           : undefined
         info =
           '元の手番を自分の席にして開きました。ドロー・パス済みなどの途中経過は引き継ぎません。'
+        if (pending.study) {
+          info = '振り返った詰めの初期配置です。'
+          analyze({
+            ...storedPlan(pending.study.best),
+            origin: 'study',
+            alternative: pending.study.alternative,
+          })
+        }
       } else if (!restored) {
         error = 'このタブに元の局面がありません。リプレイから開き直してください。'
       }
@@ -154,7 +162,7 @@
   async function closeTrial() {
     trial = undefined
     await tick()
-    if (plan?.compared) trialButton?.focus()
+    if (plan?.origin) trialButton?.focus()
     else if (plan?.saved) resumeButton?.focus()
     else if (plan) proofButton?.focus()
     else trialButton?.focus()
@@ -459,7 +467,7 @@
             <PositionReference
               value={current}
               source={compareWith}
-              open={(record) => analyze({ ...storedPlan(record), compared: true })}
+              open={(record) => analyze({ ...storedPlan(record), origin: 'compared' })}
             />
           {/key}
         {/if}

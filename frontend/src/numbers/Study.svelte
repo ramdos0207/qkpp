@@ -5,6 +5,7 @@
   import Moves from './Moves.svelte'
   import PracticeAdd from './PracticeAdd.svelte'
   import { practiceMove } from './practice'
+  import { inspectStudy } from './api'
   import { digits } from './notation'
   import { moveName, solver, type Analysis, type Attempt, type Study } from './learn'
 
@@ -89,6 +90,14 @@
       if (values.size === 6) break
     }
     return Array.from(values.values())
+  }
+
+  function inspect(a: Analysis, cursor: number, includeOwn: boolean) {
+    if (!attempt.position) return
+    const prefix = attempt.log.slice(0, cursor)
+    const best = { cursor, log: [...prefix, ...a.line] }
+    const own = includeOwn ? [...prefix, attempt.log[cursor], ...a.response] : undefined
+    inspectStudy(attempt.position, best, own)
   }
 </script>
 
@@ -189,6 +198,17 @@
             <Moves label="最善手順" moves={a.line} inspect={!classic} {classic} />
           </div>
         </div>
+        {#if attempt.position && step.index + Math.max(a.line.length, actual && !same ? 1 + a.response.length : 0) <= 512}
+          <div class="row">
+            <button
+              disabled={busy || working}
+              on:click={() => inspect(a, step.index, !!actual && !same)}
+            >
+              この手の前から卓で検討
+            </button>
+            <small class="muted">最初から手順を再現します。問題レートは変わりません。</small>
+          </div>
+        {/if}
         {#if choices.length}
           <div class="row">
             <small>暗記リスト</small>

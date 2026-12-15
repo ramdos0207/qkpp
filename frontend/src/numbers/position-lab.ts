@@ -10,7 +10,8 @@ import { zoneName, type Recording } from './position'
 
 export type Plan = Pick<Proof, 'line' | 'winner' | 'winning'> & {
   saved?: Recording
-  compared?: boolean
+  origin?: 'compared' | 'study'
+  alternative?: MoveRecord[]
 }
 
 export function storedPlan(saved: Recording): Plan {
@@ -33,13 +34,41 @@ export function line(review: Review): Line {
   }
 }
 
+// JSON maps crossing the server and worker boundaries can have different
+// key order. Compare the declaration and game effects, not the display text.
+function declarationId(m: MoveRecord) {
+  const a = m.action
+  return JSON.stringify([
+    m.seat,
+    a.type,
+    a.cards,
+    a.jokers ?? [],
+    a.factors?.map((f) => [f.cards, f.exponent]) ?? [],
+  ])
+}
+
 export function splitPoint(a: MoveRecord[], b: MoveRecord[]) {
   const count = Math.min(a.length, b.length)
   for (let i = 0; i < count; i++) {
-    if (a[i].seat !== b[i].seat || JSON.stringify(a[i].action) !== JSON.stringify(b[i].action))
-      return i
+    if (declarationId(a[i]) !== declarationId(b[i])) return i
   }
   return count
+}
+
+function sameResult(actual: MoveRecord[], expected: MoveRecord[]) {
+  if (actual.length !== expected.length || splitPoint(actual, expected) !== expected.length)
+    return false
+  return actual.every((a, i) => {
+    const b = expected[i]
+    return (
+      a.value === b.value &&
+      a.penalty === b.penalty &&
+      a.clear === b.clear &&
+      a.revolution === b.revolution &&
+      a.out === b.out &&
+      a.drawn.join(' ') === b.drawn.join(' ')
+    )
+  })
 }
 
 export function label(move: MoveRecord, classic = false) {
@@ -145,7 +174,7 @@ export class PositionLab {
       (proof.winner !== null && end.winner !== proof.winner)
     )
       throw new Error('検証結果を再現できません。編集に戻り、局面を検証し直してください。')
-    if (proof.saved && JSON.stringify(end.log) !== JSON.stringify(proof.saved.log))
+    if (proof.saved && !sameResult(end.log, proof.saved.log))
       throw new Error(
         '保存した手順と再生結果が異なります。編集に戻って初期配置から試してください。',
       )
