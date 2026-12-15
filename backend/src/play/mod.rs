@@ -87,6 +87,15 @@ pub fn public(db: &Db, room: &str) -> bool {
         .is_some_and(|r| r.config.access == Access::Public)
 }
 
+/// Searches receive the original moves only if this viewer can open the
+/// finished table without an invitation key. Never expose the raw game.
+pub(crate) fn finished_record<'a>(db: &'a Db, uid: &str, id: &str) -> Option<&'a Game> {
+    let room = db.play.rooms.get(id)?;
+    room.game
+        .as_ref()
+        .filter(|game| game.finished() && room.visible(db, uid, ""))
+}
+
 pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
     match op {
         "play.lobby" => {

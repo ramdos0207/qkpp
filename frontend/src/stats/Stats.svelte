@@ -2,6 +2,7 @@
   import { me, route, numberInfo, dateText, toast } from '../app'
   import { query } from '../query'
   import { presets } from '../rules/types'
+  import { strategyLink } from './find'
   import Book from './Book.svelte'
   import { certificate } from '../certificate'
   const tabs = [
@@ -157,7 +158,16 @@
           <tbody>
             {#each Object.entries((strategyView ? (s.strategy ?? {}) : s.tactic) as Record<string, number[]>) as [n, t]}
               <tr>
-                <td>{strategyView ? labels[n] : n + '枚'}</td><td>{t[0]}</td><td>
+                <td>
+                  {#if scope === 'me' && t[0]}
+                    <a
+                      href={strategyLink(n, strategyView, preset, people, matchType, days)}
+                      title="この戦術を使った局面を探す"
+                    >
+                      {strategyView ? labels[n] : n + '枚'}
+                    </a>
+                  {:else}{strategyView ? labels[n] : n + '枚'}{/if}
+                </td><td>{t[0]}</td><td>
                   <div class="row">
                     <progress value={t[1]} max={Math.max(1, t[0])}></progress>{percent(t[1], t[0])}
                   </div>

@@ -23,6 +23,11 @@ export type Book = { entries: Entry[]; total: number; missing: string[]; owner: 
 export const numeric = (a: string, b: string) => a.length - b.length || a.localeCompare(b)
 
 export type Sheet = {
+  search: null | {
+    total: number
+    hits: { step: number; player: number; number: string; text: string; penalty: boolean }[]
+  }
+  bot: boolean
   id: string
   at: number
   rank: number

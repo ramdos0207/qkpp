@@ -1,3 +1,4 @@
+mod history;
 mod notes;
 mod rating;
 mod views;

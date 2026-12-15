@@ -837,6 +837,17 @@ paths:
               properties:
                 handle: {type: string}
                 archive: {type: boolean}
+                search:
+                  type: object
+                  description: リプレイ閲覧権限のある局で同じ手にすべての条件を適用する。省略時は全局。
+                  additionalProperties: false
+                  properties:
+                    term: {type: string, maxLength: 512, description: 10進の値、主札の並び、または宣言式に完全一致}
+                    kind: {enum: ['', play, prime, cut57, revolution, out, joker, factors, afterDraw, miss, pass, draw, timeout, transfer, clear, faces, long]}
+                    by: {enum: ['', self, other, winner, bot], description: selfは履歴の本人。名局では閲覧者}
+                    minCards: {type: integer, minimum: 0, maximum: 512}
+                    cards: {type: integer, minimum: 0, maximum: 512, description: 主札の枚数。0は指定なし}
+                    numericOnly: {type: boolean, description: 成績と戦術の集計対象になりうる手のみ}
             result:
               type: array
               items: {$ref: '#/components/schemas/GameRecord'}
@@ -2532,6 +2543,26 @@ components:
         stars: {type: boolean}
         moves: {type: integer, minimum: 0}
         left: {type: boolean}
+        bot: {type: boolean, description: bot参加の有無}
+        search:
+          anyOf:
+            - {type: 'null'}
+            - type: object
+              required: [total, hits]
+              properties:
+                total: {type: integer, minimum: 1}
+                hits:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [step, player, text, number, penalty]
+                    properties:
+                      step: {type: integer, minimum: 1, description: この手の直前はstep - 1}
+                      player: {type: integer, minimum: 0, description: 順位順のplayersの添字}
+                      text: {type: string, description: 数譜の1手}
+                      number: {type: string}
+                      penalty: {type: boolean}
     Frequency:
       type: object
       description: lists は素数・合成数・誤宣言の順の頻度表です。tactic は主札枚数から対局者別の使用局数、勝局数、手数、誤宣言数へのマップです。

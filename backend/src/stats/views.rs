@@ -16,7 +16,7 @@ fn target<'a>(db: &'a Db, uid: &'a str, data: &Value, kind: &str) -> Result<&'a 
     }
     Ok(&u.id)
 }
-fn at_match(db: &Db, uid: &str, when: i64) -> Value {
+pub(super) fn at_match(db: &Db, uid: &str, when: i64) -> Value {
     if db
         .users
         .get(uid)
@@ -157,59 +157,6 @@ fn book(db: &Db, uid: &str, data: &Value) -> Reply {
     let mut missing = pairs.into_iter().collect::<Vec<_>>();
     missing.sort_by_key(|s| s.parse::<u32>().unwrap());
     Ok(json!({"entries":entries,"missing":missing,"total":total,"owner":identity(db,person)}))
-}
-fn history(db: &Db, uid: &str, data: &Value) -> Reply {
-    let archive = data["archive"] == true;
-    let handle = field(data, "handle");
-    let owner = if handle.is_empty() {
-        uid
-    } else {
-        &db.users
-            .values()
-            .find(|u| u.handle == handle)
-            .ok_or("ユーザーIDを確認してください。")?
-            .id
-    };
-    let stars = db.stats.stars.get(uid);
-    let mut result = vec![];
-    for g in db.stats.games.iter().rev() {
-        let public = play::public(db, &g.id);
-        let hall = db.stats.hall.contains(&g.id);
-        let votes = db
-            .stats
-            .stars
-            .values()
-            .filter(|ids| ids.contains(&g.id))
-            .count();
-        let starred = stars.is_some_and(|s| s.contains(&g.id));
-        if archive {
-            if !public || (!hall && votes == 0) {
-                continue;
-            }
-        } else {
-            let limit = if db.users[owner].registered() {
-                day(db.users[owner].created)
-            } else {
-                day(now())
-            };
-            if !g.players.iter().any(|p| p == owner) || day(g.at) < limit {
-                continue;
-            }
-            if owner != uid && !g.ranked && (!public || !visible(db, uid, owner, "history")) {
-                continue;
-            }
-        }
-        let names = g
-            .players
-            .iter()
-            .map(|u| at_match(db, u, g.at))
-            .collect::<Vec<_>>();
-        result.push(json!({"id":g.id,"at":g.at,"rank":g.players.iter().position(|u|u==owner).map(|v|v+1),
-            "team":g.team,"won":g.won(owner),"players":names,"label":g.label,"preset":g.preset,"ranked":g.ranked,"official":g.official,
-            "delta":g.deltas.get(owner),"rating":g.points.get(owner),"public":public,"hall":hall,"votes":votes,
-            "stars":starred,"moves":g.plays.unwrap_or(g.hands.len()),"left":g.left.iter().any(|u|u==owner)}));
-    }
-    Ok(json!(result))
 }
 fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
     let all = data["scope"] == "all";
@@ -390,7 +337,7 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
         }
         "stats.detail" => details(db, uid, data),
         "stats.book" => book(db, uid, data),
-        "stats.history" => history(db, uid, data),
+        "stats.history" => history::history(db, uid, data),
         "stats.notes" => notes::list(db, uid, data),
         "stats.numbers" => numbers(db, uid, data),
         "stats.leaders" => leaders(db, data),
