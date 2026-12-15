@@ -374,17 +374,32 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const poll = async (ticket) => {
     for (let i = 0; i < 50; i++) {
       await wait(100)
-      if ((await owner('learn.poll', ticket)).ready) return
+      const state = await owner('learn.poll', ticket)
+      if (state.ready) return state
     }
     assert.fail('詰めの計算が時間内に完了しませんでした。')
   }
   const ticket = await owner('learn.move', {
     nonce: attempt.nonce,
+    marked: true,
+    ms: 1200,
     action: { type: 'play', cards: ['5', '7'] },
   })
   await poll(ticket)
   const turn = await owner('learn.apply', ticket)
-  await owner('learn.reveal', { nonce: turn.nonce })
+  const shown = await owner('learn.reveal', {
+    nonce: turn.nonce,
+    marked: true,
+    ms: 500,
+  })
+  const step = { record: shown.nonce, index: 0 }
+  const compare = await poll(await owner('learn.analyze', step))
+  assert.equal(compare.analysis.after, 0)
+  await peer('learn.analyze', step, false)
+  await owner('learn.bookmark', { ...step, marked: false })
+  const past = await owner('learn.puzzle', { ...puzzle, record: shown.nonce })
+  assert.equal(past.study[0].marked, false)
+  await owner('learn.start', { ...puzzle, ...step, index: 1 })
   await owner('learn.vote', { id: 'cut', score: 4 })
   const proof = await owner('learn.verify', { position })
   await poll(proof)
