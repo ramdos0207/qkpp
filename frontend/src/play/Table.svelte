@@ -97,6 +97,7 @@
       if (!queue.active) return false
       sound('error')
       toast((e as Error).message, true)
+      if (op === 'leave' && $online) void load()
       return false
     } finally {
       busy = false

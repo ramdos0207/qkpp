@@ -342,7 +342,10 @@
   </div>
   <div class="spread">
     <a href="#/play">ロビーに戻る</a>
-    {#if mine && !room.tournament}<button on:click={() => send('leave')} disabled={busy}>
+    {#if mine && !room.tournament}<button
+        on:click={() => send('leave', { expectedPhase: 'waiting' })}
+        disabled={busy}
+      >
         退室
       </button>{/if}
   </div>

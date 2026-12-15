@@ -41,6 +41,37 @@ fn play(db: &mut Db, id: &str, uid: &str, index: usize, action: Value) -> Reply 
 }
 
 #[test]
+fn waiting_room_departure_cannot_forfeit_a_just_started_rated_game() {
+    let (mut db, id) = setup();
+    let waiting = json!({"id": id, "expectedPhase": "waiting"});
+    let resign = json!({"id": id, "expectedPhase": "playing"});
+    assert!(write(&mut db, "alice", "play.leave", &resign).is_err());
+    start(&mut db, &id, true);
+    let before = &db.play.rooms[&id];
+    let deadline = before.timer.deadline;
+    assert!(before.config.ranked);
+    for request in [&waiting, &json!({"id":id,"expectedPhase":null})] {
+        assert!(write(&mut db, "bob", "play.leave", request).is_err());
+    }
+    let current = &db.play.rooms[&id];
+    assert_eq!(current.phase(), "playing");
+    assert_eq!(current.timer.deadline, deadline);
+    let game = current.game.as_ref().unwrap();
+    assert!(game.log.is_empty() && game.left.is_empty() && game.rank.is_empty());
+    write(&mut db, "bob", "play.leave", &resign).unwrap();
+    assert!(db.play.rooms[&id].done());
+    let (mut db, id) = setup();
+    write(
+        &mut db,
+        "alice",
+        "play.leave",
+        &json!({"id":id,"expectedPhase":"waiting"}),
+    )
+    .unwrap();
+    assert!(!db.play.rooms.contains_key(&id));
+}
+
+#[test]
 fn only_ready_members_can_start_and_host_changes_require_consent() {
     let (mut db, id) = setup();
     let room = json!({"id":id});
@@ -577,6 +608,95 @@ fn a_bot_only_stalemate_pauses_every_two_laps_and_keeps_the_same_cards() {
         write(&mut db, "alice", "play.resume", &room).unwrap();
         assert!(!db.play.rooms[id].paused);
     }
+}
+
+#[test]
+fn bots_cannot_keep_a_game_running_by_transferring_the_same_cards() {
+    let rules: Vec<Value> =
+        serde_json::from_str(include_str!("../../../frontend/src/rules/builtins.json")).unwrap();
+    let transfer = rules
+        .iter()
+        .find(|m| m["name"] == "1枚渡す・捨てる")
+        .unwrap();
+    for give in [true, false] {
+        let (mut db, id) = setup();
+        let config = json!({
+            "first":0,"settings":{
+                "handSize":2,"decks":1,"deck":"6*4","jokers":0,
+                "modules":[transfer],"params":{"give":i32::from(give)}
+            }
+        });
+        let request = json!({"id":id});
+        write(
+            &mut db,
+            "alice",
+            "play.config",
+            &json!({"id":id,"config":config}),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            write(&mut db, "alice", "play.bot", &json!({"id":id,"level":2})).unwrap();
+        }
+        write(&mut db, "alice", "play.start", &request).unwrap();
+        write(&mut db, "alice", "play.leave", &request).unwrap();
+        let expected: &[&str] = if give {
+            &["give", "pass"]
+        } else {
+            &["discard", "draw", "pass"]
+        };
+        for _ in 0..2 {
+            for _ in 0..4 {
+                for &kind in expected {
+                    let room = &db.play.rooms[&id];
+                    assert!(!room.paused);
+                    let game = room.game.as_ref().unwrap();
+                    let index = game.log.len();
+                    let uid = room.players[game.turn].uid.clone();
+                    let view = read(&db, &uid, "play.room", &request).unwrap();
+                    let (proposal, _) = bot::think(bot::snapshot(view), 2).unwrap();
+                    assert_eq!(json!(proposal)["type"], kind);
+                    play(&mut db, &id, &uid, index, json!(proposal)).unwrap();
+                }
+            }
+            let room = &db.play.rooms[&id];
+            assert!(room.paused);
+            let game = room.game.as_ref().unwrap();
+            assert!(game.rank.is_empty() && !game.finished());
+            assert_eq!(
+                game.hands.iter().map(Vec::len).collect::<Vec<_>>(),
+                [2, 2, 2]
+            );
+            assert!(!tick_at(&mut db, now() + 1_000_000));
+            write(&mut db, "alice", "play.resume", &request).unwrap();
+        }
+    }
+}
+
+#[test]
+fn drawing_new_cards_gives_the_remaining_bots_more_time_to_find_a_play() {
+    let (mut db, _) = setup();
+    let data = json!({
+        "level":2,"seat":0,"position":{
+            "settings":{},"hands":[["As"],["4s"],["6s"]],"deck":["4d","4h","6h","6c"],
+            "turn":0,"revolution":false,"field":null
+        }
+    });
+    let room = write(&mut db, "alice", "play.practice", &data).unwrap();
+    let id = room["id"].as_str().unwrap();
+    write(&mut db, "alice", "play.leave", &room).unwrap();
+    for turn in 0..8 {
+        let state = &db.play.rooms[id];
+        assert!(!state.paused);
+        let game = state.game.as_ref().unwrap();
+        let uid = state.players[game.turn].uid.clone();
+        let mut index = game.log.len();
+        if turn < 4 {
+            play(&mut db, id, &uid, index, json!({"type":"draw"})).unwrap();
+            index += 1;
+        }
+        play(&mut db, id, &uid, index, json!({"type":"pass"})).unwrap();
+    }
+    assert!(db.play.rooms[id].paused);
 }
 
 #[test]

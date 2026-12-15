@@ -495,6 +495,24 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
         let me = room
             .seat(uid)
             .ok_or("参加者だけが操作できます。待合室で参加してください。")?;
+        // A leave request sent from the lobby may arrive just after another
+        // client starts the game. Never turn that request into a resignation.
+        // Older clients and account withdrawal intentionally omit this guard.
+        if op == "play.leave"
+            && let Some(expected) = data.get("expectedPhase")
+        {
+            match (expected.as_str(), room.phase()) {
+                (Some("waiting"), "waiting") | (Some("playing"), "playing") => {}
+                (Some("waiting"), "playing") => {
+                    return Err(
+                        "対局が始まったため退室しませんでした。卓の状態を確認してください。".into(),
+                    );
+                }
+                _ => {
+                    return Err("退出できませんでした。現在の卓の状態を確認してください。".into());
+                }
+            }
+        }
         // A host can reconfigure the table while somebody else is pressing
         // Ready. Never mistake consent to a normal game for an open-hand game.
         let ready = op == "play.ready" && data["ready"] == true;

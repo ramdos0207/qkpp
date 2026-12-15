@@ -75,7 +75,8 @@
     void send('action', { index: room.view.log.length, action: { type: 'draw' } })
   }
   async function resign() {
-    if (confirm('途中退出すると負けになります。退出しますか？')) await send('leave')
+    if (confirm('途中退出すると負けになります。退出しますか？'))
+      await send('leave', { expectedPhase: 'playing' })
   }
 </script>
 
@@ -122,7 +123,7 @@
           <div class="panel stack" role="status">
             {#if botsOnly}
               <p>
-                残ったbotが2巡続けてパスしたため、対局を休止しました。札や順位は変わりません。再開後も同じ状態が2巡続けば、再び休止します。
+                残ったbotが2巡続けて場に札を出せなかったため、対局を休止しました。現在の手札と順位から再開できます。同じ状態が2巡続けば、再び休止します。
               </p>
             {:else}
               <p>

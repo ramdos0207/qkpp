@@ -260,7 +260,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await peer('clubs.decide', { ...club, uid: other.me.id, approve: true }, false)
   await owner('clubs.decide', { ...club, uid: other.me.id, approve: true })
   await peer('play.join', privateClubRoom)
-  await peer('play.leave', privateClubRoom)
+  await peer('play.leave', { ...privateClubRoom, expectedPhase: 'playing' }, false)
+  await peer('play.leave', { ...privateClubRoom, expectedPhase: 'waiting' })
   await owner('play.leave', privateClubRoom)
   assert((await peer('clubs.get', club)).joined)
   await owner('clubs.list')
@@ -300,7 +301,11 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await peer('play.ready', { ...room, ready: true, setupRevision })
   await owner('play.chat', { ...room, body: 'よろしく' })
   await owner('play.start', room)
-  await owner('play.room', room)
+  await peer('play.leave', { ...room, expectedPhase: 'waiting' }, false)
+  const underway = await owner('play.room', room)
+  assert.equal(underway.phase, 'playing')
+  assert.equal(underway.view.log.length, 0)
+  assert.deepEqual(underway.view.left, [])
   await owner('play.action', { ...room, index: 0, action: { type: 'draw' } })
   await owner(
     'play.action',
@@ -308,7 +313,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     false,
   )
   await owner('play.action', { ...room, index: 1, action: { type: 'pass' } })
-  await peer('play.leave', room)
+  await peer('play.leave', { ...room, expectedPhase: 'playing' })
   await owner('play.room', room)
   await owner('play.review', { ...room, index: 1, history: true })
   const branch = await owner('play.branch', {...room, index: 1, level: 1})

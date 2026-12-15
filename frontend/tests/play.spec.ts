@@ -102,6 +102,41 @@ test('Two guests can join, chat, reconnect, watch safely and rematch', async ({
   }
 })
 
+test('A delayed waiting-room exit does not turn into a resignation', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    let release: (() => void) | undefined
+    await guest.routeWebSocket('**/api/ws', (client) => {
+      const server = client.connectToServer()
+      client.onMessage((message) => {
+        if (!release && typeof message === 'string' && JSON.parse(message).op === 'play.leave') {
+          release = () => server.send(message)
+        } else {
+          server.send(message)
+        }
+      })
+    })
+    await room(page)
+    await button(page, '設定を保存').click()
+    await guest.goto(page.url())
+    await button(guest, '参加する').click()
+    await button(guest, '準備完了').click()
+    await expect(button(page, '対局開始')).toBeEnabled()
+    await button(guest, '退室').click()
+    await expect.poll(() => !!release).toBe(true)
+    await button(page, '対局開始').click()
+    await expect(button(page, '引く')).toBeEnabled()
+    release!()
+    await expect(guest.getByText(/対局が始まったため退室しませんでした/)).toBeVisible()
+    await button(page, 'パス').click()
+    await expect(button(guest, '引く')).toBeEnabled()
+    await leave(guest)
+    await expect(page.getByRole('heading', { name: '対局結果' })).toBeVisible()
+  } finally {
+    await guest.close()
+  }
+})
+
 test('Jokers can form a complete factorization, replay and share the result', async ({ page }) => {
   const config = await room(page)
   await config.getByText('ルールの詳細').click()
@@ -421,6 +456,28 @@ test('A stalled bot-only game stays paused on reload and restarts by request', a
   await expect(button(page, '対局を再開')).toHaveCount(0)
   await expect(page.getByText('9手', { exact: true })).toBeVisible({ timeout: 20000 })
   await expect(button(page, '対局を再開')).toBeVisible()
+})
+
+test('A bot-only exchange loop pauses after two laps', async ({ page }) => {
+  const settings = await room(page)
+  await settings.getByText('ルールの詳細').click()
+  await settings.getByLabel(/配札/).fill('2')
+  await settings.getByLabel(/デッキ数/).fill('1')
+  await settings.getByLabel(/1組のジョーカー/).fill('0')
+  await settings.getByLabel(/1組の札のリスト/).fill('6*4')
+  await settings.getByLabel('ルールを追加').selectOption({ label: '1枚渡す・捨てる' })
+  await button(page, '設定を保存').click()
+  await expect(settings).toBeHidden()
+  await button(page, 'botを追加').click()
+  await button(page, 'botを追加').click()
+  await button(page, '対局開始').click()
+  page.once('dialog', (dialog) => dialog.accept())
+  await button(page, '途中退出').click()
+  await expect(button(page, '対局を再開')).toBeVisible({ timeout: 25000 })
+  await expect(page.getByText('9手', { exact: true })).toBeVisible()
+  const log = page.getByRole('log', { name: '対局中の数譜' })
+  await expect(log.getByText('次の人に渡す', { exact: true })).toHaveCount(4)
+  await expect(log.getByText('パス', { exact: true })).toHaveCount(4)
 })
 
 test('A shared AssemblyScript rule adds single-card actions to a live game', async ({

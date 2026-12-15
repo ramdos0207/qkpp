@@ -270,7 +270,16 @@ paths:
             summary: 退出する。対局中は投了
             access: 参加者
             effect: write
-            request: {$ref: '#/components/schemas/RoomId'}
+            request:
+              type: object
+              required: [id]
+              properties:
+                id: {type: string}
+                key: {type: string}
+                expectedPhase:
+                  type: string
+                  enum: [waiting, playing]
+                  description: 退出操作をした画面の状態。指定時は一致しないと拒否します。待合室からは waiting、投了確認後は playing を送ります。省略時は受信時の状態で処理します。
             result: {$ref: '#/components/schemas/Id'}
           play.chat:
             summary: 部屋のチャットに投稿する。送信間隔は500ミリ秒以上
@@ -298,7 +307,7 @@ paths:
                 setupRevision: {type: integer, minimum: 0}
             result: {$ref: '#/components/schemas/Id'}
           play.resume:
-            summary: 切断による休止状態から対局を再開する
+            summary: 切断やbotの手詰まりによる休止状態から対局を再開する
             access: 参加者
             effect: write
             request: {$ref: '#/components/schemas/RoomId'}

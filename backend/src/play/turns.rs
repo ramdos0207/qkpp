@@ -153,12 +153,30 @@ impl Room {
             }
             remaining += 1;
         }
-        let passes = game
-            .log
-            .iter()
-            .rev()
-            .take_while(|m| !m.clear && matches!(m.action, Action::Pass | Action::Timeout))
-            .count();
+        // Count complete turns, not individual operations. Cards can cycle
+        // between bots indefinitely via Give or a discard followed by a draw.
+        // An ordinary draw or discard changes the stock and resets the count.
+        let mut rows = game.log.iter().rev().peekable();
+        let mut passes = 0_usize;
+        while let Some(last) = rows.next() {
+            if last.clear || !matches!(last.action, Action::Pass | Action::Timeout) {
+                break;
+            }
+            let (mut drew, mut discarded) = (false, false);
+            while let Some(extra) = rows.next_if(|m| {
+                matches!(
+                    m.action,
+                    Action::Draw | Action::Give { .. } | Action::Discard { .. }
+                )
+            }) {
+                drew |= matches!(extra.action, Action::Draw);
+                discarded |= matches!(extra.action, Action::Discard { .. });
+            }
+            if drew != discarded || (discarded && game.settings.refill == "none") {
+                break;
+            }
+            passes += 1;
+        }
         remaining >= 2 && passes > 0 && passes.is_multiple_of(remaining * 2)
     }
 
