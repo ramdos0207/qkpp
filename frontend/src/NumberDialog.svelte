@@ -2,15 +2,20 @@
   import { onMount } from 'svelte'
   import { X } from 'lucide-svelte'
   import { compute, type Info } from './numbers/compute'
-  import { call, modalNumber, online, dateText } from './app'
+  import { modalNumber, modalOwner, dateText } from './app'
+  import { query } from './query'
   import Card from './Card.svelte'
   export let number: string
   let dialog: HTMLDialogElement
   let info: Info | undefined
   let error = ''
   let offset = 0
-  let detail: any
-  let showSite = false
+  const owner = $modalOwner
+  const handle = owner === '*' ? '' : owner
+  let showSite = owner === '*'
+  $: request = query('stats.detail', { number, handle })
+  $: detail = $request.data
+  $: first = detail?.personal.at(-1)
   const labels: Record<string, string> = {
     play: '対局で出した',
     seen: '相手が出した',
@@ -34,10 +39,6 @@
       error = (e as Error).message
     }
   }
-  $: if ($online)
-    void call('stats.detail', { number })
-      .then((v) => (detail = v))
-      .catch(() => {})
 </script>
 
 <dialog bind:this={dialog} aria-labelledby="numTitle" on:close={() => modalNumber.set('')}>
@@ -66,6 +67,20 @@
           {#each info.tags as tag}<span class="tag">{tag}</span>{/each}
         </div>{/if}
       {#if detail?.first}<small>新種発見　{detail.first.name}</small>{/if}
+      {#if first && !showSite}
+        <div class="panel spread">
+          <div>
+            <b>最初の出会い</b>
+            <p>{dateText(first.at)}　{labels[first.kind]} {first.cards}</p>
+            {#if first.opponents?.length}<small class="muted">
+                対戦相手　{first.opponents.join('・')}
+              </small>{/if}
+          </div>
+          {#if first.link?.startsWith('/replay/')}
+            <a href={'#' + first.link} on:click={() => dialog.close()}>局面を見る</a>
+          {/if}
+        </div>
+      {/if}
       <section class="stack">
         <h3>札での作り方　{info.total}通り</h3>
         {#each info.recipes as recipe}
@@ -91,10 +106,12 @@
         {/if}
       </section>
     {/if}
-    {#if detail}
+    {#if $request.error}
+      <p role="alert" class="error">{$request.error}</p>
+    {:else if detail}
       <div class="tabs">
         <button class:active={!showSite} on:click={() => (showSite = false)}>
-          自分の記録
+          {handle ? '@' + handle + 'の記録' : '自分の記録'}
         </button><button class:active={showSite} on:click={() => (showSite = true)}>
           公開対局
         </button>

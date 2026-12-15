@@ -103,7 +103,9 @@ export function go(path: string) {
   location.hash = path
 }
 export const modalNumber = writable('')
-export function numberInfo(value: string) {
+export const modalOwner = writable('')
+export function numberInfo(value: string, owner = '') {
+  modalOwner.set(owner)
   modalNumber.set(value)
 }
 export const banner = writable<{ message: string; error: boolean; path?: string } | null>(null)

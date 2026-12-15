@@ -26,10 +26,10 @@
   ]
   $: page = $route[1] || 'book'
   $: owner = $route[2] || ''
-  $: summary = query('stats.numbers', { scope, people, preset })
-  $: leaders = query('stats.leaders', { key: rankedPreset + ':' + rankedSize })
-  const awards = query<any[]>('stats.awards')
-  const profile = query('stats.profile')
+  $: summary = query('stats.numbers', { scope, people, preset }, page === 'numbers')
+  $: leaders = query('stats.leaders', { key: rankedPreset + ':' + rankedSize }, page === 'leaders')
+  $: awards = query<any[]>('stats.awards', {}, page === 'awards')
+  $: profile = query('stats.profile', {}, page === 'certificate')
   const percent = (n: number, d: number) => (d ? ((100 * n) / d).toFixed(1) + '%' : '—')
   async function print() {
     try {

@@ -111,7 +111,11 @@
                   {game.hall ? '殿堂から外す' : '殿堂入り'}
                 </button>{/if}
             {/if}
-            <a class="button" href={'#/replay/' + game.id}>局後検討</a>
+            {#if game.public || game.players.some((p) => p.id === $me.id)}
+              <a class="button" href={'#/replay/' + game.id}>局後検討</a>
+            {:else}
+              <small class="muted">非公開の対局</small>
+            {/if}
           </div>
         </div>
       {:else}

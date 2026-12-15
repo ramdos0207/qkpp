@@ -2,6 +2,7 @@
   import { numberInfo, prefs } from '../app'
   import { ulam, numeric, type Entry } from './model'
   import { Minus, Plus } from 'lucide-svelte'
+  export let subject = ''
   export let entries: Entry[]
   let level = 1
   let selected = '47'
@@ -16,6 +17,7 @@
   $: group = points.filter(
     (p) => showing === 'all' || (showing === 'hnp' ? lit.get(p.n)?.hnp : lit.has(p.n)),
   )
+  $: if (group.length && !group.some((p) => p.n === selected)) selected = group[0].n
   $: if (canvas && width) draw(canvas, width, side, group, lit, selected, $prefs.tertiary)
   function draw(
     c: HTMLCanvasElement,
@@ -84,9 +86,13 @@
     if (group[next]) selected = group[next].n
   }
   function jump(n: string) {
+    if (Number(n) > sizes.at(-1)! ** 2) {
+      numberInfo(n, subject)
+      return
+    }
+    if (showing === 'hnp' && !lit.get(n)?.hnp) showing = 'met'
+    if (Number(n) > side * side) level = sizes.findIndex((w) => w * w >= Number(n))
     selected = n
-    if (Number(n) > sizes.at(-1)! ** 2) numberInfo(n)
-    else if (Number(n) > side * side) level = sizes.findIndex((w) => w * w >= Number(n))
   }
 </script>
 
@@ -100,9 +106,9 @@
         if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
           e.preventDefault()
           step(e.key === 'ArrowRight' ? 1 : -1)
-        } else if (e.key === 'Enter') {
+        } else if (group.length && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault()
-          numberInfo(selected)
+          numberInfo(selected, subject)
         }
       }}
     >
@@ -151,12 +157,15 @@
             {selected}
           </b><button aria-label="次の素数" on:click={() => step(1)}>次へ</button>
         </div>
-        <button class="primary" on:click={() => numberInfo(selected)}>図鑑で見る</button>
+        <button class="primary" on:click={() => numberInfo(selected, subject)}>図鑑で見る</button>
       {:else}<p>範囲内に該当する星はありません。縮小するか、表示する星を変えてください。</p>{/if}
     </div>
     {#if stars.length}
       <label class="field">
-        出会った素数から探す<select value={selected} on:change={(e) => jump(e.currentTarget.value)}>
+        出会った素数から探す<select
+          value={stars.includes(selected) ? selected : ''}
+          on:change={(e) => jump(e.currentTarget.value)}
+        >
           <option value="" disabled>選択してください</option>
           {#each stars as n}<option value={n}>{n}</option>{/each}
         </select>

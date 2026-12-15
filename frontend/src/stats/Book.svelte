@@ -15,6 +15,7 @@
   $: request = query<Book>('stats.book', { scope, handle: scope === 'all' ? '' : handle })
   $: book = $request.data
   $: own = scope === 'me' && (!handle || handle === $me.handle)
+  $: subject = scope === 'all' ? '*' : own ? '' : handle
   $: found = book?.entries.filter((e) => e.hnp).length || 0
   $: visible = (book?.entries || [])
     .filter((e) => {
@@ -50,7 +51,7 @@
       toast('2以上の整数を64桁以内で入力してください。', true)
       return
     }
-    numberInfo(search)
+    numberInfo(search, subject)
   }
 </script>
 
@@ -75,7 +76,7 @@
     <p class="error">{$request.error}</p>
   {:else if book}
     {#if sky}
-      <Sky entries={book.entries} />
+      <Sky entries={book.entries} {subject} />
     {:else}
       <div class="panel overview">
         <div>
@@ -107,10 +108,10 @@
       <details>
         <summary>未達成の2枚素数（{book.missing.length}種類）</summary>
         <p class="muted">
-          ジョーカーを使わずに2枚で出せる素数です。対局での初めての素数がHNP、サイト初なら新種発見になります。
+          ジョーカーなしで2枚の札から作れる素数です。登録後、自分がオンライン対局で初めて出した素数はHNP、サイト初なら新種発見になります。bot戦やカスタムルールも対象です。
         </p>
         <div class="row">
-          {#each book.missing as n}<button class="num" on:click={() => numberInfo(n)}>
+          {#each book.missing as n}<button class="num" on:click={() => numberInfo(n, subject)}>
               {n}
             </button>{/each}
         </div>
@@ -153,7 +154,7 @@
       {#if visible.length}
         <div class="grid">
           {#each visible.slice(0, limit) as e (e.number)}
-            <button class="item stack" on:click={() => numberInfo(e.number)}>
+            <button class="item stack" on:click={() => numberInfo(e.number, subject)}>
               <div class="spread">
                 <span class:accent={e.prime}>{e.prime ? '素数' : '合成数'}</span>
                 {#if e.discovery}<span class="tag new">新種発見</span>{:else if e.hnp}<span

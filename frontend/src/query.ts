@@ -3,7 +3,8 @@ import { queueRefresh } from './play/refresh'
 import { call, online, revision, toast } from './app'
 
 export type Result<T> = { data?: T; error?: string }
-export function query<T = any>(op: string, params: object = {}) {
+export function query<T = any>(op: string, params: object = {}, enabled = true) {
+  if (!enabled) return readable<Result<T>>({})
   return readable<Result<T>>({}, (set) => {
     let started = false
     let current: Result<T> = {}
