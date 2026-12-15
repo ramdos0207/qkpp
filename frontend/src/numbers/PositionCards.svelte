@@ -2,6 +2,7 @@
   import { Undo2, Redo2, ArrowLeft, ArrowRight } from 'lucide-svelte'
   import { prefs } from '../app'
   import Card from '../Card.svelte'
+  import PositionDealer from './PositionDealer.svelte'
   import { ranks, label } from './notation'
   import {
     countCards,
@@ -22,6 +23,7 @@
   } from './position'
 
   export let value: Content
+  export let dealing: boolean
   const suits = [
     ['', '指定なし'],
     ['s', 'スペード'],
@@ -160,6 +162,7 @@
       </button>
     </div>
   </div>
+  <PositionDealer {value} bind:dealing place={change} />
   <details class="palette" open>
     <summary>札を選んで追加</summary>
     <div class="stack">

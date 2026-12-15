@@ -3,6 +3,7 @@
   import { cached, go, route, toast, me, call } from '../app'
   import { presets, preset, modified, type Settings, type Preset } from '../rules/types'
   import Rules from '../rules/Rules.svelte'
+  import { openRuleEditor } from '../rules/launch'
   import RuleDetails from '../play/RuleDetails.svelte'
   import { practiceBot, levels, type Position } from '../play/api'
   import { solver, type Proof } from './learn'
@@ -33,7 +34,9 @@
   let removed: Draft | undefined
   let info = restored ? 'このタブで編集中の局面を復元しました。' : ''
   let layoutId = 0
-  let busy = false
+  let working = false
+  let dealing = false
+  $: busy = working || dealing
   let error = ''
   let storageError = ''
   let proof: Proof | undefined
@@ -183,7 +186,7 @@
   async function verify() {
     error = ''
     proof = undefined
-    busy = true
+    working = true
     try {
       const data = position(current)
       if (issues.length) throw new Error('詰めの検証には、' + issues.join('、') + 'が必要です。')
@@ -196,24 +199,24 @@
       error = (e as Error).message
       if (save(true)) error += ' 下書きをこの端末に保存しました。'
     } finally {
-      busy = false
+      working = false
     }
   }
   async function practice() {
     launchError = ''
-    busy = true
+    working = true
     try {
       const data = position(current)
       await practiceBot(data, current.level, current.own)
     } catch (e) {
       launchError = (e as Error).message
     } finally {
-      busy = false
+      working = false
     }
   }
   async function publish() {
     error = ''
-    busy = true
+    working = true
     try {
       if (verified !== JSON.stringify(position(current)))
         throw new Error('局面が変わっています。公開前にもう一度検証してください。')
@@ -228,7 +231,7 @@
     } catch (e) {
       error = (e as Error).message
     } finally {
-      busy = false
+      working = false
     }
   }
   function matches(snapshot: string, value: Content) {
@@ -326,13 +329,21 @@
               公式に戻す
             </button>
           {/if}
+          {#if ruleChoices || custom}
+            <button
+              class="link"
+              on:click={() => openRuleEditor(current.settings, 'edit', '', current.hands.length)}
+            >
+              ルールだけを複製して編集
+            </button>
+          {/if}
           {#if priorRules && JSON.stringify(priorRules) !== JSON.stringify(current.settings)}
             <button class="link" on:click={() => priorRules && changeRules(priorRules)}>
               前のルールと入れ替える
             </button>
           {/if}
         </div>
-        {#key layoutId}<PositionCards bind:value={current} />{/key}
+        {#key layoutId}<PositionCards bind:value={current} bind:dealing />{/key}
       </section>
       <div class="page">
         <section class="stack">
@@ -398,7 +409,7 @@
             {/if}
           {/if}
           <button class:primary={!same || proof?.winner !== 0} on:click={verify} disabled={busy}>
-            {busy ? '処理中…' : '必勝手順を検証'}
+            {working ? '処理中…' : '必勝手順を検証'}
           </button>
         </section>
         {#if error}<p class="error" role="alert">{error}</p>{/if}
