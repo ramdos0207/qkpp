@@ -10,6 +10,7 @@
   import { replayPath } from './replay'
   import Played from './Played.svelte'
   import HandFlow from './HandFlow.svelte'
+  import ResultImage from './ResultImage.svelte'
   import PracticeMove from '../numbers/PracticeMove.svelte'
   import Share from './Share.svelte'
   import RuleLink from './RuleLink.svelte'
@@ -21,6 +22,7 @@
   let opening = false
   let anonymous = room.config.access !== 'public'
   let saving = false
+  let customizing = false
   $: moments = highlights(room)
   $: chat = room.chat && room.players.filter((p) => !p.level).length > 1
   async function image() {
@@ -177,11 +179,15 @@
           <button on:click={image} disabled={saving}>
             <FileImage size={16} />結果画像を保存
           </button>
+          <button on:click={() => (customizing = true)}>画像を編集</button>
           <Share path={replay} label="リプレイリンク" share />
         </div>
         <label class="check">
           <input type="checkbox" bind:checked={anonymous} />結果画像で名前を伏せる
         </label>
+        {#if customizing}
+          <ResultImage {room} {anonymous} close={() => (customizing = false)} />
+        {/if}
         {#if privateKey}<small class="muted">
             招待制の卓です。このリンクを知っている人は全員の手札を見られます。
           </small>{/if}

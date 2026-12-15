@@ -1,6 +1,7 @@
 import type { Action, MoveRecord } from '../rules/types'
 import type { Active, Player } from './api'
 import { changesOrder, compose, draft } from './draft'
+import { cardsOnly } from './mode'
 
 // Flatten a played action in declaration order. Factor and exponent cards
 // count towards the size of a play, but not towards the number on the table.
@@ -26,6 +27,27 @@ export interface Highlight {
   count: number
 }
 
+function countUsed(action: Action) {
+  return (
+    (action.cards?.length ?? 0) +
+    (action.factors ?? []).reduce((n, f) => n + f.cards.length + f.exponent.length, 0)
+  )
+}
+
+/** Only show a successful move from this game. Negative positions explicitly
+ * ask for the ranking alone. Never include moves before a practice restart. */
+export function imageMove(room: Active, index: number, anonymous: boolean): Highlight | null {
+  const move = room.view.log[index]
+  if (!move || index < (room.practiceFrom || 0) || move.penalty || move.action.type !== 'play')
+    return null
+  const count = countUsed(move.action)
+  const label =
+    cardsOnly(room.config.settings) || !move.value || move.value === 'X'
+      ? count + '枚出し'
+      : displayName(room.players[move.seat], move.seat, anonymous)
+  return { move, index, label, count }
+}
+
 export function highlights(room: Active): Highlight[] {
   const { log, rank } = room.view
   let finish: Highlight | undefined
@@ -36,9 +58,7 @@ export function highlights(room: Active): Highlight[] {
     const move = log[index]
     const { action } = move
     if (action.type !== 'play') continue
-    const count =
-      (action.cards?.length ?? 0) +
-      (action.factors ?? []).reduce((n, f) => n + f.cards.length + f.exponent.length, 0)
+    const count = countUsed(action)
     const entry = { index, move, count }
     if (move.penalty) {
       if (!mistake && move.seat === room.me) mistake = { ...entry, label: '自分の誤宣言' }

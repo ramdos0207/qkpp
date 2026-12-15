@@ -2,7 +2,7 @@ import { cardsOnly } from './mode'
 import { get } from 'svelte/store'
 import { prefs } from '../app'
 import type { Active } from './api'
-import { displayName, highlights, played } from './highlights'
+import { displayName, highlights, imageMove, played } from './highlights'
 import { numeric } from './draft'
 
 export function saveFile(blob: Blob, name: string) {
@@ -23,7 +23,7 @@ export function saveScore(room: Active) {
 
 // A result image uses only the finished game's public ranking and an accepted
 // play. Session data, invitation URLs, chat and the remaining hands stay out.
-export async function saveImage(room: Active, anonymous: boolean) {
+export async function renderImage(room: Active, anonymous: boolean, index?: number) {
   const canvas = document.createElement('canvas')
   canvas.width = 1200
   canvas.height = 630
@@ -39,7 +39,10 @@ export async function saveImage(room: Active, anonymous: boolean) {
     ctx.fillStyle = color(ink)
     ctx.fillText(s, x, y, width)
   }
-  const spotlight = highlights(room).find((item) => !item.move.penalty)
+  const spotlight =
+    index === undefined
+      ? highlights(room).find((item) => !item.move.penalty)
+      : imageMove(room, index, anonymous)
   ctx.fillStyle = color('bg')
   ctx.fillRect(0, 0, 1200, 630)
   ctx.fillStyle = color('accent-fill')
@@ -53,8 +56,18 @@ export async function saveImage(room: Active, anonymous: boolean) {
       : room.config.ranked
         ? 'レート戦'
         : ''
+  const base =
+    !cardsOnly(room.config.settings) && room.config.settings.base !== 10
+      ? room.config.settings.base + '進数'
+      : ''
   text(
-    ['第' + room.round + '局', room.players.length + '人戦', room.view.log.length + '手', format]
+    [
+      '第' + room.round + '局',
+      room.players.length + '人戦',
+      room.view.log.length + '手',
+      format,
+      base,
+    ]
       .filter(Boolean)
       .join('　'),
     48,
@@ -177,5 +190,11 @@ export async function saveImage(room: Active, anonymous: boolean) {
   }
   const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
   if (!png) throw new Error('画像を保存できません。ブラウザの保存設定を確認してください。')
-  saveFile(png, 'qk-' + room.id + '.png')
+  const id = anonymous || room.config.access !== 'public' ? 'result' : room.id
+  return new File([png], 'qk-' + id + '.png', { type: 'image/png' })
+}
+
+export async function saveImage(room: Active, anonymous: boolean) {
+  const file = await renderImage(room, anonymous)
+  saveFile(file, file.name)
 }
