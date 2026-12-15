@@ -357,6 +357,8 @@ pub(crate) enum Policy {
     Jokers,
     Strength,
     FirstWin,
+    Give,
+    Discard,
 }
 
 const EXPLICIT: i32 = 1 << 24;
@@ -385,6 +387,8 @@ pub(crate) fn decide(s: &Settings, query: Policy, args: &[i32]) -> i32 {
             EXPLICIT | enabled,
             0, // reserved for hand-rule dispatch
             1, // number of finishers for the built-in firstWin rule
+            0, // give to the next seat
+            2, // minimum cards needed before discarding
         ],
         ..Facts::default()
     };
@@ -406,6 +410,19 @@ pub(crate) fn decide(s: &Settings, query: Policy, args: &[i32]) -> i32 {
 /// result is checked in its own domain. In particular nothing supplied by
 /// the guest is ever used unchecked as a seat number or a drain length.
 pub(crate) fn resolve(s: &Settings, query: Policy, args: &[i32]) -> Result<i32, String> {
+    resolve_policy(s, query, args, None)
+}
+
+pub(crate) fn operation(g: &Game, query: Policy, args: &[i32]) -> Result<i32, String> {
+    resolve_policy(&g.settings, query, args, Some(g))
+}
+
+fn resolve_policy(
+    s: &Settings,
+    query: Policy,
+    args: &[i32],
+    game: Option<&Game>,
+) -> Result<i32, String> {
     use SystemRule::*;
     let (id, max) = match query {
         Policy::HandSize => (DealAll, 54),
@@ -416,6 +433,8 @@ pub(crate) fn resolve(s: &Settings, query: Policy, args: &[i32]) -> Result<i32, 
         Policy::Turn => (PassLock, 1),
         Policy::Penalty => (Penalty, 128),
         Policy::FirstWin => (FirstWin, 1),
+        Policy::Give => (Give, game.ok_or(BAD)?.hands.len() as i32),
+        Policy::Discard => (Discard, 1),
         _ => return Ok(decide(s, query, args)),
     };
     let Some(m) = s.modules.iter().find(|m| m.replaces == Some(id)) else {
@@ -423,11 +442,15 @@ pub(crate) fn resolve(s: &Settings, query: Policy, args: &[i32]) -> Result<i32, 
     };
     let mut runner = custom(m)?;
     let hook = runner.policy.ok_or(BAD)?;
-    let (params, lists) = s.arguments(m);
-    let mut facts = Facts {
-        params,
-        lists,
-        ..Facts::default()
+    let mut facts = if let Some(g) = game {
+        public_turn(g, m)
+    } else {
+        let (params, lists) = s.arguments(m);
+        Facts {
+            params,
+            lists,
+            ..Facts::default()
+        }
     };
     facts.slots[20] = s.base as i32;
     facts.slots[26] = s.hand_size as i32;
@@ -485,6 +508,9 @@ pub(crate) struct Setup {
     pub previous: Vec<usize>,
     #[serde(default)]
     pub extra_actions: i32,
+    // A bot client may use only the operations announced for this turn.
+    #[serde(skip)]
+    pub grants: Option<(Option<usize>, bool)>,
     #[serde(default)]
     pub forbid: u32,
     #[serde(default)]
@@ -502,6 +528,8 @@ pub(crate) struct Setup {
 
 pub(crate) fn setup(s: &Settings, players: usize, previous: &[usize]) -> Result<Setup, String> {
     let mut opening = Setup {
+        extra_actions: (i32::from(s.has_rule(SystemRule::Give)) * 32)
+            | (i32::from(s.has_rule(SystemRule::Discard)) * 64),
         no_draw: resolve(s, Policy::Draw, &[0, 0, 1])? == 0,
         previous: previous.to_vec(),
         ..Setup::default()
@@ -1211,6 +1239,8 @@ pub(crate) fn inspect_turn(
             SystemRule::Draw => resolve(settings, Policy::Draw, &[0, 0, 1])?,
             SystemRule::Refill => resolve(settings, Policy::Refill, &[])?,
             SystemRule::FirstWin => resolve(settings, Policy::FirstWin, &[1, 1, n - 1, 2, 1])?,
+            SystemRule::Give => operation(&game, Policy::Give, &game.give_choices())?,
+            SystemRule::Discard => operation(&game, Policy::Discard, &game.discard_conditions())?,
             SystemRule::PassLock => resolve(settings, Policy::Turn, &[0])?,
             SystemRule::Penalty => {
                 resolve(settings, Policy::Penalty, &[action.used().len() as i32])?

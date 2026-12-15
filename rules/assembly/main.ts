@@ -53,6 +53,15 @@ function firstWin(): i32 {
   return arg(0) && arg(1) >= max(1, param(15)) ? 1 : 0
 }
 
+// Seat references here start at one. Zero denotes no eligible recipient.
+function give(): i32 {
+  return arg(param(16))
+}
+
+function discard(): i32 {
+  return arg(0) >= max(2, param(17)) ? 1 : 0
+}
+
 // Hand parts return a verdict and/or effects. Zero keeps the earlier
 // decision. Rank groups also write their strength and staircase marker.
 function sameCount(): i32 {
@@ -219,6 +228,10 @@ export function policy(): i32 {
       return strength(arg(0))
     case 14:
       return active(20, param(10) != 0) ? firstWin() : 0
+    case 15:
+      return active(21, false) ? give() : 0
+    case 16:
+      return active(22, false) ? discard() : 0
   }
   return 0
 }

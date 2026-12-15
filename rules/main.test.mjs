@@ -82,3 +82,11 @@ test('early finish is optional and distinct from claiming victory', () => {
   assert.equal(policy(14,[0,1,3,3,2],{13:1<<20}),0)
   assert.equal(policy(10,[3,0,1<<29,0,0]),1)
 })
+
+test('additional operations choose the transfer direction and minimum hand', () => {
+  assert.equal(policy(15,[2,4,3,3,1]),0)
+  assert.equal(policy(15,[2,4,3,3,1],{13:1<<21}),2)
+  assert.equal(policy(15,[2,4,3,3,1],{13:1<<21,16:1}),4)
+  assert.equal(policy(16,[4],{13:1<<22,17:5}),0)
+  assert.equal(policy(16,[5],{13:1<<22,17:5}),1)
+})

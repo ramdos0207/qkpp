@@ -30,6 +30,8 @@ pub enum SystemRule {
     Cut8,
     ClassicRevolution,
     FirstWin,
+    Give,
+    Discard,
 }
 
 use SystemRule::*;
@@ -71,6 +73,8 @@ const POLICY_RULES: &[SystemRule] = &[
     PassLock,
     Penalty,
     FirstWin,
+    Give,
+    Discard,
 ];
 
 pub(crate) const HAND_RULES: [SystemRule; 13] = [

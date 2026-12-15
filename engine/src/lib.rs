@@ -73,6 +73,8 @@ pub struct Field {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct MoveRecord {
     pub seat: usize,
+    #[serde(default, rename = "giveTo", skip_serializing_if = "Option::is_none")]
+    pub give_to: Option<usize>,
     pub action: Action,
     pub value: String,
     pub penalty: bool,

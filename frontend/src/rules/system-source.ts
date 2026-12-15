@@ -10,6 +10,8 @@ const trials: Record<SystemRule, string> = {
   passLock: '5',
   penalty: '46',
   firstWin: '57',
+  give: '5',
+  discard: '5',
   sameCount: 'QK',
   jokerCut: 'X',
   numberOrder: '47',
@@ -35,6 +37,23 @@ export function systemSource(cfg: Settings, id: SystemRule) {
       min: 1,
       max: 16,
       default: 1,
+    })
+  if (id === 'give')
+    params.push({
+      key: 'partRecipient',
+      description: '1枚渡す相手',
+      kind: 'choice',
+      options: ['次の席', '前の席', '場を出した人', '1人飛ばして次の席'],
+      default: 0,
+    })
+  if (id === 'discard')
+    params.push({
+      key: 'partDiscardMin',
+      description: '捨てられる手札の最小枚数',
+      kind: 'integer',
+      min: 2,
+      max: 128,
+      default: 2,
     })
   if (id === 'numberKind')
     params.push({

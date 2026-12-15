@@ -48,6 +48,16 @@ export const systemRules = {
     description: '最初の人が上がると終局します。残りの人は手札が少ない順に並びます。',
     group: '進行',
   },
+  give: {
+    name: '1枚渡す',
+    description: '手札が2枚以上なら次の人に1枚渡せます。捨てる操作と合わせて手番に1回です。',
+    group: '追加操作',
+  },
+  discard: {
+    name: '1枚捨てる',
+    description: '手札が2枚以上なら1枚捨てられます。渡す操作と合わせて手番に1回です。',
+    group: '追加操作',
+  },
   sameCount: {
     name: '同じ枚数で返す',
     description: '場と同じ枚数の札を出します。式の右辺は数えません。',
@@ -240,6 +250,7 @@ export interface Field {
 }
 export interface MoveRecord {
   seat: number
+  giveTo?: number
   action: Action
   value: string // '' for non-plays
   penalty: boolean

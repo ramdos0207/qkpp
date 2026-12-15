@@ -358,6 +358,7 @@ impl Game {
         if seat != self.turn && action != Action::Leave {
             return Err("他の人の手番です。自分の手番までお待ちください。".into());
         }
+        let mut give_to = None;
         let verdict = match &action {
             Action::Play { .. } => {
                 let mut hand: Vec<_> = self.hands[seat].iter().collect();
@@ -370,15 +371,14 @@ impl Game {
                 Some(self.evaluate(seat, &action)?)
             }
             Action::Give { cards } | Action::Discard { cards } => {
-                let flag = if matches!(action, Action::Give { .. }) {
-                    32
+                let (recipient, can_discard) = self.extra_options();
+                let allowed = if matches!(action, Action::Give { .. }) {
+                    give_to = recipient;
+                    recipient.is_some()
                 } else {
-                    64
+                    can_discard
                 };
-                if self.additional() & flag == 0
-                    || cards.len() != 1
-                    || !self.hands[seat].contains(&cards[0])
-                {
+                if !allowed || cards.len() != 1 || !self.hands[seat].contains(&cards[0]) {
                     return Err(
                         "この操作はできません。ルールを確認して手札から1枚選んでください。".into(),
                     );
@@ -400,7 +400,7 @@ impl Game {
             }
             _ => None,
         };
-        self.apply(seat, action, verdict, None);
+        self.apply(seat, action, verdict, give_to, None);
         Ok(())
     }
 
@@ -411,6 +411,7 @@ impl Game {
         seat: usize,
         action: Action,
         verdict: Option<Verdict>,
+        mut give_to: Option<usize>,
         replay_flags: Option<i32>,
     ) {
         let mut flags = 0;
@@ -472,7 +473,9 @@ impl Game {
                     if let Some(i) = self.hands[seat].iter().position(|c| c == &cards[0]) {
                         let card = self.hands[seat].remove(i);
                         if matches!(action, Action::Give { .. }) {
-                            let target = self.neighbor(seat);
+                            // Older logs always used the next active seat.
+                            let target = give_to.unwrap_or_else(|| self.neighbor(seat));
+                            give_to = Some(target);
                             self.hands[target].push(card);
                         } else {
                             self.discard.push_back(card);
@@ -592,6 +595,7 @@ impl Game {
         }
         let mut row = MoveRecord {
             seat,
+            give_to,
             action,
             value,
             penalty,
@@ -623,18 +627,82 @@ impl Game {
     }
 
     pub(crate) fn additional(&self) -> i32 {
-        if self.finished() || self.opening.setup.extra_actions == 0 {
-            return 0;
+        let (target, discard) = self.extra_options();
+        (i32::from(target.is_some()) * 32) | (i32::from(discard) * 64)
+    }
+
+    // An extension can choose the recipient or limit availability, never
+    // bypass the single operation per turn or remove a player's last card.
+    fn extra_options(&self) -> (Option<usize>, bool) {
+        if self.finished() || self.extra_used || self.hands[self.turn].len() < 2 {
+            return (None, false);
         }
-        decide(
+        if let Some(grants) = self.opening.setup.grants {
+            return grants;
+        }
+        let enabled = self.opening.setup.extra_actions;
+        if enabled == 0 {
+            return (None, false);
+        }
+        let allowed = decide(
             &self.settings,
             Policy::Extra,
             &[
                 self.hands[self.turn].len() as i32,
                 self.extra_used as i32,
-                self.opening.setup.extra_actions,
+                enabled,
             ],
-        ) & !rules::forbidden(self, self.opening.setup.forbid)
+        ) & !rules::forbidden(self, self.opening.setup.forbid);
+        let target = if allowed & 32 == 0 {
+            None
+        } else if self.settings.has_rule(SystemRule::Give) {
+            rules::operation(self, Policy::Give, &self.give_choices())
+                .ok()
+                .and_then(|v| (v as usize).checked_sub(1))
+                .filter(|&i| i < self.hands.len() && i != self.turn && self.active(i))
+        } else {
+            Some(self.neighbor(self.turn))
+        };
+        let can_discard = allowed & 64 != 0
+            && (!self.settings.has_rule(SystemRule::Discard)
+                || rules::operation(self, Policy::Discard, &self.discard_conditions()) == Ok(1));
+        (target, can_discard)
+    }
+
+    // Live seat IDs are one-based in this hook (zero means unavailable),
+    // as for get(35, 0). Passing earlier in the round does not prevent a
+    // card transfer and changing direction swaps next and previous.
+    pub(crate) fn give_choices(&self) -> [i32; 5] {
+        let n = self.hands.len();
+        let next = self.neighbor(self.turn);
+        let prev = (1..n)
+            .map(|i| (self.turn + if self.reverse { i } else { n - i }) % n)
+            .find(|&i| self.active(i))
+            .unwrap_or(self.turn);
+        let id = |seat: usize| {
+            if self.turn == seat || !self.active(seat) {
+                0
+            } else {
+                seat as i32 + 1
+            }
+        };
+        [
+            id(next),
+            id(prev),
+            self.field.as_ref().map_or(0, |f| id(f.seat)),
+            id(self.neighbor(next)),
+            self.turn as i32 + 1,
+        ]
+    }
+
+    pub(crate) fn discard_conditions(&self) -> [i32; 5] {
+        [
+            self.hands[self.turn].len() as i32,
+            self.drew as i32,
+            self.field.as_ref().map_or(0, |f| f.cards.len() as i32),
+            self.hands.len() as i32,
+            self.turn as i32 + 1,
+        ]
     }
 
     fn neighbor(&self, seat: usize) -> usize {
@@ -686,7 +754,13 @@ impl Game {
             } else {
                 None
             };
-            game.apply(record.seat, record.action.clone(), verdict, Some(*flags));
+            game.apply(
+                record.seat,
+                record.action.clone(),
+                verdict,
+                record.give_to,
+                Some(*flags),
+            );
             visit(&game);
         }
         game
@@ -731,10 +805,15 @@ impl Game {
                 .chain(&view.left)
                 .any(|&i| i >= n || i == seat)
             || view.passed.iter().any(|&i| i >= n)
-            || view.give_to.is_some_and(|i| i >= n || i == seat)
+            || view.give_to.is_some_and(|i| {
+                i >= n || i == seat || view.left.contains(&i) || view.rank.contains(&i)
+            })
             || view.team && n != 4
             || !previous.is_empty() && !complete_ranking(n, previous)
-            || view.log.iter().any(|r| r.seat >= n)
+            || view
+                .log
+                .iter()
+                .any(|r| r.seat >= n || r.give_to.is_some_and(|i| i >= n || i == r.seat))
             || view.field.as_ref().is_some_and(|f| {
                 f.seat >= n
                     || f.cards.is_empty()
@@ -777,8 +856,7 @@ impl Game {
             previous: previous.to_vec(),
             // These flags are capabilities for this request alone. After a
             // draw or a transfer the client must request a fresh public view.
-            extra_actions: (i32::from(view.give_to.is_some()) * 32)
-                | (i32::from(view.can_discard) * 64),
+            grants: Some((view.give_to, view.can_discard)),
             ..rules::Setup::default()
         };
         Ok(Self::policy_input(settings, view, setup, single_jokers))
@@ -862,11 +940,11 @@ impl Game {
                 }
             }
         }
-        let extra = self.additional();
+        let (give_to, can_discard) = self.extra_options();
         View {
             single_jokers: self.single_jokers,
-            give_to: (extra & 32 != 0).then(|| self.neighbor(self.turn)),
-            can_discard: extra & 64 != 0,
+            give_to,
+            can_discard,
             team: self.team(),
             reverse: self.reverse,
             no_draw: self.no_draw(),

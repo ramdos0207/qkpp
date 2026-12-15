@@ -1046,3 +1046,83 @@ fn first_finish_and_replaced_endings_work_on_old_and_new_presets() {
     branch.act(1, Action::Pass).unwrap();
     assert!(!branch.finished());
 }
+
+fn replace_policy(settings: &mut Settings, rule: qk_engine::SystemRule, body: &str) {
+    let mut m = configuration(&format!(
+        r#"
+        (import "qk" "get" (func $get (param i32 i32)(result i32)))
+        (func (export "policy") (result i32) {body})
+        (func (export "rule") (result i32) i32.const 0)
+    "#
+    ))
+    .modules
+    .remove(0);
+    m.replaces = Some(rule);
+    settings.modules.push(m);
+}
+
+#[test]
+fn give_and_discard_choose_the_actual_recipient_and_share_one_turn_limit() {
+    use qk_engine::SystemRule::{Discard, Draw, Give};
+    let table = |s: Settings| {
+        Game::position(
+            s,
+            vec![
+                vec!["2".into(), "4".into()],
+                vec!["3".into()],
+                vec!["5".into()],
+                vec!["7".into()],
+            ],
+            vec!["Q".into()],
+            None,
+            0,
+            false,
+        )
+        .unwrap()
+    };
+    let mut s = Settings {
+        system_rules: Some(vec![Give, Discard, Draw]),
+        ..Settings::default()
+    };
+    let mut g = table(s.clone());
+    assert_eq!(g.view(None, 0).give_to, Some(1));
+    g.act(0, discard("2")).unwrap();
+    g.act(0, Action::Draw).unwrap();
+    assert!(g.act(0, give("4")).is_err());
+
+    // Even when setup also grants both actions, replacements still apply.
+    s.modules.push(bundled("1枚渡す・捨てる"));
+    replace_policy(&mut s, Give, "i32.const 28 i32.const 1 call $get");
+    replace_policy(&mut s, Discard, "i32.const 17 i32.const 0 call $get");
+    let mut g = table(s.clone());
+    assert_eq!(g.view(None, 0).give_to, Some(3));
+    assert!(!g.view(None, 0).can_discard);
+    g.act(0, Action::Draw).unwrap();
+    assert!(g.view(None, 0).can_discard);
+    let bot = Game::from_public(s, g.view(Some(0), 0), &[]).unwrap();
+    assert_eq!(bot.view(Some(0), 0).give_to, Some(3));
+    g.act(0, give("4")).unwrap();
+    assert_eq!(g.hands[3], ["7", "4"]);
+    assert_eq!(g.log[1].give_to, Some(3));
+    assert_eq!(g.review(2).view.hands, g.hands);
+    assert!(g.act(0, discard("2")).is_err());
+    assert!(g.score_sheet(&[]).contains("D(Q)G(4)"));
+}
+
+#[test]
+fn a_gift_must_target_a_different_live_seat() {
+    use qk_engine::SystemRule::Give;
+    for invalid in ["i32.const 0", "i32.const 1", "i32.const 9", "unreachable"] {
+        let mut s = Settings {
+            system_rules: Some(vec![Give]),
+            ..Settings::default()
+        };
+        replace_policy(&mut s, Give, invalid);
+        let mut g = pos(s);
+        assert_eq!(g.view(Some(0), 0).give_to, None);
+        assert!(g.act(0, give("4")).is_err());
+        assert!(g.log.is_empty());
+        g.act(0, Action::Pass).unwrap();
+        assert_eq!(g.view(Some(1), 0).give_to, None);
+    }
+}
