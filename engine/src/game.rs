@@ -1,7 +1,7 @@
 use crate::{
     cards::{chars, rank, valid},
-    rules::{self, decide, Policy, Verdict},
-    Action, Field, MoveRecord, Settings, View,
+    rules::{self, decide, resolve, Policy, Verdict},
+    Action, Field, MoveRecord, Settings, SystemRule, View,
 };
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
@@ -81,7 +81,7 @@ impl Game {
         }
         let setup = rules::setup(&settings, players, previous)?;
         let deck = settings.make_deck()?;
-        let size = decide(&settings, Policy::HandSize, &[]) as usize;
+        let size = resolve(&settings, Policy::HandSize, &[])? as usize;
         let base = players
             .checked_mul(size.max(1))
             .ok_or("札が足りません。人数を減らしてください。")?;
@@ -145,7 +145,7 @@ impl Game {
             .first
             .or(first)
             .unwrap_or_else(|| rng.gen_range(0..players));
-        turn = first_seat(&settings, &hands, turn);
+        turn = first_seat(&settings, &hands, turn)?;
         let mut game = Self::open(
             settings,
             Opening {
@@ -158,7 +158,7 @@ impl Game {
                 setup,
             },
         );
-        if game.settings.preset == "classic" && !previous.is_empty() {
+        if game.settings.has_rule(SystemRule::Exchange) && !previous.is_empty() {
             game.exchange(previous)?;
         }
         Ok(game)
@@ -169,40 +169,44 @@ impl Game {
     }
 
     pub fn exchange(&mut self, previous: &[usize]) -> Result<(), String> {
-        if self.settings.preset != "classic"
+        if !self.settings.has_rule(SystemRule::Exchange)
             || !self.log.is_empty()
             || !complete_ranking(self.hands.len(), previous)
         {
-            return Err("交換できません。前局と同じ席順で普通の大富豪を始めてください。".into());
+            return Err("交換できません。前局の順位と交換ルールを確認してください。".into());
         }
-        self.opening.setup.previous = previous.to_vec();
+        // A custom exchange or opening-seat hook may fail. Work on a
+        // separate hand list until every answer has been validated.
+        let mut hands = self.hands.clone();
         let mut strength = [0; 15];
         for (i, cell) in strength.iter_mut().enumerate().skip(1) {
             *cell = decide(&self.settings, Policy::Strength, &[i as i32]);
         }
-        for h in &mut self.hands {
+        for h in &mut hands {
             h.sort_by_key(|c| strength[rank(c) as usize]);
         }
         for i in 0..previous.len() / 2 {
             let a = previous[i];
             let b = previous[previous.len() - 1 - i];
-            let n = (decide(
+            let n = (resolve(
                 &self.settings,
                 Policy::Exchange,
                 &[i as i32, previous.len() as i32],
-            ) as usize)
-                .min(self.hands[a].len())
-                .min(self.hands[b].len());
+            )? as usize)
+                .min(hands[a].len())
+                .min(hands[b].len());
             if n == 0 {
-                break;
+                continue;
             }
-            let at = self.hands[b].len() - n;
-            let high = self.hands[b].split_off(at);
-            let low = self.hands[a].drain(..n).collect::<Hand>();
-            self.hands[a].extend(high);
-            self.hands[b].extend(low);
+            let at = hands[b].len() - n;
+            let high = hands[b].split_off(at);
+            let low = hands[a].drain(..n).collect::<Hand>();
+            hands[a].extend(high);
+            hands[b].extend(low);
         }
-        self.turn = first_seat(&self.settings, &self.hands, self.turn);
+        self.turn = first_seat(&self.settings, &hands, self.turn)?;
+        self.hands = hands;
+        self.opening.setup.previous = previous.to_vec();
         self.opening.hands.clone_from(&self.hands);
         self.opening.turn = self.turn;
         Ok(())
@@ -300,19 +304,34 @@ impl Game {
 
     pub fn remaining(&self) -> usize {
         self.deck.len()
-            + if decide(&self.settings, Policy::Refill, &[]) == 0 {
+            + if self.refill() == 0 {
                 0
             } else {
                 self.discard.len()
             }
     }
 
+    pub(crate) fn refill(&self) -> i32 {
+        self.opening
+            .setup
+            .refill
+            .unwrap_or_else(|| decide(&self.settings, Policy::Refill, &[]))
+    }
+
+    fn order(&self, flags: i32) -> i32 {
+        let bits = decide(&self.settings, Policy::Turn, &[flags]);
+        self.opening
+            .setup
+            .lock_pass
+            .map_or(bits, |enabled| (bits & !1) | enabled as i32)
+    }
+
     fn draw(&mut self, seat: usize, n: usize) -> Hand {
         let mut drawn = vec![];
         for _ in 0..n {
-            if self.deck.is_empty() && decide(&self.settings, Policy::Refill, &[]) != 0 {
+            if self.deck.is_empty() && self.refill() != 0 {
                 std::mem::swap(&mut self.deck, &mut self.discard);
-                if decide(&self.settings, Policy::Refill, &[]) == 2 {
+                if self.refill() == 2 {
                     let seed = self.opening.seed ^ self.log.len() as u64;
                     self.deck
                         .make_contiguous()
@@ -410,7 +429,7 @@ impl Game {
                         self.hands[seat].remove(i);
                     }
                 }
-                let order = decide(&self.settings, Policy::Turn, &[flags]);
+                let order = self.order(flags);
                 if order & 1 == 0 {
                     self.passed.clear();
                 }
@@ -504,7 +523,7 @@ impl Game {
                 self.rank.extend(rest);
                 self.rank.extend(self.left.iter().rev());
             } else {
-                let order = decide(&self.settings, Policy::Turn, &[flags]);
+                let order = self.order(flags);
                 if order & 4 != 0 {
                     self.pass(self.next(seat));
                 }
@@ -580,7 +599,7 @@ impl Game {
     }
 
     fn next(&self, seat: usize) -> usize {
-        self.following(seat, decide(&self.settings, Policy::Turn, &[0]) & 1 != 0)
+        self.following(seat, self.order(0) & 1 != 0)
     }
 
     fn following(&self, seat: usize, lock_pass: bool) -> usize {
@@ -857,9 +876,13 @@ fn complete_ranking(players: usize, previous: &[usize]) -> bool {
         .all(|&seat| seat < players && !std::mem::replace(&mut seen[seat], true))
 }
 
-fn first_seat(settings: &Settings, hands: &[Hand], fallback: usize) -> usize {
+fn first_seat(settings: &Settings, hands: &[Hand], fallback: usize) -> Result<usize, String> {
     let diamond = diamond(hands).map_or(-1, |i| i as i32);
-    decide(settings, Policy::First, &[fallback as i32, diamond]) as usize
+    Ok(resolve(
+        settings,
+        Policy::First,
+        &[fallback as i32, diamond, hands.len() as i32],
+    )? as usize)
 }
 
 fn diamond(hands: &[Hand]) -> Option<usize> {

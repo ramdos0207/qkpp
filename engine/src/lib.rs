@@ -7,6 +7,7 @@ mod game;
 mod rules;
 mod settings;
 mod solve;
+mod system;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod trial;
 
@@ -27,6 +28,7 @@ pub use game::Game;
 use serde::{Deserialize, Serialize};
 pub use settings::{Module, Param, Settings};
 pub use solve::Solution;
+pub use system::SystemRule;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, Hash)]
 pub struct Factor {

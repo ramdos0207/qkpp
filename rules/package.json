@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "asc assembly/main.ts -Oz --runtime stub --noAssert --maximumMemory 2 -o official.wasm && node build-examples.mjs",
-    "test": "node build-examples.mjs --check && node --test"
+    "build": "asc assembly/main.ts -Oz --runtime stub --noAssert --maximumMemory 2 -o official.wasm && node build-examples.mjs && node build-parts.mjs",
+    "test": "node build-examples.mjs --check && node build-parts.mjs --check && node --test"
   },
   "devDependencies": {"assemblyscript":"0.28.9"}
 }

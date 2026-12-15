@@ -29,10 +29,11 @@ self.onmessage = async ({ data }) => {
       wasm: btoa(String.fromCharCode(...bytes)),
       hash,
       params: data.params,
+      replaces: data.replaces,
     }
     const engine = await loadEngine()
     const outcome = engine({ op: 'inspectTurn', module, sample: data.turn, players: data.players })
-    self.postMessage({ wasm: module.wasm, hash, ...outcome })
+    self.postMessage({ wasm: module.wasm, hash, replaces: data.replaces, ...outcome })
   } catch (e) {
     self.postMessage({ error: (e as Error).message + '\nソースとテスト用の札を確認してください。' })
   }

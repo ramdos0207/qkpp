@@ -1,4 +1,4 @@
-use crate::{cards::letter, rules};
+use crate::{cards::letter, rules, SystemRule};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
@@ -18,6 +18,8 @@ pub struct Param {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Module {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<SystemRule>,
     pub name: String,
     pub wasm: String,
     pub hash: String,
@@ -28,6 +30,8 @@ pub struct Module {
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub preset: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system_rules: Option<Vec<SystemRule>>,
     pub base: u32,
     pub hand_size: usize,
     pub decks: usize,
@@ -78,6 +82,7 @@ impl Settings {
             "prime"
         };
         Self {
+            system_rules: None,
             preset: PRESETS
                 .iter()
                 .find(|p| p.0 == id)
@@ -105,6 +110,9 @@ impl Settings {
     }
 
     pub fn preset_label(&self) -> String {
+        if self.system_rules.is_some() {
+            return "組み合わせルール".into();
+        }
         PRESETS
             .iter()
             .find(|p| p.0 == self.preset)
@@ -139,13 +147,30 @@ impl Settings {
         {
             return Err("出せる数の条件を1つ以上選んでください。".into());
         }
+        if let Some(ids) = &self.system_rules {
+            if ids.len() != self.rule_mask().count_ones() as usize {
+                return Err("同じ基本ルールは1回だけ指定できます。".into());
+            }
+        }
         self.make_deck()?;
-        if self.modules.len() > 4 || self.params.len() + self.lists.len() > 32 {
-            return Err("名前付きルールは4つ、設定項目は32個までです。".into());
+        if self.modules.len() > 24 || self.params.len() + self.lists.len() > 64 {
+            return Err("名前付きルールは24個、設定項目は64個までです。".into());
+        }
+        if self.modules.iter().map(|m| m.wasm.len()).sum::<usize>() > 128 * 1024 {
+            return Err("追加するWasmの合計は96KiB以内にしてください。".into());
         }
         let mut keys = HashSet::new();
         let mut lists = HashSet::new();
+        let mut replaced = HashSet::new();
         for m in &self.modules {
+            if let Some(id) = m.replaces {
+                if !self.has_rule(id) || !replaced.insert(id) {
+                    return Err(format!(
+                        "「{}」の差し替え先が未指定か、他のルールと重複しています。",
+                        m.name
+                    ));
+                }
+            }
             if m.name.trim().is_empty() || m.name.chars().count() > 40 || m.params.len() > 8 {
                 return Err("ルール名は1〜40文字、設定項目は1ルール8個までにしてください。".into());
             }

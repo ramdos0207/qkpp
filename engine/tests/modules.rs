@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 fn configuration(source: &str) -> Settings {
     let bytes = wat::parse_str(format!("(module {source})")).unwrap();
     let module = Module {
+        replaces: None,
         name: "試験".into(),
         wasm: STANDARD.encode(&bytes),
         hash: format!("{:x}", Sha256::digest(bytes)),
@@ -576,7 +577,9 @@ fn public_client_and_review_use_the_same_operations_and_joker_count() {
     settings.modules.push(bundled("連続ジョーカー制限"));
     let mut g = Game::position(
         settings.clone(),
-        vec![vec!["X".into(); 4], vec!["X".into(); 4]],
+        // A lone X clears immediately. All four operations use seat 0,
+        // so it needs one more card to remain active for the final check.
+        vec![vec!["X".into(); 5], vec!["X".into(); 4]],
         vec![],
         None,
         0,
@@ -594,6 +597,9 @@ fn public_client_and_review_use_the_same_operations_and_joker_count() {
         assert_eq!(reconstructed.candidates(), g.candidates());
         g.act(g.turn, action).unwrap();
     }
+    assert_eq!(g.turn, 0);
+    assert!(g.field.is_none());
+    assert_eq!(g.view(Some(g.turn), 0).single_jokers, 2);
     let reconstructed = Game::from_public(settings, g.view(Some(g.turn), 0), &[]).unwrap();
     assert_eq!(reconstructed.candidates(), g.candidates());
     assert!(!reconstructed.candidates().contains(&play("X")));

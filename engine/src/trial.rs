@@ -190,7 +190,8 @@ impl Trial {
             players,
         } = op
         {
-            let position = sample.position(&Settings::default(), players)?;
+            let position =
+                sample.position(&crate::SystemRule::example_settings(&module), players)?;
             return crate::rules::inspect_turn(*module, position, &sample.action);
         }
         if let Command::Compare {

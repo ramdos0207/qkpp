@@ -1,8 +1,10 @@
-import { type Module, type Param, validateParams } from './types'
+import { type Module, type Param, type SystemRule, validateParams } from './types'
 import type { sample } from './samples'
 export { examples } from './examples.js'
 
 export interface Build {
+  replaces?: SystemRule
+  policy?: number | null
   wasm: string
   hash: string
   prior: number
@@ -18,6 +20,7 @@ export async function build(
   params: Param[],
   turn: ReturnType<typeof sample>,
   players: number,
+  replaces?: SystemRule,
 ): Promise<Build> {
   const error = validateParams(params)
   if (error) throw new Error(error)
@@ -42,7 +45,7 @@ export async function build(
       if (data.error) reject(new Error(data.error))
       else resolve(data)
     }
-    worker.postMessage({ source, turn, players, params })
+    worker.postMessage({ source, turn, players, params, replaces })
   })
 }
 
@@ -68,7 +71,13 @@ export function describe(code: number): string {
 }
 
 export function moduleOf(name: string, params: Param[], result: Build): Module {
-  return { name, params, hash: result.hash, wasm: result.wasm }
+  return {
+    name,
+    params,
+    hash: result.hash,
+    wasm: result.wasm,
+    ...(result.replaces ? { replaces: result.replaces } : {}),
+  }
 }
 
 export function describeSetup(code: number): string {

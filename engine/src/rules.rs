@@ -2,7 +2,7 @@
 //! interpreter state, clock, private hands or draw pile enter the sandbox.
 use crate::{
     cards::{assemble, expression, letter, number, rank, suit},
-    Action, Factor, Field, Game, Module, Settings,
+    Action, Factor, Field, Game, Module, Settings, SystemRule,
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use num_bigint::BigUint;
@@ -331,8 +331,9 @@ thread_local! {
 }
 
 /// Numeric ABI of the immutable official policy export. Only the trusted
-/// bundled module can affect information flow. Public extensions can ask
-/// for extra operations via setup; the host still validates possession.
+/// bundled module can affect information flow. Seven bounded policy choices
+/// may be replaced, but extra operations still require card ownership.
+#[derive(Clone, Copy)]
 #[repr(i32)]
 pub(crate) enum Policy {
     Decks,
@@ -351,13 +352,16 @@ pub(crate) enum Policy {
     Strength,
 }
 
+const EXPLICIT: i32 = 1 << 24;
+
 pub(crate) fn decide(s: &Settings, query: Policy, args: &[i32]) -> i32 {
+    let enabled = s.applicable_mask();
     let mut facts = Facts {
         params: vec![
-            (s.preset == "classic") as i32,
-            s.factors as i32,
-            s.cut57 as i32,
-            s.revolution1729 as i32,
+            (enabled & SystemRule::ClassicGroups.bit() != 0) as i32,
+            (enabled & SystemRule::Factors.bit() != 0) as i32,
+            (enabled & SystemRule::Cut57.bit() != 0) as i32,
+            (enabled & SystemRule::Revolution1729.bit() != 0) as i32,
             mask(s),
             s.hand_size as i32,
             s.decks as i32,
@@ -367,10 +371,11 @@ pub(crate) fn decide(s: &Settings, query: Policy, args: &[i32]) -> i32 {
                 _ => 0,
             },
             s.penalty,
-            s.lock_pass as i32,
+            (enabled & SystemRule::PassLock.bit() != 0) as i32,
             s.first_win as i32,
             s.open_hands as i32,
             s.jokers as i32,
+            EXPLICIT | enabled,
         ],
         ..Facts::default()
     };
@@ -386,6 +391,46 @@ pub(crate) fn decide(s: &Settings, query: Policy, args: &[i32]) -> i32 {
             .execute(function, &mut facts)
             .expect("official policy execution")
     })
+}
+
+/// Probe a replaceable policy before committing a deal or a move. Each
+/// result is checked in its own domain. In particular nothing supplied by
+/// the guest is ever used unchecked as a seat number or a drain length.
+pub(crate) fn resolve(s: &Settings, query: Policy, args: &[i32]) -> Result<i32, String> {
+    use SystemRule::*;
+    let (id, max) = match query {
+        Policy::HandSize => (DealAll, 54),
+        Policy::First => (DiamondStart, args[2] - 1),
+        Policy::Exchange => (Exchange, 54),
+        Policy::Draw => (Draw, 1),
+        Policy::Refill => (Refill, 2),
+        Policy::Turn => (PassLock, 1),
+        Policy::Penalty => (Penalty, 128),
+        _ => return Ok(decide(s, query, args)),
+    };
+    let Some(m) = s.modules.iter().find(|m| m.replaces == Some(id)) else {
+        return Ok(decide(s, query, args));
+    };
+    let mut runner = custom(m)?;
+    let hook = runner.policy.ok_or(BAD)?;
+    let (params, lists) = s.arguments(m);
+    let mut facts = Facts {
+        params,
+        lists,
+        ..Facts::default()
+    };
+    facts.slots[20] = s.base as i32;
+    facts.slots[26] = s.hand_size as i32;
+    facts.slots[27] = query as i32;
+    facts.args[..args.len()].copy_from_slice(args);
+    let value = runner.execute(hook, &mut facts)?;
+    if !(0..=max).contains(&value) {
+        return Err(format!(
+            "「{}」の policy() は0〜{}の整数を返してください。",
+            m.name, max
+        ));
+    }
+    Ok(value)
 }
 
 fn custom(m: &Module) -> Result<Runner, String> {
@@ -404,7 +449,7 @@ fn custom(m: &Module) -> Result<Runner, String> {
             Runner::prepare(&bytes).map_err(|_| BAD)?
         };
         let runner = Runner::instantiate(compiled.clone()).map_err(|_| BAD)?;
-        if cache.len() == 8 {
+        if cache.len() == 32 {
             cache.pop_front();
         }
         cache.push_back((m.hash.clone(), compiled));
@@ -413,7 +458,14 @@ fn custom(m: &Module) -> Result<Runner, String> {
 }
 
 pub(crate) fn validate(m: &Module) -> Result<(), String> {
-    custom(m).map(|_| ())
+    let runner = custom(m)?;
+    if m.replaces.is_some_and(SystemRule::policy) && runner.policy.is_none() {
+        return Err(format!(
+            "「{}」で配札や進行を差し替えるには policy() を定義してください。",
+            m.name
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -424,9 +476,13 @@ pub(crate) struct Setup {
     #[serde(default)]
     pub extra_actions: i32,
     #[serde(default)]
-    pub forbid: u8,
+    pub forbid: u32,
     #[serde(default)]
-    pub conceal: u8,
+    pub conceal: u32,
+    #[serde(default)]
+    pub refill: Option<i32>,
+    #[serde(default)]
+    pub lock_pass: Option<bool>,
     pub reverse: bool,
     pub team: bool,
     pub first: Option<usize>,
@@ -436,10 +492,24 @@ pub(crate) struct Setup {
 
 pub(crate) fn setup(s: &Settings, players: usize, previous: &[usize]) -> Result<Setup, String> {
     let mut opening = Setup {
-        no_draw: decide(s, Policy::Draw, &[0, 0, 1]) == 0,
+        no_draw: resolve(s, Policy::Draw, &[0, 0, 1])? == 0,
         previous: previous.to_vec(),
         ..Setup::default()
     };
+    // These choices are made only once. Do not re-run mutable setup code
+    // in each replay frame or while producing views for spectators.
+    if s.modules
+        .iter()
+        .any(|m| m.replaces == Some(SystemRule::Refill))
+    {
+        opening.refill = Some(resolve(s, Policy::Refill, &[])?);
+    }
+    if s.modules
+        .iter()
+        .any(|m| m.replaces == Some(SystemRule::PassLock))
+    {
+        opening.lock_pass = Some(resolve(s, Policy::Turn, &[0])? != 0);
+    }
     for (i, m) in s.modules.iter().enumerate() {
         let mut runner = custom(m)?;
         if runner.forbid.is_some() {
@@ -485,10 +555,14 @@ pub(crate) fn setup(s: &Settings, players: usize, previous: &[usize]) -> Result<
     if opening.team && players != 4 {
         return Err("チーム戦は4人で開始してください。".into());
     }
-    if s.preset == "classic"
+    if s.system_rules.is_none()
+        && s.is_classic()
         && (!opening.extras.is_empty() || !opening.no_joker.is_empty() || opening.first.is_some())
     {
         return Err("普通の大富豪の配札・先手は変更できません。ルールを外してください。".into());
+    }
+    if !opening.extras.is_empty() && resolve(s, Policy::HandSize, &[])? == 0 {
+        return Err("全札配りと手札の追加は同時に使えません。".into());
     }
     Ok(opening)
 }
@@ -527,7 +601,7 @@ fn public_turn(game: &Game, m: &Module) -> Facts {
     facts
 }
 
-pub(crate) fn forbidden(game: &Game, modules: u8) -> i32 {
+pub(crate) fn forbidden(game: &Game, modules: u32) -> i32 {
     if modules == 0 {
         return 0;
     }
@@ -551,7 +625,7 @@ pub(crate) fn forbidden(game: &Game, modules: u8) -> i32 {
 
 /// This is a strict reduction in visibility, invoked only for rooms that
 /// already allow open hands. Unknown flags or a guest trap hide all peers.
-pub(crate) fn concealed(game: &Game, modules: u8, viewer: Option<usize>) -> Vec<bool> {
+pub(crate) fn concealed(game: &Game, modules: u32, viewer: Option<usize>) -> Vec<bool> {
     if modules == 0 {
         return vec![];
     }
@@ -670,6 +744,87 @@ fn mask(settings: &Settings) -> i32 {
     })
 }
 
+/// Adjacent official parts share one Wasm call. Replacements run in a
+/// fresh, independent store at the exact slot they replace. Input 25 keeps
+/// both the verdict and effects when execution crosses that boundary.
+fn hand_rules(s: &Settings, facts: &mut Facts, allowed: i32) -> Result<i32, String> {
+    use SystemRule::*;
+    let active = s.applicable_mask();
+    let bundled = |facts: &mut Facts, bits: i32, prior: i32| {
+        facts.params.clear();
+        facts.params.extend_from_slice(&[
+            (active & ClassicGroups.bit() != 0) as i32,
+            (active & Factors.bit() != 0) as i32,
+            (active & Cut57.bit() != 0) as i32,
+            (active & Revolution1729.bit() != 0) as i32,
+            allowed,
+        ]);
+        facts.params.resize(15, 0);
+        facts.params[13] = EXPLICIT | active;
+        facts.params[14] = bits;
+        facts.slots[25] = prior;
+        CORE.with(|core| {
+            let mut core = core.borrow_mut();
+            core.as_mut().map_err(|e| e.clone())?.run(facts)
+        })
+    };
+    if !s
+        .modules
+        .iter()
+        .any(|m| m.replaces.is_some_and(|id| !id.policy()))
+    {
+        return bundled(facts, active, 0);
+    }
+    let mut pending = 0;
+    let mut flags = 0;
+    for id in crate::system::HAND_RULES {
+        if active & id.bit() == 0 {
+            continue;
+        }
+        let Some(m) = s.modules.iter().find(|m| m.replaces == Some(id)) else {
+            pending |= id.bit();
+            continue;
+        };
+        if pending != 0 || flags == 0 {
+            flags = bundled(facts, pending, flags)?;
+            pending = 0;
+        }
+        let previous = flags & 255;
+        if previous >= 128
+            && id != SameCount
+            && !(id == Stairs && previous == 130 || id == Spade3 && previous == 129)
+        {
+            continue;
+        }
+        facts.slots[25] = flags;
+        (facts.params, facts.lists) = s.arguments(m);
+        let change = custom(m)?.run(facts)?;
+        let verdict = change & 255;
+        // The two shape builders may return a group strength (0..13)
+        // and a staircase bit. No module can write the replay penalty.
+        let shape = matches!(id, ClassicGroups | Stairs);
+        let valid = if shape { 0x1f_7fff } else { 0x7fff };
+        if !matches!(verdict, 0 | 1 | 2 | 128..=131)
+            || change & !valid != 0
+            || (change >> 16) & 15 > 13
+        {
+            return Err(format!("「{}」の判定値と効果を確認してください。", m.name));
+        }
+        if verdict != 0 {
+            flags = flags & !255 | verdict;
+        }
+        if change & 16384 != 0 {
+            flags &= !0x3f00;
+        }
+        flags |= change & 0x1f_3f00;
+    }
+    if pending == 0 {
+        Ok(flags)
+    } else {
+        bundled(facts, pending, flags)
+    }
+}
+
 impl Game {
     pub(crate) fn evaluate(&self, seat: usize, action: &Action) -> Result<Verdict, String> {
         self.judge(seat, action, false)
@@ -697,10 +852,11 @@ impl Game {
         {
             return Err("一度に出す札は式も含めて128枚までにしてください。".into());
         }
-        let classic = s.preset == "classic";
+        let classic = s.is_classic();
         let solo = cards.len() == 1 && cards[0] == "X" && factors.is_empty();
+        let raw_x = s.is_raw() && cards.iter().any(|c| c == "X") && !solo;
         let mut xs = &jokers[..];
-        let n = if classic || solo {
+        let n = if classic || solo || raw_x {
             BigUint::default()
         } else {
             number(cards, &mut xs, s.base)?
@@ -713,13 +869,6 @@ impl Game {
         let mut facts = Facts::default();
         facts.ranking(self.previous());
         let allowed = mask(s);
-        facts.params = vec![
-            classic as i32,
-            s.factors as i32,
-            s.cut57 as i32,
-            s.revolution1729 as i32,
-            allowed,
-        ];
         facts.cards = cards
             .iter()
             .map(|c| (rank(c) as i32, suit(c) as i32))
@@ -741,13 +890,21 @@ impl Game {
         f[5] = self.revolution as i32;
         f[6] = seat as i32;
         f[7] = self.hands.len() as i32;
-        f[8] = n.to_i32().unwrap_or(-1);
-        if !classic && !solo {
+        f[8] = if raw_x { -1 } else { n.to_i32().unwrap_or(-1) };
+        if !classic && !solo && !raw_x {
             if qk_math::is_prime(&n) {
                 f[9] = 1
             } else if f[8] != 1 {
                 f[9] = 4;
-                if allowed & 2 != 0
+                let check_semi = allowed & 2 != 0
+                    || s.modules.iter().any(|m| {
+                        m.replaces == Some(SystemRule::NumberKind)
+                            && m.params.iter().any(|p| {
+                                p.key == "partNumbers"
+                                    && s.params.get(&p.key).copied().unwrap_or(p.default) & 2 != 0
+                            })
+                    });
+                if check_semi
                     && factors.is_empty()
                     && qk_math::check_semiprime(&n)
                         .ok_or("半素数判定の計算上限を超えました。別の数を選んでください。")?
@@ -768,16 +925,16 @@ impl Game {
         f[24] = self.single_jokers as i32;
         if !s.modules.is_empty() {
             facts.public = Some(Public::from(self, factors));
-            if !classic && !solo {
+            if !classic && !solo && !raw_x {
                 facts.value = n.to_u128();
             }
         }
-        let mut flags = CORE.with(|core| {
-            let mut core = core.borrow_mut();
-            core.as_mut().map_err(|e| e.clone())?.run(&mut facts)
-        })?;
+        let mut flags = hand_rules(s, &mut facts, allowed)?;
         let mut penalties = Vec::new();
         for m in &s.modules {
+            if m.replaces.is_some() {
+                continue;
+            }
             facts.slots[25] = flags;
             (facts.params, facts.lists) = s.arguments(m);
             let mut runner = custom(m)?;
@@ -821,9 +978,15 @@ impl Game {
             131 => return Err("合成数出しは使えません。因数を外してください。".into()),
             _ => return Err(BAD.into()),
         }
-        if flags & 255 == 2 && !penalties.is_empty() {
+        if flags & 255 == 2
+            && (!penalties.is_empty()
+                || s.modules
+                    .iter()
+                    .any(|m| m.replaces == Some(SystemRule::Penalty)))
+        {
             facts.slots[25] = flags;
-            facts.penalty = decide(s, Policy::Penalty, &[facts.slots[19]]);
+            facts.penalty = resolve(s, Policy::Penalty, &[facts.slots[19]])?;
+            flags = (flags & !PENALTY_MASK) | ((facts.penalty + 1) << 21);
             for m in penalties {
                 let mut runner = custom(m)?;
                 let f = runner.penalty.ok_or(BAD)?;
@@ -895,7 +1058,7 @@ pub(crate) fn inspect(
             })
             .collect())
     };
-    let mut game = Game::new(Settings::default(), 2, Some(0))?;
+    let mut game = Game::new(SystemRule::example_settings(&module), 2, Some(0))?;
     let action = Action::Play {
         cards: suit_cards(cards)?,
         jokers: vec![],
@@ -933,6 +1096,24 @@ pub(crate) fn inspect_turn(
     game.settings.validate()?;
     let flags = game.judge(0, action, true)?.flags;
     let module = &game.settings.modules[0];
+    let policy = if let Some(id) = module.replaces.filter(|id| id.policy()) {
+        let settings = &game.settings;
+        let n = game.hands.len() as i32;
+        Some(match id {
+            SystemRule::DealAll => resolve(settings, Policy::HandSize, &[])?,
+            SystemRule::DiamondStart => resolve(settings, Policy::First, &[0, 1, n])?,
+            SystemRule::Exchange => resolve(settings, Policy::Exchange, &[0, n])?,
+            SystemRule::Draw => resolve(settings, Policy::Draw, &[0, 0, 1])?,
+            SystemRule::Refill => resolve(settings, Policy::Refill, &[])?,
+            SystemRule::PassLock => resolve(settings, Policy::Turn, &[0])?,
+            SystemRule::Penalty => {
+                resolve(settings, Policy::Penalty, &[action.used().len() as i32])?
+            }
+            _ => unreachable!(),
+        })
+    } else {
+        None
+    };
     let (params, lists) = game.settings.arguments(module);
     let mut facts = Facts {
         params,
@@ -968,7 +1149,7 @@ pub(crate) fn inspect_turn(
         return Err("conceal の返り値を確認してください。".into());
     }
     Ok(serde_json::json!({
-        "flags":flags,"prior":prior,"setup":setup,"forbidden":forbidden,
+        "flags":flags,"prior":prior,"setup":setup,"forbidden":forbidden,"policy":policy,
         "conceal":conceal,"spectator":spectator,
     }))
 }
