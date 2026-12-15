@@ -3,12 +3,99 @@
 //! Only this trusted crate is instantiated by the browser. Individual named
 //! modules run under the exact same Wasmi sandbox as live games.
 
-use crate::{Action, Game, Settings};
+use crate::{Action, Field, Game, Settings};
 use rand::{rngs::StdRng, SeedableRng};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 const MAX_MOVES: usize = 512;
+
+/// An artificial turn for the rule editor. No shuffle or other players'
+/// private cards are needed to judge a declaration.
+#[derive(Deserialize)]
+struct Sample {
+    action: Action,
+    field: Option<Field>,
+    revolution: bool,
+    drew: bool,
+    hand: usize,
+    remaining: usize,
+}
+
+impl Sample {
+    fn check(&self, settings: &Settings, players: usize) -> Result<Value, String> {
+        let used = self.action.used();
+        if !matches!(self.action, Action::Play { .. })
+            || self.hand > 128
+            || used.len() > self.hand
+            || self.remaining > 1024
+        {
+            return Err("試す札が手札に収まるように枚数を調整してください。".into());
+        }
+        let mut hands = vec![vec!["As".to_string(); settings.hand_size]; players];
+        hands[0] = used.iter().map(|c| (*c).clone()).collect();
+        hands[0].resize(self.hand, "As".to_string());
+        let mut game = Game::position(
+            settings.clone(),
+            hands,
+            vec!["As".to_string(); self.remaining],
+            self.field.clone(),
+            0,
+            self.revolution,
+        )?;
+        game.drew = self.drew;
+        // Use the live evaluator, including terminal rejections by earlier
+        // modules and any custom penalty. Only one column can fail at a time.
+        let result = match game.evaluate(0, &self.action) {
+            Ok(v) => json!({
+                "flags":v.flags,
+                "value":v.field.value,
+                "penalty":if v.penalty {
+                    crate::rules::penalty_size(settings, v.flags, used.len())
+                } else {0},
+            }),
+            Err(reason) => json!({"flags":128,"reason":reason}),
+        };
+        Ok(result)
+    }
+}
+
+fn compare(settings: Settings, players: usize, samples: Vec<Sample>) -> Result<Value, String> {
+    if !(2..=16).contains(&players) || !(1..=12).contains(&samples.len()) {
+        return Err("人数は2〜16人、判定する局面は1〜12件を指定してください。".into());
+    }
+    settings.validate()?;
+    let mut variants = vec![Settings::preset(&settings.preset)];
+    // Each column starts afresh. A refusal or unavailable setup in one
+    // version does not prevent viewing another version's result.
+    for end in 0..=settings.modules.len() {
+        let mut current = settings.clone();
+        current.modules.truncate(end);
+        let has = |key: &String| {
+            current
+                .modules
+                .iter()
+                .any(|m| m.params.iter().any(|p| &p.key == key))
+        };
+        current.params.retain(|k, _| has(k));
+        current.lists.retain(|k, _| has(k));
+        variants.push(current);
+    }
+    let rows = samples
+        .iter()
+        .map(|sample| {
+            variants
+                .iter()
+                .map(|variant| {
+                    sample
+                        .check(variant, players)
+                        .unwrap_or_else(|error| json!({"error":error}))
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    Ok(json!(rows))
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
@@ -17,6 +104,20 @@ enum Command {
         module: Box<crate::Module>,
         cards: Vec<u8>,
         field: Vec<u8>,
+    },
+    Compare {
+        settings: Box<Settings>,
+        players: usize,
+        samples: Vec<Sample>,
+    },
+    Position {
+        settings: Box<Settings>,
+        hands: Vec<Vec<String>>,
+        deck: Vec<String>,
+        field: Option<Field>,
+        turn: usize,
+        revolution: bool,
+        seed: u32,
     },
     Start {
         settings: Box<Settings>,
@@ -39,6 +140,7 @@ enum Command {
         index: usize,
     },
     Hints,
+    Analyze,
     Spectate,
 }
 
@@ -69,7 +171,34 @@ impl Trial {
         {
             return crate::rules::inspect(*module, cards, field);
         }
-        if let Command::Start {
+        if let Command::Compare {
+            settings,
+            players,
+            samples,
+        } = op
+        {
+            return compare(*settings, players, samples);
+        }
+        if let Command::Position {
+            settings,
+            hands,
+            deck,
+            field,
+            turn,
+            revolution,
+            seed,
+        } = op
+        {
+            if !(2..=16).contains(&hands.len()) {
+                return Err("試し対局の人数は2〜16人です。".into());
+            }
+            let game = Game::position(*settings, hands, deck, field, turn, revolution)?;
+            *slot = Some(Self {
+                game,
+                seed,
+                round: 1,
+            });
+        } else if let Command::Start {
             settings,
             players,
             first,
@@ -94,7 +223,10 @@ impl Trial {
         } else {
             let trial = slot.as_mut().ok_or("試し対局を開始してください。")?;
             match op {
-                Command::Start { .. } | Command::Inspect { .. } => unreachable!(),
+                Command::Start { .. }
+                | Command::Inspect { .. }
+                | Command::Position { .. }
+                | Command::Compare { .. } => unreachable!(),
                 Command::Next { seed } => {
                     if !trial.game.finished() {
                         return Err("終局後に次の局を開始できます。".into());
@@ -149,6 +281,9 @@ impl Trial {
                 Command::Hints => {
                     trial.can_act()?;
                     return Ok(json!(trial.game.review(trial.game.log.len()).candidates));
+                }
+                Command::Analyze => {
+                    return Ok(json!(trial.game.review(trial.game.log.len())));
                 }
                 Command::Spectate => {
                     return Ok(json!(trial.game.view(None, 0)));
