@@ -19,10 +19,10 @@
   import SetupChanges from './SetupChanges.svelte'
   import SwapSeats from './SwapSeats.svelte'
   import { openRuleEditor } from '../rules/launch'
-  import { hasRule } from '../rules/types'
+  import { hasRule, presetLabel } from '../rules/types'
   import { moduleName, openHandsNotice, ruleNames, seating } from './setup'
   import { penaltyText } from './mode'
-  import { takePlay } from './launch'
+  import { clearPlay, receivedPlay } from './launch'
 
   export let room: Room
   export let spectator = false
@@ -30,8 +30,8 @@
   export let send: Send
   export let reload: () => Promise<void>
   export let busy: boolean
-  let imported = takePlay(room.id)
-  let configuring = !!imported
+  let incoming = receivedPlay(room.id)?.settings
+  let configuring = !!incoming
   let level = 2
   let count = 1
   let title = ''
@@ -39,7 +39,8 @@
   let chosen = ''
   let templatePanel = false
   $: alone = room.players.every((p) => p.level || p.uid === room.host)
-  $: if (owner && alone && templatePanel) void fetchTemplates()
+  $: if (owner && templatePanel) void fetchTemplates()
+  $: selected = templates.find((t) => t.id === chosen)
   async function fetchTemplates() {
     try {
       templates = await call<Template[]>('play.templates')
@@ -48,10 +49,16 @@
     }
   }
   async function apply() {
-    if (busy) return
+    if (busy || !selected || !alone) return
     if (
       !chosen ||
-      !confirm('現在のルール・bot・招待リンクを置き換えますか？チャット履歴も消えます。')
+      !confirm(
+        '「' +
+          selected.name +
+          '」を適用して、' +
+          accessLabels[selected.config.access] +
+          'の部屋にしますか？現在の設定・bot・招待リンクは置き換わり、チャット履歴も消えます。',
+      )
     )
       return
     if (await send('applyTemplate', { template: chosen })) {
@@ -415,14 +422,38 @@
         {#if mine}
           <details bind:open={templatePanel}>
             <summary>部屋テンプレート</summary>
-            {#if owner && alone && templates.length}
-              <form class="row invite" on:submit|preventDefault={apply}>
+            {#if owner && templates.length}
+              <div class="stack templates">
                 <select bind:value={chosen} aria-label="保存したテンプレート">
                   <option value="" disabled>保存した設定を選択</option>
                   {#each templates as t}<option value={t.id}>{t.name}</option>{/each}
                 </select>
-                <button disabled={busy || !chosen}>適用</button>
-              </form>
+                {#if selected}
+                  <div>
+                    <b>{presetLabel(selected.config.settings)}</b>
+                    <p class="muted">
+                      {accessLabels[selected.config.access]} ・ {clockLabel(selected.config.clock)} ・
+                      bot {selected.bots.length}人
+                    </p>
+                    <RuleDetails settings={selected.config.settings} />
+                  </div>
+                  <div class="row">
+                    <button
+                      disabled={busy}
+                      on:click={() => {
+                        incoming = selected?.config.settings
+                        configuring = true
+                      }}
+                    >
+                      ルールだけ読み込む
+                    </button>
+                    {#if alone}<button disabled={busy} on:click={apply}>すべて適用</button>{/if}
+                  </div>
+                  <small class="muted">
+                    ルールだけ読み込むと、参加者や公開範囲を保ったまま設定画面で確認できます。
+                  </small>
+                {/if}
+              </div>
             {/if}
             <form class="row invite" on:submit|preventDefault={saveTemplate}>
               <input
@@ -460,10 +491,11 @@
     {room}
     {save}
     {busy}
-    incoming={imported?.settings}
+    {incoming}
     close={() => {
       configuring = false
-      imported = undefined
+      incoming = undefined
+      clearPlay()
     }}
   />
 {/if}
@@ -528,8 +560,12 @@
   details {
     font-size: var(--sm);
   }
-  details > form {
+  details > form,
+  .templates {
     margin-block: 12px;
+  }
+  .templates {
+    gap: 8px;
   }
   .invite {
     flex-wrap: nowrap;

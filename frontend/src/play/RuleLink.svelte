@@ -16,6 +16,7 @@
 
 <button
   class="link view"
+  title="ルールを確認"
   on:click={() => {
     pause()
     open = true

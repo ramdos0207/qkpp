@@ -54,7 +54,7 @@
     </button>
   </div>
   <div>
-    <b>{value.title || presetLabel(settings)}</b>
+    {#if value.title && value.title !== presetLabel(settings)}<b>{value.title}</b>{/if}
     {#if error}
       <p class="error">{error}</p>
     {:else}

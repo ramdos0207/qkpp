@@ -25,7 +25,7 @@
   let saving = false
   let failure = ''
   let notice = incoming
-    ? 'ルール作成画面から読み込みました。設定を保存すると、この部屋の参加者・観戦者がルールを確認できるようになります。'
+    ? 'ルールを読み込みました。設定を保存すると、この部屋の参加者・観戦者がルールを確認できるようになります。'
     : ''
   let trial: { settings: Settings; seats: number } | undefined
   let testButton: HTMLButtonElement

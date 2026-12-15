@@ -1,10 +1,14 @@
 <script lang="ts">
   import { Plus, RotateCw } from 'lucide-svelte'
-  import { onDestroy } from 'svelte'
+  import { onDestroy, tick } from 'svelte'
   import { call, online, me, revision, toast } from '../app'
   import { queueRefresh } from './refresh'
-  import { takePlay } from './launch'
+  import { clearPlay, copyForPlay, receivedPlay } from './launch'
+  import { openRuleEditor } from '../rules/launch'
+  import { presetLabel, type Settings } from '../rules/types'
+  import { seating } from './setup'
   import ImportPlay from './ImportPlay.svelte'
+  import RuleGuide from './RuleGuide.svelte'
   import {
     accessLabels,
     clockLabel,
@@ -13,14 +17,22 @@
     roomEntry,
     create,
     quickBot,
+    levels,
     type Lobby,
+    type Room,
     type Template,
     type Summary,
   } from './api'
 
   let state: Lobby = { online: 0, rooms: [] }
-  let imported = takePlay()
-  $: if (imported && imported.owner !== $me.id) imported = undefined
+  let imported = receivedPlay()
+  type Preview = { title: string; info: string; settings: Settings; seats: number }
+  let preview: Preview | undefined
+  $: if (imported && imported.owner !== $me.id) dismiss()
+  function dismiss() {
+    imported = undefined
+    clearPlay()
+  }
   let templates: Template[] = []
   let loaded = false
   let busy = false
@@ -74,6 +86,50 @@
     await call('play.deleteTemplate', { template: t.id })
     await refresh()
   }
+  async function inspect(row: Summary) {
+    // Reuse the delayed spectator view, even for a room in which I am seated.
+    // Do not retain hands, chat, invitation credentials or the game log here.
+    const room = await call<Room>('play.room', { id: row.id, spectator: true })
+    if (!queue.active) return
+    preview = {
+      title: roomName(row),
+      info: [
+        accessLabels[room.config.access],
+        clockLabel(room.config.clock),
+        room.players.length + '人',
+      ].join(' ・ '),
+      settings: room.config.settings,
+      seats: seating(room.config.settings, room.players.length, [], room.config.capacity).seats,
+    }
+  }
+  function inspectTemplate(t: Template) {
+    const bots = levels.slice(1).flatMap((level, i) => {
+      const n = t.bots.filter((b) => b === i + 1).length
+      return n ? [level + 'bot ' + n + '人'] : []
+    })
+    preview = {
+      title: t.name,
+      info: [
+        accessLabels[t.config.access],
+        clockLabel(t.config.clock),
+        t.config.ranked ? 'レート戦' : '',
+        ...bots,
+      ]
+        .filter(Boolean)
+        .join(' ・ '),
+      settings: t.config.settings,
+      seats: seating(t.config.settings, t.bots.length + 1, [], t.config.capacity).seats,
+    }
+  }
+  async function reuse(item: Preview) {
+    if (imported && !confirm('ロビーに持ち込んだルールをこの設定に置き換えますか？')) return
+    // Carry only the rules. In particular the title may contain the host's name.
+    clearPlay()
+    imported = copyForPlay(item.settings, '', item.seats)
+    preview = undefined
+    await tick()
+    window.scrollTo(0, 0)
+  }
   let onlyAvailable = false
   $: ordered = [...state.rooms].sort((a, b) => priority(b) - priority(a))
   $: waiting = ordered.filter((r) => r.phase === 'waiting')
@@ -126,13 +182,15 @@
     <a href="#/learn">学習</a>
   </nav>
   {#if imported}
-    <ImportPlay
-      value={imported}
-      rooms={waiting}
-      {busy}
-      {run}
-      close={() => (imported = undefined)}
-    />
+    {#key imported}
+      <ImportPlay
+        value={imported}
+        rooms={waiting}
+        {busy}
+        {run}
+        close={dismiss}
+      />
+    {/key}
   {/if}
   <div class="stack">
     <div class="tabs">
@@ -203,7 +261,14 @@
               </small>
             </div>
             <div>
-              {row.label}{row.official ? '' : '（改変あり）'}
+              <button
+                class="link preview"
+                disabled={busy || !$online}
+                aria-label={roomName(row) + 'のルールを見る'}
+                on:click={() => run(() => inspect(row))}
+              >
+                {row.label}{row.official ? '' : '（改変あり）'}
+              </button>
               {#if row.openHands}<span class="tag">手札公開</span>{/if}
               <div class="muted"><small>{clockLabel(row.clock)}</small></div>
             </div>
@@ -227,7 +292,17 @@
       {#each templates as t (t.id)}
         <div class="spread">
           <div>
-            <b>{t.name}</b><br /><small class="muted">
+            <div class="row">
+              <b>{t.name}</b>
+              <button
+                class="link preview"
+                aria-label={t.name + 'のテンプレートを確認'}
+                on:click={() => inspectTemplate(t)}
+              >
+                {presetLabel(t.config.settings)}
+              </button>
+            </div>
+            <small class="muted">
               {clockLabel(t.config.clock)} ・ bot {t.bots.length}人 ・ {accessLabels[
                 t.config.access
               ]}
@@ -251,16 +326,21 @@
   <div class="panel spread">
     <div>
       <h2>ひとりで対局</h2>
-      <small class="muted">標準ルール・持ち時間なし</small>
+      <small class="muted">
+        標準ルール・持ち時間なし　<a href="#/learn/tutorial">遊び方を試す</a>
+      </small>
     </div>
-    <div class="row">
-      <a href="#/learn/tutorial">遊び方を試す</a>
-      <button disabled={busy || !$online} on:click={() => run(() => quickBot(1))}>
-        入門botと対局
-      </button>
-      <button disabled={busy || !$online} on:click={() => run(() => quickBot(3))}>
-        中級botと対局
-      </button>
+    <div class="row strengths" role="group" aria-label="対局するbotの強さ">
+      <small>botの強さ</small>
+      {#each levels.slice(1) as level, i}
+        <button
+          disabled={busy || !$online}
+          aria-label={level + 'botと対局'}
+          on:click={() => run(() => quickBot(i + 1))}
+        >
+          {level}
+        </button>
+      {/each}
     </div>
   </div>
   {#if $me.guest}
@@ -270,7 +350,38 @@
   {/if}
 </div>
 
+{#if preview}
+  {@const item = preview}
+  <RuleGuide settings={item.settings} title={item.title} close={() => (preview = undefined)}>
+    <small slot="context" class="muted">{item.info}</small>
+    <div class="row">
+      <button class="primary" on:click={() => reuse(item)}>このルールで遊ぶ</button>
+      <button
+        on:click={() =>
+          openRuleEditor(item.settings, 'trial', presetLabel(item.settings), item.seats)}
+      >
+        試し対局
+      </button>
+      <button
+        on:click={() =>
+          openRuleEditor(item.settings, 'edit', presetLabel(item.settings), item.seats)}
+      >
+        複製して編集
+      </button>
+    </div>
+    <small class="muted">ルールのコピーを使います。元の部屋には参加しません。</small>
+  </RuleGuide>
+{/if}
+
 <style>
+  button.preview {
+    text-align: start;
+    line-height: 1.7;
+  }
+  .strengths button {
+    flex-grow: 1;
+    padding-inline: 12px;
+  }
   nav {
     gap: 16px;
     font-size: var(--sm);
@@ -299,6 +410,16 @@
     font-size: var(--md);
   }
   @media (max-width: 767px) {
+    .strengths {
+      width: 100%;
+      gap: 4px;
+    }
+    .strengths small {
+      flex-basis: 100%;
+    }
+    .strengths button {
+      padding-inline: 8px;
+    }
     article {
       grid-template-columns: minmax(0, 1fr) auto;
       gap: 8px;

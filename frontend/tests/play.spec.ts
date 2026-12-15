@@ -78,6 +78,11 @@ test('Unsaved rules reach a private room, a reviewed host draft and a real bot m
   await button(page, '出す').click()
   await expect(page.getByRole('heading', { name: '対局結果' })).toBeVisible()
   await noOverflow(page)
+  await button(page, 'ルールを確認・再利用').click()
+  await page.getByLabel('比較する公式プリセット').selectOption('classic')
+  await button(page, 'このルールで対局').click()
+  await expect(button(page, 'このルールで部屋を作る')).toBeVisible()
+  await expect(page.getByLabel('部屋名', { exact: true })).toHaveValue('')
 })
 async function leave(page: Page) {
   page.once('dialog', (dialog) => dialog.accept())
