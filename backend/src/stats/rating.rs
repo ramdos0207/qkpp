@@ -1,6 +1,6 @@
 //! One rating period per finished game. All updates use pre-game values.
 //! See Mark Glickman's Glicko-2 worked example and Weng & Lin (2011),
-//! Algorithm 3 (Plackett–Luce). Ratings share the same display scale.
+//! Algorithm 4 (Plackett–Luce). Ratings share the same display scale.
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Serialize, Deserialize, Debug)]
@@ -81,12 +81,27 @@ impl Rating {
     }
 }
 
-pub fn update(ratings: &[Rating], order: &[usize]) -> Vec<Rating> {
-    if ratings.len() == 2 {
-        return (0..2)
+pub fn update(ratings: &[Rating], order: &[usize], left: &[usize]) -> Vec<Rating> {
+    // The engine appends forfeits in reverse exit order for match history.
+    debug_assert!(order.iter().rev().take(left.len()).eq(left));
+    let mut updated = if ratings.len() == 2 {
+        (0..2)
             .map(|i| ratings[i].glicko(&[(ratings[1 - i], if order[0] == i { 1. } else { 0. })]))
-            .collect();
+            .collect()
+    } else {
+        plackett_luce(ratings, order, left.len())
+    };
+    // Even highly expected forfeits cost at least one displayed point.
+    for &i in left {
+        let before = ratings[i].rating.round();
+        if updated[i].rating.round() >= before {
+            updated[i].rating = before - 1.;
+        }
     }
+    updated
+}
+
+fn plackett_luce(ratings: &[Rating], order: &[usize], forfeits: usize) -> Vec<Rating> {
     let beta = 175_f64;
     let variance: Vec<_> = ratings
         .iter()
@@ -100,7 +115,9 @@ pub fn update(ratings: &[Rating], order: &[usize]) -> Vec<Rating> {
     let mut updated = ratings.to_vec();
     let mut omega = vec![0.; ratings.len()];
     let mut delta = vec![0.; ratings.len()];
-    for start in 0..order.len().saturating_sub(1) {
+    // Forfeits lose to every finisher. Stop once only forfeits remain:
+    // there is no observed skill comparison among them.
+    for start in 0..order.len().saturating_sub(forfeits.max(1)) {
         let remaining = &order[start..];
         let best = remaining
             .iter()
@@ -147,9 +164,42 @@ mod tests {
     fn equal_opponents_follow_finish_order() {
         for n in 2..=12 {
             let order: Vec<_> = (0..n).rev().collect();
-            let after = update(&vec![Rating::default(); n], &order);
+            let after = update(&vec![Rating::default(); n], &order, &[]);
             assert!(after.windows(2).all(|p| p[0].rating < p[1].rating));
             assert!(after.iter().all(|r| r.deviation < 350. && r.deviation > 0.));
+        }
+    }
+
+    #[test]
+    fn forfeits_are_unordered_below_the_finishers() {
+        let ratings = [Rating::default(); 4];
+        let normal = update(&ratings, &[2, 0, 1, 3], &[]);
+        let result = update(&ratings, &[2, 0, 1, 3], &[3, 1]);
+        for i in [2, 0] {
+            assert_eq!(result[i].rating, normal[i].rating);
+            assert_eq!(result[i].deviation, normal[i].deviation);
+        }
+        assert!(result[1].rating < 1500.);
+        assert_eq!(result[3].rating, result[1].rating);
+        assert_eq!(result[3].deviation, result[1].deviation);
+    }
+
+    #[test]
+    fn only_forfeits_have_a_minimum_displayed_loss() {
+        let player = |rating| Rating {
+            rating,
+            deviation: 50.,
+            ..Rating::default()
+        };
+        let ratings = [player(700.25), player(2500.), player(2500.)];
+        for order in [&[1, 0][..], &[1, 2, 0][..]] {
+            let before = &ratings[..order.len()];
+            let normal = update(before, order, &[]);
+            let forfeited = update(before, order, &[0]);
+            assert_eq!(normal[0].rating.round(), 700.);
+            assert_eq!(forfeited[0].rating.round(), 699.);
+            assert_eq!(forfeited[0].deviation, normal[0].deviation);
+            assert_eq!(forfeited[1].rating, normal[1].rating);
         }
     }
 }

@@ -319,7 +319,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
                     .unwrap_or_default()
             })
             .collect();
-        let after = rating::update(&before, &game.rank);
+        let after = rating::update(&before, &game.rank, &game.left);
         for (i, uid) in players.iter().enumerate() {
             let value = after[i].rating.round() as i64;
             let delta = value - before[i].rating.round() as i64;
@@ -742,6 +742,48 @@ mod tests {
             factors: vec![],
         }
     }
+
+    #[test]
+    fn exits_lose_in_each_official_preset_and_original_table_size() {
+        let mut db = Db::default();
+        let players = ["alice".to_owned(), "bob".into(), "carol".into()];
+        for uid in &players {
+            add(&mut db, uid);
+        }
+        for preset in ["standard", "classic", "extended", "beginner", "semiprime"] {
+            for size in 2..=3 {
+                let seats = &players[..size];
+                let key = format!("{preset}:{size}");
+                let mut game = Game::new_round(Settings::preset(preset), size, None, &[]).unwrap();
+                for seat in 1..size {
+                    game.act(seat, Action::Leave).unwrap();
+                }
+                let outcome = finish(&mut db, &key, &game, seats, true);
+                let summary = db.stats.games.last().unwrap();
+                assert_eq!(summary.left, seats[1..]);
+                assert_eq!(summary.players[0], "alice");
+                assert!(summary.players[1..].iter().eq(seats[1..].iter().rev()));
+                assert!(summary.won("alice"));
+                for uid in seats {
+                    let rating = db.stats.ratings[uid][&key];
+                    assert_eq!(rating.games, 1);
+                    let delta = outcome[uid]["delta"].as_i64().unwrap();
+                    assert_eq!(delta, rating.rating.round() as i64 - 1500);
+                    if uid == "alice" {
+                        assert!(delta > 0);
+                    } else {
+                        assert!(!summary.won(uid));
+                        assert!(delta < 0, "{key} exit by {uid} gained {delta}");
+                    }
+                }
+            }
+        }
+        assert_eq!(profile(&db, "alice")["wins"], 10);
+        assert_eq!(profile(&db, "carol")["wins"], 0);
+        assert_eq!(profile(&db, "carol")["ratedGames"], 5);
+        assert_eq!(profile(&db, "alice")["rank"], "未認定");
+    }
+
     #[test]
     fn withdrawal_during_a_multiplayer_game_preserves_the_other_ratings() {
         let mut db = Db::default();
