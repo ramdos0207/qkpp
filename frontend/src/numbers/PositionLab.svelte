@@ -24,6 +24,7 @@
   } from './position-lab'
   import { cardsOnly } from '../play/mode'
   import { zoneName, type Recording } from './position'
+  import PositionExample from './PositionExample.svelte'
 
   export let setup: Position
   export let initialLevel: number
@@ -280,6 +281,17 @@
           <span class="number">{label(last, symbolsOnly)}</span>
           {#if last.action.type === 'play'}<small>{eventLabel(last)}</small>{/if}
         </div>
+        {#if last.action.type === 'play'}
+          {#key current}
+            <PositionExample
+              {setup}
+              log={end.log}
+              at={cursor - 1}
+              {busy}
+              save={() => end && saveRecording({ log: end.log, cursor }, recordName.trim())}
+            />
+          {/key}
+        {/if}
       {/if}
       <svelte:fragment slot="side">
         <nav class="tabs" aria-label="検討の表示">

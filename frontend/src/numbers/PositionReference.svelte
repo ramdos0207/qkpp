@@ -4,6 +4,7 @@
   import type { MoveRecord } from '../rules/types'
   import { puzzleNotation } from './learn'
   import { PositionLab, label } from './position-lab'
+  import PositionExample from './PositionExample.svelte'
   import { position, zoneName, type Content, type Recording } from './position'
   import type { Reference } from './position-drafts'
 
@@ -122,6 +123,9 @@
                   {i + 1}手目の後を検討
                 </button>
               </div>
+            {/if}
+            {#if different && m.action.type === 'play'}
+              <PositionExample setup={position(value)} log={source.log} at={i} />
             {/if}
           </section>
         {/if}
