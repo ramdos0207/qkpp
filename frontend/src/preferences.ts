@@ -1,4 +1,5 @@
 export type Preferences = {
+  tableDensity: 'auto' | 'compact' | 'regular'
   hideChat: boolean
   dragSort: boolean
   replayMs: number
@@ -42,6 +43,7 @@ export type Preferences = {
   cardSize: number
 }
 export const defaults: Preferences = {
+  tableDensity: 'auto',
   hideChat: false,
   dragSort: true,
   replayMs: 1500,
@@ -103,6 +105,8 @@ export function normalize(data: Partial<Preferences>) {
   }
   if (![0, 5, 10, 30].includes(p.countdown)) p.countdown = 0
   if (![750, 1500, 3000].includes(p.replayMs)) p.replayMs = defaults.replayMs
+  if (!['auto', 'compact', 'regular'].includes(p.tableDensity))
+    p.tableDensity = defaults.tableDensity
   if (!['light', 'dark', 'system'].includes(p.theme)) p.theme = defaults.theme
   if (!['study', 'table', 'evening'].includes(p.musicTheme)) p.musicTheme = defaults.musicTheme
   if (!['letters', 'numbers'].includes(p.notation)) p.notation = defaults.notation

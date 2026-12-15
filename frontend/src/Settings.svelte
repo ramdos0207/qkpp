@@ -260,6 +260,14 @@
             </option>
           </select>
         </label>
+        <label class="spread">
+          <b>卓の表示</b>
+          <select bind:value={form.tableDensity}>
+            <option value="auto">スマホではコンパクト</option>
+            <option value="compact">常にコンパクト</option>
+            <option value="regular">常に標準</option>
+          </select>
+        </label>
         <label class="field">
           手札の大きさ　{form.cardSize}%<input
             type="range"

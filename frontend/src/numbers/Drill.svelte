@@ -1,6 +1,8 @@
 <script lang="ts">
   import { cached, remember, me, numberInfo, route, sound } from '../app'
-  import Card from '../Card.svelte'
+  import Surface from '../play/Surface.svelte'
+  import { soloRoom } from './lesson'
+  const table = soloRoom('', '', { factors: false })
   import { digits, factors, ranks, verdict, thousandAndOne } from './notation'
   import { type NumberResult, compute } from './compute'
   import { mark } from './api'
@@ -272,13 +274,20 @@
         </div>
       </details>
     {/if}
-    {#if card}
-      {#if !card.includes('0')}
-        <div class="row cards">
-          {#each card as value}<Card card={value} size={52} />{/each}
-        </div>
-      {/if}
-      <div class="large num scroll" class:long={number.length > 10}>{number}</div>
+  </div>
+  {#if card}
+    <Surface
+      room={table}
+      {busy}
+      send={async () => false}
+      hideDeck
+      quiz={{
+        text: number,
+        cards: card.includes('0') ? [] : Array.from(card),
+        title: sets[mode].name,
+      }}
+      subtitle={answer ? '解答' : '素数か合成数かを選んでください'}
+    >
       {#if answer}
         <div class="stack center">
           <h3 class:error={!correct}>{correct ? '正解です。' : 'もう一度覚えましょう。'}</h3>
@@ -310,37 +319,32 @@
           </p>{/if}
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
-    {:else if sets[mode].list.length}
-      <p>この範囲に苦手な数はありません。出題範囲を変えてください。</p>
-    {:else}<p>まだ数がありません。「リストの編集」から登録してください。</p>{/if}
-  </div>
-  <p class="muted">この端末で間違えた数は、3回続けて正解するまで「苦手な数」に残ります。</p>
-  <div>
-    <a href={'#/learn/recall/' + (['pair', 'even', 'faces'][mode] || 'mix')}>手札から出す練習へ</a>
-  </div>
-  {#if history.length}
-    <h3>今回間違えた数</h3>
-    <div class="row">
-      {#each history as item}<button on:click={() => numberInfo(digits(item))}>
-          {item}
-        </button>{/each}
-    </div>
-  {/if}
+      <div class="stack" slot="side">
+        <p class="muted">この端末で間違えた数は、3回続けて正解するまで「苦手な数」に残ります。</p>
+        <div>
+          <a href={'#/learn/recall/' + (['pair', 'even', 'faces'][mode] || 'mix')}>
+            手札から出す練習へ
+          </a>
+        </div>
+        {#if history.length}
+          <h3>今回間違えた数</h3>
+          <div class="row">
+            {#each history as item}<button on:click={() => numberInfo(digits(item))}>
+                {item}
+              </button>{/each}
+          </div>
+        {/if}
+      </div>
+    </Surface>
+  {:else if sets[mode].list.length}
+    <p>この範囲に苦手な数はありません。出題範囲を変えてください。</p>
+  {:else}<p>まだ数がありません。「リストの編集」から登録してください。</p>{/if}
 </div>
 
 <style>
-  .cards,
   .answers {
     justify-content: center;
     gap: 8px;
-  }
-  .large {
-    font-size: var(--xxl);
-    font-weight: 700;
-    text-align: center;
-  }
-  .large.long {
-    font-size: var(--xl);
   }
   .edit {
     margin-top: 16px;
@@ -367,13 +371,5 @@
     font-size: var(--lg);
     min-height: 52px;
     min-width: 112px;
-  }
-  @media (max-width: 767px) {
-    .large.long {
-      font-size: var(--lg);
-    }
-    .cards {
-      gap: 4px;
-    }
   }
 </style>

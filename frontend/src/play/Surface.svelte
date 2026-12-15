@@ -11,6 +11,7 @@
   export let showNames = false
   export let spectator: View | null | undefined = undefined
   export let inspect: ((value: string) => void) | undefined = undefined
+  export let quiz: { text: string; cards: string[]; title: string } | undefined = undefined
   export let stopwatch = ''
   export let subtitle = ''
   export let hideDeck = false
@@ -48,6 +49,7 @@
       {now}
       {syncing}
       {inspect}
+      {quiz}
       {stopwatch}
       {subtitle}
       {hideDeck}

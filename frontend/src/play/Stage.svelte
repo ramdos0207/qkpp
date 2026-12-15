@@ -16,6 +16,7 @@
   export let paused = false
   export let syncing = false
   export let inspect: ((value: string) => void) | undefined = undefined
+  export let quiz: { text: string; cards: string[]; title: string } | undefined = undefined
   export let stopwatch = ''
   export let subtitle = ''
   export let hint = ''
@@ -44,44 +45,54 @@
         .join('・') + 'を出せます'
 </script>
 
-<div class="stage">
-  <div class="players">
-    {#each players as p, i (p.uid)}
-      {@const role = status(view, i)}
-      <div
-        class="person"
-        class:active={!syncing && !view.finished && i === view.turn}
-        class:out={view.left.includes(i) || view.rank.includes(i)}
-      >
-        <div class="name">
-          {#if !p.level && !p.guest}<span class="portrait"><Avatar user={p} size={28} /></span>{/if}
-          {#if view.team}<span class="status">{i % 2 ? 'B' : 'A'}組</span>{/if}
-          <b>{me === i ? 'あなた' : p.name}</b>
-          {#if p.level && config.ranked}<span class="tag">bot</span>{/if}
-          {#if role && role !== '手番'}<small class="status">{role}</small>{/if}
-        </div>
-        <div class="row">
-          <strong class="num">{view.hands[i].length}枚</strong>
-          {#if config.clock.mode === 'fischer' && timer && !syncing && !view.finished && $prefs.liveClock}
-            <small class="muted num">
-              {clockText(i === view.turn && left !== null && !paused ? left : timer.bank[i])}
-            </small>
+<div
+  class="stage"
+  class:compact={$prefs.tableDensity === 'compact'}
+  class:adaptive={$prefs.tableDensity === 'auto'}
+>
+  {#if !quiz}
+    <div class="players">
+      {#each players as p, i (p.uid)}
+        {@const role = status(view, i)}
+        <div
+          class="person"
+          class:active={!syncing && !view.finished && i === view.turn}
+          class:out={view.left.includes(i) || view.rank.includes(i)}
+        >
+          <div class="name">
+            {#if !p.level && !p.guest}<span class="portrait">
+                <Avatar user={p} size={28} />
+              </span>{/if}
+            {#if view.team}<span class="status">{i % 2 ? 'B' : 'A'}組</span>{/if}
+            <b>{me === i ? 'あなた' : p.name}</b>
+            {#if p.level && config.ranked}<span class="tag">bot</span>{/if}
+            {#if role && role !== '手番'}<small class="status">{role}</small>{/if}
+          </div>
+          <div class="row">
+            <strong class="num">{view.hands[i].length}枚</strong>
+            {#if config.clock.mode === 'fischer' && timer && !syncing && !view.finished && $prefs.liveClock}
+              <small class="muted num">
+                {clockText(i === view.turn && left !== null && !paused ? left : timer.bank[i])}
+              </small>
+            {/if}
+          </div>
+          {#if config.settings.openHands && !inspect && i !== me && view.hands[i].length && view.hands[i][0] !== '?'}
+            <div class="public-hand scroll" role="group" aria-label={p.name + 'の公開手札'}>
+              {#each view.hands[i] as card}
+                <Card {card} size={28} />
+              {/each}
+            </div>
           {/if}
         </div>
-        {#if config.settings.openHands && !inspect && i !== me && view.hands[i].length && view.hands[i][0] !== '?'}
-          <div class="public-hand scroll" role="group" aria-label={p.name + 'の公開手札'}>
-            {#each view.hands[i] as card}
-              <Card {card} size={28} />
-            {/each}
-          </div>
-        {/if}
-      </div>
-    {/each}
-  </div>
+      {/each}
+    </div>
+  {/if}
   <div class="felt">
     <div class="spread">
       <div class="heading" aria-live="polite">
-        {#if view.finished}
+        {#if quiz}
+          <strong>{quiz.title}</strong>
+        {:else if view.finished}
           <strong>終局</strong>
         {:else if syncing}
           <strong>最新の局面を確認中</strong>
@@ -102,7 +113,14 @@
       {/if}
     </div>
     <div class="field" bind:clientWidth={width}>
-      {#if field}
+      {#if quiz}
+        {#if quiz.cards.length}
+          <div class="cards scroll">
+            {#each quiz.cards as card}<Card {card} {size} />{/each}
+          </div>
+        {/if}
+        <div class="value large num scroll" class:long={quiz.text.length > 10}>{quiz.text}</div>
+      {:else if field}
         <div class="cards scroll">
           {#each field.cards as card}<Card {card} {size} />{/each}
         </div>
@@ -183,6 +201,12 @@
 </div>
 
 <style>
+  .compact {
+    --table-height: 140px;
+    --field-height: 64px;
+    --table-inset: 8px 12px;
+    --seat-inset: 4px 8px;
+  }
   .stage {
     min-width: 0;
     display: grid;
@@ -198,7 +222,7 @@
   .person {
     flex: 1 1 144px;
     min-width: 0;
-    padding: 8px 12px;
+    padding: var(--seat-inset, 8px 12px);
     background: var(--surface);
     border-radius: var(--radius);
     display: flex;
@@ -242,10 +266,10 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
     gap: 4px;
-    min-height: 212px;
+    min-height: var(--table-height, 212px);
     background: var(--accent-fill);
     color: var(--on-accent);
-    padding: 8px 24px;
+    padding: var(--table-inset, 8px 24px);
     border-radius: var(--large-radius);
   }
   .heading {
@@ -282,7 +306,7 @@
     justify-content: center;
     align-items: center;
     gap: 4px;
-    min-height: 112px;
+    min-height: var(--field-height, 112px);
     text-align: center;
   }
   .cards {
@@ -364,13 +388,28 @@
     letter-spacing: 0;
     font-variant-numeric: tabular-nums;
   }
+  .value.long {
+    font-size: var(--lg);
+  }
+  .stage.compact .players:has(> :only-child) {
+    display: none;
+  }
   @media (max-width: 767px) {
+    .adaptive {
+      --table-height: 140px;
+      --field-height: 64px;
+      --table-inset: 8px 12px;
+      --seat-inset: 4px 8px;
+    }
+    .stage.adaptive .players:has(> :only-child) {
+      display: none;
+    }
     .felt {
-      padding: 12px;
-      min-height: 196px;
+      padding: var(--table-inset, 12px);
+      min-height: var(--table-height, 196px);
     }
     .field {
-      min-height: 100px;
+      min-height: var(--field-height, 100px);
     }
     .value {
       font-size: var(--xl);
@@ -379,7 +418,7 @@
       display: none;
     }
     .person {
-      padding: 8px;
+      padding: var(--seat-inset, 8px);
       gap: 4px;
     }
     .cards {

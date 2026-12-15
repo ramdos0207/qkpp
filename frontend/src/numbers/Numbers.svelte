@@ -13,11 +13,14 @@
   import Puzzle from './Puzzle.svelte'
   import Puzzles from './Puzzles.svelte'
   $: page = $route[1] || ''
+  $: playing =
+    ['tutorial', 'daily', 'time', 'recall', 'drill'].includes(page) ||
+    (['puzzles', 'review'].includes(page) && !!$route[2])
 </script>
 
 {#if $route[0] === 'learn'}
-  <div class="page">
-    <h1>学習</h1>
+  <div class="page" class:playing>
+    <h1 class:sr-only={playing}>学習</h1>
     <nav class="tabs" aria-label="学習">
       <a class:active={!page} href="#/learn">今日</a>
       <a class:active={page === 'tutorial'} href="#/learn/tutorial">はじめる</a>
@@ -58,3 +61,20 @@
     {:else}<Lookup />{/if}
   </div>
 {/if}
+
+<style>
+  .playing {
+    gap: 12px;
+  }
+  .playing nav {
+    order: 1;
+  }
+  .playing :global(.stack:not(.panel)) {
+    gap: 12px;
+  }
+  @media (max-width: 767px) {
+    .playing :global(.stack:not(.panel)) {
+      gap: 8px;
+    }
+  }
+</style>
