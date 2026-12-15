@@ -88,6 +88,9 @@ export interface MoveRecord {
   text: string // score sheet fragment, no name
 }
 export interface View {
+  noDraw?: boolean
+  team?: boolean
+  reverse?: boolean
   turn: number
   rank: number[] // ordered seats
   left: number[] // resigned seats

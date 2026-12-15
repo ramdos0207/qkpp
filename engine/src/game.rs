@@ -16,6 +16,8 @@ struct Opening {
     turn: usize,
     revolution: bool,
     seed: u64,
+    #[serde(default)]
+    setup: rules::Setup,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -45,11 +47,15 @@ impl Game {
         if players < 2 || first.is_some_and(|i| i >= players) {
             return Err("人数または先手が不正です。2人以上で席を確認してください。".into());
         }
+        let setup = rules::setup(&settings, players)?;
         let deck = settings.make_deck()?;
         let classic = settings.preset == "classic";
-        let needed = players
+        let base = players
             .checked_mul(if classic { 1 } else { settings.hand_size })
             .ok_or("札が足りません。人数を減らしてください。")?;
+        let needed = base
+            .checked_add(setup.extras.iter().map(|(_, n)| n).sum::<usize>())
+            .ok_or("札が足りません。追加枚数を減らしてください。")?;
         let copies = if settings.decks == 0 {
             players.div_ceil(4).max(needed.div_ceil(deck.len()))
         } else {
@@ -65,13 +71,41 @@ impl Game {
         let mut rng = rand::thread_rng();
         all.shuffle(&mut rng);
         let mut hands = vec![vec![]; players];
-        for (i, c) in all
-            .drain(..if classic { total } else { needed })
-            .enumerate()
-        {
+        for (i, c) in all.drain(..if classic { total } else { base }).enumerate() {
             hands[i % players].push(c);
         }
-        let mut turn = first.unwrap_or_else(|| rng.gen_range(0..players));
+        for &(seat, n) in &setup.extras {
+            hands[seat].extend(all.drain(..n));
+            if hands[seat].len() > 128 {
+                return Err("手札が多すぎます。追加後に128枚以内にしてください。".into());
+            }
+        }
+        for &seat in &setup.no_joker {
+            for index in 0..hands[seat].len() {
+                if hands[seat][index] != "X" {
+                    continue;
+                }
+                if let Some(c) = all.iter_mut().find(|c| *c != "X") {
+                    std::mem::swap(&mut hands[seat][index], c);
+                } else {
+                    let Some((i, j)) = hands
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| !setup.no_joker.contains(i))
+                        .find_map(|(i, h)| h.iter().position(|c| c != "X").map(|j| (i, j)))
+                    else {
+                        return Err(
+                            "ジョーカーを交換できません。通常の札を増やしてください。".into()
+                        );
+                    };
+                    hands[seat][index] = std::mem::replace(&mut hands[i][j], "X".into());
+                }
+            }
+        }
+        let mut turn = setup
+            .first
+            .or(first)
+            .unwrap_or_else(|| rng.gen_range(0..players));
         if classic {
             turn = diamond(&hands).unwrap_or(turn);
         }
@@ -84,6 +118,7 @@ impl Game {
                 turn,
                 revolution: false,
                 seed: rng.gen(),
+                setup,
             },
         ))
     }
@@ -135,6 +170,7 @@ impl Game {
                 "手札か山札が不正です。各席に1〜128枚の札を配り、手番を選んでください。".into(),
             );
         }
+        let setup = rules::setup(&settings, hands.len())?;
         let mut game = Self::open(
             settings,
             Opening {
@@ -144,6 +180,7 @@ impl Game {
                 turn,
                 revolution,
                 seed: rand::random(),
+                setup,
             },
         );
         if let Some(f) = field {
@@ -174,6 +211,7 @@ impl Game {
             field: opening.field.clone(),
             turn: opening.turn,
             revolution: opening.revolution,
+            reverse: opening.setup.reverse,
             opening,
             drew: false,
             discard: VecDeque::new(),
@@ -183,9 +221,16 @@ impl Game {
             log: vec![],
             single_jokers: 0,
             pile: vec![],
-            reverse: false,
+
             effects: vec![],
         }
+    }
+
+    pub fn team(&self) -> bool {
+        self.opening.setup.team
+    }
+    pub fn no_draw(&self) -> bool {
+        self.settings.preset == "classic" || self.opening.setup.no_draw
     }
 
     pub fn finished(&self) -> bool {
@@ -244,9 +289,7 @@ impl Game {
                 }
                 Some(self.evaluate(seat, &action)?)
             }
-            Action::Draw
-                if self.drew || self.remaining() == 0 || self.settings.preset == "classic" =>
-            {
+            Action::Draw if self.drew || self.remaining() == 0 || self.no_draw() => {
                 return Err("この手番では引けません。札を出すかパスしてください。".into())
             }
             _ => None,
@@ -319,7 +362,13 @@ impl Game {
                 self.drew = false;
             }
             let active = self.hands.len() - self.rank.len() - self.left.len();
-            if active <= 1 || (out && self.settings.first_win) || flags & rules::END != 0 {
+            if self.team() && (out || flags & rules::END != 0 || action == Action::Leave) {
+                self.rank = if action == Action::Leave {
+                    vec![(seat + 1) % 4, (seat + 3) % 4, (seat + 2) % 4, seat]
+                } else {
+                    vec![seat, (seat + 2) % 4, (seat + 1) % 4, (seat + 3) % 4]
+                };
+            } else if active <= 1 || (out && self.settings.first_win) || flags & rules::END != 0 {
                 let mut rest: Vec<_> = (0..self.hands.len()).filter(|i| self.active(*i)).collect();
                 rest.sort_by_key(|i| {
                     (
@@ -334,6 +383,9 @@ impl Game {
                 self.rank.extend(rest);
                 self.rank.extend(self.left.iter().rev());
             } else {
+                if flags & rules::SKIP != 0 {
+                    self.pass(self.next(seat));
+                }
                 clear = self.field.as_ref().is_some_and(|f| {
                     flags & (rules::CLEAR | rules::KEEP) != 0
                         || (0..self.hands.len())
@@ -353,7 +405,7 @@ impl Game {
                     self.drew = false;
                 } else if seat == self.turn {
                     self.turn = self.next(seat);
-                    if flags & rules::SKIP != 0 {
+                    if flags & rules::SKIP != 0 && !self.settings.lock_pass {
                         self.turn = self.next(self.turn);
                     }
                 }
@@ -454,6 +506,9 @@ impl Game {
             }
         }
         View {
+            team: self.team(),
+            reverse: self.reverse,
+            no_draw: self.no_draw(),
             turn: self.turn,
             rank: self.rank.clone(),
             left: self.left.clone(),

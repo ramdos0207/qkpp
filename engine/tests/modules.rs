@@ -1,0 +1,132 @@
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use qk_engine::{Action, Game, Module, Settings};
+use sha2::{Digest, Sha256};
+
+fn configuration(source: &str) -> Settings {
+    let bytes = wat::parse_str(format!("(module {source})")).unwrap();
+    let module = Module {
+        name: "試験".into(),
+        wasm: STANDARD.encode(&bytes),
+        hash: format!("{:x}", Sha256::digest(bytes)),
+        params: vec![],
+    };
+    Settings {
+        modules: vec![module],
+        ..Settings::default()
+    }
+}
+fn setting(code: i32) -> Settings {
+    configuration(&format!(
+        r#"
+        (func (export "rule") (result i32) i32.const 0)
+        (func (export "setup") (result i32) i32.const {code})
+    "#
+    ))
+}
+fn pos(settings: Settings) -> Game {
+    Game::position(
+        settings,
+        vec![vec!["4".into(), "3".into()], vec!["J".into()]],
+        vec![],
+        None,
+        0,
+        false,
+    )
+    .unwrap()
+}
+fn play(c: &str) -> Action {
+    Action::Play {
+        cards: vec![c.into()],
+        jokers: vec![],
+        factors: vec![],
+    }
+}
+
+#[test]
+fn hash_host_calls_and_resource_boundaries() {
+    let mut s = setting(0);
+    s.modules[0].hash = "wrong".into();
+    assert!(s.validate().is_err());
+    for module in [
+        r#"(import "env" "log" (func)) (func (export "rule") (result i32) i32.const 1)"#,
+        r#"(memory 3) (func (export "rule") (result i32) i32.const 1)"#,
+        r#"(func (export "rule") (result i64) i64.const 1)"#,
+        r#"(func (export "rule") (result i32) i32.const 1) (func $start) (start $start)"#,
+    ] {
+        assert!(configuration(module).validate().is_err(), "{module}");
+    }
+    for module in [
+        r#"(func (export "rule") (result i32) (loop br 0) unreachable)"#,
+        r#"(func (export "rule") (result i32) unreachable)"#,
+        r#"(func (export "rule") (result i32) i32.const 3)"#,
+    ] {
+        let mut g = pos(configuration(module));
+        assert!(g.act(0, play("3")).is_err());
+        assert!(g.log.is_empty());
+        assert_eq!(g.turn, 0);
+        assert_eq!(g.hands[0], vec!["4", "3"]);
+    }
+}
+
+#[test]
+fn custom_restriction_and_clean_state() {
+    let mut g = pos(configuration(
+        r#"
+      (import "qk" "get" (func $get (param i32 i32) (result i32)))
+      (global $count (mut i32) (i32.const 0))
+      (func (export "rule") (result i32)
+          global.get $count i32.const 1 i32.add global.set $count
+          i32.const 8 i32.const 0 call $get i32.const 4 i32.eq
+          if (result i32) i32.const 128 else global.get $count end)
+    "#,
+    ));
+    assert!(g.act(0, play("4")).is_err());
+    g.act(0, play("3")).unwrap();
+    assert!(!g.log[0].penalty);
+    assert!(!g.settings.official());
+}
+
+#[test]
+fn custom_opening_and_team() {
+    let cfg = setting(1 | 2 | 4 | 8 | 16 | (2 << 8) | (2 << 16));
+    assert!(Game::new(cfg.clone(), 3, None).is_err());
+    let mut g = Game::new(cfg, 4, Some(0)).unwrap();
+    assert_eq!(g.turn, 2);
+    assert!(g.team());
+    assert!(g.view(None, 0).reverse);
+    assert!(g.act(2, Action::Draw).is_err());
+    assert_eq!(g.hands[2].len(), 13);
+    assert!(!g.hands[2].contains(&"X".into()));
+    g.act(2, Action::Pass).unwrap();
+    assert_eq!(g.turn, 1);
+    g.act(0, Action::Leave).unwrap();
+    assert_eq!(g.rank, vec![1, 3, 2, 0]);
+    assert_eq!(g.win_history().last().unwrap(), &vec![0., 100., 0., 100.]);
+    let mut h = Game::position(
+        setting(4),
+        vec![vec!["3".into()]; 4],
+        vec![],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    h.act(0, play("3")).unwrap();
+    assert_eq!(h.rank, vec![0, 2, 1, 3]);
+}
+
+#[test]
+fn suggested_moves_must_still_belong_to_the_bot() {
+    let g = pos(configuration(
+        r#"
+      (import "qk" "get" (func $get (param i32 i32) (result i32)))
+      (func (export "rule") (result i32) i32.const 1)
+      (func (export "suggest") (result i32)
+        i32.const 27 i32.const 0 call $get i32.eqz
+        if (result i32) i32.const 0x34 else i32.const 0x89 end)
+    "#,
+    ));
+    let actions = g.candidates();
+    assert!(actions.iter().any(|a| a.notation() == "34"));
+    assert!(actions.iter().all(|a| a.notation() != "89"));
+}

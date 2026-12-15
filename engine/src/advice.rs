@@ -496,6 +496,10 @@ fn ranked(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
         list.sort_by_cached_key(|a| std::cmp::Reverse(a.used().len()));
         list.truncate(limit);
     }
+    if !g.settings.modules.is_empty() {
+        list.splice(0..0, crate::rules::suggestions(g));
+        list.truncate(20);
+    }
     let mut candidates = list
         .into_iter()
         .filter_map(|a| evaluate_move(g, a))
@@ -566,10 +570,7 @@ impl Game {
     pub fn bot_with_rng(&self, level: u8, rng: &mut impl Rng) -> (Action, u64) {
         let level = level.clamp(1, 5);
         let options = ranked(self, level);
-        let can_draw = !self.drew
-            && self.remaining() > 0
-            && self.settings.preset != "classic"
-            && !self.finished();
+        let can_draw = !self.drew && self.remaining() > 0 && !self.no_draw() && !self.finished();
         let n = self.hands[self.turn].len();
         // A draw before the first speculative play both fixes multiples of
         // three and offers twelve more cards on a failed declaration.
@@ -675,6 +676,11 @@ impl Game {
         let sum = win_rates.iter().sum::<f32>();
         for v in &mut win_rates {
             *v = 100.0 * *v / sum;
+        }
+        if self.team() {
+            let a = win_rates[0] + win_rates[2];
+            let b = win_rates[1] + win_rates[3];
+            return vec![a, b, a, b];
         }
         win_rates
     }

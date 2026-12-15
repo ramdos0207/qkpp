@@ -60,7 +60,11 @@ pub struct MoveRecord {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct View {
+    pub team: bool,
+    pub no_draw: bool,
+    pub reverse: bool,
     pub turn: usize,
     pub rank: Vec<usize>,
     pub left: Vec<usize>,

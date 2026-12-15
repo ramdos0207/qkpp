@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { call, go, toast, route } from '../app'
-  import { build, describe, examples, moduleOf, type Build } from './compiler'
+  import { build, describe, describeSetup, examples, moduleOf, type Build } from './compiler'
   import { preset, presets, validateDraft, type Shared, type Settings, type Param } from './types'
   import Rules from './Rules.svelte'
   import Parameters from './Parameters.svelte'
@@ -291,6 +291,11 @@
               <div class="row">
                 <span>追加後</span><strong class="accent">{describe(result.flags)}</strong>
               </div>
+              {#if result.setup}
+                <div class="row">
+                  <span>開始時</span><strong>{describeSetup(result.setup)}</strong>
+                </div>
+              {/if}
               <small class="muted number">SHA-256　{result.hash}</small>
             </div>
           {/if}
@@ -323,6 +328,15 @@
         {#if section === 'code'}
           <h2>ルールの書き方</h2>
           <p>札を出すたびに <code>rule()</code> を実行します。すべての入出力は整数です。</p>
+          <details>
+            <summary>最初のルールを試す</summary>
+            <ol>
+              <li>ひな形「出す枚数の上限」を選びます。</li>
+              <li>「ビルドして判定」を押します。4枚のKJQJは上限3枚を超えるので拒否されます。</li>
+              <li>既定値を4に変えてもう一度試します。今度は受理されます。</li>
+              <li>名前を付けて公開し、待合室の共有プリセットから選びます。</li>
+            </ol>
+          </details>
           <h3>値を読む</h3>
           <p>
             <code>get(0, 0)</code> で出す枚数、<code>get(1, i)</code> で左から i 番目の札を読みます。位置は0から数えます。
@@ -344,6 +358,22 @@
           <h3>返り値</h3>
           <p>判定は0で変更なし、1で受理、2で誤宣言、128で拒否します。</p>
           <p>場流し256、革命512、逆回り1024、1人飛ばす2048、連続手番4096、終局8192を足せます。</p>
+          <details>
+            <summary>配札とチーム戦</summary>
+            <p>
+              <code>setup()</code> でドローなし1、逆回り2、2対2のチーム戦4、ジョーカーを配らない8、先手16を組み合わせます。指定する席は0から数えます。「ハンデ戦」のひな形で試せます。
+            </p>
+            <p>
+              チーム戦は4人で席1・3と席2・4に分かれます。どちらかが上がったら勝ち、1人でも退出したら負けです。
+            </p>
+          </details>
+          <details>
+            <summary>botへの候補手</summary>
+            <p>
+              <code>suggest()</code> で最大8通りの札を提案できます。<code>get(27, 0)</code>
+              に0から順に候補の番号が入ります。例えば <code>0x131</code> はA、3、Aです。0で終了します。
+            </p>
+          </details>
         {:else}
           <h2>対局で使うには</h2>
           <p>公開すると、部屋の設定にある「共有プリセット」から選べます。</p>

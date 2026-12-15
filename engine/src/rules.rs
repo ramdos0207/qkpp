@@ -1,7 +1,7 @@
 //! Rules see only scalar facts and parameters. No filesystem, network,
 //! interpreter state, clock, private hands or draw pile enter the sandbox.
 use crate::{
-    cards::{expression, number, rank, suit},
+    cards::{assemble, expression, letter, number, rank, suit},
     Action, Field, Game, Module, Settings,
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -53,6 +53,8 @@ struct Context {
 struct Runner {
     store: Store<Context>,
     function: TypedFunc<(), i32>,
+    setup: Option<TypedFunc<(), i32>>,
+    suggest: Option<TypedFunc<(), i32>>,
 }
 
 impl Runner {
@@ -109,14 +111,29 @@ impl Runner {
             .instantiate(&mut store, &module)?
             .ensure_no_start(&mut store)?;
         let function = instance.get_typed_func::<(), i32>(&store, "rule")?;
-        Ok(Self { store, function })
+        let optional = |name: &str| {
+            instance
+                .get_func(&store, name)
+                .map(|f| f.typed::<(), i32>(&store))
+                .transpose()
+        };
+        let setup = optional("setup")?;
+        let suggest = optional("suggest")?;
+        Ok(Self {
+            store,
+            function,
+            setup,
+            suggest,
+        })
     }
 
     fn run(&mut self, facts: &mut Facts) -> Result<i32, String> {
+        self.execute(self.function, facts)
+    }
+    fn execute(&mut self, function: TypedFunc<(), i32>, facts: &mut Facts) -> Result<i32, String> {
         self.store.set_fuel(FUEL).map_err(|_| BAD)?;
         std::mem::swap(facts, &mut self.store.data_mut().facts);
-        let result = self
-            .function
+        let result = function
             .call(&mut self.store, ())
             .map_err(|_| BAD.to_string());
         std::mem::swap(facts, &mut self.store.data_mut().facts);
@@ -143,6 +160,121 @@ fn custom(m: &Module) -> Result<Runner, String> {
 
 pub(crate) fn validate(m: &Module) -> Result<(), String> {
     custom(m).map(|_| ())
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Setup {
+    pub no_draw: bool,
+    pub reverse: bool,
+    pub team: bool,
+    pub first: Option<usize>,
+    pub extras: Vec<(usize, usize)>,
+    pub no_joker: Vec<usize>,
+}
+
+fn params(m: &Module, s: &Settings) -> Vec<i32> {
+    m.params
+        .iter()
+        .map(|p| s.params.get(&p.key).copied().unwrap_or(p.default))
+        .collect()
+}
+
+pub(crate) fn setup(s: &Settings, players: usize) -> Result<Setup, String> {
+    let mut opening = Setup {
+        no_draw: s.preset == "classic",
+        ..Setup::default()
+    };
+    for m in &s.modules {
+        let mut runner = custom(m)?;
+        let Some(f) = runner.setup else { continue };
+        let mut facts = Facts {
+            params: params(m, s),
+            ..Facts::default()
+        };
+        facts.slots[7] = players as i32;
+        facts.slots[20] = s.base as i32;
+        facts.slots[26] = s.hand_size as i32;
+        let code = runner.execute(f, &mut facts)?;
+        let seat = (code >> 16) as usize;
+        let extra = (code >> 8 & 255) as usize;
+        if seat >= players || extra > 54 || code & !0x7fffff1f != 0 {
+            return Err(format!(
+                "「{}」の配札が不正です。席番号と追加枚数を確認してください。",
+                m.name
+            ));
+        }
+        opening.no_draw |= code & 1 != 0;
+        opening.reverse |= code & 2 != 0;
+        opening.team |= code & 4 != 0;
+        if code & 8 != 0 {
+            opening.no_joker.push(seat);
+        }
+        if code & 16 != 0 {
+            opening.first = Some(seat);
+        }
+        if extra > 0 {
+            opening.extras.push((seat, extra));
+        }
+    }
+    if opening.team && players != 4 {
+        return Err("チーム戦は4人で開始してください。".into());
+    }
+    if s.preset == "classic"
+        && (!opening.extras.is_empty() || !opening.no_joker.is_empty() || opening.first.is_some())
+    {
+        return Err("普通の大富豪の配札・先手は変更できません。ルールを外してください。".into());
+    }
+    Ok(opening)
+}
+
+// Optional rank-pattern generators for variants with unusual legal hands.
+// A zero word terminates the list. Every proposed play is independently
+// reconstructed from the acting bot's real cards and validated as usual.
+pub(crate) fn suggestions(game: &Game) -> Vec<Action> {
+    let mut out = vec![];
+    let hand = &game.hands[game.turn];
+    for m in &game.settings.modules {
+        for i in 0..8 {
+            let Ok(mut runner) = custom(m) else { break };
+            let Some(f) = runner.suggest else { break };
+            let mut facts = Facts {
+                params: params(m, &game.settings),
+                ..Facts::default()
+            };
+            facts.cards = hand
+                .iter()
+                .map(|c| (rank(c) as i32, suit(c) as i32))
+                .collect();
+            facts.slots[0] = hand.len() as i32;
+            facts.slots[3] = game.field.as_ref().map_or(0, |v| v.cards.len() as i32);
+            facts.slots[5] = game.revolution as i32;
+            facts.slots[6] = game.turn as i32;
+            facts.slots[7] = game.hands.len() as i32;
+            facts.slots[20] = game.settings.base as i32;
+            facts.slots[22] = game
+                .field
+                .as_ref()
+                .map_or(0, |v| v.value.parse().unwrap_or(-1));
+            facts.slots[27] = i;
+            let Ok(code) = runner.execute(f, &mut facts) else {
+                break;
+            };
+            if code == 0 {
+                break;
+            }
+            let mut pattern = String::new();
+            for j in (0..8).rev() {
+                let r = ((code as u32 >> (4 * j)) & 15) as u8;
+                if r != 0 && r <= 14 {
+                    pattern.push(letter(r))
+                }
+            }
+            if let Some(a) = assemble(hand, &pattern).filter(|a| !a.used().is_empty()) {
+                out.push(a)
+            }
+        }
+    }
+    out
 }
 
 pub(crate) struct Verdict {
@@ -249,11 +381,7 @@ impl Game {
         })?;
         for m in &s.modules {
             facts.slots[25] = flags;
-            facts.params = m
-                .params
-                .iter()
-                .map(|p| s.params.get(&p.key).copied().unwrap_or(p.default))
-                .collect();
+            facts.params = params(m, s);
             let change = custom(m)?.run(&mut facts)?;
             let verdict = change & 255;
             if !matches!(verdict, 0 | 1 | 2 | 128) || !(0..16384).contains(&change) {

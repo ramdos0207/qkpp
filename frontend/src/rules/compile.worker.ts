@@ -42,7 +42,7 @@ self.onmessage = async ({ data }) => {
     const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (x) =>
       x.toString(16).padStart(2, '0'),
     ).join('')
-    const facts = data.facts
+    let facts = data.facts
     let params = [0, 1, 1, 1, 1]
     let calls = 0
     const qk = {
@@ -56,12 +56,17 @@ self.onmessage = async ({ data }) => {
         return 1
       },
     }
-    const run = async (buffer: ArrayBuffer) => {
+    const run = async (buffer: ArrayBuffer, fn = 'rule') => {
+      calls = 0
       const { instance } = await WebAssembly.instantiate(buffer, { qk })
-      const rule = instance.exports.rule
+      const rule = instance.exports[fn]
+      if (fn === 'setup' && !rule) return 0
       if (typeof rule !== 'function')
         throw new Error('export function rule(): i32 を定義してください。')
-      return rule() as number
+      const value = rule()
+      if (rule.length !== 0 || typeof value !== 'number' || !Number.isInteger(value))
+        throw new Error(fn + ' の型を確認してください。')
+      return value as number
     }
     const prior = await run(await (await fetch(officialUrl)).arrayBuffer())
     facts[25] = prior
@@ -70,7 +75,11 @@ self.onmessage = async ({ data }) => {
     if (change < 0 || change >= 16384 || ![0, 1, 2, 128].includes(change & 255))
       throw new Error('返り値が無効です。判定と効果の値を確認してください。')
     const flags = (change & 255 ? change : change | prior) | (prior & ~255)
-    self.postMessage({ wasm: btoa(String.fromCharCode(...bytes)), hash, flags, prior })
+    facts = { 7: 2, 20: 10, 26: 11 }
+    const setup = await run(bytes.buffer, 'setup')
+    if ((setup & ~0x7fffff1f) !== 0 || ((setup >> 8) & 255) > 54)
+      throw new Error('setup の返り値を確認してください。')
+    self.postMessage({ wasm: btoa(String.fromCharCode(...bytes)), hash, flags, prior, setup })
   } catch (e) {
     self.postMessage({ error: (e as Error).message + '\nソースとテスト用の札を確認してください。' })
   }

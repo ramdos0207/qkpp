@@ -58,6 +58,78 @@ export const examples: { name: string; source: string; params: Param[]; test: st
     params: [],
     test: '23',
   },
+  {
+    name: '2対2のチーム戦',
+    source: `export function setup(): i32 {
+  return 4
+}
+
+export function rule(): i32 {
+  return 0
+}`,
+    params: [],
+    test: 'QK',
+  },
+  {
+    name: 'ハンデ戦',
+    source: `export function setup(): i32 {
+  const seat = param(0) - 1
+  const extra = param(1)
+  return (seat << 16) | (extra << 8) | (param(2) ? 8 : 0)
+}
+
+export function rule(): i32 {
+  return 0
+}`,
+    params: [
+      {
+        key: 'seat',
+        kind: 'integer',
+        description: 'ハンデを受ける席',
+        min: 1,
+        max: 32768,
+        default: 1,
+      },
+      { key: 'extra', kind: 'integer', description: '追加枚数', min: 0, max: 54, default: 2 },
+      { key: 'noJoker', kind: 'boolean', description: 'ジョーカーを配らない', default: 1 },
+    ],
+    test: '47',
+  },
+  {
+    name: 'ドローなし',
+    source: `export function setup(): i32 {
+  return 1
+}
+
+export function rule(): i32 {
+  return 0
+}`,
+    params: [],
+    test: 'A729',
+  },
+  {
+    name: '回文縛り',
+    source: `export function rule(): i32 {
+  let n = get(8, 0)
+  if (n < 0) return 128
+  let reverse: i64 = 0
+  while (n > 0) {
+    reverse = reverse * 10 + n % 10
+    n /= 10
+  }
+  return reverse == get(8, 0) ? 0 : 128
+}
+
+// 既知の回文の例をbotにも提案します。
+export function suggest(): i32 {
+  const i = get(27, 0)
+  if (i == 0) return 0x131
+  if (i == 1) return 0x797
+  return 0
+}`,
+    params: [],
+    test: 'A3A',
+  },
 ]
 
 export interface Build {
@@ -65,6 +137,7 @@ export interface Build {
   hash: string
   prior: number
   flags: number
+  setup: number
 }
 
 export async function build(
@@ -102,7 +175,7 @@ export async function build(
     18: 32,
     19: cards.length,
     20: 10,
-    22: Number(compare),
+    22: field.length === 0 ? 0 : compare > 2147483647n ? 13 : Number(compare),
   }
   return new Promise<Build>((resolve, reject) => {
     const worker = new Worker(new URL('./compile.worker.ts', import.meta.url), { type: 'module' })
@@ -147,4 +220,17 @@ export function describe(code: number): string {
 
 export function moduleOf(name: string, params: Param[], result: Build): Module {
   return { name, params, hash: result.hash, wasm: result.wasm }
+}
+
+export function describeSetup(code: number): string {
+  const effects = []
+  if (code & 1) effects.push('ドローなし')
+  if (code & 2) effects.push('逆回り')
+  if (code & 4) effects.push('2対2のチーム戦')
+  const extra = (code >> 8) & 255
+  const seat = '席' + ((code >> 16) + 1)
+  if (code & 8) effects.push(seat + 'はジョーカーなし')
+  if (code & 16) effects.push(seat + 'が先手')
+  if (extra) effects.push(seat + 'に' + extra + '枚追加')
+  return effects.join('・')
 }
