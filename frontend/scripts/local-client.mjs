@@ -29,7 +29,9 @@ export async function create(guest = false) {
   }
   const { id } = await session(guest ? 'start' : 'register')
   let socket
+  let connections = 0
   async function open() {
+    connections++
     socket = new WebSocket(new URL('/api/ws', origin).href.replace('http:', 'ws:'), {
       headers: { Cookie: cookie, Origin: origin.origin },
       handshakeTimeout: 10000,
@@ -60,5 +62,13 @@ export async function create(guest = false) {
   function disconnect() {
     socket?.close()
   }
-  return { id, session, request, disconnect }
+  return {
+    id,
+    session,
+    request,
+    disconnect,
+    get connections() {
+      return connections
+    },
+  }
 }
