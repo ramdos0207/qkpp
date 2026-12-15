@@ -5,7 +5,7 @@ use crate::{
     Action, Candidate, Game, Review,
 };
 use rand::{seq::SliceRandom, Rng};
-use std::sync::OnceLock;
+use std::{collections::HashMap, sync::OnceLock};
 
 const FINISH: i32 = 100_000;
 const TRUMPS: &str = "KKJ KQK KJQJ KJTK KTQJ KKQKJ KKQTJ KKJTJ KQKKJ KQKQJ KQKJK KQKTJ KQQKJ
@@ -29,10 +29,10 @@ fn book() -> &'static [Pattern] {
                 // Approximate finite recall. A stable subset of long three-
                 // and four-card patterns is retained at each level.
                 let level = match (len, n) {
-                    (_, 0..=99) => 1,
+                    (_, 0..=99) | (1..=2, 100..=999) => 1,
                     (1..=2, _) | (_, 100..=299) => 2,
                     (_, 300..=999) => {
-                        if n % 5 == 1 {
+                        if n % 5 != 1 {
                             2
                         } else {
                             3
@@ -78,8 +78,8 @@ fn classic_moves(hand: &[String]) -> Vec<Action> {
     let jokers = hand
         .iter()
         .filter(|c| *c == "X")
-        .cloned()
         .take(13)
+        .cloned()
         .collect::<Vec<_>>();
     for k in 1..=14 {
         let mut group = hand
@@ -159,7 +159,7 @@ fn alternatives(hand: &[String], limit: usize) -> Vec<Action> {
     moves
 }
 
-fn recall(g: &Game, level: u8) -> Vec<Action> {
+fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<Action> {
     let hand = &g.hands[g.turn];
     if g.settings.preset == "classic" {
         return classic_moves(hand);
@@ -174,19 +174,22 @@ fn recall(g: &Game, level: u8) -> Vec<Action> {
     let mut moves = vec![];
     let mut offer = |pattern: &str| {
         let used = pattern.split('=').next().unwrap().len();
-        if g.field.as_ref().is_some_and(|f| f.cards.len() != used) {
+        if field.is_some_and(|f| f.cards.len() != used) {
             return;
         }
         if let Some(action) = assemble(hand, pattern) {
             moves.push(action);
         }
     };
-    for pattern in ["X", "57", "A729"] {
+    for pattern in [
+        "X", "57", "A729", "4=2^2", "6=2*3", "8=2^3", "T=2*5", "Q=2*2*3", "QK", "QTA", "QT7",
+        "QT9", "88A", "883", "887",
+    ] {
         offer(pattern)
     }
     if level >= 2 {
         for pattern in [
-            "6=2*3", "8=2^3", "9=3^2", "T=2*5", "Q=2*2*3", "Q=2^2*3", "KJ", "KKJ", "KJQJ", "QK",
+            "9=3^2", "Q=2^2*3", "A6=2^4", "A4=2*7", "25=5^2", "KKJ", "KJQJ",
         ] {
             offer(pattern)
         }
@@ -195,6 +198,16 @@ fn recall(g: &Game, level: u8) -> Vec<Action> {
         for pattern in "4=2^2 8=2*2*2 A4=2*7 A5=3*5 A6=2^4 A8=2*3^2 2A=3*7 25=5^2 27=3^3 32=2^5 35=5*7 49=7^2 64=2^6 8A=3^4 A28=2^7 256=2^8 5A2=2^9 32768=2^A5 2T=2*3*5*7".split_whitespace(){offer(pattern)}
     }
     if level >= 4 {
+        for pattern in [
+            "KKQ=2^4*29*283",
+            "KKKQ=2^4*3*273569",
+            "KKJQ=2^3*A64K89",
+            "KKJK=29*452797",
+            "KKQK=3*379*J549",
+            "KQJK=683*A92J",
+        ] {
+            offer(pattern)
+        }
         for pattern in TRUMPS.split_whitespace() {
             offer(pattern)
         }
@@ -205,7 +218,7 @@ fn recall(g: &Game, level: u8) -> Vec<Action> {
         {
             continue;
         }
-        if let Some(f) = &g.field {
+        if let Some(f) = field {
             if p.text.len() != f.cards.len() || f.value == "X" {
                 continue;
             }
@@ -259,7 +272,7 @@ fn evaluate_move(g: &Game, a: Action) -> Option<(i32, Candidate)> {
     let jokers = used.iter().filter(|c| rank(c) == 14).count() as i32;
     let evens = used
         .iter()
-        .filter(|c| rank(c) % 2 == 0 && rank(c) != 14)
+        .filter(|c| rank(c).is_multiple_of(2) && rank(c) != 14)
         .count() as i32;
     let cut = verdict.flags & crate::rules::CLEAR != 0;
     let trump = matches!(
@@ -329,11 +342,151 @@ fn evaluate_move(g: &Game, a: Action) -> Option<(i32, Candidate)> {
     ))
 }
 
+// A rank-count signature is enough for a standard deck. The high bit of
+// each byte detects an attempted subtraction of a missing rank.
+const UNDERFLOW: u128 = 0x80808080808080808080808080808080;
+fn signature<'a>(cards: impl IntoIterator<Item = &'a String>) -> u128 {
+    cards.into_iter().map(|c| 1u128 << (8 * rank(c))).sum()
+}
+
+fn strategic(g: &Game, level: u8, candidates: &mut [(i32, Candidate)]) {
+    let hand = &g.hands[g.turn];
+    if candidates.is_empty() || hand.len() < 3 || hand.len() > 54 {
+        return;
+    }
+    let start = signature(hand);
+    let mut patterns: HashMap<u128, String> = HashMap::new();
+    let mut trumps = vec![];
+    let threat = g
+        .hands
+        .iter()
+        .enumerate()
+        .any(|(i, h)| i != g.turn && !h.is_empty() && h.len() <= 4);
+    if g.field.is_none() {
+        for (_, item) in candidates.iter() {
+            let Action::Play { cards, .. } = &item.action else {
+                continue;
+            };
+            let bits = signature(item.action.used());
+            patterns.entry(bits).or_insert_with(|| item.text.clone());
+            if level >= 3
+                && !g.revolution
+                && cards.len() >= 3
+                && item.value.len() == 2 * cards.len()
+            {
+                trumps.push((
+                    bits,
+                    cards.len(),
+                    item.value.parse::<u64>().unwrap_or_default(),
+                    item.text.clone(),
+                ));
+            }
+        }
+        trumps.sort_unstable_by_key(|t| std::cmp::Reverse(t.2));
+        trumps.truncate(48);
+    } else if hand.len() <= 10 && level >= 2 {
+        for a in recall(g, level, None) {
+            patterns
+                .entry(signature(a.used()))
+                .or_insert_with(|| a.notation());
+        }
+    }
+    for (score, item) in candidates.iter_mut() {
+        let Action::Play { cards, .. } = &item.action else {
+            continue;
+        };
+        let left = start - signature(item.action.used());
+        if left == 0 {
+            continue;
+        }
+        let spare = hand.len() - item.action.used().len();
+        let max = cards.len() * 2;
+        let n = item.value.parse::<u64>().unwrap_or_default();
+        // Avoid stranding an all-even remainder with no usable last digit.
+        if spare >= 2
+            && [1, 3, 7, 9, 11, 13, 14]
+                .iter()
+                .all(|&r| left & (255u128 << (r * 8)) == 0)
+        {
+            *score -= 165;
+        }
+        let clears = item.value == "57"
+            || g.hands
+                .iter()
+                .enumerate()
+                .all(|(i, h)| i == g.turn || h.len() + 1 < cards.len());
+        let absolute =
+            !g.revolution && matches!(item.value.as_str(), "131311" | "13111211" | "1313121311");
+        let strength = if g.revolution {
+            max.saturating_sub(item.value.len())
+        } else {
+            item.value.len().saturating_sub(cards.len())
+        };
+        if level >= 2 && threat {
+            *score += strength as i32 * 45;
+        }
+        if let Some(finish) = patterns.get(&left) {
+            *score += if level == 1 { 90 } else { 235 };
+            if clears || absolute {
+                *score += 1200
+            } else if level >= 2 {
+                *score += strength as i32 * 50;
+            }
+            if level >= 2 {
+                item.reason = format!("親を取れば、残りを {finish} で上がれます。");
+            }
+        }
+        // A same-width low lead leaves a high answer, ideally followed by
+        // a known immediate finish. This is particularly useful with KJQJ.
+        for (trump, width, high, text) in &trumps {
+            if *width != cards.len() || *high <= n || clears {
+                continue;
+            }
+            let residue = left.wrapping_sub(*trump);
+            if residue & UNDERFLOW != 0 {
+                continue;
+            }
+            let complete = residue == 0 || patterns.contains_key(&residue);
+            let top = matches!(*high, 131311 | 13111211 | 1313121311);
+            *score += if complete {
+                if top {
+                    825
+                } else {
+                    505
+                }
+            } else if top {
+                190
+            } else {
+                65
+            };
+            if complete && !absolute {
+                item.reason = format!("同じ枚数の切り札 {text} を手元に残して、返しに備えます。");
+            }
+            break;
+        }
+    }
+}
+
 fn ranked(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
     if g.finished() {
         return vec![];
     }
-    let mut list = recall(g, level);
+    // If the table has been stuck for a while the beginner tries
+    // three-card arithmetic on the lead rather than endlessly drawing.
+    let recall_level = if level <= 2 && g.log.len() > 32 && g.field.is_none() {
+        3
+    } else {
+        level
+    };
+    let mut list = recall(g, recall_level, g.field.as_ref());
+    if list.is_empty()
+        && level <= 2
+        && g.field.is_none()
+        && g.log.len() > 12
+        && g.settings.official()
+    {
+        list = recall(g, 3, None);
+    }
     let limit = if g.settings.modules.is_empty() {
         1200
     } else {
@@ -347,6 +500,14 @@ fn ranked(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
         .into_iter()
         .filter_map(|a| evaluate_move(g, a))
         .collect::<Vec<_>>();
+    if g.settings.official()
+        && matches!(
+            g.settings.preset.as_str(),
+            "standard" | "beginner" | "extended"
+        )
+    {
+        strategic(g, level, &mut candidates);
+    }
     candidates.sort_by_cached_key(|(s, c)| (std::cmp::Reverse(*s), c.text.clone()));
     candidates.dedup_by(|a, b| a.1.text == b.1.text);
     candidates
@@ -354,7 +515,7 @@ fn ranked(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
 
 // A human all-in may fail. Test only the final digit, the digit sum and
 // (at the strongest level) the 1001 check, never primality.
-fn speculative(g: &Game, level: u8) -> Option<Action> {
+fn speculative(g: &Game, level: u8, rng: &mut impl Rng) -> Option<Action> {
     let hand = &g.hands[g.turn];
     if level < 4
         || g.field.is_some()
@@ -365,10 +526,9 @@ fn speculative(g: &Game, level: u8) -> Option<Action> {
     {
         return None;
     }
-    let mut rng = rand::thread_rng();
     let mut cards = hand.clone();
     for _ in 0..24 {
-        cards.shuffle(&mut rng);
+        cards.shuffle(rng);
         let mut jokers = vec![];
         let mut n = 0_u128;
         for c in &cards {
@@ -382,7 +542,7 @@ fn speculative(g: &Game, level: u8) -> Option<Action> {
         if !matches!(n % 10, 1 | 3 | 7 | 9) || n.is_multiple_of(3) {
             continue;
         }
-        if level >= 5 && [7, 11, 13].iter().any(|k| (n % 1001) % k == 0) {
+        if level >= 5 && [7, 11, 13].iter().any(|k| (n % 1001).is_multiple_of(*k)) {
             continue;
         }
         return Some(Action::Play {
@@ -399,17 +559,42 @@ impl Game {
         ranked(self, 5).into_iter().map(|(_, c)| c.action).collect()
     }
     pub fn bot(&self, level: u8) -> (Action, u64) {
+        self.bot_with_rng(level, &mut rand::thread_rng())
+    }
+
+    /// Deterministic policy testing when supplied with a seeded RNG.
+    pub fn bot_with_rng(&self, level: u8, rng: &mut impl Rng) -> (Action, u64) {
         let level = level.clamp(1, 5);
         let options = ranked(self, level);
-        let mut rng = rand::thread_rng();
-        let all = if options.first().is_none_or(|o| o.0 < 450)
+        let can_draw = !self.drew
+            && self.remaining() > 0
+            && self.settings.preset != "classic"
+            && !self.finished();
+        let n = self.hands[self.turn].len();
+        // A draw before the first speculative play both fixes multiples of
+        // three and offers twelve more cards on a failed declaration.
+        let prepare = level >= 4
+            && can_draw
+            && n == 11
+            && self.field.is_none()
+            && options.first().is_none_or(|o| o.0 < 450)
+            && self.settings.official()
+            && matches!(self.settings.preset.as_str(), "standard" | "extended")
+            && !self
+                .log
+                .iter()
+                .any(|m| m.seat == self.turn && matches!(m.action, Action::Play { .. }));
+        let all = if !prepare
+            && options.first().is_none_or(|o| o.0 < 450)
             && rng.gen_ratio(if level == 5 { 3 } else { 1 }, 4)
         {
-            speculative(self, level)
+            speculative(self, level, rng)
         } else {
             None
         };
-        let a = if let Some(a) = all {
+        let a = if prepare {
+            Action::Draw
+        } else if let Some(a) = all {
             a
         } else if let Some(best) = options.first() {
             let similar = options
@@ -418,11 +603,7 @@ impl Game {
                 .take_while(|(score, _)| best.0 - score <= i32::from(5 - level) * 18)
                 .count();
             options[rng.gen_range(0..similar)].1.action.clone()
-        } else if !self.drew
-            && self.remaining() > 0
-            && self.settings.preset != "classic"
-            && !self.finished()
-        {
+        } else if can_draw {
             Action::Draw
         } else {
             Action::Pass
