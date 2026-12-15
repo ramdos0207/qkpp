@@ -946,21 +946,43 @@ test('A full lobby table offers live watching instead of an invalid join', async
   }
 })
 
-test('An explicitly open table announces and shows both hands on stream', async ({ page }) => {
+test('An explicitly open table can hide both hands and names on a prepared stream', async ({
+  page,
+  browser,
+}) => {
   const config = await room(page)
+  await config.getByLabel('公開範囲').selectOption('private')
   await config.getByText('ルールの詳細').click()
   await config.getByLabel(/オープン戦/).check()
   await button(page, '設定を保存').click()
   await expect(config).toBeHidden()
   await expect(page.getByText(/対局中は全員の手札/)).toBeVisible()
+  await page.getByText('観戦・配信リンク').click()
+  const stream = page.getByRole('link', { name: '配信用画面を開く' })
+  const original = new URL((await stream.getAttribute('href'))!, page.url()).href
+  await page.getByLabel('名前とアイコンを伏せる').check()
+  await page.getByLabel('オープン戦の手札を隠す').check()
+  await page.getByLabel('配信に載せる数譜').selectOption('3')
+  const masked = new URL((await stream.getAttribute('href'))!, page.url()).href
+  expect(masked).toBe(original + '/~nh3')
   await button(page, 'botを追加').click()
-  await button(page, '対局開始').click()
-  await expect(page.locator('span.tag').filter({ hasText: '手札公開' })).toBeVisible()
-  await expect(page.getByRole('group', { name: /の公開手札/ })).toHaveCount(1)
-  const overlay = await page.context().newPage()
+  const overlay = await browser.newPage({ viewport: { width: 360, height: 780 } })
   try {
-    await overlay.setViewportSize({ width: 360, height: 780 })
-    await overlay.goto(page.url().replace('/room/', '/overlay/'))
+    await overlay.goto(masked)
+    await expect(overlay.getByText('開始待ち')).toBeVisible()
+    await button(page, '対局開始').click()
+    await expect(page.locator('span.tag').filter({ hasText: '手札公開' })).toBeVisible()
+    await expect(page.getByRole('group', { name: /の公開手札/ })).toHaveCount(1)
+    await expect(overlay.getByText('対局者1の手番')).toBeVisible()
+    await expect(overlay.getByRole('group', { name: /の公開手札/ })).toHaveCount(0)
+    await button(page, '引く').click()
+    await expect(overlay.getByRole('log')).toContainText('1枚ドロー')
+    await expect(overlay.locator('body')).not.toContainText('ゲスト')
+    await button(page, '並べ替え').click()
+    await button(page, '新しい札を前へ').click()
+    await expect(page.locator('.card-btn').first()).toContainText('引')
+    await noOverflow(overlay)
+    await overlay.goto(original)
     await expect(overlay.getByRole('group', { name: /の公開手札/ })).toHaveCount(2)
     await noOverflow(overlay)
   } finally {

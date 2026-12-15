@@ -15,6 +15,7 @@
   import Avatar from '../Avatar.svelte'
   import Configure from './Configure.svelte'
   import Share from './Share.svelte'
+  import StreamLinks from './StreamLinks.svelte'
   import RuleDetails from './RuleDetails.svelte'
   import RuleLink from './RuleLink.svelte'
   import SetupChanges from './SetupChanges.svelte'
@@ -495,6 +496,9 @@
           <small class="muted">
             ルール画面でコピーを開きます。待合室の設定や参加者は変わりません。
           </small>
+        {/if}
+        {#if mine || spectator}
+          <StreamLinks id={room.id} access={cfg.access} accessKey={key} />
         {/if}
         {#if mine}
           <details bind:open={templatePanel}>

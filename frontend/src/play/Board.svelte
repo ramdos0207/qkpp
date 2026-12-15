@@ -8,13 +8,12 @@
   import type { Active, Send } from './api'
   import { clockLabel } from './api'
   import Chat from './Chat.svelte'
-  import Share from './Share.svelte'
-  import Stage from './Stage.svelte'
+  import StreamLinks from './StreamLinks.svelte'
+  import Broadcast from './Broadcast.svelte'
   import Surface from './Surface.svelte'
   import Score from './Score.svelte'
   import RuleDetails from './RuleDetails.svelte'
   import RuleLink from './RuleLink.svelte'
-  import { notable } from './guide'
   import Hand from './Hand.svelte'
 
   export let room: Active
@@ -38,7 +37,7 @@
     room.players.every(
       (p, i) => p.level || room.view.rank.includes(i) || room.view.left.includes(i),
     )
-  $: key = room.config.access === 'private' ? '/' + (room.key || secret) : ''
+  $: key = room.config.access === 'private' ? room.key || secret : ''
   $: config = room.config
   $: latest = room.view.log.at(-1)
   $: solo = room.players.filter((p) => !p.level).length === 1
@@ -77,21 +76,7 @@
 </script>
 
 {#if overlay}
-  {#if !room.official}
-    <div class="overlay-note">
-      <b>{room.label}</b>　{notable(settings).slice(0, 3).join('・')}
-    </div>
-  {/if}
-  <Stage
-    view={room.view}
-    players={room.players}
-    {config}
-    timer={room.timer}
-    now={now + clockOffset}
-    {syncing}
-    delayed={room.delay > 0}
-    paused={room.paused}
-  />
+  <Broadcast {room} now={now + clockOffset} {syncing} />
 {:else}
   <div class="stack table">
     <div class="spread">
@@ -197,16 +182,7 @@
         {:else}
           <RuleDetails {settings} />
         {/if}
-        <details>
-          <summary>観戦・配信リンク</summary>
-          <div class="links stack">
-            <Share path={'/watch/' + room.id + key} label="観戦リンク" />
-            <Share path={'/overlay/' + room.id + key} label="配信用リンク" />
-            <a href={'#/overlay/' + room.id + key} target="_blank" rel="noopener">
-              配信用画面を開く
-            </a>
-          </div>
-        </details>
+        <StreamLinks id={room.id} access={config.access} accessKey={key} />
         <div class="spread">
           <a href="#/play">ロビーに戻る</a>
           {#if playing}<button disabled={busy} on:click={resign} class="danger">
@@ -219,16 +195,6 @@
 {/if}
 
 <style>
-  .overlay-note {
-    background: var(--bg);
-    font-size: var(--sm);
-    padding: 8px 12px;
-    border-radius: var(--radius);
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    overflow: hidden;
-    margin-bottom: 8px;
-  }
   .table {
     gap: 12px;
   }
@@ -241,10 +207,6 @@
   }
   .rules h2 {
     font-size: var(--md);
-  }
-  .links {
-    margin-top: 12px;
-    gap: 8px;
   }
   @media (max-width: 767px) {
     h1 {

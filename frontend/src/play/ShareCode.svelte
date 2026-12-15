@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import { Download, X } from 'lucide-svelte'
   import notice from './qrcode-notice.txt?raw'
+  import { streamSettings } from './broadcast'
 
   export let url: string
   export let title: string
@@ -15,7 +16,9 @@
   const secret =
     route === 'replay'
       ? args.length > (args[1] === 'hand' ? 2 : 1)
-      : ['room', 'watch', 'overlay'].includes(route) && args.length > 0
+      : route === 'overlay'
+        ? !!streamSettings(args).key
+        : ['room', 'watch'].includes(route) && args.length > 0
   const local =
     ['localhost', '[::1]', '0.0.0.0'].includes(link.hostname) || link.hostname.startsWith('127.')
 
