@@ -376,6 +376,27 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
     outcomes
 }
 
+impl Stats {
+    pub(crate) fn changes(
+        &self,
+        before: &Self,
+        diff: &mut crate::storage::Changes,
+    ) -> Result<(), serde_json::Error> {
+        diff.entries("stats.logs", &before.logs, &self.logs, Shared::same)?;
+        diff.section("stats.first", &before.first, &self.first)?;
+        diff.section("stats.awards", &before.awards, &self.awards)?;
+        diff.section("stats.ratings", &before.ratings, &self.ratings)?;
+        diff.section("stats.stars", &before.stars, &self.stars)?;
+        diff.section("stats.hall", &before.hall, &self.hall)?;
+        // Match summaries are immutable. The order is the order in which
+        // ratings were computed, even if two games finished in one tick.
+        for (index, game) in self.games.iter().enumerate().skip(before.games.len()) {
+            diff.put("stats.games", &index.to_string(), game)?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

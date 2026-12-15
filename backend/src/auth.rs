@@ -17,7 +17,7 @@ use std::{collections::HashMap, net::SocketAddr};
 const SESSION_MS: i64 = 30 * 86_400_000;
 const BAD_LOGIN: &str = "メールアドレスまたはパスワードが違います。入力を確認してください。";
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct User {
     pub id: String,
@@ -46,7 +46,7 @@ impl User {
         json!({"id":self.id,"name":self.name,"handle":self.handle,"icon":self.icon})
     }
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Session {
     pub uid: String,
     pub expires: i64,

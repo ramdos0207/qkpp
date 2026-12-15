@@ -548,5 +548,16 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
 
 pub use turns::tick;
 
+impl Play {
+    pub(crate) fn changes(
+        &self,
+        before: &Self,
+        diff: &mut crate::storage::Changes,
+    ) -> Result<(), serde_json::Error> {
+        diff.entries("play.rooms", &before.rooms, &self.rooms, Shared::same)?;
+        diff.section("play.templates", &before.templates, &self.templates)
+    }
+}
+
 #[cfg(test)]
 mod tests;

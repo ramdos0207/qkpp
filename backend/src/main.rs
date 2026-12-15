@@ -121,7 +121,7 @@ impl Server {
         self.changed.send_modify(|n| *n = n.wrapping_add(1))
     }
     async fn commit(&self, current: &mut Db, updated: Db) -> Result<(), String> {
-        self.store.save(&updated).await.map_err(|error| {
+        self.store.save(current, &updated).await.map_err(|error| {
             eprintln!("Failed to save state: {error}");
             "記録を保存できませんでした。時間をおいて再度お試しください。".to_string()
         })?;
@@ -152,13 +152,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let addr = std::env::var("QK_BIND").unwrap_or_else(|_| "127.0.0.1:34157".into());
     let listener = tokio::net::TcpListener::bind(addr).await?;
     println!("QK++ listening on {}", listener.local_addr()?);
-    axum::serve(
+    // If our advisory lock was lost, stop serving stale data. Compose will
+    // restart the process and load the last committed transaction.
+    let watchdog = server.clone();
+    let serving = axum::serve(
         listener,
         transport::router(server).into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .with_graceful_shutdown(async {
         let _ = tokio::signal::ctrl_c().await;
-    })
-    .await?;
-    Ok(())
+    });
+    tokio::select! {
+        result = serving => { result?; Ok(()) },
+        _ = async {
+            while !watchdog.store.disconnected() {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+        } => Err("Lost database session".into())
+    }
 }
