@@ -1,0 +1,58 @@
+//! Learning and in-person games are intentionally isolated from ranked rooms.
+//! A self-reported score sheet never becomes a verified online achievement.
+mod puzzles;
+mod race;
+mod records;
+
+use crate::{Db, Reply, encounter, field};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Learning {
+    records: records::Records,
+    puzzles: puzzles::Puzzles,
+    race: race::Races,
+}
+
+pub fn ranking(db: &Db) -> Value {
+    puzzles::ranking(db)
+}
+
+pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
+    match op {
+        "math.inbox" | "math.records" | "math.preview" | "math.cast" | "math.screen" => {
+            records::read(db, uid, op, data)
+        }
+        "learn.scores" => race::scores(db, data),
+        "learn.catalog" | "learn.puzzle" | "learn.verify" | "learn.poll" | "learn.move" => {
+            puzzles::read(db, uid, op, data)
+        }
+        _ => Err("unknown".into()),
+    }
+}
+
+pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
+    match op {
+        "math.mark" => {
+            let n = field(data, "number");
+            let kind = field(data, "kind");
+            if !matches!(kind, "lookup" | "learn" | "factor")
+                || n.is_empty()
+                || n.len() > 64
+                || !n.bytes().all(|b| b.is_ascii_digit())
+                || n.starts_with('0')
+                || n == "1"
+            {
+                return Err("数が不正です。2以上の整数を指定してください。".into());
+            }
+            let path = if kind == "learn" { "/learn" } else { "/math" };
+            encounter(db, uid, kind, n, "", path);
+            Ok(json!({}))
+        }
+        "math.import" | "math.record" | "math.decide" => records::write(db, uid, op, data),
+        "learn.race" | "learn.play" | "learn.draw" => race::write(db, uid, op, data),
+        _ => puzzles::write(db, uid, op, data),
+    }
+}
