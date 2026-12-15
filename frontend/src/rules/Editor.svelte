@@ -37,7 +37,7 @@
   import Parameters from './Parameters.svelte'
   import Trial from './Trial.svelte'
   import Comparison from './Comparison.svelte'
-  import { firstSuite } from './samples'
+  import { firstSuite, initialContext, sample as makeSample } from './samples'
 
   const slots = [
     '出す枚数',
@@ -109,6 +109,9 @@
   let program = structuredClone(patterns[0].program)
   let visualHand = [patterns[0].sample, patterns[0].field]
   let codeHand = ['KJQJ', '']
+  let visualContext = initialContext()
+  let codeContext = initialContext()
+  let context = initialContext()
   let seatCount = 2
   let local: Draft[] = []
   let sample = 'KJQJ'
@@ -127,7 +130,8 @@
   $: generated = generateProgram(program)
   $: activeSource = section === 'builder' ? generated.source : source
   $: activeParams = section === 'builder' ? generated.params : params
-  $: fingerprint = JSON.stringify([activeSource, activeParams, sample, field])
+  $: declaration = { play: sample, field, expect: '', ...context }
+  $: fingerprint = JSON.stringify([activeSource, activeParams, declaration])
   $: valid = !!result && compiled === fingerprint
   $: testing = creating
     ? valid && result
@@ -176,10 +180,12 @@
     if (section === 'code') {
       codeName = name
       codeHand = [sample, field]
+      codeContext = context
     }
     if (section === 'builder') {
       visualName = name
       visualHand = [sample, field]
+      visualContext = context
     }
     section = next
     failure = ''
@@ -189,12 +195,14 @@
       name = codeName
       sample = codeHand[0]
       field = codeHand[1]
+      context = codeContext
       if (selected === -1 && !source && !params.length && !codeName) applyExample(0)
     }
     if (next === 'builder') {
       name = visualName
       sample = visualHand[0]
       field = visualHand[1]
+      context = visualContext
     }
     if (next === 'drafts') local = drafts($me.id)
     if (next === 'list' && $route[1]) go('/rules')
@@ -203,6 +211,8 @@
     const item = patterns[i]
     visualExample = i
     program = structuredClone(item.program)
+    context = initialContext(program.setup & 4 ? 4 : 2)
+    context.all = item.name === '全出しでは合成数も許可'
     name = item.name
     sample = item.sample
     field = item.field
@@ -216,6 +226,7 @@
     name = visualName
     sample = visualHand[0]
     field = visualHand[1]
+    context = structuredClone(visualContext)
     selected = -1
     result = undefined
   }
@@ -231,7 +242,12 @@
           : section === 'builder'
             ? { kind: 'builder', program, sample, field }
             : { kind: 'code', editor: { source, params, sample, field } }
-      saveDraft($me.id, { name: name.trim(), at: Date.now(), project })
+      saveDraft($me.id, {
+        name: name.trim(),
+        at: Date.now(),
+        project,
+        context: creating ? context : undefined,
+      })
       local = drafts($me.id)
       failure = ''
       toast('この端末に下書きを保存しました。')
@@ -243,6 +259,7 @@
     const project = structuredClone(d.project)
     show(project.kind)
     name = d.name
+    if (project.kind !== 'preset') context = structuredClone(d.context ?? initialContext())
     if (project.kind === 'preset') {
       config = project.settings
       seatCount = 2
@@ -291,6 +308,7 @@
     params = example.params
     sample = example.test
     field = i === 4 ? '47' : ''
+    context = initialContext(example.name.startsWith('2対2') ? 4 : 2)
     result = undefined
     failure = ''
   }
@@ -303,10 +321,14 @@
         visualExample = -1
         sample = 'QK'
         field = ''
+        context = initialContext(decoded.setup & 4 ? 4 : 2)
       } else {
         show('code')
         source = r.source
         params = structuredClone(r.settings.modules[0].params)
+        sample = 'QK'
+        field = ''
+        context = initialContext()
         selected = -1
       }
       result = undefined
@@ -323,9 +345,14 @@
     result = undefined
     const key = fingerprint
     try {
-      result = await build(activeSource, activeParams, sample, field)
+      result = await build(
+        activeSource,
+        activeParams,
+        makeSample(declaration, preset()),
+        context.players,
+      )
       compiled = key
-      if (result.setup & 4) primeSuite.players = 4
+      primeSuite.players = result.setup & 4 ? 4 : context.players
     } catch (e) {
       failure = (e as Error).message
     } finally {
@@ -349,7 +376,7 @@
     trial = {
       name: item?.name ?? name,
       settings: structuredClone(settings),
-      seats: code && result && result.setup & 4 ? 4 : item || code ? 2 : seatCount,
+      seats: code && result && result.setup & 4 ? 4 : code ? context.players : item ? 2 : seatCount,
     }
   }
   async function save() {
@@ -588,15 +615,60 @@
             <h2>手元で試す</h2>
             <div class="form-grid">
               <label class="field">
-                出す札<input bind:value={sample} maxlength="11" placeholder="KJQJ" />
+                出す札<input bind:value={sample} maxlength="128" placeholder="KJQJ" />
               </label>
               <label class="field">
-                場の札<input bind:value={field} maxlength="11" placeholder="空の場" />
+                場の札<input bind:value={field} maxlength="128" placeholder="空の場" />
               </label>
             </div>
             <small class="muted">
-              標準ルールの2人対局で、A〜Kの札をスペードとして試します。Xは1枚出しだけ使えます。判定には設定の既定値を使います。
+              式は <code>6=2*3</code>、Xは <code>X7|X=5</code>、スートは <code>7h</code> のように指定します。省略時はスペードです。
             </small>
+            <div class="row">
+              <label class="check">
+                <input type="checkbox" bind:checked={context.all} />全出し
+              </label>
+              <label class="check">
+                <input type="checkbox" bind:checked={context.revolution} />革命中
+              </label>
+              <label class="check">
+                <input type="checkbox" bind:checked={context.drew} />ドロー済み
+              </label>
+            </div>
+            <details>
+              <summary>
+                人数・手札・山札　<span class="muted num">{context.players}人</span>
+              </summary>
+              <div class="form-grid">
+                <label class="field">
+                  対局人数
+                  <select bind:value={context.players}>
+                    {#each Array(15) as _, i}<option value={i + 2}>{i + 2}人</option>{/each}
+                  </select>
+                </label>
+                <label class="field">
+                  手札の枚数<input
+                    type="number"
+                    min="1"
+                    max="128"
+                    bind:value={context.hand}
+                    disabled={context.all}
+                    placeholder="自動"
+                  />
+                </label>
+                <label class="field">
+                  山札の枚数<input
+                    type="number"
+                    min="0"
+                    max="1024"
+                    bind:value={context.remaining}
+                  />
+                </label>
+              </div>
+              <small class="muted">
+                基本設定は標準の素数大富豪、追加するルールは既定値で試します。配札と先手は試し対局で確認できます。
+              </small>
+            </details>
             <div>
               <button
                 class="primary"
@@ -648,7 +720,7 @@
                 bind:this={comparison}
                 settings={testing}
                 bind:suite={primeSuite}
-                current={creating ? { play: sample, field } : undefined}
+                current={creating ? declaration : undefined}
               />
             {/if}
           {:else}

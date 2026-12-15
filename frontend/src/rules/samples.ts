@@ -13,6 +13,11 @@ export type Scenario = {
   expect: string
 }
 
+export type Context = Omit<Scenario, 'play' | 'field' | 'expect'> & { players: number }
+export function initialContext(players = 2): Context {
+  return { players, revolution: false, drew: false, all: false, hand: null, remaining: 32 }
+}
+
 export interface Suite {
   name: string
   players: number

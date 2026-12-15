@@ -1,4 +1,5 @@
 import { type Module, type Param, validateParams } from './types'
+import type { sample } from './samples'
 export { examples } from './examples.js'
 
 export interface Build {
@@ -15,24 +16,13 @@ export interface Build {
 export async function build(
   source: string,
   params: Param[],
-  sample: string,
-  prev: string,
+  turn: ReturnType<typeof sample>,
+  players: number,
 ): Promise<Build> {
   const error = validateParams(params)
   if (error) throw new Error(error)
   if (new TextEncoder().encode(source).byteLength > 8192)
     throw new Error('ソースが長すぎます。8KiB以内にしてください。')
-  const ranks = (str: string) => {
-    const list = Array.from(str.trim().toUpperCase().replaceAll('1', 'A'), (c) =>
-      '0A23456789TJQKX'.indexOf(c),
-    )
-    if (list.some((x) => x < 1) || list.length > 11 || (list.includes(14) && list.length > 1))
-      throw new Error('A〜Kの札を11枚以内、またはXを1枚で試してください。')
-    return list
-  }
-  const cards = ranks(sample),
-    field = ranks(prev)
-  if (!cards.length) throw new Error('テストで出す札を入力してください。')
   return new Promise<Build>((resolve, reject) => {
     const worker = new Worker(new URL('./compile.worker.ts', import.meta.url), { type: 'module' })
     function stop() {
@@ -52,7 +42,7 @@ export async function build(
       if (data.error) reject(new Error(data.error))
       else resolve(data)
     }
-    worker.postMessage({ source, cards, field, params })
+    worker.postMessage({ source, turn, players, params })
   })
 }
 

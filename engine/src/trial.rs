@@ -23,7 +23,10 @@ struct Sample {
 }
 
 impl Sample {
-    fn check(&self, settings: &Settings, players: usize) -> Result<Value, String> {
+    fn position(&self, settings: &Settings, players: usize) -> Result<Game, String> {
+        if !(2..=16).contains(&players) {
+            return Err("試し対局の人数は2〜16人です。".into());
+        }
         let used = self.action.used();
         if !matches!(self.action, Action::Play { .. })
             || self.hand > 128
@@ -44,6 +47,11 @@ impl Sample {
             self.revolution,
         )?;
         game.drew = self.drew;
+        Ok(game)
+    }
+
+    fn check(&self, settings: &Settings, players: usize) -> Result<Value, String> {
+        let game = self.position(settings, players)?;
         // Use the live evaluator, including terminal rejections by earlier
         // modules and any custom penalty. Only one column can fail at a time.
         let result = match game.evaluate(0, &self.action) {
@@ -51,7 +59,7 @@ impl Sample {
                 "flags":v.flags,
                 "value":v.field.value,
                 "penalty":if v.penalty {
-                    crate::rules::penalty_size(settings, v.flags, used.len())
+                    crate::rules::penalty_size(settings, v.flags, self.action.used().len())
                 } else {0},
             }),
             Err(reason) => json!({"flags":128,"reason":reason}),
@@ -104,6 +112,11 @@ enum Command {
         module: Box<crate::Module>,
         cards: Vec<u8>,
         field: Vec<u8>,
+    },
+    InspectTurn {
+        module: Box<crate::Module>,
+        sample: Box<Sample>,
+        players: usize,
     },
     Compare {
         settings: Box<Settings>,
@@ -171,6 +184,15 @@ impl Trial {
         {
             return crate::rules::inspect(*module, cards, field);
         }
+        if let Command::InspectTurn {
+            module,
+            sample,
+            players,
+        } = op
+        {
+            let position = sample.position(&Settings::default(), players)?;
+            return crate::rules::inspect_turn(*module, position, &sample.action);
+        }
         if let Command::Compare {
             settings,
             players,
@@ -225,6 +247,7 @@ impl Trial {
             match op {
                 Command::Start { .. }
                 | Command::Inspect { .. }
+                | Command::InspectTurn { .. }
                 | Command::Position { .. }
                 | Command::Compare { .. } => unreachable!(),
                 Command::Next { seed } => {

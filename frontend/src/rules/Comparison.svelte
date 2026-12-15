@@ -16,7 +16,7 @@
 
   export let settings: Settings
   export let suite: Suite
-  export let current: { play: string; field: string } | undefined = undefined
+  export let current: Scenario | undefined = undefined
 
   let opened = false
   let lab: HTMLDetailsElement
@@ -276,7 +276,7 @@
       {#if current}
         <button
           disabled={suite.scenarios.length >= 12}
-          on:click={() => append([scenario(current?.play, current?.field)])}
+          on:click={() => current && append([current])}
         >
           試した札を追加
         </button>

@@ -917,10 +917,21 @@ pub(crate) fn inspect(
             stair: false,
         });
     }
-    let prior = game.judge(0, &action, true)?.flags;
+    inspect_turn(module, game, &action)
+}
+
+/// The richer form supplies a prevalidated turn (including expressions,
+/// wildcard declarations and suits) instead of rank-only input.
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) fn inspect_turn(
+    module: Module,
+    mut game: Game,
+    action: &Action,
+) -> Result<serde_json::Value, String> {
+    let prior = game.judge(0, action, true)?.flags;
     game.settings.modules.push(module);
     game.settings.validate()?;
-    let flags = game.judge(0, &action, true)?.flags;
+    let flags = game.judge(0, action, true)?.flags;
     let module = &game.settings.modules[0];
     let (params, lists) = game.settings.arguments(module);
     let mut facts = Facts {
@@ -928,9 +939,9 @@ pub(crate) fn inspect(
         lists,
         ..Facts::default()
     };
-    facts.slots[7] = 2;
-    facts.slots[20] = 10;
-    facts.slots[26] = 11;
+    facts.slots[7] = game.hands.len() as i32;
+    facts.slots[20] = game.settings.base as i32;
+    facts.slots[26] = game.settings.hand_size as i32;
     let run = |mut facts: Facts,
                hook: fn(&Runner) -> Option<TypedFunc<(), i32>>|
      -> Result<i32, String> {

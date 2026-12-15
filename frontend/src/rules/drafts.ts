@@ -1,6 +1,7 @@
 import { cached, remember } from '../app'
 import type { Param, Settings } from './types'
 import type { Program } from './conditions'
+import type { Context } from './samples'
 
 export type Maker = {
   source: string
@@ -11,6 +12,7 @@ export type Maker = {
 export type Draft = {
   name: string
   at: number
+  context?: Context
   project:
     | { kind: 'preset'; settings: Settings }
     | { kind: 'code'; editor: Maker }

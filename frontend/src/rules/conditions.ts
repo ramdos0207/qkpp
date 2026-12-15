@@ -148,7 +148,7 @@ export const patterns = [
   example('Xの1枚出しは禁止', 'X', branch('singleX', 0, 128)),
   example(
     '場の先頭と同じスートで返す',
-    '23',
+    '2h3s',
     {
       ...branch('sameSuit', 0, 128),
       terms: [
@@ -160,7 +160,7 @@ export const patterns = [
     0,
     'A3',
   ),
-  example('正しい式で終局', '6', branch('valid', 8192)),
+  example('正しい式で終局', '6=2*3', branch('valid', 8192)),
   example('偶数枚で逆回りとスキップ', 'QK', branch('even', 1024 | 2048)),
   example('絵札だけで続けて出す', 'KJQJ', {
     ...branch('only', 4096),

@@ -31,7 +31,7 @@ self.onmessage = async ({ data }) => {
       params: data.params,
     }
     const engine = await loadEngine()
-    const outcome = engine({ op: 'inspect', module, cards: data.cards, field: data.field })
+    const outcome = engine({ op: 'inspectTurn', module, sample: data.turn, players: data.players })
     self.postMessage({ wasm: module.wasm, hash, ...outcome })
   } catch (e) {
     self.postMessage({ error: (e as Error).message + '\nソースとテスト用の札を確認してください。' })
