@@ -193,5 +193,112 @@
     "params": [],
     "hash": "18682d9f7bb29cf9f4541043d86c8297e16b8e2d3c5f61a0a7e2c3fd23440ddf",
     "wasm": "AGFzbQEAAAABCwJgAAF/YAJ/fwF/AgoBAnFrA2dldAABAwMCAAAFBAEBAAIHGwMEcnVsZQABB3BlbmFsdHkAAgZtZW1vcnkCAAohAgQAQQALGgEBf0E2QS9BABAAQQFqQQJtIgAgAEE2ShsL"
+  },
+  {
+    "name": "札を選んで特殊効果",
+    "params": [
+      {
+        "key": "effectCards",
+        "kind": "cards",
+        "description": "効果を付ける札",
+        "default": 16
+      },
+      {
+        "key": "effectAt",
+        "kind": "choice",
+        "description": "札の位置",
+        "default": 0,
+        "options": [
+          "1枚でも含む",
+          "先頭",
+          "末尾",
+          "全部が指定の札"
+        ]
+      },
+      {
+        "key": "effectFlags",
+        "kind": "multiple",
+        "description": "受理したときの効果",
+        "default": 8,
+        "options": [
+          "場流し",
+          "革命",
+          "逆回り",
+          "1人飛ばす",
+          "連続手番",
+          "終局"
+        ]
+      }
+    ],
+    "hash": "757eae914cb0adfd2304550eb64e2556bc4cef85157e0587f53244b026fc2f74",
+    "wasm": "AGFzbQEAAAABEANgAX8Bf2ACf38Bf2AAAX8CFQICcWsDZ2V0AAECcWsFcGFyYW0AAAMDAgACBQQBAQACBxECBHJ1bGUAAwZtZW1vcnkCAAqiAQIWAEEAEAFBAUEBIAAQAEEBa3RxQQBHC4gBAQR/QQBBABAAIQNBARABIQBBAhABQQh0IQEgAEEBRgRAIAFBAEEAEAIbDwsgAEECRgRAIAFBACADQQFrEAIbDwsDQCACIANIBEAgAAR/QQAFIAIQAgsEQCABDwsgAEEDRgR/IAIQAgVBAQtFBEBBAA8LIAJBAWohAgwBCwsgAUEAIABBA0YbCw=="
+  },
+  {
+    "name": "倍数で特殊役",
+    "params": [
+      {
+        "key": "specialDivisor",
+        "kind": "integer",
+        "description": "特殊役を認める倍数",
+        "default": 37,
+        "min": 2,
+        "max": 1000000
+      },
+      {
+        "key": "divisorEffect",
+        "kind": "multiple",
+        "description": "倍数の効果",
+        "default": 1,
+        "options": [
+          "場流し",
+          "革命",
+          "逆回り",
+          "1人飛ばす",
+          "連続手番",
+          "終局"
+        ]
+      }
+    ],
+    "hash": "051c8e5b9cadafc8d9c6e7a1352a17dd38748d103139ebadb8a140ab2272c857",
+    "wasm": "AGFzbQEAAAABEANgAn9/AX9gAX8Bf2AAAX8CFQICcWsDZ2V0AAACcWsFcGFyYW0AAQMCAQIFBAEBAAIHEQIEcnVsZQACBm1lbW9yeQIACq8BAawBAQd/QQtBABAABH9BAAVBCUEAEAALBH9BGUEAEABB/wFxQYABTwVBAQsEQEEADwtBABABIQRBFEEAEAAhAgNAQQBBABAAIAZKBEBBASAGEAAiAEEORgRAIAEiAEEBaiEBQQ8gABAAIQALIAIhAwNAIAAgA04EQCACIANsIQMMAQsLIAMgBWwgAGogBG8hBSAGQQFqIQYMAQsLIAUEf0EABUEBEAFBCHRBAXILCw=="
+  },
+  {
+    "name": "スートをそろえて返す",
+    "params": [
+      {
+        "key": "suitMatch",
+        "kind": "choice",
+        "description": "場の札とそろえるもの",
+        "default": 0,
+        "options": [
+          "先頭のスート",
+          "1枚ずつ同じスート",
+          "1枚ずつ同じ色（赤・黒）"
+        ]
+      },
+      {
+        "key": "suitWild",
+        "kind": "boolean",
+        "description": "Xはどのスートにも合わせられる",
+        "default": 1
+      }
+    ],
+    "hash": "b270b2d6033b7e55aeb934936a8362d302af0834bbdf98589c00e3e748bc176e",
+    "wasm": "AGFzbQEAAAABEANgAX8Bf2ACf38Bf2AAAX8CFQICcWsDZ2V0AAECcWsFcGFyYW0AAAMDAgACBQQBAQACBxECBHJ1bGUAAwZtZW1vcnkCAArTAQJyAQN/QQIgABAAIQFBISAAEAAhAkEBEAEEf0EBIAAQAEEORiIDBH8gAwVBICAAEABBDkYLBUEACwRAQQEPCyACRSABRXIEQEEADwtBABABQQJGBEAgAUEDRiABQQJGciACQQNGIAJBAkZyRg8LIAEgAkYLXgEBf0EDQQAQAEUEQEEADwtBAEEAEABBA0EAEABHBEBBgAEPC0EAEAFFBEBBAEGAAUEAEAIbDwsDQEEAQQAQACAASgRAIAAQAkUEQEGAAQ8LIABBAWohAAwBCwtBAAs="
+  },
+  {
+    "name": "素数の桁数制限",
+    "params": [
+      {
+        "key": "primeDigits",
+        "kind": "integer",
+        "description": "素数の最大桁数",
+        "min": 1,
+        "max": 512,
+        "default": 3
+      }
+    ],
+    "hash": "9ddfba0f7c1334c0c16f7fe14d858fce55ca28946cfc840ee9b2cf9992c9901d",
+    "wasm": "AGFzbQEAAAABEANgAn9/AX9gAX8Bf2AAAX8CFQICcWsDZ2V0AAACcWsFcGFyYW0AAQMCAQIFBAEBAAIHEQIEcnVsZQACBm1lbW9yeQIACoUBAYIBAQV/QQlBABAAQQFxRQRAQQAPC0EUQQAQACECA0BBAEEAEAAgA0oEQEEBIAMQACIAQQ5GBEAgASIAQQFqIQFBDyAAEAAhAAsgBEEBaiEEA0AgACACTgRAIAAgAm0hACAEQQFqIQQMAQsLIANBAWohAwwBCwtBgAFBAEEAEAEgBEgbCw=="
   }
 ]

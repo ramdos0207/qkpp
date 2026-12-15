@@ -3,6 +3,8 @@
   import { call, go, toast, route, me, dateText } from '../app'
   import { drafts, saveDraft, removeDraft, type Draft } from './drafts'
   import { takeLaunch } from './launch'
+  import { starters, type Starter } from './starters'
+  import { seating, ruleChanges, openHandsNotice } from '../play/setup'
   import {
     patterns,
     generateProgram,
@@ -37,7 +39,13 @@
   import Parameters from './Parameters.svelte'
   import Trial from './Trial.svelte'
   import Comparison from './Comparison.svelte'
-  import { firstSuite, initialContext, sample as makeSample, type Scenario } from './samples'
+  import {
+    firstSuite,
+    initialContext,
+    scenario,
+    sample as makeSample,
+    type Scenario,
+  } from './samples'
 
   const slots = [
     '出す枚数',
@@ -91,7 +99,10 @@
   ]
   type Section = 'list' | 'preset' | 'code' | 'drafts' | 'builder'
   let section: Section = 'list'
-  let trial: { name: string; settings: Settings; seats: number; entry?: Scenario } | undefined
+  let trial:
+    | { name: string; settings: Settings; seats: number; entry?: Scenario; autoStart?: boolean }
+    | undefined
+  let starter = starters[0]
   let comparison: Comparison | undefined
   let primeSuite = firstSuite()
   let classicSuite = firstSuite(true)
@@ -113,6 +124,8 @@
   let codeContext = initialContext()
   let context = initialContext()
   let seatCount = 2
+  $: deal = seating(config, seatCount, [], 16)
+  $: changes = ruleChanges(preset(config.preset), config)
   let local: Draft[] = []
   let sample = 'KJQJ'
   let field = ''
@@ -141,7 +154,7 @@
   $: rows = saved.filter(
     (r) =>
       (!own || r.own) &&
-      [r.name, r.author, presets[r.settings.preset]]
+      [r.name, r.author, presets[r.settings.preset], ...r.settings.modules.map((m) => m.name)]
         .join(' ')
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
@@ -297,8 +310,30 @@
       return
     }
     config = withModules(config, [...config.modules, structuredClone(m)])
+    if (creating && result && result.setup & 4) seatCount = 4
     show('preset')
     toast('編集中のプリセットに追加しました。')
+  }
+  function startExample(item: Starter, play: boolean) {
+    const settings = structuredClone(item.settings)
+    if (play) {
+      trial = { name: item.name, settings, seats: item.seats, autoStart: true }
+      return
+    }
+    show('preset')
+    config = settings
+    seatCount = item.seats
+    name = item.name
+    const suite = {
+      name: item.name,
+      players: item.seats,
+      scenarios: item.examples.map(([play, field, expect]) => ({
+        ...scenario(play, field),
+        expect,
+      })),
+    }
+    if (settings.preset === 'classic') classicSuite = suite
+    else primeSuite = suite
   }
   function applyExample(i: number) {
     selected = i
@@ -390,7 +425,14 @@
     trial = {
       name: item?.name ?? name,
       settings: structuredClone(settings),
-      seats: code && result && result.setup & 4 ? 4 : code ? context.players : item ? 2 : seatCount,
+      seats:
+        code && result && result.setup & 4
+          ? 4
+          : code
+            ? context.players
+            : item
+              ? seating(settings, 2, [], 16).seats
+              : deal.seats,
     }
   }
   async function save() {
@@ -508,12 +550,36 @@
         <p>下書きはまだありません。編集中に名前を入力し、「下書き保存」を押してください。</p>
       {/each}
     {:else if section === 'list'}
+      <section class="panel stack">
+        <div class="spread">
+          <h2>組み合わせて遊ぶ</h2>
+          <select aria-label="組み合わせ例" bind:value={starter}>
+            {#each starters as item}
+              <option value={item}>{item.name}</option>
+            {/each}
+          </select>
+        </div>
+        <p>{starter.description}</p>
+        <small class="muted">
+          {presets[starter.settings.preset]}　{starter.settings.modules
+            .map((m) => m.name)
+            .join(' ＋ ')}
+        </small>
+        <div class="row">
+          <button class="primary" disabled={busy} on:click={() => startExample(starter, true)}>
+            {starter.seats}人で試し対局
+          </button>
+          <button disabled={busy} on:click={() => startExample(starter, false)}>
+            設定と試験局面をコピーして編集
+          </button>
+        </div>
+      </section>
       <div class="spread">
         <input
           class="search"
           type="search"
           aria-label="ルールを検索"
-          placeholder="名前・作者で検索"
+          placeholder="名前・作者・ルールで検索"
           bind:value={search}
         />
         <label class="check"><input type="checkbox" bind:checked={own} />自分の作品</label>
@@ -935,6 +1001,39 @@
               </p>
             </details>
           {:else}
+            <h2>配札を確認</h2>
+            <label class="field">
+              試し対局の人数
+              <select
+                disabled={deal.team}
+                value={deal.seats}
+                on:change={(e) => (seatCount = Number(e.currentTarget.value))}
+              >
+                {#each Array(15) as _, i}<option value={i + 2}>{i + 2}人</option>{/each}
+              </select>
+            </label>
+            {#if validateDraft(config)}
+              <p>設定の入力を確認してください。</p>
+            {:else if deal.uncertain}
+              <p>自作ルールが配札を変更する場合があります。試し対局で確認してください。</p>
+            {:else if deal.warning && (!deal.team || seatCount === 4)}
+              <p class="error">{deal.warning}</p>
+            {:else}
+              <p>
+                {deal.copies}組で合計{deal.total}枚。{config.preset === 'classic'
+                  ? '全札を配ります。'
+                  : '山札は' + deal.remaining + '枚残ります。'}
+              </p>
+            {/if}
+            {#if config.openHands}<p>{openHandsNotice(config)}</p>{/if}
+            {#if changes.length}
+              <h3>基本設定の変更点</h3>
+              {#each changes as line}<p>{line}</p>{/each}
+            {/if}
+            <button disabled={busy || !!validateDraft(config)} on:click={() => preview()}>
+              配って試す
+            </button>
+            <hr />
             <h2>判定の違いを調べる</h2>
             <p>出す札や場を指定すると、公式との差や個々のルールがどう働くかを確認できます。</p>
             <button on:click={() => comparison?.reveal()}>局面を並べて判定する</button>

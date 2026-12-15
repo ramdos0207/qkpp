@@ -319,4 +319,146 @@ export function penalty(): i32 {
     params: [],
     test: '468',
   },
+  {
+    name: '札を選んで特殊効果',
+    source: `function selected(i: i32): bool {
+  return (param(0) & (1 << (get(1, i) - 1))) != 0
+}
+
+export function rule(): i32 {
+  const n = get(0, 0)
+  const where = param(1)
+  const effect = param(2) << 8
+  if (where == 1) return selected(0) ? effect : 0
+  if (where == 2) return selected(n - 1) ? effect : 0
+  for (let i = 0; i < n; ++i) {
+    if (where == 0 && selected(i)) return effect
+    if (where == 3 && !selected(i)) return 0
+  }
+  return where == 3 ? effect : 0
+}`,
+    params: [
+      { key: 'effectCards', kind: 'cards', description: '効果を付ける札', default: 16 },
+      {
+        key: 'effectAt',
+        kind: 'choice',
+        description: '札の位置',
+        default: 0,
+        options: ['1枚でも含む', '先頭', '末尾', '全部が指定の札'],
+      },
+      {
+        key: 'effectFlags',
+        kind: 'multiple',
+        description: '受理したときの効果',
+        default: 8,
+        options: ['場流し', '革命', '逆回り', '1人飛ばす', '連続手番', '終局'],
+      },
+    ],
+    test: '53',
+  },
+  {
+    name: '倍数で特殊役',
+    source: `// 進数とジョーカーの宣言を使い、長い数も余りだけを計算します。
+function multiple(divisor: i32): bool {
+  let remainder = 0, joker = 0
+  const base = get(20, 0)
+  for (let i = 0; i < get(0, 0); ++i) {
+    let rank = get(1, i)
+    if (rank == 14) rank = get(15, joker++)
+    let scale = base
+    while (scale <= rank) scale *= base
+    remainder = (remainder * scale + rank) % divisor
+  }
+  return remainder == 0
+}
+
+export function rule(): i32 {
+  // 式や1枚のXには適用しません。枚数と大小の制限は残します。
+  if (get(11, 0) || !get(9, 0) || (get(25, 0) & 255) >= 128) return 0
+  return multiple(param(0)) ? (1 | (param(1) << 8)) : 0
+}`,
+    params: [
+      {
+        key: 'specialDivisor',
+        kind: 'integer',
+        description: '特殊役を認める倍数',
+        default: 37,
+        min: 2,
+        max: 1000000,
+      },
+      {
+        key: 'divisorEffect',
+        kind: 'multiple',
+        description: '倍数の効果',
+        default: 1,
+        options: ['場流し', '革命', '逆回り', '1人飛ばす', '連続手番', '終局'],
+      },
+    ],
+    test: 'AAA',
+  },
+  {
+    name: 'スートをそろえて返す',
+    source: `function matches(i: i32): bool {
+  const a = get(2, i), b = get(33, i)
+  if (param(1) && (get(1, i) == 14 || get(32, i) == 14)) return true
+  if (a == 0 || b == 0) return false
+  if (param(0) == 2) return (a == 2 || a == 3) == (b == 2 || b == 3)
+  return a == b
+}
+
+export function rule(): i32 {
+  if (get(3, 0) == 0) return 0
+  if (get(0, 0) != get(3, 0)) return 128
+  if (param(0) == 0) return matches(0) ? 0 : 128
+  for (let i = 0; i < get(0, 0); i++) {
+    if (!matches(i)) return 128
+  }
+  return 0
+}`,
+    params: [
+      {
+        key: 'suitMatch',
+        kind: 'choice',
+        description: '場の札とそろえるもの',
+        default: 0,
+        options: ['先頭のスート', '1枚ずつ同じスート', '1枚ずつ同じ色（赤・黒）'],
+      },
+      {
+        key: 'suitWild',
+        kind: 'boolean',
+        description: 'Xはどのスートにも合わせられる',
+        default: 1,
+      },
+    ],
+    test: 'QK',
+  },
+  {
+    name: '素数の桁数制限',
+    source: `export function rule(): i32 {
+  if (!(get(9, 0) & 1)) return 0
+  let digits = 0, joker = 0
+  const base = get(20, 0)
+  for (let i = 0; i < get(0, 0); ++i) {
+    let rank = get(1, i)
+    if (rank == 14) rank = get(15, joker++)
+    digits++
+    while (rank >= base) {
+      rank /= base
+      digits++
+    }
+  }
+  return digits > param(0) ? 128 : 0
+}`,
+    params: [
+      {
+        key: 'primeDigits',
+        kind: 'integer',
+        description: '素数の最大桁数',
+        min: 1,
+        max: 512,
+        default: 3,
+      },
+    ],
+    test: 'QK',
+  },
 ]

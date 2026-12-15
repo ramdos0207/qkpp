@@ -22,6 +22,7 @@
   export let name: string
   export let seats = 2
   export let entry: Scenario | undefined = undefined
+  export let autoStart = false
   export let close: () => void
 
   interface Report {
@@ -62,7 +63,7 @@
       } catch (e) {
         failure = (e as Error).message
       }
-    }
+    } else if (autoStart) start()
     return destroy
   })
   function destroy() {

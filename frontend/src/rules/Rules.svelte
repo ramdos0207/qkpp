@@ -5,6 +5,8 @@
   import Deck from './Deck.svelte'
   import { ArrowUp, ArrowDown } from 'lucide-svelte'
   import builtins from './builtins.json'
+  import { starters } from './starters'
+  import { ruleDescription } from '../play/setup'
   import {
     modified,
     moduleKey,
@@ -117,6 +119,22 @@
         {/each}
       </select>
     </label>
+    {#if !expanded}
+      <label class="field">
+        組み合わせ例
+        <select
+          on:change={(e) => {
+            config = structuredClone(starters[Number(e.currentTarget.value)].settings)
+            selected = ''
+            e.currentTarget.value = ''
+            details = true
+          }}
+        >
+          <option value="" selected disabled>遊び方から選ぶ</option>
+          {#each starters as item, i}<option value={i}>{item.name}</option>{/each}
+        </select>
+      </label>
+    {/if}
     {#if shared.length}
       <label class="field">
         共有プリセット
@@ -247,6 +265,9 @@
             <button on:click={() => change(config.modules.filter((_, j) => j !== i))}>外す</button>
           </div>
         </div>
+        {#if ruleDescription(m)}
+          <small class="muted">{ruleDescription(m)}</small>
+        {/if}
       {/each}
       {#if config.modules.length < 4 && available.length}
         <label class="field">
