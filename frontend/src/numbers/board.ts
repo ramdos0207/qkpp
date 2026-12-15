@@ -82,9 +82,14 @@ export function download(text: string, title: string) {
   setTimeout(() => URL.revokeObjectURL(href), 1000)
 }
 
+// If browser storage is full or blocked, still let a scorekeeper transfer
+// and download the current sheet without leaving the running SPA.
+let unsaved: Sheet | undefined
 export function draft(): Sheet {
-  return cached('sheet', { title: '', text: '', members: {}, offline: false })
+  return unsaved ?? cached('sheet', { title: '', text: '', members: {}, offline: false })
 }
 export function saveDraft(sheet: Sheet) {
-  remember('sheet', sheet)
+  const stored = remember('sheet', sheet)
+  unsaved = stored ? undefined : sheet
+  return stored
 }

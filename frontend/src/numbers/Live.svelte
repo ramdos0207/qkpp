@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScreenAwake from './ScreenAwake.svelte'
   import OfflineReady from '../OfflineReady.svelte'
   import { onMount } from 'svelte'
   import { Maximize, Minimize } from 'lucide-svelte'
@@ -78,13 +79,16 @@
   let shareUrl = ''
   let nowBusy = false
   let pending = false
+  let savedOk = true
+  $: places = log.filter((entry) => entry.line.endsWith('#')).map((entry) => entry.seat)
+  $: complete = places.length >= setup.players.length - 1
   frame.running = false
   $: raw = normalize(input)
   $: jokerCount = raw === 'X' ? 0 : raw.split('X').length - 1
   $: if (jokerValues.length !== jokerCount)
     jokerValues = Array.from({ length: jokerCount }, (_, i) => jokerValues[i] ?? 1)
   $: snapshot = { setup, frame, log, title, recording }
-  $: remember(localKey, snapshot)
+  $: savedOk = remember(localKey, snapshot)
   $: text = log.map((e) => e.line).join('\n')
   $: if (key) void send(frame)
 
@@ -92,6 +96,18 @@
     function update() {
       fullscreen = !!document.fullscreenElement
     }
+    // Save the time actually left, rather than the start-of-turn clock.
+    // Backgrounding the tab does not pause a game that is still in progress.
+    function checkpoint() {
+      if (frame.running)
+        remember(localKey, { ...snapshot, frame: { ...snapshotForCast(), running: false } })
+    }
+    function suspend() {
+      checkpoint()
+      freeze()
+    }
+    window.addEventListener('pagehide', suspend)
+    document.addEventListener('visibilitychange', checkpoint)
     document.addEventListener('fullscreenchange', update)
     if (eventId && tableId) void loadTable()
     const clockTask = window.setInterval(() => {
@@ -107,6 +123,9 @@
       if (key) void send(frame)
     }, 20000)
     return () => {
+      checkpoint()
+      window.removeEventListener('pagehide', suspend)
+      document.removeEventListener('visibilitychange', checkpoint)
       clearInterval(clockTask)
       clearInterval(ping)
       document.removeEventListener('fullscreenchange', update)
@@ -160,7 +179,7 @@
   }
   function start() {
     resumeOnRecord = false
-    if (frame.running) return
+    if (frame.running || complete) return
     if (frame.values[frame.seat] <= 0) {
       error = '持ち時間が残っていません。手番を進めるか時計をリセットしてください。'
       return
@@ -171,23 +190,32 @@
   }
   function resetClock() {
     resumeOnRecord = false
-    if (!setup.minutes || setup.minutes <= 0) setup.minutes = 1
-    setup.increment = Math.max(0, setup.increment || 0)
+    if (!Number.isFinite(setup.minutes) || setup.minutes <= 0) setup.minutes = 1
+    if (!Number.isFinite(setup.increment) || setup.increment < 0) setup.increment = 0
     elapsed = 0
     frame = {
       ...frame,
       values: setup.players.map(() => setup.minutes * 60000),
-      seat: 0,
+      seat: log.length ? frame.seat : 0,
       running: false,
     }
   }
-  function next(seat = (frame.seat + 1) % setup.players.length) {
+  function next(seat?: number, finished = places) {
+    if (finished.length >= setup.players.length - 1) {
+      resumeOnRecord = false
+      freeze()
+      return
+    }
+    if (seat === undefined) {
+      seat = (frame.seat + 1) % setup.players.length
+      while (finished.includes(seat)) seat = (seat + 1) % setup.players.length
+    }
     const active = frame.running || resumeOnRecord
     resumeOnRecord = false
     freeze()
     const index = frame.seat
-    if (setup.mode === 'turn') frame.values[index] = setup.minutes * 60000
-    else frame.values[index] += setup.increment * 1000
+    if (setup.mode === 'turn') frame.values[index] = Math.max(0.1, setup.minutes || 1) * 60000
+    else frame.values[index] += Math.max(0, setup.increment || 0) * 1000
     frame.seat = seat
     if (active) start()
   }
@@ -209,6 +237,7 @@
     sound(isMistake ? 'error' : 'tap')
   }
   async function judge() {
+    if (busy || complete) return
     busy = true
     error = ''
     record = ''
@@ -270,7 +299,11 @@
       input = ''
       resumeOnRecord = recording && wasRunning
       if (!recording && wasRunning)
-        next(frame.reading.number === '57' && !mistake ? frame.seat : undefined)
+        next(
+          frame.reading.number === '57' && !expression.includes('=') && !mistake
+            ? frame.seat
+            : undefined,
+        )
     } catch (e) {
       error = (e as Error).message
     } finally {
@@ -300,6 +333,10 @@
       error = '0の札はありません。T または X の宣言で入力してください。'
       return
     }
+    if (frame.running) {
+      resumeOnRecord = true
+      freeze()
+    }
     let line = player.name.trim() + ':' + (picked ? 'D(' + picked + ')' : '')
     if (pass) line += frame.values[frame.seat] <= 0 ? '% timeout' : '%'
     else
@@ -309,14 +346,11 @@
         tail.map((x) => '|' + x).join('') +
         (award && !mistake ? '#' : '')
     log = [...log, { line, seat: frame.seat, values: [...frame.values] }]
-    const cut = !pass && frame.reading.number === '57' && !mistake && !award
-    const last = award && !mistake && !pass && setup.players.length === 2
+    const cut = !pass && !body.includes('=') && frame.reading.number === '57' && !mistake && !award
+    const finished = line.endsWith('#') ? [...places, frame.seat] : places
     record = draw = penalties = ''
     mistake = award = false
-    if (last) {
-      resumeOnRecord = false
-      freeze()
-    } else next(cut ? frame.seat : undefined)
+    next(cut ? frame.seat : undefined, finished)
   }
   function undo() {
     resumeOnRecord = false
@@ -324,13 +358,14 @@
     if (!entry) return
     freeze()
     frame.seat = entry.seat
-    frame.values = entry.values
+    frame.values = [...entry.values]
     log = log.slice(0, -1)
     record = ''
   }
   function clearLog() {
     freeze()
     log = []
+    award = mistake = false
     frame.reading = blank
     resetClock()
     resetConfirm = false
@@ -402,22 +437,29 @@
       {#each times(frame, elapsed) as remaining, i}
         <button
           class="seat"
-          class:active={i === frame.seat}
+          class:active={!complete && i === frame.seat}
+          disabled={busy || complete || places.includes(i)}
           class:expired={remaining <= 0}
           on:click={() => {
             if (i !== frame.seat) next(i)
           }}
         >
-          <span>{setup.players[i].name}</span><strong class="num">{clock(remaining)}</strong>
+          <span>{setup.players[i].name}</span><strong class="num">
+            {places.includes(i)
+              ? places.indexOf(i) + 1 + '位'
+              : complete
+                ? setup.players.length + '位'
+                : clock(remaining)}
+          </strong>
         </button>
       {/each}
     </div>
     <div class="spread">
       <div class="row">
-        <button on:click={() => (frame.running ? freeze() : start())}>
+        <button disabled={complete || busy} on:click={() => (frame.running ? freeze() : start())}>
           {frame.running ? '一時停止' : '時計を開始'}
         </button>
-        <button on:click={() => next()}>次の手番</button>
+        <button disabled={complete || busy} on:click={() => next()}>次の手番</button>
       </div>
       {#if document.fullscreenEnabled}
         <button class="icon" on:click={full} aria-label={fullscreen ? '全画面を終了' : '全画面'}>
@@ -426,14 +468,24 @@
       {/if}
     </div>
   </div>
+  {#if !savedOk}<p role="alert" class="error">
+      端末に記録を保存できません。画面を離れる前に数譜をファイルに保存してください。
+    </p>{/if}
   <nav class="tabs" aria-label="対局支援モード">
-    <button class:active={!recording} on:click={() => (recording = false)}>審判</button>
-    <button class:active={recording} on:click={() => (recording = true)}>記録係</button>
+    <button disabled={busy} class:active={!recording} on:click={() => (recording = false)}>
+      審判
+    </button>
+    <button disabled={busy} class:active={recording} on:click={() => (recording = true)}>
+      記録係
+    </button>
   </nav>
   <div class="board">
     <div class="stack results">
       <ReadingBox value={frame.reading} />
-      {#if recording}
+      {#if complete}
+        <h3>終局</h3>
+        <div class="row"><button disabled={busy} on:click={undo}>1手戻す</button></div>
+      {:else if recording}
         <h3>{setup.players[frame.seat].name} の手番</h3>
         {#if record}<strong class="number">{record}</strong>{/if}
         <div class="row">
@@ -447,14 +499,21 @@
             </label>{/if}
         </div>
         <div class="row">
-          <button class="primary" disabled={!record} on:click={() => append()}>記録する</button>
-          <button on:click={() => append(true)}>パスを記録</button>
-          {#if log.length}<button on:click={undo}>1手戻す</button>{/if}
+          <button class="primary" disabled={!record || busy} on:click={() => append()}>
+            記録する
+          </button>
+          <button disabled={busy} on:click={() => append(true)}>パスを記録</button>
+          {#if log.length}<button disabled={busy} on:click={undo}>1手戻す</button>{/if}
         </div>
       {/if}
     </div>
     <form class="stack panel" on:submit|preventDefault={judge}>
-      <Keypad bind:value={input} title="宣言された数または式" mode="live" disabled={busy} />
+      <Keypad
+        bind:value={input}
+        title="宣言された数または式"
+        mode="live"
+        disabled={busy || complete}
+      />
       {#if jokerCount}
         <div class="row">
           {#each jokerValues as _, i}
@@ -467,7 +526,7 @@
           {/each}
         </div>
       {/if}
-      <button class="primary" disabled={busy}>{busy ? '判定中…' : '判定する'}</button>
+      <button class="primary" disabled={busy || complete}>{busy ? '判定中…' : '判定する'}</button>
     </form>
   </div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -526,7 +585,8 @@
             1手の加算（秒）<input type="number" min="0" bind:value={setup.increment} />
           </label>{/if}
       </div>
-      <div><button on:click={resetClock}>時計をリセット</button></div>
+      <div><button disabled={busy || complete} on:click={resetClock}>時計をリセット</button></div>
+      <ScreenAwake running={frame.running} />
     </div>
   </details>
   <details>
@@ -587,10 +647,14 @@
   }
   .seat {
     font-size: var(--sm);
-    flex: 1;
+    flex: 1 1 120px;
     background: var(--surface);
     min-width: 0;
     flex-wrap: wrap;
+  }
+  .seat:disabled {
+    opacity: 1;
+    color: var(--muted);
   }
   .seat strong {
     font-size: var(--xl);

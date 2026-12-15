@@ -26,7 +26,7 @@
     pending: '承認待ち',
     declined: '見送り',
   }
-  $: saveDraft(sheet)
+  $: stored = saveDraft(sheet)
   $: if ($online && !$me.guest && $revision > 0) refresh($revision)
   $: active = rows.find((s) => s.id === $route[2])
   async function refresh(_n: number) {
@@ -132,8 +132,18 @@
           <input type="radio" bind:group={sheet.offline} value={true} />記録係つきの対面
         </label>
       </div>
+      {#if !stored && sheet.text}
+        <p class="error" role="alert">
+          端末に下書きを保存できません。画面を閉じる前に数譜をファイルに保存してください。
+        </p>
+        <div><button on:click={() => download(sheet.text, sheet.title)}>数譜を保存</button></div>
+      {/if}
       {#if !$online}
-        <p class="muted">入力内容をこの端末に保存しました。通信が戻ると内容を確認できます。</p>
+        <p class="muted">
+          {stored && sheet.text
+            ? '入力内容をこの端末に保存しました。'
+            : ''}通信が戻ると内容を確認できます。
+        </p>
       {:else if !names || sheet.text !== loaded}
         <div>
           <button class="primary" disabled={busy || !sheet.text.trim()} on:click={preview}>
