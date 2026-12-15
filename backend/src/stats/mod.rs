@@ -1,6 +1,6 @@
 mod rating;
 mod views;
-use crate::{Db, Reply, User, day, events, field, now, play, registered, social};
+use crate::{Db, Reply, Shared, User, day, events, field, now, play, registered, social};
 use qk_engine::{Action, Game};
 use rating::Rating;
 use serde::{Deserialize, Serialize};
@@ -58,13 +58,13 @@ struct Hand {
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Stats {
-    logs: HashMap<String, Vec<Encounter>>,
-    first: HashMap<String, String>,
-    games: Vec<Match>,
-    awards: HashMap<String, HashMap<String, i64>>,
-    ratings: HashMap<String, HashMap<String, Rating>>,
-    stars: HashMap<String, HashSet<String>>,
-    hall: HashSet<String>,
+    logs: Shared<HashMap<String, Shared<Vec<Encounter>>>>,
+    first: Shared<HashMap<String, String>>,
+    games: Shared<Vec<Shared<Match>>>,
+    awards: Shared<HashMap<String, HashMap<String, i64>>>,
+    ratings: Shared<HashMap<String, HashMap<String, Rating>>>,
+    stars: Shared<HashMap<String, HashSet<String>>>,
+    hall: Shared<HashSet<String>>,
 }
 
 pub fn encounter(db: &mut Db, uid: &str, kind: &str, value: &str, cards: &str, link: &str) {
@@ -79,7 +79,7 @@ pub fn encounter(db: &mut Db, uid: &str, kind: &str, value: &str, cards: &str, l
     }
     let prime = value.parse().is_ok_and(|n| qk_math::is_prime(&n));
     let registered = db.users[uid].registered();
-    let stats = &mut db.stats;
+    let stats = &mut *db.stats;
     let logs = stats.logs.entry(uid.into()).or_default();
     let hnp =
         prime && kind == "play" && registered && !logs.iter().any(|n| n.hnp && n.number == value);
@@ -100,11 +100,11 @@ pub fn encounter(db: &mut Db, uid: &str, kind: &str, value: &str, cards: &str, l
 }
 pub fn transfer(db: &mut Db, uid: &str) {
     let today = day(now());
-    let stats = &mut db.stats;
+    let stats = &mut *db.stats;
     if let Some(logs) = stats.logs.get_mut(uid) {
         logs.retain(|e| day(e.at) == today);
         let mut seen = HashSet::new();
-        for e in logs {
+        for e in logs.iter_mut() {
             if e.kind == "play" && e.prime && seen.insert(e.number.clone()) {
                 e.hnp = true;
                 if !stats.first.contains_key(&e.number) {
@@ -131,13 +131,14 @@ fn games<'a>(db: &'a Db, uid: &'a str) -> impl DoubleEndedIterator<Item = &'a Ma
     db.stats
         .games
         .iter()
+        .map(|g| &**g)
         .filter(move |g| day(g.at) >= first_day && g.players.iter().any(|x| x == uid))
 }
 fn logs<'a>(db: &'a Db, uid: &str) -> &'a [Encounter] {
     db.stats
         .logs
         .get(uid)
-        .map(Vec::as_slice)
+        .map(|rows| rows.as_slice())
         .unwrap_or_default()
 }
 pub fn club_rating(db: &Db, uid: &str) -> i64 {
@@ -342,7 +343,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
             }
         }
     }
-    db.stats.games.push(Match {
+    db.stats.games.push(Shared::from(Match {
         id: room.into(),
         at: now(),
         players: ordered.clone(),
@@ -355,7 +356,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
         points,
         hands,
         left: game.left.iter().map(|&i| players[i].clone()).collect(),
-    });
+    }));
     let prefix = format!("/replay/{room}/");
     for uid in players {
         let achievements = award(db, uid);

@@ -100,11 +100,11 @@ fn book(db: &Db, uid: &str, data: &Value) -> Reply {
     let mut entries = HashMap::new();
     let mut pairs = two_cards();
     let total = pairs.len();
-    for (user, log) in &db.stats.logs {
+    for (user, log) in db.stats.logs.iter() {
         if !all && person != user {
             continue;
         }
-        for e in log {
+        for e in log.iter() {
             if all
                 && (!matches!(e.kind.as_str(), "play" | "miss")
                     || !db
@@ -199,7 +199,7 @@ fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
     let mut freq: [HashMap<&str, usize>; 3] = Default::default();
     let mut tactic: HashMap<usize, (usize, usize, usize, usize)> = HashMap::new();
     let (mut count, mut wins) = (0, 0);
-    for g in &db.stats.games {
+    for g in db.stats.games.iter() {
         if !all && !g.players.iter().any(|u| u == uid)
             || !preset.is_empty() && g.preset != preset
             || people > 0 && g.players.len() != people
@@ -246,7 +246,7 @@ fn leaders(db: &Db, data: &Value) -> Reply {
     let mut largest = vec![];
     let mut counts = vec![];
     let mut ratings = vec![];
-    for (uid, user) in &db.users {
+    for (uid, user) in db.users.iter() {
         if !user.registered() {
             continue;
         }

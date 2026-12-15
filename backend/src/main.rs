@@ -3,9 +3,11 @@ mod auth;
 mod events;
 mod learning;
 mod play;
+mod shared;
 mod social;
 mod stats;
 mod storage;
+pub use shared::Shared;
 mod transport;
 
 pub use auth::User;
@@ -51,17 +53,17 @@ fn registered(db: &Db, uid: &str) -> Result<(), String> {
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Db {
-    pub users: HashMap<String, User>,
-    sessions: HashMap<String, auth::Session>,
+    pub users: Shared<HashMap<String, User>>,
+    sessions: Shared<HashMap<String, auth::Session>>,
     pub play: play::Play,
-    pub learning: learning::Learning,
-    social: social::Social,
-    stats: stats::Stats,
-    events: events::Events,
+    pub learning: Shared<learning::Learning>,
+    social: Shared<social::Social>,
+    stats: Shared<stats::Stats>,
+    events: Shared<events::Events>,
     #[serde(skip)]
-    pub online: HashSet<String>,
+    pub online: Shared<HashSet<String>>,
     #[serde(skip)]
-    peers: HashMap<String, u32>,
+    peers: Shared<HashMap<String, u32>>,
 }
 
 impl Db {
@@ -129,12 +131,8 @@ impl Server {
     }
     async fn tick(&self) {
         let mut db = self.db.write().await;
-        let mut next = db.clone();
-        if play::tick(&mut next) {
+        if let Some(next) = play::tick(&mut db) {
             let _ = self.commit(&mut db, next).await;
-        } else {
-            // Room-local bot search handles are intentionally ephemeral.
-            db.play = next.play;
         }
     }
 }

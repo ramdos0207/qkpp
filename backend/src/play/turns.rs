@@ -155,44 +155,68 @@ impl Room {
 
 /// Process at most one action per table in a tick. Expiry always wins races
 /// against a delayed bot. On restart an in-flight bot can safely think again.
-pub fn tick(db: &mut Db) -> bool {
-    tick_at(db, now())
+pub fn tick(db: &mut Db) -> Option<Db> {
+    pending(db, now())
 }
 
+#[cfg(test)]
 pub(super) fn tick_at(db: &mut Db, now: i64) -> bool {
-    let before = db.play.rooms.len();
-    db.play.rooms.retain(|_, room| {
-        if room.game.is_some() || room.tournament {
-            return true;
-        }
-        if room.players.iter().any(|p| db.online.contains(&p.uid)) {
-            room.empty_since = None;
-            return true;
-        }
-        let empty_since = room.empty_since.get_or_insert(now);
-        let grace = if room.config.clock.mode == Mode::Correspondence {
-            7 * 86_400_000
-        } else {
-            900_000
+    if let Some(next) = pending(db, now) {
+        *db = next;
+        true
+    } else {
+        false
+    }
+}
+
+fn pending(current: &mut Db, now: i64) -> Option<Db> {
+    // Poll only ephemeral state in place. No game, user or log needs to be
+    // copied to advance an idle clock. Stage persistent edits separately.
+    let mut expired = vec![];
+    let mut moves = vec![];
+    for (id, room) in current.play.rooms.iter_mut() {
+        let Some(game) = &room.game else {
+            if !room.tournament {
+                if room.players.iter().any(|p| current.online.contains(&p.uid)) {
+                    if room.empty_since.is_some() {
+                        room.empty_since = None;
+                    }
+                } else {
+                    let grace = if room.config.clock.mode == Mode::Correspondence {
+                        7 * 86_400_000
+                    } else {
+                        900_000
+                    };
+                    if now - *room.empty_since.get_or_insert(now) >= grace {
+                        expired.push(id.clone());
+                    }
+                }
+            }
+            continue;
         };
-        now - *empty_since < grace
-    });
-    let mut moves = Vec::new();
-    for (id, room) in &mut db.play.rooms {
-        let Some(game) = &room.game else { continue };
         if game.finished() || room.paused {
             continue;
         }
         let level = room.players[game.turn].level;
         if room.timer.expired(now) {
             moves.push((id.clone(), game.turn, None));
-        } else if level > 0
-            && let Some(action) = bot::poll(&mut room.bot, game, level, now)
-        {
-            moves.push((id.clone(), game.turn, Some(action)));
+        } else if level > 0 {
+            let room = &mut **room;
+            let game = room.game.as_ref().unwrap();
+            if let Some(action) = bot::poll(&mut room.bot, game, level, now) {
+                moves.push((id.clone(), game.turn, Some(action)));
+            }
         }
     }
-    let mut changed = db.play.rooms.len() != before;
+    if expired.is_empty() && moves.is_empty() {
+        return None;
+    }
+    let mut staged = current.clone();
+    let db = &mut staged;
+    let mut changed = !expired.is_empty();
+    for id in expired {
+        db.play.rooms.remove(&id);
+    }
     for (id, seat, action) in moves {
         if let Some(action) = action {
             // Run the identical JSON command, player and revision checks as a
@@ -218,5 +242,5 @@ pub(super) fn tick_at(db: &mut Db, now: i64) -> bool {
             }
         }
     }
-    changed
+    changed.then_some(staged)
 }

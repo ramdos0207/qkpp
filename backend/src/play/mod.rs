@@ -5,7 +5,7 @@ mod clock;
 mod room;
 mod turns;
 
-use crate::{Db, id, notify, now};
+use crate::{Db, Shared, id, notify, now};
 use clock::Mode;
 use qk_engine::{Action, Field, Game, Settings};
 use room::{Access, Config, Message, Player, Room};
@@ -18,8 +18,8 @@ type Reply = Result<Value, String>;
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Play {
-    rooms: HashMap<String, Room>,
-    templates: HashMap<String, Vec<Template>>,
+    rooms: Shared<HashMap<String, Shared<Room>>>,
+    templates: Shared<HashMap<String, Vec<Template>>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -54,6 +54,7 @@ fn find<'a>(db: &'a Db, uid: &str, data: &Value) -> Result<&'a Room, String> {
         .rooms
         .get(string(data, "id"))
         .filter(|r| r.visible(db, uid, string(data, "key")))
+        .map(|r| &**r)
         .ok_or_else(|| "部屋が見つかりません。招待リンクかロビーをご確認ください。".into())
 }
 
@@ -129,7 +130,7 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
 
 fn insert(db: &mut Db, room: Room) -> Reply {
     let answer = json!({"id":room.id});
-    db.play.rooms.insert(room.id.clone(), room);
+    db.play.rooms.insert(room.id.clone(), room.into());
     Ok(answer)
 }
 
@@ -392,8 +393,12 @@ pub fn withdraw(db: &mut Db, uid: &str) {
     db.play.templates.remove(uid);
     let mut rooms = Vec::new();
     for room in db.play.rooms.values_mut() {
-        room.invited.retain(|id| id != uid);
-        room.chat.retain(|message| message.uid != uid);
+        if room.invited.iter().any(|id| id == uid) {
+            room.invited.retain(|id| id != uid);
+        }
+        if room.chat.iter().any(|m| m.uid == uid) {
+            room.chat.retain(|message| message.uid != uid);
+        }
         let Some(seat) = room.seat(uid) else { continue };
         let leave = match &room.game {
             // Tournament organizers handle pre-game forfeits.
@@ -537,7 +542,7 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
         }
     }
     room.modified = now;
-    db.play.rooms.insert(room.id.clone(), room);
+    db.play.rooms.insert(room.id.clone(), room.into());
     Ok(answer)
 }
 
