@@ -143,6 +143,60 @@ test('An explicitly open table announces and shows both hands on stream', async 
   await leave(page)
 })
 
+test('A shared AssemblyScript rule adds single-card actions to a live game', async ({
+  page,
+  browser,
+}) => {
+  const name = '札の移動' + Date.now()
+  await page.goto('/#/rules')
+  await button(page, 'ルールを作る').click()
+  await page.getByLabel('ひな形').selectOption({ label: '1枚渡す・捨てる' })
+  await page.getByLabel('ルール名', { exact: true }).fill(name)
+  await button(page, 'ビルドして判定').click()
+  await button(page, '公開する').click({ timeout: 25000 })
+  const rule = page.locator('article').filter({ hasText: name })
+  await expect(rule).toBeVisible()
+  const host = await page.context().newPage()
+  const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
+  try {
+    const config = await room(host)
+    const shared = config.getByLabel('共有プリセット')
+    const id = await shared.getByRole('option', { name: new RegExp(name) }).getAttribute('value')
+    await shared.selectOption(id!)
+    await expect(config.getByLabel('次の席に1枚渡せる')).toBeChecked()
+    await button(host, '設定を保存').click()
+    await expect(config).toBeHidden()
+    await other.goto(host.url())
+    await other.getByLabel('ゲスト名').fill('対戦相手')
+    await button(other, '参加する').click()
+    await button(other, '準備完了').click()
+    await button(host, '対局開始').click()
+    await expect(button(host, '捨てる')).toBeDisabled()
+    await expect(host.locator('.card-btn')).toHaveCount(11)
+    await host.locator('.card-btn').first().click()
+    await button(host, '対戦相手に渡す').click()
+    await expect(host.locator('.card-btn')).toHaveCount(10)
+    await expect(other.locator('.card-btn')).toHaveCount(12)
+    await expect(button(host, '捨てる')).toHaveCount(0)
+    await button(host, 'パス').click()
+    await button(other, '引く').click()
+    await expect(other.locator('.card-btn')).toHaveCount(13)
+    await other.locator('.card-btn').first().click()
+    await button(other, '捨てる').click()
+    await expect(other.locator('.card-btn')).toHaveCount(12)
+    await expect(button(other, 'ドロー済み')).toBeDisabled()
+    await expect(button(other, 'パス')).toBeEnabled()
+    await noOverflow(other)
+    await leave(other)
+  } finally {
+    await other.close()
+    await host.close()
+    await rule.getByRole('button', { name: '削除', exact: true }).click()
+    await rule.getByRole('button', { name: '削除を確定' }).click()
+    await expect(rule).toHaveCount(0)
+  }
+})
+
 test('Practice hints are editable, score input stays a preview, and the 57 cut keeps the turn', async ({
   page,
 }) => {
