@@ -54,3 +54,29 @@ fn can_finish_with_a_factor_declaration() {
     g.act(0, a).unwrap();
     assert_eq!(g.rank[0], 0);
 }
+#[test]
+fn policy_request_contains_no_private_values() {
+    let mut g = Game::position(
+        Settings::default(),
+        vec![
+            vec!["As".into(), "Kd".into()],
+            vec!["5h".into(), "2c".into()],
+        ],
+        vec!["Qd".into(), "Tc".into()],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    g.act(0, Action::Draw).unwrap();
+    g.act(0, Action::Pass).unwrap();
+    let public = g.bot_position();
+    let json = serde_json::to_string(&public).unwrap();
+    for card in ["As", "Kd", "Qd", "Tc"] {
+        assert!(!json.contains(card), "{card} leaked")
+    }
+    assert!(json.contains("5h"));
+    assert_eq!(public.hands[0].len(), 3);
+    assert_eq!(public.remaining(), 1);
+    assert_eq!(public.candidates(), g.candidates());
+}

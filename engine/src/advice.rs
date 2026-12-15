@@ -620,7 +620,7 @@ impl Game {
 
     pub fn review(&self, index: usize) -> Review {
         let g = self.at(index);
-        let candidates = ranked(&g, 5)
+        let candidates = ranked(&g.bot_position(), 5)
             .into_iter()
             .take(6)
             .map(|(_, c)| c)

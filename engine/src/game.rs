@@ -480,6 +480,33 @@ impl Game {
         game
     }
 
+    /// Read-only input to a policy worker. This deliberately allocates no
+    /// copy of the private opening, undealt pile, RNG seed or other hands.
+    /// Send the chosen action to the original game for authoritative play.
+    pub fn bot_position(&self) -> Self {
+        let view = self.redact(Some(self.turn), false);
+        let mut game = Self::open(
+            self.settings.clone(),
+            Opening {
+                hands: view.hands,
+                deck: vec!["?".into(); view.remaining].into(),
+                field: view.field,
+                turn: view.turn,
+                revolution: view.revolution,
+                seed: 0,
+                setup: self.opening.setup.clone(),
+            },
+        );
+        game.rank = view.rank;
+        game.left = view.left;
+        game.passed = view.passed;
+        game.drew = view.drew;
+        game.reverse = view.reverse;
+        game.log = view.log;
+        game.single_jokers = self.single_jokers;
+        game
+    }
+
     pub fn view(&self, seat: Option<usize>, delay: usize) -> View {
         if delay > 0 && !self.finished() {
             return self
@@ -490,14 +517,20 @@ impl Game {
     }
 
     pub(crate) fn redact(&self, seat: Option<usize>, reveal: bool) -> View {
-        let mut hands = self.hands.clone();
+        let hands = self
+            .hands
+            .iter()
+            .enumerate()
+            .map(|(i, h)| {
+                if reveal || Some(i) == seat {
+                    h.clone()
+                } else {
+                    vec!["?".into(); h.len()]
+                }
+            })
+            .collect();
         let mut log = self.log.clone();
         if !reveal {
-            for (i, h) in hands.iter_mut().enumerate() {
-                if Some(i) != seat {
-                    h.fill("?".into())
-                }
-            }
             for row in &mut log {
                 if Some(row.seat) != seat {
                     row.drawn.fill("?".into());
