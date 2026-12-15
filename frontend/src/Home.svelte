@@ -5,13 +5,17 @@
     type Summary,
     type Lobby,
     create,
-    join,
+    roomEntry,
+    enterRoom,
     levels,
     quickBot,
     roomName,
     clockLabel,
   } from './play/api'
   import { call } from './app'
+  import { onDestroy } from 'svelte'
+  import { queueRefresh } from './play/refresh'
+  import { ulam } from './stats/model'
   import Card from './Card.svelte'
 
   let lobby: Lobby = { online: 0, rooms: [] }
@@ -22,22 +26,28 @@
   let daily = ''
   let puzzle: { title: string; solved: boolean } | undefined
   let collected = 0
-  let id = 0
-  $: if ($online) void refresh($revision)
-  async function refresh(_rev: number) {
-    const token = ++id
+  const stars = new Set(ulam(11).map(({ x, y }) => x + 11 * y))
+  const queue = queueRefresh(refresh)
+  onDestroy(queue.stop)
+  let lastRead = 0
+  let lastUser = ''
+  $: if ($online) void queue.load($revision)
+  async function refresh() {
     try {
       const state = await call<Lobby>('play.lobby')
-      if (token !== id) return
+      if (!queue.active) return
       lobby = state
       loaded = true
+      if (lastUser === $me.id && Date.now() - lastRead < 5000) return
       const [profile, catalog] = await Promise.all([call('stats.profile'), call('learn.catalog')])
-      if (token !== id) return
+      if (!queue.active) return
+      lastRead = Date.now()
+      lastUser = $me.id
       collected = profile.count
       daily = catalog.today
       puzzle = catalog.items.find((item: { id: string }) => item.id === daily)
     } catch (e) {
-      if (token === id) toast((e as Error).message, true)
+      if (queue.active) toast((e as Error).message, true)
     }
   }
   async function run(fn: () => Promise<void>) {
@@ -51,20 +61,13 @@
       busy = false
     }
   }
-  function enter(room: Summary) {
-    if (room.joined) go('/room/' + room.id)
-    else if (room.phase === 'playing') go('/watch/' + room.id)
-    else void run(() => join(room.id))
-  }
   function bot() {
     remember('level', level)
     void run(() => quickBot(level))
   }
-  const full = (r: Summary) =>
-    !r.joined && r.phase === 'waiting' && r.capacity > 0 && r.seats >= r.capacity
   $: rooms = [...lobby.rooms].sort((a, b) => priority(b) - priority(a))
   function priority(r: Summary) {
-    return r.myTurn ? 5 : r.joined ? 4 : r.invited ? 3 : r.phase === 'waiting' && !full(r) ? 2 : 1
+    return r.myTurn ? 5 : r.joined ? 4 : r.invited ? 3 : roomEntry(r).action === 'join' ? 2 : 1
   }
   function lookup() {
     const value = input.trim()
@@ -135,6 +138,7 @@
       {#if rooms.length}
         <div>
           {#each rooms.slice(0, 10) as room (room.id)}
+            {@const entry = roomEntry(room)}
             <div class="room">
               <div>
                 <strong>{roomName(room)}</strong>
@@ -143,6 +147,8 @@
                     room.clock,
                   )}{room.ranked ? ' ・ レート戦' : ''}
                 </small>
+                {#if entry.reason}<small class="muted">{entry.reason}</small>{/if}
+                {#if room.openHands}<span class="tag">手札公開</span>{/if}
               </div>
               <div class="status">
                 <b class:accent={room.phase === 'waiting' || room.myTurn}>
@@ -156,14 +162,8 @@
                 </b>
                 <small class="num">{room.seats}{room.capacity ? '/' + room.capacity : ''}人</small>
               </div>
-              <button disabled={busy || !$online || full(room)} on:click={() => enter(room)}>
-                {room.joined
-                  ? '戻る'
-                  : room.phase === 'playing'
-                    ? '観戦'
-                    : full(room)
-                      ? '満席'
-                      : '参加'}
+              <button disabled={busy || !$online} on:click={() => run(() => enterRoom(room))}>
+                {entry.label}
               </button>
             </div>
           {/each}
@@ -234,10 +234,7 @@
         <a class="stars" href="#/stats/sky" aria-label="夜空ビューを開く">
           <svg width="96" height="96" viewBox="0 0 96 96">
             {#each Array.from({ length: 121 }, (_, i) => i) as i}
-              {@const star = [
-                3, 7, 12, 16, 18, 24, 26, 28, 34, 36, 43, 45, 47, 52, 57, 60, 62, 64, 67, 72, 75,
-                79, 84, 86, 91, 95, 100, 106, 109, 113, 117,
-              ].includes(i)}
+              {@const star = stars.has(i)}
               <circle
                 cx={8 + (i % 11) * 8}
                 cy={8 + Math.floor(i / 11) * 8}
