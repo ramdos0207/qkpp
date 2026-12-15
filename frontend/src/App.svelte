@@ -5,34 +5,24 @@
   import Home from './Home.svelte'
   import NumberDialog from './NumberDialog.svelte'
 
-  const pages = import.meta.glob<{ default: import('svelte').Component }>([
-    './*.svelte',
-    './stats/Stats.svelte',
-    './numbers/Numbers.svelte',
-    './rules/Editor.svelte',
-    './play/Play.svelte',
-    '!./App.svelte',
-    '!./Home.svelte',
-    '!./Card.svelte',
-    '!./NumberDialog.svelte',
-    '!./Avatar.svelte',
-  ])
-  const routes: Record<string, string> = {
-    play: 'play/Play',
-    room: 'play/Play',
-    watch: 'play/Play',
-    overlay: 'play/Play',
-    replay: 'play/Play',
-    math: 'numbers/Numbers',
-    learn: 'numbers/Numbers',
-    rules: 'rules/Editor',
-    user: 'User',
-    clubs: 'Clubs',
-    settings: 'Settings',
-    notices: 'Notices',
-    stats: 'stats/Stats',
-    history: 'History',
-    events: 'Events',
+  const play = () => import('./play/Play.svelte')
+  const numbers = () => import('./numbers/Numbers.svelte')
+  const routes: Record<string, () => Promise<{ default: import('svelte').Component }>> = {
+    play,
+    room: play,
+    watch: play,
+    overlay: play,
+    replay: play,
+    math: numbers,
+    learn: numbers,
+    rules: () => import('./rules/Editor.svelte'),
+    user: () => import('./User.svelte'),
+    clubs: () => import('./Clubs.svelte'),
+    settings: () => import('./Settings.svelte'),
+    notices: () => import('./Notices.svelte'),
+    stats: () => import('./stats/Stats.svelte'),
+    history: () => import('./History.svelte'),
+    events: () => import('./Events.svelte'),
   }
   const nav = [
     ['', 'ホーム'],
@@ -57,7 +47,7 @@
     : section
   $: overlay = section === 'overlay'
   $: document.body.classList.toggle('overlay', overlay)
-  $: page = pages['./' + routes[section] + '.svelte']?.()
+  $: page = Object.hasOwn(routes, section) ? routes[section]() : undefined
   $: title = [...nav, ...extras].find(([slug]) => slug === section)?.[1] || '素数大富豪'
   function close() {
     menu = false
@@ -374,7 +364,9 @@
     padding: 12px;
     z-index: 1;
   }
-  .skip:not(:focus) { clip-path: inset(50%); }
+  .skip:not(:focus) {
+    clip-path: inset(50%);
+  }
   .skip:focus {
     top: 8px;
   }

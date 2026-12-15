@@ -44,6 +44,8 @@ struct Table {
     players: Vec<String>,
     room: String,
     winner: String,
+    #[serde(default)]
+    forfeit: bool,
 }
 fn missing() -> String {
     "大会が見つかりません。一覧を確認してください。".into()
@@ -196,7 +198,9 @@ impl Event {
             || t.round != self.round
             || !t.players.iter().any(|p| p == winner)
         {
-            return Err("この卓の結果を更新できません。現在の回戦と選手を確認してください。".into());
+            return Err(
+                "この卓の結果を更新できません。現在の回戦と選手を確認してください。".into(),
+            );
         }
         t.winner = winner.into();
         if self.done() && self.round >= self.rounds {
@@ -271,6 +275,7 @@ impl Event {
                 round: self.round,
                 players,
                 winner,
+                forfeit: false,
             });
         }
         Ok(())
@@ -354,7 +359,7 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
         });
         return Ok(json!({"id":id}));
     }
-    let key = if op == "events.result" {
+    let key = if matches!(op, "events.result" | "events.forfeit") {
         field(data, "eventId")
     } else {
         field(data, "id")
@@ -418,6 +423,27 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
                     user,
                     "event",
                     &format!("{}は中止になりました。", e.name),
+                    &format!("/events/{}", e.id),
+                )
+            }
+        }
+        "events.forfeit" if owner && !e.onsite => {
+            let table = field(data, "tableId");
+            let t = e.table(table)?;
+            let room = t.room.clone();
+            if !t.winner.is_empty() || room.is_empty() {
+                return Err("確定済みの卓です。別の卓を選んでください。".into());
+            }
+            e.result(table, field(data, "winner"))?;
+            play::cancel_tournament(db, &room)?;
+            let t = e.tables.iter_mut().find(|t| t.id == table).unwrap();
+            t.forfeit = true;
+            for user in &t.players {
+                notify(
+                    db,
+                    user,
+                    "event",
+                    &format!("{}の第{}回戦は不戦勝で決着しました。", e.name, e.round),
                     &format!("/events/{}", e.id),
                 )
             }

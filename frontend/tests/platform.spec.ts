@@ -1,0 +1,163 @@
+import { test, expect, type Page } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const link = (page: Page, name: string) =>
+  page.locator('main').getByRole('link', { name, exact: true })
+async function register(page: Page) {
+  const handle = 'test' + randomUUID().replaceAll('-', '').slice(0, 10)
+  const email = handle + '@example.invalid'
+  const password = randomUUID()
+  await page.goto('/#/user/register')
+  await page.getByLabel('表示名', { exact: true }).fill(handle)
+  await page.getByLabel('ユーザーID', { exact: true }).fill(handle)
+  await page.getByLabel('メールアドレス', { exact: true }).fill(email)
+  await page.getByLabel('パスワード', { exact: true }).fill(password)
+  await button(page, '登録する').click()
+  await expect(page).toHaveURL(/#\/user$/)
+  await expect(page.locator('header')).toContainText(handle)
+  return { email, password, handle }
+}
+async function login(page: Page, user: Awaited<ReturnType<typeof register>>) {
+  await page.goto('/#/user/login')
+  await page.getByLabel('メールアドレス', { exact: true }).fill(user.email)
+  await page.getByLabel('パスワード', { exact: true }).fill(user.password)
+  await button(page, 'ログイン').click()
+  await expect(page.locator('header')).toContainText(user.handle)
+}
+async function fits(page: Page) {
+  await page.evaluate(() => document.fonts.ready)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    page.viewportSize()!.width,
+  )
+}
+
+test('a new guest joins a waiting host in one click from the home screen', async ({
+  page,
+  browser,
+}) => {
+  const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
+  try {
+    const { handle } = await register(page)
+    await page.goto('/')
+    await button(page, '部屋を作る').click()
+    await button(page, '設定を変更').waitFor()
+    await other.goto('/')
+    const row = other.locator('main .room').filter({ hasText: handle })
+    await row.getByRole('button', { name: '参加', exact: true }).click()
+    await expect(other).toHaveURL(page.url())
+    await expect(button(other, '準備完了')).toBeVisible()
+    await button(other, '退室').click()
+    await button(page, '退室').click()
+  } finally {
+    await other.close()
+  }
+})
+
+test('numbers entered on home go to the book without HNP and survive registration', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/')
+  await page.getByLabel('数字または札', { exact: true }).fill('QK')
+  await button(page, '判定').click()
+  await expect(page.getByText('No.198', { exact: true })).toBeVisible()
+  await register(page)
+  await page.goto('/#/stats')
+  await expect(page.locator('main')).toContainText('1213')
+  await fits(page)
+  await page.locator('button.item').filter({ hasText: '1213' }).first().click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('調べた')
+  await expect(dialog).not.toContainText('HNP')
+  await expect(dialog).toContainText('4通り')
+  await page.keyboard.press('Escape')
+  await link(page, '夜空ビュー').click()
+  await expect(page.locator('canvas')).toBeVisible()
+  await button(page, '図鑑で見る').click()
+  await expect(dialog.getByRole('heading', { name: '47', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await fits(page)
+})
+
+test('account settings sync, privacy works, follows become friends and clubs can be joined', async ({
+  page,
+  browser,
+}) => {
+  const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
+  const device = await browser.newPage()
+  try {
+    const a = await register(page),
+      b = await register(other)
+    await page.goto('/#/settings')
+    await button(page, '表示').click()
+    await page.getByRole('combobox', { name: 'テーマ', exact: true }).selectOption('dark')
+    await button(page, '設定を保存').click()
+    await expect(page.getByText('設定を保存しました。')).toBeVisible()
+    await login(device, a)
+    await expect(device.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await page.goto('/#/user/privacy')
+    await page.getByRole('combobox', { name: 'プロフィール', exact: true }).selectOption('friends')
+    await button(page, '保存').click()
+    await expect(page).toHaveURL(/#\/user$/)
+    await other.goto('/#/user/' + a.handle)
+    await expect(other.getByText('プロフィールは非公開です。')).toBeVisible()
+    await button(other, 'フォロー').click()
+    await page.goto('/#/user/' + b.handle)
+    await button(page, 'フォロー').click()
+    await expect(button(other, '通信対局')).toBeVisible()
+    await expect(other.getByRole('heading', { name: 'レーティング' })).toBeVisible()
+    await fits(other)
+    await page.goto('/#/clubs')
+    await button(page, 'クラブを作る').click()
+    await page.getByLabel('クラブ名', { exact: true }).fill('同好会' + a.handle)
+    await button(page, '作成').click()
+    await expect(page).toHaveURL(/#\/clubs\/[a-f0-9]+/)
+    await other.goto(page.url())
+    await button(other, '参加').click()
+    await expect(page.locator('tbody')).toContainText(b.handle)
+    await fits(other)
+  } finally {
+    await other.close()
+    await device.close()
+  }
+})
+
+test('in-person event runs from enrollment to a PDF award', async ({ page, browser }) => {
+  const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
+  try {
+    const host = await register(page)
+    await register(other)
+    await page.goto('/#/events/new')
+    await page.getByLabel('大会名').fill('卓上大会' + host.handle)
+    await page.getByRole('combobox', { name: '会場', exact: true }).selectOption({ label: '対面' })
+    await page.getByLabel('会場名').fill('第1会場')
+    await button(page, '大会を公開').click()
+    await expect(page).toHaveURL(/#\/events\/[a-f0-9]+$/)
+    await other.goto(page.url())
+    for (const p of [page, other]) {
+      await button(p, '参加登録').click()
+      await button(p, 'チェックイン').click()
+    }
+    page.on('dialog', (d) => d.accept())
+    await button(page, '大会開始').click()
+    await expect(link(other, '審判・記録')).toBeVisible()
+    await fits(other)
+    await page.getByText('結果入力', { exact: true }).click()
+    await page
+      .getByRole('combobox', { name: '勝者', exact: true })
+      .selectOption({ label: host.handle })
+    await button(page, '結果を確定').click()
+    await expect(other.getByRole('heading', { name: '最終順位' })).toBeVisible()
+    await expect(other.locator('tbody tr').first()).toContainText(host.handle)
+    await fits(other)
+    const pending = page.waitForEvent('download')
+    await button(page, 'PDF').first().click()
+    const download = await pending
+    const bytes = []
+    for await (const chunk of await download.createReadStream()) bytes.push(chunk)
+    expect(Buffer.concat(bytes).toString('latin1')).toMatch(/^%PDF-1.4[\s\S]*%%EOF\n$/)
+  } finally {
+    await other.close()
+  }
+})
