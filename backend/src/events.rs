@@ -466,6 +466,49 @@ pub fn completed(db: &mut Db, room: &str, winner: &str) {
     }
 }
 
+/// Keep published scores intact. An unstarted event without its organizer
+/// is cancelled. In an ongoing event, delegate to an active participant.
+pub fn withdraw(db: &mut Db, uid: &str) {
+    let mut messages = vec![];
+    for e in &mut db.events.list {
+        if e.ended || e.cancelled {
+            continue;
+        }
+        if e.round == 0 {
+            e.entries.retain(|p| p != uid);
+            e.checked.retain(|p| p != uid);
+        }
+        if e.owner != uid {
+            continue;
+        }
+        let next = e.players.iter().find(|p| {
+            *p != uid
+                && db
+                    .users
+                    .get(*p)
+                    .is_some_and(|u| u.registered() && !u.suspended)
+        });
+        let message = if let Some(next) = next {
+            e.owner = next.clone();
+            format!(
+                "{}の主催者が退会しました。{}さんが進行を引き継ぎます。",
+                e.name, db.users[next].name
+            )
+        } else {
+            e.cancelled = true;
+            format!("{}は主催者の退会により中止になりました。", e.name)
+        };
+        messages.push((e.id.clone(), e.entries.clone(), message));
+    }
+    for (id, entries, message) in messages {
+        for user in entries {
+            if user != uid {
+                notify(db, &user, "event", &message, &format!("/events/{id}"));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -514,5 +557,30 @@ mod tests {
             assert!(pairs.len().is_power_of_two());
             assert_eq!(pairs.iter().flatten().count(), n);
         }
+    }
+    #[test]
+    fn organizer_leaves_during_registration_or_play() {
+        let mut db = Db::default();
+        db.users.insert(
+            "1".into(),
+            crate::User {
+                id: "1".into(),
+                name: "次の主催者".into(),
+                handle: "next".into(),
+                ..Default::default()
+            },
+        );
+        let mut current = event(2, "league");
+        current.owner = "0".into();
+        current.entries = current.players.clone();
+        let mut planned = current.clone();
+        planned.players.clear();
+        current.round = 1;
+        db.events.list = vec![current, planned];
+        withdraw(&mut db, "0");
+        assert_eq!(db.events.list[0].owner, "1");
+        assert_eq!(db.events.list[0].entries.len(), 2);
+        assert!(db.events.list[1].cancelled);
+        assert_eq!(db.events.list[1].entries, vec!["1"]);
     }
 }
