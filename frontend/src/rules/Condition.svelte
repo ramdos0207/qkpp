@@ -87,7 +87,11 @@
     </div>
   {:else if spec.kind === 'list'}
     <small class="muted">A〜K、Xで左から順に指定します。1729はA729です。</small>
-  {:else if condition.topic === 'number'}
+  {:else if condition.topic === 'unitsMismatch'}
+    <small class="muted">
+      10進数の式だけが対象です。指数とXの宣言を反映して計算します。一の位が合っても、式全体が正しいとは限りません。
+    </small>
+  {:else if condition.topic === 'number' || condition.topic === 'fieldValue'}
     <small class="muted">2147483647を超える数やXの1枚出しでは一致しません。</small>
   {:else if condition.topic === 'twin'}
     <small class="muted">差が2の素数があるか、128ビットの範囲で調べます。</small>

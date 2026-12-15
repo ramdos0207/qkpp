@@ -2,7 +2,16 @@
   import { ArrowDown, ArrowUp, Copy, Trash2 } from 'lucide-svelte'
   import Condition from './Condition.svelte'
   import Decision from './Decision.svelte'
-  import { branch, term, describeDecision, startOptions, type Program } from './conditions'
+  import { systemRules } from './types'
+  import { replacementExample } from './recipes'
+  import {
+    conditionTargets,
+    branch,
+    term,
+    describeDecision,
+    startOptions,
+    type Program,
+  } from './conditions'
   export let program: Program
 
   function move(from: number, to: number) {
@@ -18,7 +27,17 @@
 </script>
 
 <div class="stack">
-  <p class="muted">札を出したとき、上から順に調べて最初に一致した条件の効果を使います。</p>
+  <label class="field">
+    適用する場所
+    <select bind:value={program.replaces}>
+      <option value={undefined}>基本ルールの判定後に追加</option>
+      {#each conditionTargets as id}
+        <option value={id}>{systemRules[id].name}を差し替え</option>
+      {/each}
+    </select>
+  </label>
+  {#if program.replaces}<p class="muted">{replacementExample(program.replaces)}</p>{:else}
+    <p class="muted">札を出したとき、上から順に調べて最初に一致した条件の効果を使います。</p>{/if}
   {#each program.branches as block, i}
     <section class="stack">
       <div class="spread">

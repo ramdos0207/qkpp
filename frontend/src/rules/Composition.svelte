@@ -13,10 +13,11 @@
     type Preset,
   } from './types'
   import { conflicts, emptyGame, groups, ids, recipe, toggle, modeLabel } from './composition'
+  import { conditionTargets } from './conditions'
   import { Undo2, Redo2 } from 'lucide-svelte'
   export let config: Settings
   export let expanded = false
-  export let customize: ((id: SystemRule) => void) | undefined = undefined
+  export let customize: ((id: SystemRule, visual?: boolean) => void) | undefined = undefined
   let open = expanded
   let group = ''
   let query = ''
@@ -220,14 +221,26 @@
                       <strong>{item.name}</strong>
                     </label>
                     {#if customize}
-                      <button
-                        class="link"
-                        type="button"
-                        aria-label={item.name + 'のコードを編集'}
-                        on:click={() => customize?.(id)}
-                      >
-                        コード
-                      </button>
+                      <div class="row">
+                        {#if conditionTargets.includes(id)}
+                          <button
+                            class="link"
+                            type="button"
+                            aria-label={item.name + 'の条件を変える例'}
+                            on:click={() => customize?.(id, true)}
+                          >
+                            条件例
+                          </button>
+                        {/if}
+                        <button
+                          class="link"
+                          type="button"
+                          aria-label={item.name + 'のコードを編集'}
+                          on:click={() => customize?.(id)}
+                        >
+                          コード
+                        </button>
+                      </div>
                     {/if}
                   </div>
                   {#if replacement}<small class="accent">「{replacement.name}」で差し替え中</small>

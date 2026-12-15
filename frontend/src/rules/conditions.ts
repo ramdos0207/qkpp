@@ -1,4 +1,20 @@
-import { validateParams, type Param } from './types'
+import { validateParams, type Param, type SystemRule } from './types'
+
+import { unitsCheck } from './units'
+
+export const conditionTargets: SystemRule[] = [
+  'sameCount',
+  'jokerCut',
+  'numberOrder',
+  'numberKind',
+  'factors',
+  'cut57',
+  'revolution1729',
+  'classicOrder',
+  'spade3',
+  'cut8',
+  'classicRevolution',
+]
 
 export const ranks = 'A23456789TJQKX'
 
@@ -38,6 +54,9 @@ export const subjects = {
   suit: group('出す札', 'suit', '先頭のスート', 'get(2, 0) == $', 1),
   flush: flag('出す札', 'すべて同じスート', 'flush()'),
   singleX: flag('出す札', 'Xの1枚出し', 'get(12, 0) != 0'),
+  sameRank: flag('出す札', 'すべて同じ数字', 'sameRank()'),
+  red: flag('出す札', 'すべて赤いスート', 'colorOnly(1)'),
+  black: flag('出す札', 'すべて黒いスート', 'colorOnly(0)'),
   equalEnds: flag('出す札', '先頭と末尾が同じ札', 'get(1, 0) == get(1, get(0, 0) - 1)'),
   played: count('出す枚数', 'get(0, 0)'),
   used: count('式を含む枚数', 'get(19, 0)'),
@@ -47,6 +66,11 @@ export const subjects = {
   pile: group('枚数', 'integer', '引ける枚数', 'get(18, 0)', 5, 99999),
   faces: count('T・J・Q・Kの枚数', 'matching(7680)', 2),
   wild: count('宣言したXの枚数', 'get(10, 0)', 1),
+  fieldMore: flag('枚数', '場より多い枚数', 'get(3,0) > 0 && get(0,0) > get(3,0)'),
+  fieldFewer: flag('枚数', '場より少ない枚数', 'get(3,0) > 0 && get(0,0) < get(3,0)'),
+  right: count('因数と指数に使う札', 'get(19,0) - get(0,0)', 3),
+  factorsCount: count('因数の個数', 'get(40,0)', 2),
+  otherMin: count('ほかの参加者の最少手札', 'fewest()', 1),
   even: flag('枚数', '出す枚数が偶数', 'get(0, 0) % 2 == 0'),
   number: group('数と式', 'integer', '出す数（10進換算）', 'get(8, 0)', 1213, 2147483647, 1),
   prime: flag('数と式', '素数', '(get(9, 0) & 1) != 0'),
@@ -58,6 +82,18 @@ export const subjects = {
   ),
   formula: flag('数と式', '因数式を付けた', 'get(11, 0) != 0'),
   valid: flag('数と式', '因数式が正しい', 'get(14, 0) != 0'),
+  unitsMismatch: flag('数と式', '左右の一の位が違う（10進数）', 'unitsMismatch()'),
+  larger: flag(
+    '数と式',
+    '場より数が大きい',
+    'get(3,0) > 0 && !get(12,0) && !get(13,0) && get(4,0)>0',
+  ),
+  smaller: flag(
+    '数と式',
+    '場より数が小さい',
+    'get(3,0) > 0 && !get(12,0) && !get(13,0) && get(4,0)<0',
+  ),
+  fieldValue: group('数と式', 'integer', '場の数（10進換算）', 'get(22,0)', 57, 2147483647, 1),
   free: flag('場と進行', '場が空いている', 'get(3, 0) == 0'),
   sameCount: flag('場と進行', '場と同じ枚数', 'get(3, 0) == get(0, 0)'),
   sameFirst: flag('場と進行', '場の先頭と同じ数字', 'get(3, 0) > 0 && get(32, 0) == get(1, 0)'),
@@ -67,6 +103,29 @@ export const subjects = {
   drawn: flag('場と進行', 'ドロー済み', 'get(17, 0) != 0'),
   opening: flag('場と進行', '対局の最初の操作', 'get(21, 0) == 0'),
   players: group('場と進行', 'integer', '対局人数', 'get(7, 0)', 4, 99999, 2),
+  reverse: flag('場と進行', '進行が逆回り', 'get(36,0)!=0'),
+  team: flag('場と進行', 'チーム戦', 'get(37,0)!=0'),
+  prevMiss: flag('場と進行', '直前の操作が誤宣言', 'get(39,0)==8'),
+  prevPass: flag('場と進行', '直前の操作がパス', 'get(39,0)==3'),
+  prevTimeout: flag('場と進行', '直前の操作が時間切れ', 'get(39,0)==4'),
+  seat: group('場と進行', 'integer', '手番の席番号', 'get(6,0)+1', 1, 99999, 1),
+  actionCount: group('場と進行', 'integer', 'ここまでの操作数', 'get(21,0)', 1, 99999),
+  passes: group('場と進行', 'integer', 'パス中の人数', 'passing()', 1, 99999),
+  consecutiveX: group('場と進行', 'integer', 'X単独の連続回数', 'get(24,0)', 2, 99999),
+  fieldStair: flag('普通の大富豪', '場が階段', 'get(23,0)!=0'),
+  isStair: flag('普通の大富豪', '出した札が階段と判定済み', '(get(25,0)&1048576)!=0'),
+  groupStronger: flag(
+    '普通の大富豪',
+    '場より強い組（革命前の順）',
+    'get(3,0)>0 && ((get(25,0)>>16)&15)>get(22,0)',
+  ),
+  groupWeaker: flag(
+    '普通の大富豪',
+    '場より弱い組（革命前の順）',
+    'get(3,0)>0 && ((get(25,0)>>16)&15)<get(22,0)',
+  ),
+  refused: flag('直前の判定', '拒否されている', '(get(25,0)&255)>=128'),
+  flip: flag('直前の判定', '革命が付いている', '(get(25,0)&512)!=0'),
   accepted: flag('直前の判定', '受理されている', '(get(25, 0) & 255) == 1'),
   penalty: flag('直前の判定', '誤宣言になっている', '(get(25, 0) & 255) == 2'),
   cut: flag('直前の判定', '場流しが付いている', '(get(25, 0) & 256) != 0'),
@@ -84,7 +143,13 @@ export type Term = {
 }
 export type Decision = { verdict: number; effects: number }
 export type Branch = { any: boolean; terms: Term[]; then: Decision }
-export type Program = { branches: Branch[]; otherwise: Decision; setup: number; penalty: number }
+export type Program = {
+  replaces?: SystemRule
+  branches: Branch[]
+  otherwise: Decision
+  setup: number
+  penalty: number
+}
 
 export const verdicts = [
   [0, '判定を引き継ぐ'],
@@ -166,10 +231,47 @@ export const patterns = [
     ...branch('only', 4096),
     terms: [{ ...term('only'), value: 7680 }],
   }),
+  example('式の一の位が違えば出せない', 'T=2*3', branch('unitsMismatch', 0, 128)),
+  example('残り1枚の人がいたら階段で続けて出す', '4h5h6h', {
+    ...branch('isStair', 4096),
+    terms: [term('isStair'), { ...term('otherMin'), value: 1 }],
+  }),
+  example('Xが2回続いたら次のXは禁止', 'X', {
+    ...branch('singleX', 0, 128),
+    terms: [term('singleX'), { ...term('consecutiveX'), op: 'gte' }],
+  }),
+  example('手札を残したら最初の手だけ場流し', 'QK', {
+    ...branch('opening', 256),
+    terms: [term('opening'), { ...term('after'), op: 'gte', value: 1 }],
+  }),
   example('双子素数だけの2対2', '59', branch('twin', 0), 128, 4),
 ]
 
 const functions = {
+  unitsMismatch: unitsCheck,
+  sameRank: `function sameRank(): bool {
+  for (let i=1; i<get(0,0); i++) if (get(1,i)!=get(1,0)) return false
+  return true
+}`,
+  colorOnly: `function colorOnly(red:i32): bool {
+  for (let i=0; i<get(0,0); i++) {
+    let s=get(2,i)
+    if (!s || ((s==2 || s==3) ? 1:0) != red) return false
+  }
+  return true
+}`,
+  fewest: `function fewest(): i32 {
+  let n = 2147483647
+  for (let i=0; i<get(7,0); i++) {
+    if (i!=get(6,0) && (get(38,i)==0 || get(38,i)==-1)) n=min(n,get(16,i))
+  }
+  return n
+}`,
+  passing: `function passing(): i32 {
+  let n = 0
+  for (let i=0; i<get(7,0); i++) if (get(38,i)==-1) n++
+  return n
+}`,
   has: `function has(mask: i32, r: i32): bool {
   return (mask & (1 << (r - 1))) != 0
 }`,
@@ -212,6 +314,12 @@ function decision(d: Decision) {
 }
 
 function generate(program: Program) {
+  if (program.replaces !== undefined && !conditionTargets.includes(program.replaces))
+    throw new Error('条件で差し替えられるルールを選んでください。')
+  if (program.replaces && program.penalty !== -1)
+    throw new Error(
+      '判定を差し替えるときは誤宣言の枚数を-1に戻してください。枚数は別のルールで変更できます。',
+    )
   if (
     program.branches.length < 1 ||
     program.branches.length > 5 ||
@@ -275,6 +383,7 @@ function generate(program: Program) {
     }
     if (kind === 'integer') {
       expr += ' ' + operators[t.op] + ' ' + operand
+      if (t.topic === 'fieldValue') expr = 'get(3,0)>0 && !get(13,0) && get(22,0)>0 && ' + expr
       if (t.topic === 'number') expr = 'get(8, 0) > 0 && ' + expr
       return '(' + expr + ')'
     }
@@ -289,6 +398,9 @@ function generate(program: Program) {
         )
         expr = 'get(0, 0) == ' + t.cards.length + ' && ' + checks.join(' && ')
       }
+    }
+    for (const fn of ['unitsMismatch', 'sameRank', 'colorOnly', 'fewest', 'passing'] as const) {
+      if (expr.includes(fn + '(')) used.add(fn)
     }
     if (expr.includes('has(') || expr.includes('matching(')) used.add('has')
     if (expr.includes('matching(')) used.add('matching')

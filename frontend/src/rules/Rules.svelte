@@ -34,7 +34,7 @@
   export let expanded = false
   export let editModule: ((m: Module) => void) | undefined = undefined
   export let editable: Set<string> = new Set()
-  export let customize: ((id: SystemRule) => void) | undefined = undefined
+  export let customize: ((id: SystemRule, visual?: boolean) => void) | undefined = undefined
   let shared: Shared[] = []
   let error = ''
   let selected = ''

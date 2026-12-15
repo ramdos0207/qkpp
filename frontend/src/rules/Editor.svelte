@@ -18,6 +18,7 @@
     startOptions,
   } from './conditions'
   import Trace from './Trace.svelte'
+  import { conditionExample } from './recipes'
   import Builder from './Builder.svelte'
   import {
     build,
@@ -135,7 +136,8 @@
   let rulePanel: Rules
   let saveHeading: HTMLElement
   $: editable = new Set(config.modules.filter((m) => findSource(m, sources, saved)).map(moduleKey))
-  $: replacement = section === 'code' ? replaces : undefined
+  $: replacement =
+    section === 'code' ? replaces : section === 'builder' ? program.replaces : undefined
   $: editing = section === 'code' ? codeEditing : section === 'builder' ? builderEditing : ''
   $: original = config.modules.find((m) => moduleKey(m) === editing)
 
@@ -285,7 +287,7 @@
     if (busy || generated.error) return
     show('code')
     codeEditing = builderEditing
-    replaces = undefined
+    replaces = program.replaces
     source = generated.text
     params = structuredClone(generated.params)
     name = visualName
@@ -424,16 +426,31 @@
     field = previous
     context = { ...rest, players }
   }
-  function customize(id: SystemRule) {
+  function customize(id: SystemRule, visual = false) {
+    const example = visual && conditionExample(id)
+    if (example) {
+      show('builder')
+      program = example.program
+      name = example.name
+      sample = example.sample
+      field = example.field
+      visualExample = -1
+      inPreset = true
+      result = undefined
+      builderEditing = ''
+      context = initialContext(seatCount)
+      window.scrollTo(0, 0)
+      return
+    }
     const { source, params, test } = systemSource(config, id)
-    const field =
+    const openingField =
       (
         { sameCount: '5', numberOrder: '43', classicOrder: '4', spade3: 'X' } as Partial<
           Record<SystemRule, string>
         >
       )[id] || ''
     loadMaker(
-      { source, params, sample: test, field, replaces: id },
+      { source, params, sample: test, field: openingField, replaces: id },
       systemRules[id].name + 'の変更',
     )
   }
@@ -442,8 +459,8 @@
     if (data) loadMaker(structuredClone(data), m.name, moduleKey(m))
   }
   function loadMaker(maker: Maker, label: string, key = '') {
-    const decoded = !maker.replaces && readProgram(maker.source)
-    if (decoded) {
+    const decoded = readProgram(maker.source)
+    if (decoded && decoded.replaces === maker.replaces) {
       show('builder')
       builderEditing = key
       program = decoded
@@ -502,13 +519,13 @@
   function edit(r: Shared) {
     if (r.source && r.settings.modules.length === 1) {
       inPreset = false
-      const decoded = !r.settings.modules[0].replaces && readProgram(r.source)
-      if (decoded) {
+      const decoded = readProgram(r.source)
+      if (decoded && decoded.replaces === r.settings.modules[0].replaces) {
         show('builder')
         builderEditing = ''
         program = decoded
         visualExample = -1
-        sample = 'QK'
+        sample = decoded.replaces ? systemSource(r.settings, decoded.replaces).test : 'QK'
         field = ''
         context = initialContext(decoded.setup & 4 ? 4 : 2)
       } else {
