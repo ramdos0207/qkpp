@@ -21,6 +21,7 @@
   import type { Active } from './api'
 
   export let initial: Selection
+  export let startOnJoker = false
   export let room: Active
   export let now: number
   export let syncing: boolean
@@ -71,7 +72,10 @@
 
   onMount(() => {
     dialog.showModal()
-    if (cursor >= 0) void reveal(cursor, true)
+    if (startOnJoker && made.needs.length) {
+      declaring = $prefs.keys
+      jumpTo(pending[0] ?? made.needs[0])
+    } else if (cursor >= 0) void reveal(cursor, true)
   })
 
   async function showNumber(_text: string, index: number) {

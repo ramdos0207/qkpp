@@ -7,6 +7,7 @@
   export let room: Active
   export let now: number
   export let syncing: boolean
+  export let brief = false
 
   $: view = room.view
   $: settings = room.config.settings
@@ -31,7 +32,7 @@
         </b>
         {#if $prefs.smartHints}（{field.cards.length}枚）{/if}
       {:else}
-        場は空です
+        {brief ? '場なし' : '場は空です'}
       {/if}
       {#if view.revolution}　革命中{/if}
     </div>

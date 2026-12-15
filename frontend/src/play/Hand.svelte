@@ -56,6 +56,19 @@
   let advisedAt = -1
   let options: HTMLDialogElement
   let editing = false
+  let startOnJoker = false
+  let pinned = false
+  function openEditor(jokers = false) {
+    startOnJoker = jokers
+    editing = true
+  }
+  function trackTable(marker: HTMLElement) {
+    const observer = new IntersectionObserver(([entry]) => {
+      pinned = !entry.isIntersecting && entry.boundingClientRect.top < 0
+    })
+    observer.observe(marker)
+    return { destroy: () => observer.disconnect() }
+  }
   let typing = false
   let summary: HTMLDivElement
   let notation: HTMLDialogElement
@@ -140,9 +153,9 @@
       s.tokens.every((t, i) => t === tokens[i] && (!numeric(t) || declared[t] === s.declared[t])),
   )
   $: alreadySaved = chosenPlan >= 0
-  $: planKey =
-    $prefs.keys &&
-    ![$prefs.playKey, $prefs.passKey, $prefs.drawKey].some((key) => key.toLowerCase() === 'b')
+  $: assigned = [$prefs.playKey, $prefs.passKey, $prefs.drawKey].map((key) => key.toLowerCase())
+  $: planKey = $prefs.keys && !assigned.includes('b')
+  $: jokerKey = $prefs.keys && !assigned.includes('v')
   $: required = hasRule(settings, 'sameCount') ? view.field?.cards.length : undefined
   $: mismatched = !!required && required !== made.count && !settings.modules.length
   $: unbeatableJoker = view.field?.value === 'X' && !hasRule(settings, 'jokerCut')
@@ -383,6 +396,7 @@
     if (key === $prefs.playKey.toLowerCase()) void act('play')
     else if (key === $prefs.passKey.toLowerCase()) void act('pass')
     else if (key === $prefs.drawKey.toLowerCase()) void act('draw')
+    else if (key === 'v' && jokerKey && made.needs.length) openEditor(true)
     else if (key === 'b' && planKey) {
       if (!e.shiftKey) keep()
       else if (saved.length) restore(saved[(chosenPlan + 1) % saved.length])
@@ -401,98 +415,114 @@
 
 <svelte:window on:keydown={keydown} on:pointerdown={() => (keyboardNavigation = false)} />
 
-<section class="composer" aria-label="手札と操作" inert={syncing}>
-  <div class="preview">
-    <div class="expression" aria-live="polite">
-      {#if tokens.length}
-        <div class="calculation">
-          <div class="scroll num" bind:this={summary}><Expression text={made.text} /></div>
-          <small class="muted num">
-            {made.count}枚{factors
-              ? ' ＋ 式 ' + (indices.length - made.count) + '枚'
-              : ''}　残り{hand.length - indices.length}枚
+<section
+  class="composer"
+  class:track={!exercise && !localHints}
+  aria-label="手札と操作"
+  inert={syncing}
+>
+  {#if !exercise && !localHints}
+    <span class="marker" aria-hidden="true" use:trackTable></span>
+  {/if}
+  <div class="bar">
+    {#if pinned}
+      <div class="context" aria-hidden="true"><TableLine {room} {now} {syncing} brief /></div>
+    {/if}
+    <div class="preview">
+      <div class="expression" aria-live="polite">
+        {#if tokens.length}
+          <div class="calculation">
+            <div class="scroll num" bind:this={summary}><Expression text={made.text} /></div>
+            <small class="muted num">
+              {made.count}枚{factors
+                ? ' ＋ 式 ' + (indices.length - made.count) + '枚'
+                : ''}　残り{hand.length - indices.length}枚
+            </small>
+          </div>
+          <small class="muted">
+            {#if $prefs.decimal && settings.base !== 10 && made.complete && !symbolsOnly && made.text !== 'X'}
+              <span class="num">（10進数 {made.decimal}）</span>
+            {/if}
+            {#if made.leadingZero}<span class="error">先頭の0を変更してください。</span>
+            {:else if made.needs.some((i) => declared[i] === undefined)}　Xの値を宣言
+            {:else if factors && !made.complete}　{tokens.at(-1) === '^' ? '指数' : '素因数'}を選択
+            {:else if mismatched}　{$prefs.smartHints ? '場は' + required + '枚' : '枚数が違います'}
+            {:else if weak && unbeatableJoker}　Xには返せません
+            {:else if weak}　{view.field?.value === 'X'
+                ? 'Xのみ出せます'
+                : view.revolution
+                  ? '場より小さく'
+                  : '場より大きく'}
+            {:else if guidance}{guidance}
+            {:else if $prefs.smartHints && hasRule(settings, 'jokerCut') && made.text === 'X' && !settings.modules.length}出すとすぐ場が流れます。{/if}
           </small>
-        </div>
-        <small class="muted">
-          {#if $prefs.decimal && settings.base !== 10 && made.complete && !symbolsOnly && made.text !== 'X'}
-            <span class="num">（10進数 {made.decimal}）</span>
-          {/if}
-          {#if made.leadingZero}<span class="error">先頭の0を変更してください。</span>
-          {:else if made.needs.some((i) => declared[i] === undefined)}　Xの値を宣言
-          {:else if factors && !made.complete}　{tokens.at(-1) === '^' ? '指数' : '素因数'}を選択
-          {:else if mismatched}　{$prefs.smartHints ? '場は' + required + '枚' : '枚数が違います'}
-          {:else if weak && unbeatableJoker}　Xには返せません
-          {:else if weak}　{view.field?.value === 'X'
-              ? 'Xのみ出せます'
-              : view.revolution
-                ? '場より小さく'
-                : '場より大きく'}
-          {:else if guidance}{guidance}
-          {:else if $prefs.smartHints && hasRule(settings, 'jokerCut') && made.text === 'X' && !settings.modules.length}出すとすぐ場が流れます。{/if}
-        </small>
-      {:else}
-        <small class="muted">
-          {#if $prefs.smartHints && mine && required && required > hand.length && !settings.modules.length}
-            場は{required}枚です。{canDraw
-              ? '1枚引くかパスできます。'
-              : '枚数が足りません。パスしてください。'}
-          {:else}
-            出す順に手札を選んでください。
-          {/if}
-        </small>
-      {/if}
-    </div>
-    <div class="row tools">
-      <button class="edit" on:click={() => (editing = true)}>
-        {allowFactors ? '札と式を編集' : '選んだ札を編集'}
-      </button>
-      <button
-        class="icon"
-        aria-label="手を控える"
-        title={alreadySaved
-          ? 'この手は控えています'
-          : saved.length >= 3
-            ? '手は3つまで控えられます'
-            : '手を控えて選択を解除' + (planKey ? '（B）' : '')}
-        disabled={!tokens.length || alreadySaved || saved.length >= 3}
-        on:click={keep}
-      >
-        <BookmarkPlus size={20} />
-      </button>
-      <button class="icon" aria-label="数譜入力" title="数譜入力" on:click={openNotation}>
-        <Keyboard size={20} />
-      </button>
-      <button
-        class="icon"
-        disabled={!back.length}
-        aria-label="1つ戻す"
-        title="選択を1つ戻す"
-        on:click={() => restoreEdit()}
-      >
-        <CornerUpLeft size={20} />
-      </button>
-      <button
-        class="icon"
-        disabled={!forward.length}
-        aria-label="選択をやり直す"
-        title="選択をやり直す"
-        on:click={() => restoreEdit(true)}
-      >
-        <CornerUpRight size={20} />
-      </button>
-      <button
-        class="icon"
-        disabled={!tokens.length}
-        aria-label="選択を解除"
-        title="選択を解除"
-        on:click={cancelSelection}
-      >
-        <X size={20} />
-      </button>
+        {:else}
+          <small class="muted">
+            {#if $prefs.smartHints && mine && required && required > hand.length && !settings.modules.length}
+              場は{required}枚です。{canDraw
+                ? '1枚引くかパスできます。'
+                : '枚数が足りません。パスしてください。'}
+            {:else}
+              出す順に手札を選んでください。
+            {/if}
+          </small>
+        {/if}
+      </div>
+      <div class="row tools">
+        <button class="edit" on:click={() => openEditor()}>
+          {allowFactors ? '札と式を編集' : '選んだ札を編集'}
+        </button>
+        <button
+          class="icon"
+          aria-label="手を控える"
+          title={alreadySaved
+            ? 'この手は控えています'
+            : saved.length >= 3
+              ? '手は3つまで控えられます'
+              : '手を控えて選択を解除' + (planKey ? '（B）' : '')}
+          disabled={!tokens.length || alreadySaved || saved.length >= 3}
+          on:click={keep}
+        >
+          <BookmarkPlus size={20} />
+        </button>
+        <button class="icon" aria-label="数譜入力" title="数譜入力" on:click={openNotation}>
+          <Keyboard size={20} />
+        </button>
+        <button
+          class="icon"
+          disabled={!back.length}
+          aria-label="1つ戻す"
+          title="選択を1つ戻す"
+          on:click={() => restoreEdit()}
+        >
+          <CornerUpLeft size={20} />
+        </button>
+        <button
+          class="icon"
+          disabled={!forward.length}
+          aria-label="選択をやり直す"
+          title="選択をやり直す"
+          on:click={() => restoreEdit(true)}
+        >
+          <CornerUpRight size={20} />
+        </button>
+        <button
+          class="icon"
+          disabled={!tokens.length}
+          aria-label="選択を解除"
+          title="選択を解除"
+          on:click={cancelSelection}
+        >
+          <X size={20} />
+        </button>
+      </div>
     </div>
   </div>
   {#if made.needs.length}
     <div class="row declarations">
+      {#if made.needs.length > 1}
+        <button class="link" on:click={() => openEditor(true)}>Xをまとめて宣言</button>
+      {/if}
       {#each made.needs as idx (idx)}
         {@const pos = tokens.indexOf(idx)}
         <label class="row joker">
@@ -631,6 +661,7 @@
 
 {#if editing}
   <SelectionEditor
+    {startOnJoker}
     initial={{ tokens, declared }}
     {room}
     {now}
@@ -800,6 +831,8 @@
         <dd>Ctrl＋Z、Shiftも押すとやり直し。Macでは⌘を使えます。</dd>
         {#if planKey}<dt>控え</dt>
           <dd>Bで控える、Shift＋Bで順に戻す</dd>{/if}
+        {#if jokerKey && !symbolsOnly}<dt>Xの宣言</dt>
+          <dd>Vで宣言を開始し、0〜9・T・J・Q・Kで指定</dd>{/if}
         <dt>並べ替え</dt>
         <dd>Alt＋矢印キー、Alt＋Home、Alt＋End</dd>
       </dl>
@@ -810,9 +843,40 @@
 
 <style>
   .composer {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
+  }
+  .marker {
+    position: absolute;
+    top: -32px;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+  }
+  .context {
+    display: none;
+  }
+  @media (min-height: 560px) {
+    .track .bar {
+      position: sticky;
+      top: 32px;
+      z-index: 2;
+    }
+    .track .context {
+      display: grid;
+      align-items: center;
+      grid-template-columns: minmax(0, 1fr);
+      position: absolute;
+      inset: auto 0 100%;
+      height: 32px;
+      background: var(--bg);
+    }
+    .track :global(.card-btn),
+    .track :is(button, select) {
+      scroll-margin-top: 148px;
+    }
   }
   .preview {
     display: flex;
