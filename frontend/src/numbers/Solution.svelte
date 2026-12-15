@@ -21,8 +21,16 @@
   {#if choices.length > 1}
     <h3>見つかった勝ち初手</h3>
     <div class="row">
-      {#each choices as item}<span class="number">{item}</span>{/each}
+      {#each choices.slice(0, 8) as item}<span class="number">{item}</span>{/each}
     </div>
+    {#if choices.length > 8}
+      <details>
+        <summary>ほかの{choices.length - 8}手</summary>
+        <div class="row">
+          {#each choices.slice(8) as item}<span class="number">{item}</span>{/each}
+        </div>
+      </details>
+    {/if}
   {/if}
 </div>
 

@@ -1,52 +1,125 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
-  import { call, me, route, sound, toast } from '../app'
+  import { onMount, tick } from 'svelte'
+  import { call, go, me, route, sound, toast } from '../app'
   import Card from '../Card.svelte'
   import Hand from './Hand.svelte'
   import Solution from './Solution.svelte'
-  import { solver, type Attempt } from './learn'
+  import Study from './Study.svelte'
+  import Moves from './Moves.svelte'
+  import { solver, type Attempt, type Catalog, type Puzzle } from './learn'
   import { type Action, presets } from '../rules/types'
   import { editPosition } from './api'
 
   const id = $route[2]
+  const history = $route[1] === 'review'
+  const record = history ? $route[3] : ''
   let attempt: Attempt | undefined
+  let heading: HTMLHeadingElement
+  let next: Puzzle | undefined
   let error = ''
   let busy = false
+  let analyzing = false
+  let marked = false
+  let hintOpen = false
+  let spent = 0
+  let start: number | undefined
   let reveal = false
   let score = 5
   let rated = false
-  async function load(restart = false) {
+
+  function stopTime() {
+    if (start !== undefined) spent += performance.now() - start
+    start = undefined
+  }
+  function resumeTime() {
+    if (!document.hidden && attempt && !attempt.finished && !busy && start === undefined)
+      start = performance.now()
+  }
+  function newTurn() {
+    start = undefined
+    spent = 0
+    marked = hintOpen = false
+  }
+  async function recommend(puzzle: Puzzle) {
+    try {
+      const { items } = await call<Catalog>('learn.catalog')
+      next = items
+        .filter(
+          (p) =>
+            !p.solved &&
+            p.id !== puzzle.id &&
+            p.official === puzzle.official &&
+            p.handle === puzzle.handle &&
+            p.author === puzzle.author &&
+            p.collection === puzzle.collection,
+        )
+        .sort((a, b) => a.rating - b.rating)[0]
+    } catch {
+      next = undefined
+    }
+  }
+  $: if (attempt?.finished && attempt.puzzle.collection && !history) void recommend(attempt.puzzle)
+
+  async function load(restart = false, index?: number) {
+    if (busy || analyzing) return
+    stopTime()
     busy = true
     error = ''
     reveal = false
     try {
-      attempt = await call<Attempt>('learn.start', { id, restart })
+      if (history && !record)
+        throw new Error('解答が指定されていません。復習の一覧から選んでください。')
+      if (history && !restart && index === undefined) {
+        attempt = await call<Attempt>('learn.puzzle', { id, record })
+      } else {
+        const data = index !== undefined ? { id, record: attempt?.nonce, index } : { id, restart }
+        const active = await call<Attempt>('learn.start', data)
+        if (history) {
+          go('/learn/puzzles/' + id)
+          return
+        }
+        attempt = active
+      }
+      newTurn()
       score = attempt.puzzle.vote || 5
+      if (restart || index !== undefined) {
+        await tick()
+        heading.focus()
+      }
     } catch (e) {
       error = (e as Error).message
     } finally {
       busy = false
+      resumeTime()
     }
   }
-  onMount(() => void load())
+  onMount(() => {
+    void load()
+    const visibility = () => (document.hidden ? stopTime() : resumeTime())
+    document.addEventListener('visibilitychange', visibility)
+    return () => document.removeEventListener('visibilitychange', visibility)
+  })
   async function play(action?: Action) {
     if (!attempt || busy) return
+    stopTime()
     busy = true
     error = ''
     reveal = false
-    const nonce = attempt.nonce
+    const data = { nonce: attempt.nonce, ms: Math.round(spent), marked: marked || !action }
     try {
       if (action) {
-        const { ticket } = await solver('learn.move', { nonce, action })
+        const { ticket } = await solver('learn.move', { ...data, action })
         attempt = await call<Attempt>('learn.apply', { ticket })
       } else {
-        attempt = await call<Attempt>('learn.reveal', { nonce })
+        attempt = await call<Attempt>('learn.reveal', data)
       }
+      newTurn()
       if (attempt.finished) sound(attempt.won ? 'win' : 'error')
     } catch (e) {
       error = (e as Error).message
     } finally {
       busy = false
+      resumeTime()
     }
   }
   async function vote() {
@@ -60,12 +133,15 @@
   }
 </script>
 
-<a href="#/learn/puzzles">詰め素数大富豪の一覧</a>
+<div class="spread">
+  <a href="#/learn/puzzles">詰め素数大富豪の一覧</a>
+  {#if history}<a href="#/learn/review">復習に戻る</a>{/if}
+</div>
 {#if attempt}
   {@const p = attempt.puzzle}
   <div class="stack">
     <div class="spread">
-      <h2>{p.title}</h2>
+      <h2 tabindex="-1" bind:this={heading}>{p.title}</h2>
       <strong class="num">レート　{p.rating}</strong>
     </div>
     <div class="row">
@@ -85,11 +161,14 @@
           <div class="pile">
             <h3>山札 <small class="muted">左から引く順</small></h3>
             <div class="row">
-              {#each [...attempt.deck, ...attempt.discard] as card}<Card
-                  {card}
-                  size={40}
-                />{:else}なし{/each}
+              {#each attempt.deck as card}<Card {card} size={40} />{:else}なし{/each}
             </div>
+            {#if attempt.discard.length}
+              <small>山札が尽きたら補充</small>
+              <div class="row">
+                {#each attempt.discard as card}<Card {card} size={36} />{/each}
+              </div>
+            {/if}
           </div>
         </div>
         <div class="row field">
@@ -101,6 +180,12 @@
           {#if attempt.revolution}<span>革命中</span>{/if}
         </div>
         {#if attempt.finished}
+          {#if attempt.hands[0].length}
+            <div class="row">
+              <span>残った手札</span>
+              {#each attempt.hands[0] as card}<Card {card} size={40} />{/each}
+            </div>
+          {/if}
           <div class="row">
             <h3 class:accent={attempt.won}>
               {attempt.won
@@ -110,16 +195,19 @@
                   : 'CPUの勝ちです。'}
             </h3>
             {#if attempt.delta}<small>
-                問題レート {attempt.delta > 0 ? '+' : ''}{attempt.delta}
+                自分のレート {attempt.delta > 0 ? '+' : ''}{attempt.delta}
               </small>{/if}
           </div>
           <div class="row">
-            <button class="primary" disabled={busy} on:click={() => load(true)}>もう一度</button>
+            <button class="primary" disabled={busy || analyzing} on:click={() => load(true)}>
+              もう一度
+            </button>
             {#if attempt.position}<button
                 on:click={() => attempt?.position && editPosition(attempt.position)}
               >
                 局面を編集
               </button>{/if}
+            {#if next}<a href={'#/learn/puzzles/' + next.id}>次の問題　{next.title}</a>{/if}
           </div>
         {:else}
           <div class="spread">
@@ -129,7 +217,7 @@
           <Hand
             cards={attempt.hands[0]}
             send={play}
-            disabled={busy}
+            disabled={busy || reveal}
             canPass
             canDraw={!attempt.drew &&
               p.preset !== 'classic' &&
@@ -138,10 +226,27 @@
           />
           <div class="row">
             {#if reveal}
-              <span>未クリアで解答を表示しますか？</span>
+              <span>
+                {p.attempted ? '解答を表示しますか？' : '今回は負けとして解答を表示しますか？'}
+              </span>
               <button disabled={busy} on:click={() => play()}>解答を見る</button>
               <button on:click={() => (reveal = false)}>戻る</button>
             {:else}
+              <label class="check">
+                <input type="checkbox" bind:checked={marked} disabled={busy} />この手を復習
+              </label>
+              {#if !attempt.log.length && attempt.hint}
+                <button
+                  disabled={busy}
+                  aria-expanded={hintOpen}
+                  on:click={() => {
+                    hintOpen = !hintOpen
+                    if (hintOpen) marked = true
+                  }}
+                >
+                  {hintOpen ? 'ヒントを閉じる' : 'ヒントを見る'}
+                </button>
+              {/if}
               <button class="link" disabled={busy} on:click={() => (reveal = true)}>
                 解答を見る
               </button>
@@ -154,37 +259,27 @@
                 </button>{/if}
             {/if}
           </div>
+          {#if hintOpen && attempt.hint}<p role="status">{attempt.hint}</p>{/if}
         {/if}
         {#if error}<p role="alert" class="error">{error}</p>{/if}
       </div>
       <div class="stack">
         <h3>手順</h3>
         {#if attempt.log.length}
-          <div class="scroll">
-            <table>
-              <tbody>
-                {#each attempt.log as entry}
-                  <tr>
-                    <td>{entry.seat ? 'CPU' : '自分'}</td>
-                    <td class="num" class:error={entry.penalty}>{entry.text}</td>
-                    <td>
-                      {entry.out
-                        ? '上がり'
-                        : entry.penalty
-                          ? '誤宣言'
-                          : entry.clear
-                            ? '場流し'
-                            : ''}
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
+          <Moves
+            label="自分とCPUの手順"
+            moves={attempt.log}
+            inspect={attempt.finished && p.preset !== 'classic'}
+          />
         {:else}<p class="muted">自分の手番です。先にすべての札を出し切ってください。</p>{/if}
       </div>
     </div>
     {#if attempt.solution}
+      {#if attempt.study.length}
+        {#key attempt.nonce}
+          <Study {attempt} {busy} bind:working={analyzing} retry={(i) => load(false, i)} />
+        {/key}
+      {/if}
       <Solution proof={attempt.solution} intended={attempt.intended} />
       {#if !$me.guest && !p.mine}
         <div class="row">

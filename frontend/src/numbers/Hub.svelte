@@ -9,6 +9,7 @@
   let busy = false
   let error = ''
   $: daily = catalog?.items.find((p) => p.id === catalog?.today)
+  $: marked = catalog?.recent.reduce((n, r) => n + r.marked, 0)
   async function load(_day: number) {
     try {
       catalog = await call('learn.catalog')
@@ -72,7 +73,9 @@
         相手の手札や山札を見て、勝ち筋を探しましょう。自分の考えた局面を検証して作品として公開できます。
       </p>
       <div class="row">
-        <a href="#/learn/puzzles">問題を探す</a><a href="#/learn/editor">局面エディタ</a>
+        <a href="#/learn/puzzles">問題を探す</a>
+        <a href="#/learn/review">復習{marked ? '　' + marked + '手' : ''}</a>
+        <a href="#/learn/editor">局面エディタ</a>
       </div>
     </section>
   </div>

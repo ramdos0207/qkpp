@@ -20,7 +20,7 @@
     <nav class="tabs" aria-label="学習">
       <a class:active={!page} href="#/learn">今日</a>
       <a class:active={page === 'tutorial'} href="#/learn/tutorial">はじめる</a>
-      <a class:active={page === 'puzzles'} href="#/learn/puzzles">解く</a>
+      <a class:active={page === 'puzzles' || page === 'review'} href="#/learn/puzzles">解く</a>
       <a class:active={page === 'editor'} href="#/learn/editor">作る</a>
       <a class:active={['solo', 'daily', 'time', 'drill'].includes(page)} href="#/learn/solo">
         ひとりで遊ぶ
@@ -31,7 +31,7 @@
       {:else if page === 'editor'}<Editor />
       {:else if page === 'drill'}<Drill />
       {:else if page === 'time' || page === 'daily'}<Race />
-      {:else if page === 'puzzles'}
+      {:else if page === 'puzzles' || page === 'review'}
         {#if $route[2]}<Puzzle />{:else}<Puzzles />{/if}
       {:else}<Hub />{/if}
     {/key}
