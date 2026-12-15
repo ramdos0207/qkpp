@@ -5,7 +5,8 @@
   import Rules from '../rules/Rules.svelte'
   import Trial from '../rules/Trial.svelte'
   import { modified, hasRule, presetLabel, validateDraft, type Settings } from '../rules/types'
-  import { accessLabels, modeLabels, type Room, type Config } from './api'
+  import { accessLabels, type Room, type Config } from './api'
+  import ClockPicker from './ClockPicker.svelte'
   import { proposalChanges, seating, usesDeck } from './setup'
   import { replaced } from './mode'
 
@@ -40,7 +41,11 @@
     (draft.access === 'club' && draft.club !== room.config.club)
   $: canRank = !modified(draft.settings) && room.players.every((p) => !p.guest)
   $: if (!canRank) draft.ranked = false
-  $: correspondence = draft.clock.mode === 'correspondence'
+  $: friendsOnly =
+    !$me.guest &&
+    room.players.every(
+      (p) => p.level || p.uid === room.host || $me.friends.some((f) => f.id === p.uid),
+    )
   $: plan = validateDraft(draft.settings)
     ? undefined
     : seating(draft.settings, room.players.length, room.previous, draft.capacity)
@@ -98,11 +103,6 @@
     formVersion++
     trackRoom()
     modal.scrollTo(0, 0)
-  }
-  function setClock() {
-    if (draft.clock.mode === 'correspondence') draft.clock.seconds = 86400
-    else if (draft.clock.mode === 'fischer') draft.clock.seconds = 300
-    else draft.clock.seconds = 60
   }
   async function submit() {
     if (saving || stale || busy) return
@@ -213,43 +213,9 @@
         </select>
       </label>
     </div>
-    <div class="form-grid">
-      <label class="field">
-        時計
-        <select bind:value={draft.clock.mode} on:change={() => queueMicrotask(setClock)}>
-          {#each Object.entries(modeLabels) as [id, name]}
-            <option value={id} disabled={id === 'correspondence' && $me.guest}>{name}</option>
-          {/each}
-        </select>
-      </label>
-      {#if correspondence}
-        <label class="field">
-          1手あたりの時間
-          <select bind:value={draft.clock.seconds}>
-            {#each [1, 3, 6, 12, 24, 48, 72, 168, 336, 720] as h}<option value={h * 3600}>
-                {h < 24 ? h + '時間' : h / 24 + '日'}
-              </option>{/each}
-          </select>
-        </label>
-      {:else if draft.clock.mode !== 'none'}
-        <label class="field">
-          持ち時間（秒）<input type="number" min="5" max="86400" bind:value={draft.clock.seconds} />
-        </label>
-        {#if draft.clock.mode === 'fischer'}
-          <label class="field">
-            1手ごとの加算（秒）<input
-              type="number"
-              min="1"
-              max="3600"
-              bind:value={draft.clock.increment}
-            />
-          </label>
-        {/if}
-      {/if}
-    </div>
-    {#if correspondence}<small class="muted">
-        通信対局にはフレンドだけが参加できます。手番ごとに通知します。
-      </small>{/if}
+    {#key setupRevision}
+      <ClockPicker bind:clock={draft.clock} guest={$me.guest} {friendsOnly} />
+    {/key}
     <hr />
     {#key formVersion}
       <Rules bind:config={draft.settings} />

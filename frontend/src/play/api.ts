@@ -133,7 +133,7 @@ export interface Position {
 
 export type Send = (op: string, data?: object) => Promise<boolean>
 
-function duration(seconds: number) {
+export function duration(seconds: number) {
   if (seconds % 86400 === 0) return seconds / 86400 + '日'
   if (seconds % 3600 === 0) return seconds / 3600 + '時間'
   if (seconds % 60 === 0) return seconds / 60 + '分'
