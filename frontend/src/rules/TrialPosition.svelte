@@ -1,7 +1,7 @@
 <script lang="ts">
   import { cached, me, remember, toast } from '../app'
   import { prepareLayout, type Layout } from './trial-position'
-  import type { Settings } from './types'
+  import { hasRule, type Settings } from './types'
   export let settings: Settings
   export let players: number
   export let layout: Layout
@@ -127,7 +127,7 @@
   </div>
   <div class="row">
     <label class="check"><input type="checkbox" bind:checked={layout.revolution} />革命中</label>
-    {#if settings.preset !== 'classic'}
+    {#if hasRule(settings, 'draw')}
       <label class="check"><input type="checkbox" bind:checked={layout.drew} />ドロー済み</label>
     {/if}
     <button type="button" on:click={() => (layout = prepareLayout(settings, players, seed))}>

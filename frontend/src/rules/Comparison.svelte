@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Copy, Trash2, Play } from 'lucide-svelte'
   import { cached, me, remember, toast } from '../app'
-  import { validateDraft, type Settings } from './types'
+  import { validateDraft, isClassic, isRaw, systemRules, type Settings } from './types'
   import {
     scenarios,
     scenario,
@@ -32,7 +32,18 @@
   $: storage = 'rules.cases.v1.' + $me.id
   $: saved = cached<Suite[]>(storage, [])
   $: exists = saved.some((entry) => entry.name === suite.name.trim())
-  $: labels = ['公式', '基本設定を反映', ...settings.modules.map((m, i) => i + 1 + '　' + m.name)]
+  $: labels = [
+    '公式',
+    '基本設定を反映',
+    ...settings.modules.map(
+      (m, i) =>
+        i +
+        1 +
+        '　' +
+        m.name +
+        (m.replaces ? '（' + systemRules[m.replaces].name + 'を差し替え）' : ''),
+    ),
+  ]
   $: fingerprint = JSON.stringify([
     settings,
     suite.players,
@@ -333,7 +344,7 @@
                     <span>{labels[j]}</span>
                     <strong class="num">
                       {describeResult(step)}
-                      {#if step.value && step.value !== 'X' && settings.preset !== 'classic'}（{step.value}）{/if}
+                      {#if step.value && step.value !== 'X' && !isClassic(settings) && !isRaw(settings)}（{step.value}）{/if}
                     </strong>
                     {#if step.error || step.reason}<small class:error={!!step.error}>
                         {step.error || step.reason}

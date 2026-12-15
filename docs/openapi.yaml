@@ -215,7 +215,7 @@ paths:
               type: array
               items: {$ref: '#/components/schemas/Candidate'}
           play.create:
-            summary: 標準設定または保存済みテンプレートから部屋を作る
+            summary: 標準設定、保存済みテンプレート、または組み立てたルールで部屋を作る
             access: 全員
             effect: write
             request:
@@ -224,9 +224,12 @@ paths:
                 template: {type: string}
                 club: {type: string}
                 invite: {type: string}
+                settings: {$ref: '#/components/schemas/Settings', description: template・inviteと併用不可}
+                access: {$ref: '#/components/schemas/Access', description: settingsを指定したときの既定はprivate。clubならclubのIDも必要}
+                title: {type: string}
             result: {$ref: '#/components/schemas/Id'}
           play.solo:
-            summary: 標準設定でbot対局を開始する
+            summary: 標準設定または組み立てたルールで非公開のbot対局を開始する
             access: 全員
             effect: write
             request:
@@ -234,6 +237,8 @@ paths:
               required: [level]
               properties:
                 level: {$ref: '#/components/schemas/Level'}
+                settings: {$ref: '#/components/schemas/Settings'}
+                seats: {type: integer, minimum: 2, maximum: 16, default: 2, description: 自分を含む人数}
             result: {$ref: '#/components/schemas/Id'}
           play.practice:
             summary: 任意の局面から指定した席でbotと指し直す
@@ -1735,6 +1740,11 @@ components:
         options:
           type: array
           items: {type: string}
+    SystemRule:
+      type: string
+      description: 公式の名前付きルール。選択した機能を組み合わせ、各機能は同じ名前の枠に指定したWasmで差し替えられます。
+      enum: [dealAll, diamondStart, exchange, draw, refill, passLock, penalty, sameCount, jokerCut, numberOrder, numberKind,
+        factors, cut57, revolution1729, classicGroups, stairs, classicOrder, spade3, cut8, classicRevolution]
     RuleModule:
       type: object
       required: [name, wasm, hash, params]
@@ -1744,14 +1754,21 @@ components:
           type: string
           description: ブラウザでビルドしたWasmのBase64。
         hash: {type: string}
+        replaces: {$ref: '#/components/schemas/SystemRule', description: 指定した基本ルールを差し替える。重複と未選択の枠は不可。省略時は判定の後に追加}
         params:
           type: array
+          maxItems: 8
           items: {$ref: '#/components/schemas/RuleParameter'}
     Settings:
       type: object
       description: 省略フィールドには標準ルールの値を補います。公式の別プリセットを使う場合は設定値を一式送ってください。
       properties:
         preset: {$ref: '#/components/schemas/Preset'}
+        systemRules:
+          type: array
+          uniqueItems: true
+          description: 完全な構成。[]は札をそのまま出す空のゲームです。指定時はpresetの種類やfactors・cut57・revolution1729・lockPassの代わりにこの選択を使用し、レートの対象外です。省略時のみ従来の構成を使用します。
+          items: {$ref: '#/components/schemas/SystemRule'}
         base: {type: integer, minimum: 2, maximum: 36}
         handSize: {type: integer, minimum: 1, maximum: 54}
         decks:
@@ -1782,6 +1799,7 @@ components:
         openHands: {type: boolean}
         modules:
           type: array
+          maxItems: 24
           items: {$ref: '#/components/schemas/RuleModule'}
         params:
           type: object
@@ -2038,6 +2056,7 @@ components:
       properties:
         id: {type: string}
         host: {type: string}
+        isHost: {type: boolean}
         title: {type: string}
         seats: {type: integer, minimum: 0}
         capacity: {type: integer, minimum: 0}

@@ -1,7 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { call, go, toast, route, me, dateText } from '../app'
-  import { drafts, saveDraft, removeDraft, type Draft } from './drafts'
+  import { drafts, saveDraft, removeDraft, type Draft, type Maker } from './drafts'
+  import { openPlay } from '../play/launch'
+  import { systemSource } from './system-source'
+  import { findSource, sourcesFor, type Sources } from './sources'
+  import { description, emptyGame, ids, install, recipe, policyText } from './composition'
   import { takeLaunch } from './launch'
   import { starters, type Starter } from './starters'
   import { seating, ruleChanges, openHandsNotice } from '../play/setup'
@@ -25,6 +29,14 @@
     type Build,
   } from './compiler'
   import {
+    activeRules,
+    isClassic,
+    hasRule,
+    maxModules,
+    systemRules,
+    standaloneSettings,
+    presetLabel,
+    type SystemRule,
     preset,
     presets,
     validateDraft,
@@ -112,6 +124,19 @@
   let failure = ''
   let search = ''
   let config: Settings = preset()
+  let sources: Sources = {}
+  let codeEditing = ''
+  let builderEditing = ''
+  let replaces: SystemRule | undefined
+  let inPreset = false
+  let loadedFromPlay = false
+  let rulePanel: Rules
+  let saveHeading: HTMLElement
+  $: editable = new Set(config.modules.filter((m) => findSource(m, sources, saved)).map(moduleKey))
+  $: replacement = section === 'code' ? replaces : undefined
+  $: editing = section === 'code' ? codeEditing : section === 'builder' ? builderEditing : ''
+  $: original = config.modules.find((m) => moduleKey(m) === editing)
+
   let name = ''
   let presetName = ''
   let codeName = ''
@@ -140,21 +165,32 @@
   $: local = drafts($me.id)
   $: updating = local.some((d) => d.name === name.trim())
   $: creating = section === 'code' || section === 'builder'
+  $: embedded = creating && (inPreset || !!original)
   $: generated = generateProgram(program)
   $: activeSource = section === 'builder' ? generated.source : source
   $: activeParams = section === 'builder' ? generated.params : params
   $: declaration = { play: sample, field, expect: '', ...context }
-  $: fingerprint = JSON.stringify([activeSource, activeParams, declaration])
+  $: fingerprint = JSON.stringify([activeSource, activeParams, declaration, replacement])
   $: valid = !!result && compiled === fingerprint
+  $: compiledModule =
+    valid && result ? moduleOf(name.trim() || '試し判定', activeParams, result) : undefined
   $: testing = creating
-    ? valid && result
-      ? { ...preset(), modules: [moduleOf(name.trim() || '試し判定', activeParams, result)] }
+    ? compiledModule
+      ? embedded
+        ? incorporate(config, compiledModule, editing)
+        : standaloneSettings(compiledModule)
       : undefined
     : config
   $: rows = saved.filter(
     (r) =>
       (!own || r.own) &&
-      [r.name, r.author, presets[r.settings.preset], ...r.settings.modules.map((m) => m.name)]
+      [
+        r.name,
+        r.author,
+        presetLabel(r.settings),
+        ...activeRules(r.settings).map((id) => systemRules[id].name),
+        ...r.settings.modules.map((m) => m.name),
+      ]
         .join(' ')
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
@@ -167,8 +203,19 @@
       show('preset')
       name = launch.title
       if (launch.mode === 'trial') preview()
+      else if (launch.sample) {
+        const suite = { name: '', players: launch.seats, scenarios: [launch.sample] }
+        if (isClassic(config)) classicSuite = suite
+        else primeSuite = suite
+        loadedFromPlay = true
+        void tick().then(() => comparison?.reveal())
+      }
     }
-    void refresh($route[1])
+    if (!launch && $route[1] === 'compose') {
+      if ($route[2] === 'classic' || $route[2] === 'standard') startGame($route[2])
+      else startGame()
+    }
+    void refresh($route[1] === 'compose' ? undefined : $route[1])
   })
 
   async function refresh(id?: string) {
@@ -222,6 +269,7 @@
   }
   function usePattern(i: number) {
     const item = patterns[i]
+    builderEditing = ''
     visualExample = i
     program = structuredClone(item.program)
     context = initialContext(program.setup & 4 ? 4 : 2)
@@ -234,6 +282,8 @@
   function convertToCode() {
     if (busy || generated.error) return
     show('code')
+    codeEditing = builderEditing
+    replaces = undefined
     source = generated.text
     params = structuredClone(generated.params)
     name = visualName
@@ -251,10 +301,10 @@
     try {
       const project: Draft['project'] =
         section === 'preset'
-          ? { kind: 'preset', settings: config }
+          ? { kind: 'preset', settings: config, sources: sourcesFor(config, sources, saved) }
           : section === 'builder'
             ? { kind: 'builder', program, sample, field }
-            : { kind: 'code', editor: { source, params, sample, field } }
+            : { kind: 'code', editor: { source, params, sample, field, replaces } }
       saveDraft($me.id, {
         name: name.trim(),
         at: Date.now(),
@@ -274,14 +324,18 @@
     name = d.name
     if (project.kind !== 'preset') context = structuredClone(d.context ?? initialContext())
     if (project.kind === 'preset') {
+      sources = { ...sources, ...project.sources }
       config = project.settings
       seatCount = 2
     } else if (project.kind === 'builder') {
+      builderEditing = ''
       program = project.program
       sample = project.sample
       field = project.field
       visualExample = -1
     } else {
+      codeEditing = ''
+      replaces = project.editor.replaces
       source = project.editor.source
       params = project.editor.params
       sample = project.editor.sample
@@ -299,20 +353,106 @@
       failure = (e as Error).message
     }
   }
+  function incorporate(current: Settings, m: Module, edited: string) {
+    const slot = current.modules.findIndex((x) => moduleKey(x) === edited)
+    if (slot >= 0 && current.modules[slot].replaces === m.replaces) {
+      return withModules(
+        current,
+        current.modules.map((x, i) => (i === slot ? m : x)),
+      )
+    }
+    const settings =
+      slot >= 0
+        ? withModules(
+            current,
+            current.modules.filter((_, i) => i !== slot),
+          )
+        : current
+    return install(settings, m)
+  }
   function combine(m: Module) {
-    if (config.modules.some((item) => moduleKey(item) === moduleKey(m))) {
+    const key = moduleKey(m)
+    if (config.modules.some((item) => moduleKey(item) === key && key !== editing)) {
       show('preset')
       toast('同じルールが設定済みです。')
       return
     }
-    if (config.modules.length >= 4) {
-      failure = '編集中のプリセットに4つのルールがあります。1つ外してから追加してください。'
+    const next = incorporate(config, structuredClone(m), editing)
+    if (next.modules.length > maxModules) {
+      failure = '自作ルールは' + maxModules + '件までです。1件外してから追加してください。'
       return
     }
-    config = withModules(config, [...config.modules, structuredClone(m)])
-    if (creating && result && result.setup & 4) seatCount = 4
+    if (creating && result) {
+      if (result.setup & 4) seatCount = 4
+      sources = {
+        ...sources,
+        [key]: structuredClone({
+          source: activeSource,
+          params: activeParams,
+          sample,
+          field,
+          replaces: replacement,
+        }),
+      }
+      if (section === 'code') codeEditing = key
+      if (section === 'builder') builderEditing = key
+    }
+    config = next
     show('preset')
-    toast('編集中のプリセットに追加しました。')
+    toast(
+      m.replaces
+        ? systemRules[m.replaces].name + 'を差し替えました。'
+        : '編集中のプリセットに反映しました。',
+    )
+    window.scrollTo(0, 0)
+  }
+  function startGame(base?: 'standard' | 'classic') {
+    show('preset')
+    config = base ? recipe(base) : emptyGame()
+    name = ''
+    seatCount = 2
+    loadedFromPlay = false
+    window.scrollTo(0, 0)
+  }
+  function customize(id: SystemRule) {
+    const { source, params, test } = systemSource(config, id)
+    const field =
+      (
+        { sameCount: '5', numberOrder: '43', classicOrder: '4', spade3: 'X' } as Partial<
+          Record<SystemRule, string>
+        >
+      )[id] || ''
+    loadMaker(
+      { source, params, sample: test, field, replaces: id },
+      systemRules[id].name + 'の変更',
+    )
+  }
+  function editModule(m: Module) {
+    const data = findSource(m, sources, saved)
+    if (data) loadMaker(structuredClone(data), m.name, moduleKey(m))
+  }
+  function loadMaker(maker: Maker, label: string, key = '') {
+    const decoded = !maker.replaces && readProgram(maker.source)
+    if (decoded) {
+      show('builder')
+      builderEditing = key
+      program = decoded
+      visualExample = -1
+    } else {
+      show('code')
+      codeEditing = key
+      source = maker.source
+      params = maker.params
+      replaces = maker.replaces
+      selected = -1
+    }
+    inPreset = true
+    name = label
+    result = undefined
+    context = initialContext(seatCount)
+    sample = maker.sample
+    field = maker.field
+    window.scrollTo(0, 0)
   }
   function startExample(item: Starter, play: boolean) {
     const settings = structuredClone(item.settings)
@@ -332,10 +472,12 @@
         expect,
       })),
     }
-    if (settings.preset === 'classic') classicSuite = suite
+    if (isClassic(settings)) classicSuite = suite
     else primeSuite = suite
   }
   function applyExample(i: number) {
+    codeEditing = ''
+    replaces = undefined
     selected = i
     const example = structuredClone(examples[i])
     name = example.name
@@ -349,9 +491,11 @@
   }
   function edit(r: Shared) {
     if (r.source && r.settings.modules.length === 1) {
-      const decoded = readProgram(r.source)
+      inPreset = false
+      const decoded = !r.settings.modules[0].replaces && readProgram(r.source)
       if (decoded) {
         show('builder')
+        builderEditing = ''
         program = decoded
         visualExample = -1
         sample = 'QK'
@@ -359,9 +503,11 @@
         context = initialContext(decoded.setup & 4 ? 4 : 2)
       } else {
         show('code')
+        codeEditing = ''
+        replaces = r.settings.modules[0].replaces
         source = r.source
         params = structuredClone(r.settings.modules[0].params)
-        sample = 'QK'
+        sample = replaces ? systemSource(r.settings, replaces).test : 'QK'
         field = ''
         context = initialContext()
         selected = -1
@@ -383,8 +529,18 @@
       result = await build(
         activeSource,
         activeParams,
-        makeSample(declaration, preset()),
+        makeSample(
+          declaration,
+          standaloneSettings({
+            name: '試し判定',
+            params: activeParams,
+            hash: '',
+            wasm: '',
+            replaces: replacement,
+          }),
+        ),
         context.players,
+        replacement,
       )
       compiled = key
       primeSuite.players = result.setup & 4 ? 4 : context.players
@@ -411,11 +567,8 @@
   function preview(item?: Shared) {
     if (busy) return
     const code = !item && (section === 'code' || section === 'builder')
-    const settings = item
-      ? item.settings
-      : code && valid
-        ? { ...preset(), modules: [moduleOf(name.trim() || '試し判定', activeParams, result!)] }
-        : config
+    const settings = item?.settings ?? testing
+    if (!settings) return
     const error = validateDraft(settings)
     if (error) {
       failure = error
@@ -454,7 +607,7 @@
       const settings =
         section === 'preset'
           ? config
-          : { ...preset(), modules: [moduleOf(name.trim(), activeParams, result!)] }
+          : standaloneSettings(moduleOf(name.trim(), activeParams, result!))
       const { id } = await call<{ id: string }>('rules.save', {
         settings,
         name: name.trim(),
@@ -550,6 +703,17 @@
         <p>下書きはまだありません。編集中に名前を入力し、「下書き保存」を押してください。</p>
       {/each}
     {:else if section === 'list'}
+      <section class="stack">
+        <div class="spread">
+          <h2>名前付きルールを組み合わせる</h2>
+          <button class="primary" on:click={() => startGame()}>空のゲームから組む</button>
+        </div>
+        <div class="row">
+          <span class="muted">公式の構成をコピー</span>
+          <button on:click={() => startGame('standard')}>素数大富豪</button>
+          <button on:click={() => startGame('classic')}>普通の大富豪</button>
+        </div>
+      </section>
       <section class="panel stack">
         <div class="spread">
           <h2>組み合わせて遊ぶ</h2>
@@ -616,9 +780,7 @@
                 <small class="muted">{r.author}</small>
               </div>
               <p>
-                {presets[r.settings.preset]} / {r.settings.preset === 'classic'
-                  ? '全札配り'
-                  : r.settings.handSize + '枚配り・' + r.settings.base + '進数'}
+                {presetLabel(r.settings)} / {description(r.settings)}
               </p>
               {#each r.settings.modules as m}
                 <small class="muted">
@@ -659,7 +821,43 @@
       <div class="layout">
         <div class="stack">
           {#if section === 'preset'}
-            <Rules bind:config expanded />
+            <div class="row actions">
+              <button
+                class="primary"
+                disabled={busy || !!validateDraft(config)}
+                on:click={() => preview()}
+              >
+                配って試す
+              </button>
+              <button
+                disabled={busy || !!validateDraft(config)}
+                on:click={() => openPlay(config, name, deal.seats)}
+              >
+                プレイで使う
+              </button>
+              <button class="link" on:click={() => comparison?.reveal()}>
+                局面を並べて判定する
+              </button>
+            </div>
+            {#if loadedFromPlay}
+              <div class="row panel">
+                <strong>局面を取り込みました</strong><button on:click={() => comparison?.reveal()}>
+                  この手を確認
+                </button>
+              </div>
+            {/if}
+            <div class="row quick">
+              <button class="link" on:click={() => rulePanel.scrollTo('details')}>
+                配札・設定
+              </button>
+              <button class="link" on:click={() => rulePanel.scrollTo('modules')}>
+                自作ルール
+              </button>
+              <button class="link" on:click={() => saveHeading?.scrollIntoView({ block: 'start' })}>
+                名前と保存
+              </button>
+            </div>
+            <Rules bind:this={rulePanel} bind:config expanded {customize} {editModule} {editable} />
           {:else}
             {#if section === 'builder'}
               <label class="field">
@@ -685,6 +883,26 @@
                   {#each examples as item, i}<option value={i}>{item.name}</option>{/each}
                 </select>
               </label>
+              <label class="field">
+                適用する場所
+                <select bind:value={replaces}>
+                  <option value={undefined}>基本ルールの判定後に追加</option>
+                  {#each ids as id}<option value={id}>
+                      {systemRules[id].name}を差し替え
+                    </option>{/each}
+                </select>
+              </label>
+              {#if replacement}
+                <div class="stack panel">
+                  <strong>{systemRules[replacement].name}の差し替え</strong>
+                  <p>{systemRules[replacement].description}</p>
+                  <div>
+                    <button type="button" class="link" on:click={() => customize(replacement!)}>
+                      公式のコードを読み直す
+                    </button>
+                  </div>
+                </div>
+              {/if}
               <label class="field">
                 AssemblyScript
                 <textarea bind:value={source} rows="9" spellcheck="false" autocapitalize="off"
@@ -746,9 +964,19 @@
                 </label>
               </div>
               <small class="muted">
-                基本設定は標準の素数大富豪、追加するルールは既定値で試します。配札と先手は試し対局で確認できます。
+                この1手は公式の構成にこのルールだけを適用し、既定値で判定します。配札と先手は試し対局で確認できます。
               </small>
             </details>
+            {#if original}
+              <small class="muted">編集中の「{original.name}」をこのルールに更新します。</small>
+            {:else}
+              <label class="check">
+                <input
+                  type="checkbox"
+                  bind:checked={inPreset}
+                />局面比較と試し対局で、編集中のプリセットに組み込む
+              </label>
+            {/if}
             <div>
               <button
                 class="primary"
@@ -766,8 +994,17 @@
               <div class="panel stack" role="status">
                 <div class="row"><span>公式</span><strong>{describe(result.prior)}</strong></div>
                 <div class="row">
-                  <span>追加後</span><strong class="accent">{describe(result.flags)}</strong>
+                  <span>{replacement ? '差し替え後' : '追加後'}</span><strong class="accent">
+                    {describe(result.flags)}
+                  </strong>
                 </div>
+                {#if replacement && result.policy != null}
+                  <div class="row">
+                    <span>進行の例</span><strong class="accent">
+                      {policyText(replacement, result.policy)}
+                    </strong>
+                  </div>
+                {/if}
                 {#if result.setup}
                   <div class="row">
                     <span>開始時</span><strong>{describeSetup(result.setup)}</strong>
@@ -802,11 +1039,12 @@
             {/if}
           {/if}
           {#if testing}
-            {#if testing.preset === 'classic'}
+            {#if isClassic(testing)}
               <Comparison
                 bind:this={comparison}
                 settings={testing}
                 bind:suite={classicSuite}
+                current={creating ? declaration : undefined}
                 {tryPosition}
               />
             {:else}
@@ -824,7 +1062,7 @@
             </p>
             <hr />
           {/if}
-          <label class="field">
+          <label class="field" bind:this={saveHeading}>
             {creating ? 'ルール名' : 'プリセット名'}<input maxlength="40" bind:value={name} />
           </label>
           <small class="muted">
@@ -852,7 +1090,11 @@
                 disabled={busy || !name.trim()}
                 on:click={() => combine(moduleOf(name.trim(), activeParams, result!))}
               >
-                プリセットに追加
+                {original
+                  ? 'プリセットに変更を反映'
+                  : replacement
+                    ? 'プリセットで差し替え'
+                    : 'プリセットに追加'}
               </button>
             {/if}
             <button disabled={busy} on:click={() => show('list')}>一覧へ戻る</button>
@@ -898,7 +1140,16 @@
             {/if}
           {:else if section === 'code'}
             <h2>ルールの書き方</h2>
-            <p>札を出すたびに <code>rule()</code> を実行します。すべての入出力は整数です。</p>
+            {#if replacement && ['dealAll', 'diamondStart', 'exchange', 'draw', 'refill', 'passLock', 'penalty'].includes(replacement)}
+              <p>
+                この差し替えでは <code>policy()</code>
+                が配札や進行を決めます。コード先頭に入力と返り値の範囲を記載しています。<code>
+                  rule()
+                </code> も残してください。
+              </p>
+            {:else}
+              <p>札を出すたびに <code>rule()</code> を実行します。すべての入出力は整数です。</p>
+            {/if}
             <details>
               <summary>最初のルールを試す</summary>
               <ol>
@@ -1020,7 +1271,7 @@
               <p class="error">{deal.warning}</p>
             {:else}
               <p>
-                {deal.copies}組で合計{deal.total}枚。{config.preset === 'classic'
+                {deal.copies}組で合計{deal.total}枚。{hasRule(config, 'dealAll')
                   ? '全札を配ります。'
                   : '山札は' + deal.remaining + '枚残ります。'}
               </p>
@@ -1030,18 +1281,17 @@
               <h3>基本設定の変更点</h3>
               {#each changes as line}<p>{line}</p>{/each}
             {/if}
-            <button disabled={busy || !!validateDraft(config)} on:click={() => preview()}>
-              配って試す
-            </button>
             <hr />
             <h2>判定の違いを調べる</h2>
             <p>出す札や場を指定すると、公式との差や個々のルールがどう働くかを確認できます。</p>
-            <button on:click={() => comparison?.reveal()}>局面を並べて判定する</button>
             <hr />
             <h2>対局で使うには</h2>
+            <p>
+              「プレイで使う」から公開せずに部屋を作ったり、botと実戦で遊べます。編集を続けるときは移動前に下書きを保存してください。
+            </p>
             <p>公開すると、部屋の設定にある「共有プリセット」から選べます。</p>
             <p>設定を変えた対局はレートに反映されません。</p>
-            <p>名前付きルールを4つまで追加できます。同じ共有キーの設定は一緒に変わります。</p>
+            <p>自作ルールは{maxModules}件までです。同じ共有キーの設定は一緒に変わります。</p>
           {/if}
         </aside>
       </div>
@@ -1050,6 +1300,9 @@
 {/if}
 
 <style>
+  .quick {
+    font-size: var(--sm);
+  }
   .search {
     max-width: 420px;
   }

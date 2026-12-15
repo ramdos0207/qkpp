@@ -1,6 +1,6 @@
 import { draft, readPlay } from '../play/draft'
 import { describe } from './compiler'
-import type { Field, Settings } from './types'
+import { isClassic, isRaw, type Field, type Settings } from './types'
 
 export type Scenario = {
   play: string
@@ -128,7 +128,7 @@ export function declaration(input: string, settings: Settings) {
   const [body, ...assignments] = normalize(input).replace(/#$/, '').split('|')
   const hand = body.split(/[=*^]/).flatMap(parseCards)
   const text = [body.replace(/[SHDC]/g, ''), ...assignments].join('|')
-  const classic = settings.preset === 'classic'
+  const classic = isClassic(settings) || isRaw(settings)
   const { tokens, declared } = readPlay(
     text,
     hand,

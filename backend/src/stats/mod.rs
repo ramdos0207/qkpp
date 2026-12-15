@@ -3,7 +3,7 @@ mod notes;
 mod rating;
 mod views;
 use crate::{Db, Reply, Shared, User, day, events, field, now, play, registered, social};
-use qk_engine::{Action, Game};
+use qk_engine::{Action, Game, SystemRule};
 use rating::Rating;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -350,7 +350,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
             continue;
         };
         plays += 1;
-        if game.settings.preset == "classic" || m.value.is_empty() {
+        if game.settings.is_classic() || game.settings.is_raw() || m.value.is_empty() {
             continue;
         }
         let uid = &players[m.seat];
@@ -368,7 +368,10 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
             factors: !factors.is_empty(),
             used_joker: !jokers.is_empty() || m.value == "X",
             revolution: m.revolution != revolution && m.value == "1729",
-            cut: m.clear && m.value == "57" && factors.is_empty() && game.settings.cut57,
+            cut: m.clear
+                && m.value == "57"
+                && factors.is_empty()
+                && game.settings.has_rule(SystemRule::Cut57),
             after_draw: i > 0
                 && game.log[i - 1].seat == m.seat
                 && matches!(game.log[i - 1].action, Action::Draw),

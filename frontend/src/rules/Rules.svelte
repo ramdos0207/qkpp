@@ -1,13 +1,21 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { call, me } from '../app'
   import { drafts } from './drafts'
+  import Composition from './Composition.svelte'
+  import { description, install } from './composition'
   import Deck from './Deck.svelte'
   import { ArrowUp, ArrowDown } from 'lucide-svelte'
   import builtins from './builtins.json'
   import { starters } from './starters'
   import { ruleDescription } from '../play/setup'
   import {
+    hasRule,
+    isClassic,
+    isRaw,
+    maxModules,
+    systemRules,
+    type SystemRule,
     modified,
     moduleKey,
     numbers,
@@ -24,6 +32,9 @@
   } from './types'
   export let config: Settings = preset()
   export let expanded = false
+  export let editModule: ((m: Module) => void) | undefined = undefined
+  export let editable: Set<string> = new Set()
+  export let customize: ((id: SystemRule) => void) | undefined = undefined
   let shared: Shared[] = []
   let error = ''
   let selected = ''
@@ -34,6 +45,14 @@
   )
 
   let details = expanded
+  let configPanel: HTMLDetailsElement
+  let modulePanel: HTMLDivElement
+  export async function scrollTo(section: 'details' | 'modules') {
+    if (section === 'details') details = true
+    await tick()
+    const target = section === 'details' ? configPanel : modulePanel
+    target?.scrollIntoView({ block: 'start' })
+  }
   onMount(() => {
     void load()
   })
@@ -75,7 +94,8 @@
   function add(select: HTMLSelectElement) {
     const item = available[Number(select.value)]
     select.value = ''
-    if (item && config.modules.length < 4) change([...config.modules, structuredClone(item.m)])
+    if (item && config.modules.length < maxModules)
+      config = install(config, structuredClone(item.m))
   }
   function move(i: number, to: number) {
     const list = config.modules.slice()
@@ -83,7 +103,12 @@
     change(list)
   }
   $: available = modules(shared, config.modules)
-  $: classic = config.preset === 'classic'
+  function relevant(key: string, cfg: Settings) {
+    if (key === 'base') return !isClassic(cfg) && !isRaw(cfg)
+    if (key === 'handSize') return !hasRule(cfg, 'dealAll')
+    if (key === 'penalty') return hasRule(cfg, 'penalty')
+    return true
+  }
   $: changed = modified(config)
   $: parameters = parameterList(config)
   $: invalid = validateDraft(config)
@@ -100,7 +125,7 @@
 
 <section class="stack">
   <div class="spread">
-    <h3>ルール</h3>
+    <h3>{expanded ? 'プリセット' : 'ルール'}</h3>
     {#if changed}
       <div class="row">
         <span class="tag">改変あり</span>
@@ -113,7 +138,11 @@
   <div class="form-grid">
     <label class="field">
       公式プリセット
-      <select value={config.preset} on:change={(e) => reset(e.currentTarget.value as Preset)}>
+      <select
+        value={config.systemRules ? '' : config.preset}
+        on:change={(e) => reset(e.currentTarget.value as Preset)}
+      >
+        {#if config.systemRules}<option value="" disabled>組み合わせルール</option>{/if}
         {#each Object.entries(presets) as [id, name]}
           <option value={id}>{name}</option>
         {/each}
@@ -167,21 +196,14 @@
   {#if error}<div class="row">
       <small class="error">{error}</small><button on:click={load}>再読み込み</button>
     </div>{/if}
-  <p class="muted">
-    {#if classic}
-      全札を配り、ダイヤの3から始めます。8切り・3スペ返し・階段革命あり。
-    {:else}
-      {config.handSize}枚配り / {config.base}進数 / 誤宣言は{config.penalty === -1
-        ? '出した枚数と同じ'
-        : config.penalty + '枚'}
-    {/if}
-  </p>
-  <details bind:open={details}>
+  <p class="muted">{description(config)}</p>
+  <Composition bind:config {expanded} {customize} />
+  <details bind:this={configPanel} bind:open={details}>
     <summary>ルールの詳細</summary>
     <div class="stack inset">
       <div class="form-grid">
         {#each numbers as p}
-          {#if !classic || p.key === 'decks' || p.key === 'jokers'}
+          {#if relevant(p.key, config)}
             <label class="field">
               {p.label}
               <span class="measure">
@@ -197,7 +219,7 @@
             </label>
           {/if}
         {/each}
-        {#if !classic}
+        {#if hasRule(config, 'refill')}
           <label class="field">
             山札が尽きたら
             <select bind:value={config.refill}>
@@ -214,7 +236,7 @@
         <small class="muted">カンマ区切りで入力します。4*A はAを4枚入れる指定です。</small>
       </label>
       <Deck bind:config />
-      {#if !classic}
+      {#if !isClassic(config) && hasRule(config, 'numberKind')}
         <fieldset>
           <legend>出せる数</legend>
           <div class="row">
@@ -228,7 +250,7 @@
       {/if}
       <div class="checks">
         {#each switches as [key, label]}
-          {#if !classic || key === 'lockPass' || key === 'firstWin' || key === 'openHands'}
+          {#if key === 'firstWin' || key === 'openHands'}
             <label class="check"><input type="checkbox" bind:checked={config[key]} />{label}</label>
           {/if}
         {/each}
@@ -236,14 +258,20 @@
     </div>
   </details>
   {#if config.modules.length || available.length || expanded}
-    <div class="stack">
-      <h3>名前付きルール</h3>
+    <div class="stack" bind:this={modulePanel}>
+      <h3>追加・差し替え</h3>
       {#each config.modules as m, i}
         <div class="spread">
           <div>
-            <strong>{m.name}</strong> <small class="muted number">{m.hash.slice(0, 8)}</small>
+            <strong>{m.name}</strong>
+            {#if m.replaces}<small class="accent">
+                {systemRules[m.replaces].name}の差し替え
+              </small>{/if} <small class="muted number">{m.hash.slice(0, 8)}</small>
           </div>
           <div class="row">
+            {#if editModule && editable.has(moduleKey(m))}
+              <button on:click={() => editModule?.(m)} aria-label={m.name + 'を編集'}>編集</button>
+            {/if}
             {#if config.modules.length > 1}
               <button
                 class="icon"
@@ -262,14 +290,16 @@
                 <ArrowDown size={16} />
               </button>
             {/if}
-            <button on:click={() => change(config.modules.filter((_, j) => j !== i))}>外す</button>
+            <button on:click={() => change(config.modules.filter((_, j) => j !== i))}>
+              {m.replaces ? '元の処理に戻す' : '外す'}
+            </button>
           </div>
         </div>
         {#if ruleDescription(m)}
           <small class="muted">{ruleDescription(m)}</small>
         {/if}
       {/each}
-      {#if config.modules.length < 4 && available.length}
+      {#if config.modules.length < maxModules && available.length}
         <label class="field">
           ルールを追加
           <select on:change={(e) => add(e.currentTarget)}>
@@ -282,7 +312,11 @@
             {#if available.some((item) => item.author)}
               <optgroup label="共有ルール">
                 {#each available as { m, author }, i}
-                  {#if author}<option value={i}>{m.name} / {author}</option>{/if}
+                  {#if author}<option value={i}>
+                      {m.name}{m.replaces
+                        ? '（' + systemRules[m.replaces].name + 'の差し替え）'
+                        : ''} / {author}
+                    </option>{/if}
                 {/each}
               </optgroup>
             {/if}
@@ -291,7 +325,7 @@
       {/if}
       {#if config.modules.length}
         <small class="muted">
-          最大4つまで、上から順に判定します。名前の横の8文字はルールの版を示します。
+          自作ルールは最大{maxModules}件です。基本ルールの差し替えを適用し、追加のルールは上から順に判定します。
         </small>
       {/if}
       {#if needsOpen}

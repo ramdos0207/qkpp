@@ -7,7 +7,8 @@
   import Hand from '../play/Hand.svelte'
   import Surface from '../play/Surface.svelte'
   import {
-    presets,
+    presetLabel,
+    hasRule,
     type View,
     type Settings,
     type Candidate,
@@ -216,7 +217,7 @@
   <div class="spread">
     <div class="row">
       <h1 bind:this={header} tabindex="-1">試し対局</h1>
-      <strong class="muted">{name || presets[settings.preset]}</strong>
+      <strong class="muted">{name || presetLabel(settings)}</strong>
     </div>
     <div class="row">
       {#if report}
@@ -244,7 +245,7 @@
           </select>
         </label>
         {#if !manual}<label class="field">
-            先手<select bind:value={first} disabled={busy || settings.preset === 'classic'}>
+            先手<select bind:value={first} disabled={busy || hasRule(settings, 'diamondStart')}>
               <option value={null}>自動</option>
               {#each Array(players) as _, i}<option value={i}>席{i + 1}</option>{/each}
             </select>

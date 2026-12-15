@@ -1,4 +1,4 @@
-import { cardList, type Settings, type Review } from './types'
+import { cardList, hasRule, type Settings, type Review } from './types'
 import { declaration, fieldOf, parseCards, sample, type Scenario } from './samples'
 
 export interface Layout {
@@ -63,7 +63,7 @@ export function prepareLayout(
     fieldSeat: 1,
     field: entry?.field ?? '',
     deck: take(
-      test?.remaining ?? (settings.preset === 'classic' ? 0 : Math.min(1024, whole.length)),
+      test?.remaining ?? (hasRule(settings, 'dealAll') ? 0 : Math.min(1024, whole.length)),
     ).join(''),
     drew: test?.drew ?? false,
     revolution: test?.revolution ?? false,
@@ -113,7 +113,7 @@ export function openPosition(layout: Layout, settings: Settings, players: number
     }
   }
   if (layout.drew) {
-    if (hands[turn].length < 2 || settings.preset === 'classic')
+    if (hands[turn].length < 2 || !hasRule(settings, 'draw'))
       throw new Error('ドロー済みにするには手札が2枚以上で、ドローできるルールが必要です。')
     deck.unshift(hands[turn].pop()!)
   }

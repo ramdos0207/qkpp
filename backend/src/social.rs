@@ -273,7 +273,7 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
             let source = field(data, "source");
             let settings: qk_engine::Settings = serde_json::from_value(data["settings"].clone())
                 .map_err(|_| "ルールの設定を確認してください。")?;
-            if source.len() > 8192 || data["settings"].to_string().len() > 128 * 1024 {
+            if source.len() > 8192 || data["settings"].to_string().len() > 160 * 1024 {
                 return Err("ルールが大きすぎます。内容を短くしてください。".into());
             }
             settings.validate()?;
