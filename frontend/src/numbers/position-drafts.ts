@@ -1,5 +1,5 @@
 import { cached, remember } from '../app'
-import { preset, presets } from '../rules/types'
+import { preset, presets, type MoveRecord } from '../rules/types'
 import { defaults, position, type Content, type Draft, type Recording } from './position'
 
 // Re-open layouts from before bot settings and parameter lists were saved.
@@ -94,7 +94,8 @@ export function removeDraft(key: string, target: Draft) {
   )
 }
 
-export type Editing = { data: Content; source?: Pick<Draft, 'id' | 'at'> }
+export type Reference = { log: MoveRecord[]; symbolsOnly: boolean }
+export type Editing = { data: Content; source?: Pick<Draft, 'id' | 'at'>; reference?: Reference }
 const sessions = new Map<string, Editing>()
 export function preserve(owner: string, editing: Editing) {
   sessions.set(owner, structuredClone(editing))
@@ -118,7 +119,11 @@ export function resume(owner: string, level: number): Editing | undefined {
       !Object.hasOwn(presets, state.data.settings?.preset)
     )
       return
-    return { data: normalizeDraft(structuredClone(state.data), level), source: state.source }
+    return {
+      data: normalizeDraft(structuredClone(state.data), level),
+      source: state.source,
+      reference: state.reference,
+    }
   } catch {
     return
   }

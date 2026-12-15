@@ -8,7 +8,10 @@ import type { MoveRecord, Review, View } from '../rules/types'
 import { puzzleNotation, type Proof } from './learn'
 import { zoneName, type Recording } from './position'
 
-export type Plan = Pick<Proof, 'line' | 'winner' | 'winning'> & { saved?: Recording }
+export type Plan = Pick<Proof, 'line' | 'winner' | 'winning'> & {
+  saved?: Recording
+  compared?: boolean
+}
 
 export function storedPlan(saved: Recording): Plan {
   return { line: saved.log.map((m) => m.action), winner: null, winning: [], saved }
@@ -101,7 +104,34 @@ export class PositionLab {
   }
 
   async start(start: Position) {
-    await this.ask('position', { ...start, seed: 57 })
+    return this.ask<{ view: View }>('position', { ...start, seed: 57 })
+  }
+
+  // Reference actions are tied to their original seats. Never let a changed
+  // turn order play someone else's move, or simulate a timeout as a decision.
+  async compare(position: Position, log: MoveRecord[]) {
+    let { view } = await this.start(position)
+    let stopped = ''
+    for (const [index, record] of log.entries()) {
+      const { action, seat } = record
+      if (view.finished) stopped = 'この手の前に終局しました。'
+      else if (view.turn !== seat) stopped = zoneName(view.turn) + 'の手番に変わりました。'
+      else if (action.type === 'leave' || action.type === 'timeout')
+        stopped = '途中退出や時間切れの前で照合を止めました。'
+      if (stopped) break
+      try {
+        const next = await this.ask<{ view: View }>('action', { index, action })
+        view = next.view
+      } catch (e) {
+        if (!this.worker) throw e
+        stopped = (e as Error).message
+        break
+      }
+    }
+    // The live view masks opponents' private draws. Only use the separate
+    // analysis view, reconstructed from the local worker's completed prefix.
+    const checked = view.log.length ? (await this.ask<Review>('analyze')).view.log : []
+    return { checked, stopped }
   }
 
   async replay(proof: Plan, progress: (n: number) => void) {

@@ -206,7 +206,7 @@
             もう一度
           </button>
           {#if attempt.position}<button
-              on:click={() => attempt?.position && editPosition(attempt.position)}
+              on:click={() => attempt?.position && editPosition(attempt.position, attempt.log)}
             >
               局面を編集
             </button>{/if}

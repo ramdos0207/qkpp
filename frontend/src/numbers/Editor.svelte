@@ -14,9 +14,11 @@
   import { openRuleEditor } from '../rules/launch'
   import RuleDetails from '../play/RuleDetails.svelte'
   import { practiceBot, levels, type Position } from '../play/api'
+  import { cardsOnly } from '../play/mode'
   import { solver, type Proof } from './learn'
   import PositionCards from './PositionCards.svelte'
   import PositionCut from './PositionCut.svelte'
+  import PositionReference from './PositionReference.svelte'
   import PositionLab from './PositionLab.svelte'
   import {
     countCards,
@@ -50,6 +52,7 @@
   const level = cached('level', 2)
   const restored = resume(owner, level)
   let source = restored?.source
+  let reference = restored?.reference
   let previous: Editing | undefined
   let removed: Draft | undefined
   let info = restored ? 'このタブで編集中の局面を復元しました。' : ''
@@ -78,6 +81,9 @@
         if (restored) previous = restored
         current = fromReplay(pending, level)
         source = undefined
+        reference = pending.reference?.length
+          ? { log: pending.reference, symbolsOnly: cardsOnly(pending.settings) }
+          : undefined
         info =
           '元の手番を自分の席にして開きました。ドロー・パス済みなどの途中経過は引き継ぎません。'
       } else if (!restored) {
@@ -88,7 +94,7 @@
     }
   }
   function checkpoint() {
-    preserve(owner, { data: current, source })
+    preserve(owner, { data: current, source, reference })
   }
   onMount(() => {
     function refresh(event: StorageEvent) {
@@ -106,6 +112,11 @@
   $: analyzing = !!trial
   $: original = saved.find((d) => d.id === source?.id && d.at === source?.at)
   $: recording = attached(original, current)
+  $: compareWith =
+    reference ??
+    (!recording && original?.recording?.log?.length
+      ? { log: original.recording.log.slice(0, 32), symbolsOnly: cardsOnly(original.data.settings) }
+      : undefined)
   $: count = countCards(current)
   $: issues = [
     custom && '公式プリセットへの切り替え',
@@ -143,7 +154,8 @@
   async function closeTrial() {
     trial = undefined
     await tick()
-    if (plan?.saved) resumeButton?.focus()
+    if (plan?.compared) trialButton?.focus()
+    else if (plan?.saved) resumeButton?.focus()
     else if (plan) proofButton?.focus()
     else trialButton?.focus()
     plan = undefined
@@ -180,9 +192,10 @@
     }
   }
   function setWorking(next: Editing, message = '') {
-    previous = { data: structuredClone(current), source }
+    previous = { data: structuredClone(current), source, reference }
     current = normalizeDraft(structuredClone(next.data), level)
     source = next.source
+    reference = next.reference
     info = message
     layoutId++
     ruleChoices = false
@@ -441,6 +454,15 @@
           {/if}
         </section>
         {#if launchError}<p class="error" role="alert">{launchError}</p>{/if}
+        {#if compareWith}
+          {#key JSON.stringify( [layoutId, current.settings, current.hands, current.deck, current.field, current.jokers, current.turn, current.seat, current.revolution] )}
+            <PositionReference
+              value={current}
+              source={compareWith}
+              open={(record) => analyze({ ...storedPlan(record), compared: true })}
+            />
+          {/key}
+        {/if}
         <section class="panel stack">
           <h3>botと指し直す</h3>
           <small>招待制・時間無制限の練習対局です。自分以外の席をbotが担当します。</small>

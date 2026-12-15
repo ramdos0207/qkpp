@@ -91,7 +91,7 @@
     })
     if (ok && checked) {
       end = checked
-      store(checked, plan?.saved ? '保存した手順' : '検証手順')
+      store(checked, plan?.compared ? '照合した手順' : plan?.saved ? '保存した手順' : '検証手順')
       panel = '手順'
     }
   }
