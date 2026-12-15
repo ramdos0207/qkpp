@@ -7,6 +7,7 @@ export type Token = number | '=' | '*' | '^'
 export type Declared = Record<number, number>
 export const ranks = '0A23456789TJQKX'
 export const suits = 'shdc'
+export const suitMarks = '♠♥♦♣'
 export const numeric = (t: Token): t is number => typeof t === 'number'
 
 export function sorted(
@@ -222,9 +223,24 @@ export function remapOrder(before: string[], order: number[], after: string[]) {
   return sorted(after, 'manual', next)
 }
 
-/** Keep a missing declaration explicit if a later X already has a value. */
-export function writePlay(tokens: Token[], hand: string[], declared: Declared, classic: boolean) {
-  const play = tokens.map((t) => (numeric(t) ? (hand[t]?.[0] ?? '') : t)).join('')
+/** Keep a missing declaration explicit if a later X already has a value.
+ * Optional suit marks are local to the editor; the exported score has its
+ * own rules and never needs this extension. */
+export function writePlay(
+  tokens: Token[],
+  hand: string[],
+  declared: Declared,
+  classic: boolean,
+  withSuits = false,
+) {
+  const play = tokens
+    .map((t) => {
+      if (!numeric(t)) return t
+      const [rank, suit] = hand[t] ?? ''
+      const mark = withSuits && suit ? suitMarks[suits.indexOf(suit)] : ''
+      return (rank ?? '') + (mark ?? '')
+    })
+    .join('')
   if (classic || tokens.length === 1) return play
   const values = tokens
     .filter(numeric)
@@ -245,14 +261,15 @@ export function readPlay(
   const [body, ...assignments] = text
     .normalize('NFKC')
     .toUpperCase()
-    .replace(/[\s・·]/g, '')
+    .replace(/[\s・·\uFE0E\uFE0F]/g, '')
     .replaceAll('×', '*')
     .replace(/#$/, '')
     .split('|')
   const tokens: Token[] = []
   const declared: Declared = {}
-  const jokers: number[] = []
-  for (const s of body) {
+  const requests: { rank: string; suit: string }[] = []
+  for (let n = 0; n < body.length; n++) {
+    const s = body[n]
     if (s === '=' || s === '*' || s === '^') {
       if (classic || !allowFactors)
         throw new Error('このルールでは合成数出しを使えません。式を外してください。')
@@ -263,14 +280,41 @@ export function readPlay(
     }
     const letter = s === '1' ? 'A' : s === '0' ? 'T' : s
     if (!ranks.includes(letter)) throw new Error('札の文字を読めません。A〜KとXを使ってください。')
-    const i = order.find((i) => hand[i][0] === letter && !tokens.includes(i))
-    if (i === undefined)
-      throw new Error('手札の' + letter + 'が足りません。札の文字と枚数を確認してください。')
-    tokens.push(i)
-    if (letter === 'X') jokers.push(i)
+    const following = body[n + 1] ?? '?'
+    const symbol = suitMarks.indexOf(following)
+    const suit =
+      symbol >= 0
+        ? suits[symbol]
+        : suits.includes(following.toLowerCase())
+          ? following.toLowerCase()
+          : ''
+    if (suit && letter === 'X')
+      throw new Error('Xにはスートがありません。Xの後の記号を外してください。')
+    if (suit) n++
+    tokens.push(requests.length)
+    requests.push({ rank: letter, suit })
   }
   if (!tokens.length || !numeric(tokens[tokens.length - 1]))
     throw new Error('札が足りません。出す札を最後まで入力してください。')
+  // Reserve constrained positions first: 33♥ must succeed even if the first
+  // three in hand is a heart. Duplicate cards still have distinct indices.
+  const picked: number[] = []
+  const used = new Set<number>()
+  for (const specified of [true, false]) {
+    for (const [slot, { rank, suit }] of requests.entries()) {
+      if (!!suit !== specified) continue
+      const i = order.find(
+        (i) => !used.has(i) && hand[i]?.[0] === rank && (!suit || hand[i][1] === suit),
+      )
+      if (i === undefined) {
+        const mark = suit ? suitMarks[suits.indexOf(suit)] : ''
+        throw new Error('手札の' + rank + mark + 'が足りません。札の文字と枚数を確認してください。')
+      }
+      used.add(i)
+      picked[slot] = i
+    }
+  }
+  const jokers = picked.filter((i) => hand[i] === 'X')
   if (assignments.length && (assignments.length > jokers.length || classic || tokens.length === 1))
     throw new Error('Xの枚数と宣言が合いません。不要な指定を外してください。')
   for (const [n, assignment] of assignments.entries()) {
@@ -279,5 +323,5 @@ export function readPlay(
     if (!value) throw new Error('宣言を読めません。|X=3 のように0〜13の値を指定してください。')
     declared[jokers[n]] = /^\d+$/.test(value) ? Number(value) : ranks.indexOf(value)
   }
-  return { tokens, declared }
+  return { tokens: tokens.map((t) => (numeric(t) ? picked[t] : t)), declared }
 }

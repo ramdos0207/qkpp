@@ -957,6 +957,12 @@ test('Manual order and typed plays distinguish physical duplicates', () => {
   expect(made.text).toBe('8=2^3')
   expect(made.action.jokers).toEqual([3])
   expect(writePlay(selected.tokens, hand, selected.declared, false)).toBe('8=2^X|X=3')
+  expect(writePlay(selected.tokens, hand, selected.declared, false, true)).toBe('8♥=2♣^X|X=3')
+  const suits = ['3h', '3s', '3h', 'Qd']
+  const slots = [0, 1, 2, 3]
+  expect(readPlay('３３h３♥️ＱＤ', suits, slots, false, true).tokens).toEqual([1, 0, 2, 3])
+  expect(() => readPlay('3d', suits, slots, false, true)).toThrow('3♦')
+  expect(() => readPlay('Xh', hand, order, false, true)).toThrow('スート')
   const partial = writePlay([3, 1], hand, { 1: 0 }, false)
   expect(partial).toBe('XX|X=?|X=0')
   expect(readPlay(partial, hand, order, true, false)).toEqual({

@@ -21,6 +21,7 @@
   } from './draft'
   import Expression from './Expression.svelte'
   import SelectionEditor from './SelectionEditor.svelte'
+  import NotationCards from './NotationCards.svelte'
   import TableLine from './TableLine.svelte'
   import type { Selection } from './sequence'
 
@@ -76,16 +77,27 @@
     manualInput.focus()
     manualInput.select()
   }
-  function parseNotation() {
-    if (syncing) return
+  function inspectText(
+    text: string,
+    cards: string[],
+    available: number[],
+    allow: boolean,
+    symbols: boolean,
+  ) {
     try {
-      const available = [...indices, ...sortedHand.filter((i) => !indices.includes(i))]
-      const selection = readPlay(written, hand, available, allowFactors, symbolsOnly)
-      accept(selection)
-      notation.close()
+      return { selection: readPlay(text, cards, available, allow, symbols), error: '' }
     } catch (e) {
-      mistake = (e as Error).message
+      return { selection: undefined, error: (e as Error).message }
     }
+  }
+  function parseNotation() {
+    if (syncing || !parsed) return
+    if (!parsed.selection) {
+      mistake = parsed.error
+      return
+    }
+    accept(parsed.selection)
+    notation.close()
   }
   $: view = room.view
   $: seat = room.me!
@@ -105,6 +117,8 @@
   $: if (summary && preview) void revealEnd(preview)
   $: factors = tokens.includes('=')
   $: indices = tokens.filter(numeric)
+  $: available = typing ? [...indices, ...sortedHand.filter((i) => !indices.includes(i))] : []
+  $: parsed = typing ? inspectText(written, hand, available, allowFactors, symbolsOnly) : undefined
   $: alreadySaved = saved.some(
     (s) =>
       s.tokens.length === tokens.length &&
@@ -532,6 +546,7 @@
       <input
         bind:this={manualInput}
         bind:value={written}
+        on:input={() => (mistake = '')}
         required
         maxlength="1024"
         placeholder="QK"
@@ -540,6 +555,18 @@
         spellcheck="false"
       />
     </label>
+    {#if parsed?.selection}
+      {#key written}
+        <NotationCards
+          selection={parsed.selection}
+          {hand}
+          order={available}
+          {symbolsOnly}
+          base={settings.base}
+          replace={(text) => (written = text)}
+        />
+      {/key}
+    {/if}
     <small class="muted">
       A、2〜9、T、J、Q、K、Xの順に札を表します。{#if allowFactors}合成数出しは <span class="num">
           6=2*3
@@ -548,6 +575,35 @@
       {#if !symbolsOnly}Xの宣言は <span class="num">X3|X=2</span> のように追加できます。未定なら
         <span class="num">|X=?</span> と書けます。{/if}
     </small>
+    <details>
+      <summary>スートを指定する</summary>
+      <small>
+        <b class="num">Q♠K♦</b> や <b class="num">QsKd</b>
+        のように、各札の後に付けます。指定のない札は手札から自動で選びます。<br />
+        <b class="num">s ♠　h ♥　d ♦　c ♣</b>
+      </small>
+      {#if parsed?.selection}
+        {@const selected = parsed.selection}
+        <div class="row">
+          <button
+            type="button"
+            class="link"
+            on:click={() =>
+              (written = writePlay(selected.tokens, hand, selected.declared, symbolsOnly, true))}
+          >
+            スートを補う
+          </button>
+          <button
+            type="button"
+            class="link"
+            on:click={() =>
+              (written = writePlay(selected.tokens, hand, selected.declared, symbolsOnly))}
+          >
+            スートを省く
+          </button>
+        </div>
+      {/if}
+    </details>
     <small>
       手札の選択だけを変更します。{#if room.timer?.deadline}入力中も時計は進みます。{/if}
     </small>
