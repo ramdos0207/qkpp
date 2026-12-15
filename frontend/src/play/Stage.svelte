@@ -3,7 +3,8 @@
   import Avatar from '../Avatar.svelte'
   import { prefs } from '../app'
   import { hasRule, type View } from '../rules/types'
-  import { cardsOnly, opening, response } from './mode'
+  import { cardsOnly } from './mode'
+  import { fieldHint } from './conditions'
   import type { Config, Player, Timer } from './api'
   import { clockText, eventLabel, renderBase, status } from './draft'
 
@@ -40,7 +41,8 @@
     ),
   )
   $: shown = field && !symbolsOnly ? renderBase(field.value, base) : ''
-  $: lead = opening(config.settings)
+  $: guidance =
+    hint || fieldHint(config.settings, view, $prefs.smartHints, $prefs.notation === 'numbers')
 </script>
 
 <div
@@ -146,10 +148,7 @@
                 ? 'B組'
                 : 'A組'
               : players[view.rank[0]]?.name}の勝ち
-          {:else if hint}{hint}
-          {:else if config.settings.modules.length}
-            {#if $prefs.smartHints}場に{field.cards.length}枚　{/if}追加ルールあり
-          {:else}{response(config.settings, field, view.revolution, $prefs.smartHints)}{/if}
+          {:else}{guidance}{/if}
         </small>
       {:else if view.finished}
         <strong>
@@ -157,7 +156,7 @@
         </strong>
       {:else}
         <b class="empty-title">場は空です</b>
-        <small>{hint || (config.settings.modules.length ? '追加ルールあり' : lead)}</small>
+        <small>{guidance}</small>
       {/if}
     </div>
     <div class="foot">

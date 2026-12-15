@@ -5,6 +5,7 @@
   import { call, online, prefs, sound, toast } from '../app'
   import { hasRule, isClassic, type Action, type Candidate, type View } from '../rules/types'
   import { cardsOnly } from './mode'
+  import { selectionHint } from './conditions'
   import type { Exercise } from './local'
   import type { Active, Send } from './api'
   import {
@@ -113,6 +114,10 @@
   $: canDraw = drawEnabled && !view.noDraw && !view.drew && view.remaining > 0
   $: checkHand(view, seat)
   $: made = draft(tokens, hand, declared, settings.base, symbolsOnly)
+  $: guidance =
+    !exercise && mine && made.complete
+      ? selectionHint(settings, view, made.action.cards ?? [], made.text)
+      : ''
   $: preview = made.text
   $: if (summary && preview) void revealEnd(preview)
   $: factors = tokens.includes('=')
@@ -342,6 +347,7 @@
               : view.revolution
                 ? '場より小さく'
                 : '場より大きく'}
+          {:else if guidance}{guidance}
           {:else if $prefs.smartHints && hasRule(settings, 'jokerCut') && made.text === 'X' && !settings.modules.length}出すとすぐ場が流れます。{/if}
         </small>
       {:else}

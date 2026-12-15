@@ -19,7 +19,7 @@ import {
 // A player can name a module freely. Only describe the effects of a bundled
 // rule when its validated Wasm hash AND parameter declarations match.
 const known = new Map((builtins as Module[]).map((mod) => [moduleKey(mod), mod.name]))
-const name = (mod: Module) => known.get(moduleKey(mod))
+export const builtinName = (mod: Module) => known.get(moduleKey(mod))
 const ranks = 'A23456789TJQKX'
 const refill = { fifo: '古い順', shuffle: 'シャッフル', none: '補充なし' }
 
@@ -47,7 +47,7 @@ export function ruleNames(settings: Settings) {
     .join('・')
 }
 
-function value(cfg: Settings, key: string) {
+export function ruleValue(cfg: Settings, key: string) {
   if (Object.hasOwn(cfg.params, key)) return cfg.params[key]
   return parameterList(cfg).find((p) => p.key === key)?.default ?? 0
 }
@@ -58,7 +58,7 @@ export function parameter(cfg: Settings, param: Param) {
     if (Object.hasOwn(cfg.lists ?? {}, param.key)) return cfg.lists[param.key]
     return parameterList(cfg).find((p) => p.key === param.key)?.list
   }
-  const number = value(cfg, param.key)
+  const number = ruleValue(cfg, param.key)
   if (param.kind === 'boolean') return number ? 'あり' : 'なし'
   if (param.kind === 'integer') return String(number)
   if (param.kind === 'choice') return param.options?.[number]
@@ -67,7 +67,7 @@ export function parameter(cfg: Settings, param: Param) {
 }
 
 export function ruleDescription(mod: Module) {
-  switch (name(mod)) {
+  switch (builtinName(mod)) {
     case '出す枚数の上限':
       return '場に残す数の枚数だけを数えます。式の札は含みません。'
     case '双子素数縛り':
@@ -101,7 +101,7 @@ export function ruleDescription(mod: Module) {
 }
 
 export function openHandsNotice(settings: Settings) {
-  const rules = settings.modules.map(name)
+  const rules = settings.modules.map(builtinName)
   if (rules.includes(undefined))
     return '基本設定では全員の手札を公開します。追加ルールで公開対象を限定する場合があります。'
   if (rules.includes('2対2で味方の手札だけ公開'))
@@ -121,7 +121,7 @@ export function deck(cfg: Settings) {
 /** Public counts only. A user module may change the deal at setup, so never
  * infer per-seat counts for an unknown module or run it in this page. */
 export function seating(settings: Settings, players: number, previous: number[], capacity: number) {
-  const rules = settings.modules.map(name)
+  const rules = settings.modules.map(builtinName)
   const team = rules.includes('2対2のチーム戦') || rules.includes('2対2で味方の手札だけ公開')
   const seats = team ? 4 : Math.max(players, 2)
   const extra = new Map<number, number>()
@@ -138,13 +138,13 @@ export function seating(settings: Settings, players: number, previous: number[],
   }
   for (const rule of rules) {
     if (rule === 'ハンデ戦') {
-      const seat = value(settings, 'seat') - 1
+      const seat = ruleValue(settings, 'seat') - 1
       if (seat >= seats) warning ||= 'ハンデの対象席がありません。人数か席番号を確認してください。'
-      if (value(settings, 'noJoker')) noX.add(seat)
-      extra.set(seat, (extra.get(seat) ?? 0) + value(settings, 'extra'))
+      if (ruleValue(settings, 'noJoker')) noX.add(seat)
+      extra.set(seat, (extra.get(seat) ?? 0) + ruleValue(settings, 'extra'))
     } else if (rule === '前局の勝者にハンデ' && previous.length) {
       const seat = previous[0]
-      extra.set(seat, (extra.get(seat) ?? 0) + value(settings, 'winnerExtra'))
+      extra.set(seat, (extra.get(seat) ?? 0) + ruleValue(settings, 'winnerExtra'))
     }
   }
   const added = [...extra.values()].reduce((sum, n) => sum + n, 0)
