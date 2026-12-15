@@ -16,6 +16,7 @@
   export let overlay: boolean
   export let secret: string
   export let busy: boolean
+  export let syncing: boolean
   export let send: Send
 
   let now = Date.now()
@@ -39,6 +40,7 @@
   $: deadline = room.timer?.deadline
   $: if (
     $online &&
+    !syncing &&
     playing &&
     me === room.view.turn &&
     !room.paused &&
@@ -87,6 +89,7 @@
     {config}
     timer={room.timer}
     now={now + clockOffset}
+    {syncing}
     delayed={room.delay > 0}
     paused={room.paused}
   />
@@ -116,6 +119,7 @@
           draw={canDraw ? draw : undefined}
           timer={room.timer}
           now={now + clockOffset}
+          {syncing}
           delayed={room.delay > 0}
           paused={room.paused}
         />
@@ -143,7 +147,7 @@
               誤宣言で{latest.drawn.length}枚引きました。札を選び直してください。
             </div>
           {/if}
-          <Hand {room} {send} {busy} />
+          <Hand {room} {send} {busy} {syncing} />
         {:else if me !== null}
           <p>
             {room.view.left.includes(me) ? '途中退出しました。' : '上がりました。'} 残りの人の対局を観戦できます。

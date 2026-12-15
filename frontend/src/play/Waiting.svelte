@@ -38,6 +38,7 @@
     }
   }
   async function apply() {
+    if (busy) return
     if (
       !chosen ||
       !confirm('現在のルール・bot・招待リンクを置き換えますか？チャット履歴も消えます。')
@@ -62,6 +63,7 @@
   $: path = '/room/' + room.id + (key ? '/' + key : '')
   $: settings = cfg.settings
   async function save(config: Config, setupRevision: number) {
+    if (busy) throw new Error('部屋の更新が終わってから、もう一度保存してください。')
     try {
       await call('play.config', { id: room.id, config, setupRevision })
     } finally {
@@ -77,7 +79,7 @@
     }
   }
   async function rename() {
-    if (!$me.guest) return
+    if (busy || !$me.guest) return
     try {
       await call('guest.name', { name: guestName })
       renaming = false
@@ -86,6 +88,7 @@
     }
   }
   async function join() {
+    if (busy) return
     if ($me.guest && guestName !== $me.name) {
       try {
         await call('guest.name', { name: guestName })
@@ -287,7 +290,7 @@
       <div class="panel stack">
         <div class="spread">
           <h2>部屋の設定</h2>
-          {#if owner}<button on:click={() => (configuring = true)}>
+          {#if owner}<button disabled={busy} on:click={() => (configuring = true)}>
               <Settings size={16} />設定を変更
             </button>{/if}
         </div>
@@ -360,7 +363,7 @@
   </div>
 </div>
 {#if configuring && owner}
-  <Configure {room} {save} close={() => (configuring = false)} />
+  <Configure {room} {save} {busy} close={() => (configuring = false)} />
 {/if}
 
 <style>

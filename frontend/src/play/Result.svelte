@@ -39,6 +39,7 @@
   $: classic = room.config.settings.preset === 'classic'
   $: replayable = room.me !== null && !room.tournament && !room.practice
   async function again() {
+    if (busy || opening) return
     opening = true
     try {
       await rematch(room.id)
@@ -59,7 +60,7 @@
     <div class="row">
       <a href={'#' + replay} class="button" class:primary={!replayable}>局後検討</a>
       {#if replayable}
-        <button class="primary" disabled={opening} on:click={again}>
+        <button class="primary" disabled={opening || busy} on:click={again}>
           {room.rematch ? '再戦の部屋へ' : '再戦'}
         </button>
       {/if}

@@ -16,6 +16,8 @@
   let room: Room | undefined
   let failure = ''
   let busy = false
+  let generation = 0
+  let synchronized = false
   const queue = queueRefresh(fetchTable)
   const load = queue.load
   onDestroy(queue.stop)
@@ -23,12 +25,29 @@
   const overlay = mode === 'overlay'
   const spectator = overlay || mode === 'watch'
 
+  $: syncing = !$online || !synchronized
+  $: locked = busy || syncing
   $: if ($online) void load($revision)
+  else invalidate()
+
+  // A reply already in flight when a phone sleeps can describe a previous
+  // turn or an old audience. Wait for a read started *after* waking up.
+  function invalidate() {
+    generation++
+    synchronized = false
+  }
+  function refreshOnReturn() {
+    if (document.hidden) return
+    invalidate()
+    if ($online) void load()
+  }
   async function fetchTable() {
+    if (!$online) return
+    const request = generation
     const start = Date.now()
     try {
       const next = await call<Room>('play.room', { id, key: secret, spectator })
-      if (!queue.active) return
+      if (!queue.active || !$online || request !== generation) return
       clockOffset = next.now - (start + Date.now()) / 2
       failure = ''
       if (!spectator && next.view && next.me != null && !next.view.finished) {
@@ -68,6 +87,7 @@
         sound('win')
       if (room && room.phase !== next.phase) window.scrollTo(0, 0)
       room = next
+      synchronized = true
       if (
         next.paused &&
         next.me != null &&
@@ -78,11 +98,14 @@
       )
         void send('resume')
     } catch (e) {
-      if (queue.active) failure = (e as Error).message
+      if (queue.active && $online && request === generation) {
+        synchronized = false
+        failure = (e as Error).message
+      }
     }
   }
   async function send(op: string, data: object = {}) {
-    if (busy || !$online) return false
+    if (busy || !$online || !synchronized || !queue.active) return false
     busy = true
     try {
       const setupRevision = ['ready', 'seat', 'remove', 'start', 'applyTemplate', 'chat'].includes(
@@ -99,7 +122,7 @@
       if (!queue.active) return false
       sound('error')
       toast((e as Error).message, true)
-      if (op === 'leave' && $online) void load()
+      if ($online) await load()
       return false
     } finally {
       busy = false
@@ -107,6 +130,9 @@
   }
   $: active = room?.view ? (room as Active) : null
 </script>
+
+<svelte:window on:pageshow={(event) => event.persisted && refreshOnReturn()} />
+<svelte:document on:visibilitychange={refreshOnReturn} />
 
 {#if failure}
   <div class="stack">
@@ -116,20 +142,19 @@
     </div>
   </div>
 {:else if !room}
-  <p class="empty">部屋を確認しています。</p>
+  <p class="empty" role="status">{$online ? '部屋を確認しています。' : '再接続を待っています。'}</p>
 {:else if !active}
-  {#if overlay}<p class="tag">開始待ち</p>{:else}<Waiting
-      {room}
-      {send}
-      {busy}
-      {spectator}
-      {secret}
-      reload={load}
-    />{/if}
+  {#if overlay}<p class="tag">開始待ち</p>{:else}
+    {#if syncing}
+      <p class="warning" role="status">
+        {$online ? '待合室を更新しています。' : '再接続後に待合室を更新します。'}
+      </p>
+    {/if}
+    <Waiting {room} {send} busy={locked} {spectator} {secret} reload={load} />{/if}
 {:else if active.phase === 'playing' || overlay}
-  <Board room={active} {busy} {send} {clockOffset} {overlay} {secret} />
+  <Board room={active} busy={locked} {syncing} {send} {clockOffset} {overlay} {secret} />
 {:else if mode === 'replay'}
   <Review room={active} {secret} />
 {:else}
-  <Result room={active} {secret} {busy} {send} />
+  <Result room={active} {secret} busy={locked} {send} />
 {/if}

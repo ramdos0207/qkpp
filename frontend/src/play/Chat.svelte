@@ -15,7 +15,7 @@
   let reporting = false
   $: others = room.players.filter((p) => !p.level && p.uid !== $me.id)
   async function submitReport() {
-    if (!target || !reason.trim() || reporting) return
+    if (busy || !target || !reason.trim() || reporting) return
     reporting = true
     try {
       await call('reports.add', { id: target, room: room.id, reason })
@@ -32,10 +32,13 @@
   export let messages: Message[]
   export let busy: boolean
   let body = ''
+  type Outgoing = { text: string; uid: string; after: number }
+  let outgoing: Outgoing | undefined
   let log: HTMLDivElement
   let unread = false
   let previous = 0
   const stamps = ['よろしくお願いします', 'ナイス！', 'ありがとうございます', 'お疲れさまでした']
+  $: checkDelivery(outgoing, messages)
   $: if (log && messages.length && messages[messages.length - 1].at !== previous)
     void update(messages[messages.length - 1].at)
   async function update(last: number) {
@@ -49,13 +52,29 @@
     if (log) log.scrollTop = log.scrollHeight
     unread = false
   }
+  // A server can persist a message just before the socket drops. Recognize
+  // that message in the refreshed history without erasing a newer draft.
+  function checkDelivery(draft: Outgoing | undefined, history: Message[]) {
+    if (
+      draft &&
+      history.some((m) => m.uid === draft.uid && m.at > draft.after && m.body === draft.text.trim())
+    ) {
+      delivered(draft)
+    }
+  }
+  function delivered(draft: Outgoing) {
+    if (outgoing !== draft) return
+    outgoing = undefined
+    if (body === draft.text) body = ''
+    down()
+  }
   async function submit() {
     if (!body.trim() || busy) return
-    const text = body
-    if (await send('chat', { body: text })) {
-      if (text === body) body = ''
-      down()
-    }
+    const uid = room.me == null ? $me.id : room.players[room.me].uid
+    const after = Math.max(0, ...messages.filter((m) => m.uid === uid).map((m) => m.at))
+    const draft = { text: body, uid, after }
+    outgoing = draft
+    if (await send('chat', { body })) delivered(draft)
   }
 </script>
 
@@ -83,7 +102,13 @@
       {/each}
     </div>
     <form on:submit|preventDefault={submit}>
-      <input aria-label="メッセージ" bind:value={body} placeholder="メッセージ" maxlength="280" />
+      <input
+        aria-label="メッセージ"
+        bind:value={body}
+        on:input={() => (outgoing = undefined)}
+        placeholder="メッセージ"
+        maxlength="280"
+      />
       <button class="icon" aria-label="送信" title="送信" disabled={!body.trim() || busy}>
         <SendHorizontal size={20} />
       </button>
@@ -111,7 +136,9 @@
           maxlength="500"
           required
           placeholder="状況を説明してください"></textarea>
-        <button class="danger" disabled={!target || !reason.trim() || reporting}>運営に通報</button>
+        <button class="danger" disabled={busy || !target || !reason.trim() || reporting}>
+          運営に通報
+        </button>
       </form>
     </details>
   {/if}

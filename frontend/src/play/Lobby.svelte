@@ -44,7 +44,7 @@
     }
   }
   async function run(action: () => Promise<unknown>) {
-    if (busy) return
+    if (busy || !$online) return
     busy = true
     try {
       await action()
@@ -217,9 +217,14 @@
             </small>
           </div>
           <div class="row">
-            <button disabled={busy} on:click={() => run(() => create({ template: t.id }))}>
+            <button
+              disabled={busy || !$online}
+              on:click={() => run(() => create({ template: t.id }))}
+            >
               この設定で作る
-            </button><button disabled={busy} on:click={() => run(() => remove(t))}>削除</button>
+            </button><button disabled={busy || !$online} on:click={() => run(() => remove(t))}>
+              削除
+            </button>
           </div>
         </div>
       {/each}

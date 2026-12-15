@@ -14,6 +14,7 @@
   export let me: number | null = null
   export let delayed = false
   export let paused = false
+  export let syncing = false
   export let inspect: ((value: string) => void) | undefined = undefined
   export let draw: (() => void) | undefined = undefined
   let width = 640
@@ -45,7 +46,7 @@
       {@const role = status(view, i)}
       <div
         class="person"
-        class:active={!view.finished && i === view.turn}
+        class:active={!syncing && !view.finished && i === view.turn}
         class:out={view.left.includes(i) || view.rank.includes(i)}
       >
         <div class="name">
@@ -57,7 +58,7 @@
         </div>
         <div class="row">
           <strong class="num">{view.hands[i].length}枚</strong>
-          {#if config.clock.mode === 'fischer' && timer && !view.finished && $prefs.liveClock}
+          {#if config.clock.mode === 'fischer' && timer && !syncing && !view.finished && $prefs.liveClock}
             <small class="muted num">
               {clockText(i === view.turn && left !== null && !paused ? left : timer.bank[i])}
             </small>
@@ -78,6 +79,8 @@
       <div class="heading" aria-live="polite">
         {#if view.finished}
           <strong>終局</strong>
+        {:else if syncing}
+          <strong>最新の局面を確認中</strong>
         {:else if paused}
           <strong>休止中</strong>
         {:else}
@@ -88,7 +91,7 @@
           {#if view.revolution}<strong class="flip">革命中</strong>{/if}
         {/if}
       </div>
-      {#if left !== null && !paused && !view.finished && $prefs.liveClock}
+      {#if left !== null && !syncing && !paused && !view.finished && $prefs.liveClock}
         <b class="time num" class:urgent={left <= 10000} role="timer">{clockText(left)}</b>
       {/if}
     </div>

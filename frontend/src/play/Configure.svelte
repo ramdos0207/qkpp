@@ -7,6 +7,7 @@
   import { accessLabels, modeLabels, type Room, type Config } from './api'
 
   export let room: Room
+  export let busy: boolean
   export let save: (config: Config, setupRevision: number) => Promise<void>
   export let close: () => void
 
@@ -35,7 +36,7 @@
     else draft.clock.seconds = 60
   }
   async function submit() {
-    if (saving || stale) return
+    if (saving || stale || busy) return
     failure = validateDraft(draft.settings)
     if (failure) return
     if (!Number.isSafeInteger(draft.capacity) || draft.capacity < 0 || draft.capacity === 1) {
@@ -161,7 +162,9 @@
         </small>{/if}
     </div>
     <div class="actions">
-      {#if stale && !saving}
+      {#if busy}
+        <p class="muted" role="status">待合室の更新後に設定を保存できます。</p>
+      {:else if stale && !saving}
         <p class="error" role="alert">
           部屋の設定か席順が変わりました。最新の内容を確認してください。
         </p>
@@ -174,11 +177,13 @@
       {/if}
       <div class="spread">
         {#if stale && !saving}
-          <button on:click={resetDraft}>入力を破棄して読み直す</button>
+          <button disabled={busy} on:click={resetDraft}>入力を破棄して読み直す</button>
         {:else if room.players.some((p) => !p.level && p.uid !== room.host)}
           <small class="muted">変更すると、参加者の準備が解除されます。</small>
         {/if}
-        <button class="primary" disabled={saving || stale} on:click={submit}>設定を保存</button>
+        <button class="primary" disabled={saving || stale || busy} on:click={submit}>
+          設定を保存
+        </button>
       </div>
     </div>
   </div>

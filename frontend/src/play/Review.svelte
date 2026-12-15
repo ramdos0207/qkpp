@@ -70,7 +70,7 @@
   const queue = queueRefresh(async () => {
     if (index !== cursor || error) await load(index)
   })
-  $: if ($online) void queue.load(index)
+  $: if ($online || cache.has(index)) void queue.load(index)
   $: points = history.map((rates, i) => x(i) + ',' + y(rates[followed])).join(' ')
   $: change = swing(room.view.log, history, followed)
   $: if (auto && !busy && cursor === index) schedule(index, interval)
@@ -104,15 +104,21 @@
     timer = window.setTimeout(() => seek(i + 1, false), delay)
   }
   function seek(i: number, manual = true) {
+    i = Math.max(0, Math.min(len, i))
+    if (!$online && !cache.has(i)) {
+      pause()
+      toast('この局面は未取得です。再接続後にご確認ください。', true)
+      return
+    }
     if (manual) pause()
     if (i !== index) {
       revealed = false
       seat = -1
     }
-    index = Math.max(0, Math.min(len, i))
+    index = i
   }
   async function start() {
-    if (!pos || busy || index !== cursor || pos.view.finished || starting) return
+    if (!$online || !pos || busy || index !== cursor || pos.view.finished || starting) return
     pause()
     starting = true
     try {
@@ -146,8 +152,12 @@
       cursor = i
     } catch (e) {
       if (queue.active && i === index) {
-        error = (e as Error).message
-        auto = false
+        pause()
+        if (!$online && pos) {
+          // A disconnect during a seek must not relabel the last loaded
+          // position or hide all the locally available moves.
+          index = cursor
+        } else error = (e as Error).message
       }
     } finally {
       busy = false
@@ -311,7 +321,10 @@
           max={len}
           value={index}
           aria-label="局面"
-          on:input={(e) => seek(+e.currentTarget.value)}
+          on:input={(e) => {
+            seek(+e.currentTarget.value)
+            e.currentTarget.value = String(index)
+          }}
         />
         <label class="check">
           <input
@@ -389,7 +402,7 @@
               </label>
               <button
                 class="primary"
-                disabled={busy || starting || cursor !== index}
+                disabled={!$online || busy || starting || cursor !== index}
                 on:click={start}
               >
                 そのまま指す

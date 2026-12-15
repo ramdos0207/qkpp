@@ -6,6 +6,8 @@
   import { remapOrder, sorted } from './draft'
 
   export let hand: string[]
+  export let handVersion: number
+  export let syncing: boolean
   export let indices: number[]
   export let classic: boolean
   export let drawn: boolean
@@ -19,6 +21,7 @@
   let order: number[] = []
   let sort = $prefs.sort
   let before: string[] = []
+  let previousVersion = handVersion
   let history: Arrangement[] = []
   let buttons: HTMLButtonElement[] = []
   let picked: number | undefined
@@ -27,25 +30,27 @@
   let width = 640
   let feedback = ''
   let gesture: { id: number; from: number; x: number; y: number; moved: boolean } | null = null
-  let suppressClick = false
+  let press: { version: number; index: number } | undefined
 
-  $: update(hand)
+  $: update(hand, handVersion)
   $: sortedHand = sorted(hand, sort, order, classic)
   $: entry = sortedHand.includes(focused) ? focused : sortedHand[0]
   $: cardSize = Math.round(
     (Math.max(44, Math.min(60, (width + 8) / Math.min(11, hand.length) - 8)) * $prefs.cardSize) /
       100,
   )
-  $: if (!sorting) reset()
+  $: if (!sorting || syncing) reset()
+  $: if (syncing) press = undefined
 
-  function update(next: string[]) {
-    if (!before.every((c, i) => next[i] === c)) {
+  function update(next: string[], version: number) {
+    if (previousVersion !== version || !before.every((c, i) => next[i] === c)) {
       reset()
       history = []
       if (order.length) order = remapOrder(before, order, next)
       sorting = false
       focused = -1
     }
+    previousVersion = version
     before = next
   }
 
@@ -103,11 +108,11 @@
     }
   }
   function click(i: number, event: MouseEvent) {
-    // A completed touch drag can generate a synthetic click on its origin.
-    if (event.detail && suppressClick) {
-      suppressClick = false
-      return
-    }
+    // Chrome may deliver a touch's synthetic click to the new card now
+    // under the finger. Only accept the original press, or a keyboard click.
+    const valid = press?.version === handVersion && press.index === i
+    press = undefined
+    if (event.detail && !valid) return
     if (!sorting) select(i)
     else if (picked === undefined) {
       picked = i
@@ -118,7 +123,7 @@
   // Leave normal swipes to the browser. In arrangement mode, capture only
   // primary pen/touch pointers and keep a two-tap alternative at all times.
   function startTouch(i: number, e: PointerEvent) {
-    suppressClick = false
+    press = { version: handVersion, index: i }
     if (!sorting || !$prefs.dragSort || !e.isPrimary || e.pointerType === 'mouse' || e.button)
       return
     gesture = { id: e.pointerId, from: i, x: e.clientX, y: e.clientY, moved: false }
@@ -143,13 +148,16 @@
     if (!gesture || e.pointerId !== gesture.id) return
     if (gesture.moved) {
       moveTouch(e)
-      suppressClick = true
+      press = undefined
       void place(gesture.from, destination)
     }
     gesture = null
   }
   function cancelTouch(e: PointerEvent) {
-    if (gesture?.id === e.pointerId) reset()
+    if (gesture?.id === e.pointerId) {
+      press = undefined
+      reset()
+    }
   }
 
   function vertical(i: number, direction: number) {
@@ -269,7 +277,7 @@
   aria-label="手札"
   bind:clientWidth={width}
 >
-  {#each sortedHand as i, pos (i)}
+  {#each sortedHand as i, pos (handVersion + '/' + i)}
     {@const n = indices.indexOf(i)}
     {@const target = destination === i && picked !== undefined && i !== picked}
     <button
@@ -285,6 +293,7 @@
       draggable={$prefs.dragSort}
       on:dragstart={(e) => {
         if (!$prefs.dragSort || gesture) return e.preventDefault()
+        press = undefined
         e.dataTransfer?.setData('text/plain', String(i))
         picked = i
       }}

@@ -54,6 +54,209 @@ async function noOverflow(page: Page) {
   ).toBeLessThanOrEqual(0)
 }
 
+// Hold only table reads. Presence, session checks and all other messages
+// continue across a real WebSocket to the server.
+async function gateTable(page: Page, operation = 'play.room') {
+  const replies: (() => void)[] = []
+  const gate = {
+    hold: false,
+    loseChatAck: false,
+    actions: 0,
+    replies,
+    release() {
+      gate.hold = false
+      for (const send of replies.splice(0)) send()
+    },
+  }
+  await page.routeWebSocket('**/api/ws', (client) => {
+    const server = client.connectToServer()
+    const pending = new Map<number, string>()
+    client.onMessage((message) => {
+      if (typeof message === 'string') {
+        const { id, op } = JSON.parse(message)
+        pending.set(id, op)
+        if (op === 'play.action') gate.actions++
+      }
+      server.send(message)
+    })
+    server.onMessage((message) => {
+      if (typeof message === 'string') {
+        const { id, ok } = JSON.parse(message)
+        const op = pending.get(id)
+        pending.delete(id)
+        if (gate.loseChatAck && op === 'play.chat' && ok) {
+          gate.loseChatAck = false
+          gate.hold = true
+          return Promise.all([client.close(), server.close()])
+        }
+        if (gate.hold && op === operation) {
+          replies.push(() => client.send(message))
+          return
+        }
+      }
+      client.send(message)
+    })
+  })
+  return gate
+}
+
+test('Waiting-room recovery checks a lost chat acknowledgement before accepting more actions', async ({
+  page,
+}) => {
+  const gate = await gateTable(page)
+  await room(page)
+  await button(page, '設定を保存').click()
+  await button(page, 'botを追加').click()
+  await expect(button(page, '対局開始')).toBeEnabled()
+  const input = page.getByLabel('メッセージ', { exact: true })
+  await input.fill('送信直後に切断')
+  gate.loseChatAck = true
+  await button(page, '送信').click()
+  await expect.poll(() => gate.replies.length).toBe(1)
+  await expect(page.getByText('待合室を更新しています。')).toBeVisible()
+  for (const name of ['対局開始', '設定を変更', 'botを追加', '退室', '送信']) {
+    await expect(button(page, name)).toBeDisabled()
+  }
+  gate.release()
+  await expect(button(page, '対局開始')).toBeEnabled()
+  await expect(page.getByRole('log').getByText(/送信直後に切断/)).toHaveCount(1)
+  await expect(input).toHaveValue('')
+  await expect(button(page, '送信')).toBeDisabled()
+  await button(page, '退室').click()
+})
+
+test('A returning tab ignores a late table reply and checks another tab’s move and resignation', async ({
+  page,
+}) => {
+  const gate = await gateTable(page)
+  await startSolo(page)
+  const mirror = await page.context().newPage()
+  try {
+    await mirror.goto(page.url())
+    await expect(button(mirror, '引く')).toBeEnabled()
+    await page.locator('.card-btn').first().click()
+    gate.hold = true
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect.poll(() => gate.replies.length).toBe(1)
+    await button(mirror, '引く').click()
+    await expect(button(mirror, 'ドロー済み')).toBeDisabled()
+    await page.evaluate(() =>
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
+    )
+    gate.replies.shift()!()
+    await expect.poll(() => gate.replies.length).toBe(1)
+    await expect(page.getByText('最新の局面を確認中')).toBeVisible()
+    await expect(button(page, '途中退出')).toBeDisabled()
+    await expect(page.getByRole('timer')).toHaveCount(0)
+    await page.keyboard.press('p')
+    gate.release()
+    await expect(button(page, 'ドロー済み')).toBeDisabled()
+    expect(gate.actions).toBe(0)
+    await expect(page.locator('.card-btn')).toHaveCount(12)
+    await expect(page.locator('.card-btn[aria-pressed=true]')).toHaveCount(1)
+    await leave(mirror)
+    await expect(page.getByRole('heading', { name: '対局結果' })).toBeVisible()
+    await expect(page.locator('.card-btn')).toHaveCount(0)
+  } finally {
+    await mirror.close()
+  }
+})
+
+test('A penalty in another tab cancels pending declarations and interrupted touch sorting', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 780 },
+    hasTouch: true,
+  })
+  const page = await context.newPage()
+  try {
+    const settings = await room(page)
+    await settings.getByText('ルールの詳細').click()
+    await settings.getByLabel(/配札/).fill('3')
+    await settings.getByLabel(/デッキ数/).fill('1')
+    await settings.getByLabel(/1組のジョーカー/).fill('0')
+    await settings.getByLabel(/1組の札のリスト/).fill('16*4')
+    await button(page, '設定を保存').click()
+    await button(page, 'botを追加').click()
+    await button(page, '対局開始').click()
+    await expect(button(page, '引く')).toBeEnabled()
+    const cards = page.locator('.card-btn')
+    const saved = page.getByRole('group', { name: '控えた手' })
+    await cards.first().tap()
+    await button(page, '手を控える').tap()
+    await expect(saved).toBeVisible()
+    await cards.last().tap()
+    await button(page, '数譜入力').tap()
+    const notation = page.getByRole('dialog', { name: '数譜入力' })
+    await expect(notation).toBeVisible()
+    const mirror = await context.newPage()
+    await mirror.goto(page.url())
+    await button(mirror, '引く').click()
+    await expect(cards).toHaveCount(4)
+    await expect(notation).toBeVisible()
+    await mirror.locator('.card-btn').first().click()
+    await button(mirror, '出す').click()
+    await expect(cards).toHaveCount(5)
+    await expect(notation).toBeHidden()
+    await expect(saved).toHaveCount(0)
+    await expect(page.locator('.card-btn[aria-pressed=true]')).toHaveCount(0)
+    await expect(button(mirror, 'パス')).toBeEnabled()
+    await mirror.locator('.card-btn').first().click()
+    await expect(button(mirror, '出す')).toBeEnabled()
+    await page.bringToFront()
+    await button(page, '並べ替え').tap()
+    const cdp = await page.context().newCDPSession(page)
+    const point = await cards.first().evaluate((card) => {
+      const rect = card.getBoundingClientRect()
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+    })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+    await button(mirror, '出す').press('Enter')
+    await expect(cards).toHaveCount(6)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect(button(page, '並べ替え')).toBeVisible()
+    await expect(page.locator('.card-btn[aria-pressed=true]')).toHaveCount(0)
+    await noOverflow(page)
+    await leave(page)
+  } finally {
+    await context.close()
+  }
+})
+
+test('An interrupted replay seek keeps the last confirmed position and cached steps', async ({
+  page,
+}) => {
+  const gate = await gateTable(page, 'play.review')
+  await startSolo(page)
+  await button(page, '引く').click()
+  await expect(button(page, 'ドロー済み')).toBeDisabled()
+  await leave(page)
+  await page.getByRole('link', { name: '局後検討' }).click()
+  await button(page, '1手進む').click()
+  await expect(page).toHaveURL(/\/replay\/[a-f0-9]+\/1$/)
+  gate.hold = true
+  await button(page, '最後へ').click()
+  await expect.poll(() => gate.replies.length).toBe(1)
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })),
+  )
+  gate.hold = false
+  const counter = page.getByLabel('手数を指定')
+  await expect(counter).toHaveValue('1')
+  await expect(button(page, 'そのまま指す')).toBeDisabled()
+  await button(page, '最初へ').click()
+  await expect(page).toHaveURL(/\/replay\/[a-f0-9]+\/0$/)
+  await button(page, '最後へ').click()
+  await expect(counter).toHaveValue('0')
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
+  )
+  await expect(button(page, 'そのまま指す')).toBeEnabled()
+  await button(page, '最後へ').click()
+  await expect(page).toHaveURL(/\/replay\/[a-f0-9]+\/2$/)
+})
+
 test('Two guests can join, chat, reconnect, watch safely and rematch', async ({
   page,
   browser,
@@ -61,6 +264,7 @@ test('Two guests can join, chat, reconnect, watch safely and rematch', async ({
   const guest = await browser.newPage({ viewport: { width: 360, height: 780 } })
   const stream = await page.context().newPage()
   try {
+    await page.bringToFront()
     const settings = await room(page)
     await settings.getByLabel('時計').selectOption('fischer')
     await button(page, '設定を保存').click()
@@ -142,16 +346,19 @@ test('New audiences cannot see earlier chat or receive stale drafts', async ({ p
   const later = await browser.newPage()
   const mirror = await page.context().newPage()
   try {
+    await page.bringToFront()
     const settings = await room(page)
     await button(page, '設定を保存').click()
     await expect(settings).toBeHidden()
     await guest.goto(page.url())
     await button(guest, '参加する').click()
     await expect(button(guest, '準備完了')).toBeVisible()
+    await mirror.bringToFront()
     await mirror.goto(page.url())
     await button(mirror, '設定を変更').click()
     const otherDraft = mirror.getByRole('dialog')
     await otherDraft.getByLabel('部屋名').fill('別のタブでの編集中')
+    await page.bringToFront()
     await button(page, '設定を変更').click()
     await settings.getByLabel('公開範囲').selectOption('private')
     await expect(settings.getByText(/チャット履歴が消えます/)).toBeVisible()
@@ -159,11 +366,13 @@ test('New audiences cannot see earlier chat or receive stale drafts', async ({ p
     await expect(settings).toBeHidden()
     await expect(otherDraft.getByRole('alert')).toContainText('部屋の設定か席順が変わりました')
     await expect(button(mirror, '設定を保存')).toBeDisabled()
+    await mirror.bringToFront()
     await button(mirror, '入力を破棄して読み直す').click()
     await expect(otherDraft.getByLabel('公開範囲')).toHaveValue('private')
     await expect(otherDraft.getByLabel('部屋名')).toHaveValue('')
     await expect(button(mirror, '設定を保存')).toBeEnabled()
     await button(mirror, '閉じる').click()
+    await page.bringToFront()
     const input = guest.getByLabel('メッセージ', { exact: true })
     await expect(guest.getByText('招待制', { exact: true })).toBeVisible()
     await input.fill('招待された人だけの会話')

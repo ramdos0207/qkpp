@@ -3,7 +3,7 @@
   import { tick } from 'svelte'
   import HandCards from './HandCards.svelte'
   import { call, online, prefs, sound, toast } from '../app'
-  import type { Action, Candidate } from '../rules/types'
+  import type { Action, Candidate, View } from '../rules/types'
   import type { Active, Send } from './api'
   import {
     beatsField,
@@ -21,6 +21,7 @@
 
   export let room: Active
   export let busy: boolean
+  export let syncing = false
   export let send: Send
   export let localHints: (() => Promise<Candidate[]>) | undefined = undefined
 
@@ -31,6 +32,8 @@
   let sortedHand: number[] = []
   let sorting = false
   let lastHand: string[] = []
+  let lastIndex = -1
+  let handVersion = 0
   let autoAt = -1
   let advising = false
   let advice: Candidate[] = []
@@ -42,14 +45,17 @@
   let mistake = ''
   let keyboardNavigation = false
   async function openNotation() {
+    const version = handVersion
     mistake = ''
     written = writePlay(tokens, hand, declared, classic)
     await tick()
+    if (!notation || syncing || version !== handVersion) return
     notation.showModal()
     manualInput.focus()
     manualInput.select()
   }
   function parseNotation() {
+    if (syncing) return
     try {
       const available = [...indices, ...sortedHand.filter((i) => !indices.includes(i))]
       const selection = readPlay(written, hand, available, settings.factors, classic)
@@ -69,7 +75,7 @@
   $: settings = room.config.settings
   $: classic = settings.preset === 'classic'
   $: canDraw = !classic && !view.noDraw && !view.drew && view.remaining > 0
-  $: checkHand(hand)
+  $: checkHand(view, seat)
   $: made = draft(tokens, hand, declared, settings.base, classic)
   $: factors = tokens.includes('=')
   $: indices = tokens.filter(numeric)
@@ -88,7 +94,7 @@
     !mismatched &&
     !beatsField(made.text === 'X' ? 'X' : made.decimal, view.field.value, view.revolution)
   $: playable = made.complete && !mismatched && !weak
-  $: disabled = !mine || busy || (!localHints && !$online)
+  $: disabled = !mine || busy || syncing || (!localHints && !$online)
   $: auto =
     !localHints &&
     $prefs.autoPass &&
@@ -104,10 +110,13 @@
     if (disabled || advising || !room.practice) return
     advising = true
     const index = view.log.length
+    const version = handVersion
     try {
-      advice = await (localHints
+      const next = await (localHints
         ? localHints()
         : call<Candidate[]>('play.hint', { id: room.id, index }))
+      if (syncing || version !== handVersion || index !== view.log.length) return
+      advice = next
       advisedAt = index
     } catch (e) {
       toast((e as Error).message, true)
@@ -125,12 +134,29 @@
       toast((e as Error).message, true)
     }
   }
-  function checkHand(next: string[]) {
-    if (!lastHand.every((c, i) => next[i] === c)) {
+  function checkHand(state: View, owner: number) {
+    const next = state.hands[owner]
+    const index = state.log.length
+    // A penalty leaves the old cards in place. Identical cards can also be
+    // replaced in another tab. Comparing the card strings alone misses both.
+    const spent =
+      lastIndex >= 0 &&
+      state.log
+        .slice(lastIndex)
+        .some(
+          (move) => move.seat === owner && ['play', 'give', 'discard'].includes(move.action.type),
+        )
+    if (spent || index < lastIndex || !lastHand.every((c, i) => next[i] === c)) {
+      handVersion++
       clear()
       saved = []
       sorting = false
+      advisedAt = -1
+      advice = []
+      written = ''
+      notation?.close()
     }
+    lastIndex = index
     lastHand = next
   }
   function select(i: number) {
@@ -176,7 +202,7 @@
       return
     if (type === 'pass' && $prefs.confirmPass && !confirm('この手番をパスしますか？')) return
     const action: Action = type === 'play' ? made.action : { type }
-    if ((await send('action', { index: view.log.length, action })) && type === 'play') clear()
+    await send('action', { index: view.log.length, action })
   }
   async function transfer(type: 'give' | 'discard') {
     if (disabled || tokens.length !== 1 || indices.length !== 1) return
@@ -185,12 +211,13 @@
     const question = type === 'give' ? giveTo?.name + 'に渡しますか？' : '捨てますか？'
     if ($prefs.confirmPlay && !confirm(card[0] + 'を' + question)) return
     const action: Action = { type, cards: [card] }
-    if (await send('action', { index: view.log.length, action })) clear()
+    await send('action', { index: view.log.length, action })
   }
   function keydown(e: KeyboardEvent) {
     if (e.key === 'Tab' || e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End')
       keyboardNavigation = true
     if (
+      syncing ||
       !$prefs.keys ||
       e.defaultPrevented ||
       e.isComposing ||
@@ -232,7 +259,7 @@
 
 <svelte:window on:keydown={keydown} on:pointerdown={() => (keyboardNavigation = false)} />
 
-<section class="composer" aria-label="手札と操作">
+<section class="composer" aria-label="手札と操作" inert={syncing}>
   <div class="preview">
     <div class="expression" aria-live="polite">
       {#if tokens.length}
@@ -323,6 +350,8 @@
   {/if}
   <HandCards
     {hand}
+    {handVersion}
+    {syncing}
     {classic}
     {indices}
     {select}
@@ -456,7 +485,7 @@
       手札の選択だけを変更します。{#if room.timer?.deadline}入力中も時計は進みます。{/if}
     </small>
     {#if mistake}<p class="error" role="alert">{mistake}</p>{/if}
-    <button class="primary">札を選択</button>
+    <button class="primary" disabled={syncing}>札を選択</button>
   </form>
 </dialog>
 <dialog bind:this={options} aria-label="手札の操作">
@@ -495,7 +524,7 @@
       <BookmarkPlus
         size={16}
         aria-hidden="true"
-      />「手を控える」で、考え中の手を3つまで残せます。控えを押すと札と宣言が戻ります。札を出すか、このページを離れると消えます。
+      />「手を控える」で、考え中の手を3つまで残せます。控えを押すと札と宣言が戻ります。ドロー後も残りますが、別のタブも含めて札を出すと、誤宣言でも消えます。{#if settings.modules.length}札を渡す・捨てる場合も同じです。{/if}ページを離れると消えます。
     </p>
     <p>選んだ札は「数譜入力」で編集できます。入力後に手札で確認し、「出す」を押してください。</p>
     {#if settings.factors && !classic}
