@@ -82,7 +82,7 @@ function readCases(suite: Suite): Suite {
 
 // Only the trusted engine inside the disposable worker loads embedded Wasm.
 // Take its normalized response to avoid retaining unknown fields or defaults.
-function normalize(settings: unknown) {
+export function normalize(settings: unknown) {
   return new Promise<Settings>((resolve, reject) => {
     const worker = new Worker(new URL('./trial.worker.ts', import.meta.url), { type: 'module' })
     function stop() {

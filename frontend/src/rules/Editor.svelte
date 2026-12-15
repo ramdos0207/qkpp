@@ -78,6 +78,8 @@
   import BotSeries from './BotSeries.svelte'
   import type { BotView, Series } from './bot-series'
   import RuleSheet from '../play/RuleSheet.svelte'
+  import RecipeLink from './RecipeLink.svelte'
+  import { readRecipe } from './recipe-link'
   import Comparison from './Comparison.svelte'
   import {
     firstSuite,
@@ -98,6 +100,9 @@
   let releaseNote = ''
   let diffOpen = false
   let lastPath = $route.slice(1).join('/')
+  let dismissed = ''
+  $: incoming = $route[1] === 'compose' && $route[2] === 'link' ? $route[3] || '-' : ''
+  $: if (!incoming) dismissed = ''
   let request = 0
   $: existing = saved.find((r) => r.own && r.name === name.trim())
   $: revisionTitle = existing ? '第' + existing.version + '版' : ''
@@ -270,17 +275,14 @@
         void tick().then(() => comparison?.reveal())
       }
     }
-    if (!launch && $route[1] === 'compose') {
-      if ($route[2] === 'classic' || $route[2] === 'standard') startGame($route[2])
-      else startGame()
-    }
+    if (!launch && $route[1] === 'compose') fromPath($route[2])
     void refresh($route[1] === 'compose' ? undefined : $route[1])
   })
 
   $: if ($route[0] === 'rules' && !busy && lastPath !== $route.slice(1).join('/')) {
     lastPath = $route.slice(1).join('/')
     if ($route[1] === 'compose') {
-      startGame($route[2] === 'classic' || $route[2] === 'standard' ? $route[2] : undefined)
+      fromPath($route[2])
     } else if ($route[1]) {
       if (published?.id !== $route[1]) void refresh($route[1])
     } else if (section !== 'list') show('list')
@@ -684,7 +686,14 @@
     )
     window.scrollTo(0, 0)
   }
-  function startGame(base?: 'standard' | 'classic') {
+  function fromPath(value: string) {
+    if (value === 'link') {
+      dismissed = ''
+      return
+    }
+    startGame(Object.hasOwn(presets, value) ? (value as keyof typeof presets) : undefined)
+  }
+  function startGame(base?: keyof typeof presets) {
     show('preset')
     config = base ? recipe(base) : emptyGame()
     name = ''
@@ -1032,6 +1041,50 @@
         <a href="#/play">ロビーへ</a>
       </div>
     </div>
+    {#if incoming && dismissed !== incoming}
+      <section class="stack panel">
+        <div class="spread">
+          <h2>届いた構成リンク</h2>
+          <button class="link" on:click={() => (dismissed = incoming)}>閉じる</button>
+        </div>
+        {#await readRecipe(incoming)}
+          <p role="status">構成を確認しています…</p>
+        {:then item}
+          <p>{item.seats}人 ・ {description(item.settings)}</p>
+          {#if item.settings.openHands}<strong>{openHandsNotice(item.settings)}</strong>{/if}
+          <small>
+            {[
+              ...activeRules(item.settings).map((id) => systemRules[id].name),
+              ...item.settings.modules.map((m) => m.name),
+            ].join('、') || '空のゲーム'}
+          </small>
+          <RuleSheet settings={item.settings} />
+          <div class="row">
+            <button
+              disabled={busy}
+              on:click={() => {
+                dismissed = incoming
+                importProject(item)
+              }}
+            >
+              この構成を開く
+            </button>
+            <button
+              disabled={busy}
+              on:click={() =>
+                (trial = { name: '届いた構成', settings: item.settings, seats: item.seats })}
+            >
+              このまま試し対局
+            </button>
+          </div>
+          {#if section === 'preset'}<small>
+              開くと編集中の構成が置き換わります。必要なら先に下書きを保存してください。
+            </small>{/if}
+        {:catch error}
+          <p class="error" role="alert">{error.message}</p>
+        {/await}
+      </section>
+    {/if}
     {#if trial && paused}
       <div class="panel spread">
         <div>
@@ -1159,8 +1212,9 @@
         </div>
         <div class="row">
           <span class="muted">公式の構成をコピー</span>
-          <button on:click={() => startGame('standard')}>素数大富豪</button>
-          <button on:click={() => startGame('classic')}>普通の大富豪</button>
+          {#each Object.entries(presets) as [id, label]}
+            <button on:click={() => startGame(id as keyof typeof presets)}>{label}</button>
+          {/each}
           <a href="#/learn/compose">課題を解いて組み方を覚える</a>
         </div>
       </section>
@@ -1993,6 +2047,7 @@
             {/if}
             {#if config.openHands}<p>{openHandsNotice(config)}</p>{/if}
             <RuleSheet settings={config} />
+            <RecipeLink settings={config} seats={deal.seats} />
             {#if changes.length}
               <h3>基本設定の変更点</h3>
               {#each changes as line}<p>{line}</p>{/each}
