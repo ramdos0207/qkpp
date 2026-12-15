@@ -1,3 +1,4 @@
+mod factors;
 mod short;
 use crate::Action;
 use serde::{Deserialize, Serialize};
@@ -14,14 +15,16 @@ use crate::{
     cards::{assemble, rank, suit},
     Factor, Game,
 };
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 const LIMIT: &str =
     "局面が大きく、必勝を証明できませんでした。手札・山札かジョーカーを減らしてください。";
 const MAX_CARDS: usize = 16;
 const MAX_STATES: usize = 12_000;
-const MAX_NODES: usize = 120_000;
+// Count both partial factor branches and materialized graph edges.
+const MAX_NODES: usize = 180_000;
 
 // Identities of different suits are interchangeable except in classic mode.
 fn key(g: &Game) -> Vec<u8> {
@@ -50,6 +53,7 @@ fn key(g: &Game) -> Vec<u8> {
 #[derive(Default)]
 struct Node {
     seat: usize,
+    pending: Option<Box<Game>>,
     edges: Vec<(Action, usize)>,
     parents: Vec<usize>,
     finish: Vec<Action>,
@@ -61,7 +65,6 @@ struct Node {
 struct Graph {
     nodes: Vec<Node>,
     ids: HashMap<Vec<u8>, usize>,
-    frontier: VecDeque<Game>,
 }
 
 impl Graph {
@@ -71,11 +74,50 @@ impl Graph {
         if id == next {
             self.nodes.push(Node {
                 seat: g.turn,
+                pending: Some(Box::new(g)),
                 ..Node::default()
             });
-            self.frontier.push_back(g);
         }
         id
+    }
+
+    // Visit unresolved paths only. At layer d, a node reached in j actions
+    // with a proof of length <= d-j is final: every shorter alternative
+    // has already been examined. If another unresolved route transposes
+    // into an unexpanded node, the pending game remains available.
+    fn frontier(&self, depth: usize) -> Vec<usize> {
+        let mut seen = vec![false; self.nodes.len()];
+        let mut todo = VecDeque::from([(0usize, 0usize)]);
+        seen[0] = true;
+        let mut open = Vec::new();
+        while let Some((id, steps)) = todo.pop_front() {
+            let node = &self.nodes[id];
+            if node.pending.is_some() {
+                open.push(id);
+                continue;
+            }
+            if node
+                .answer
+                .is_some_and(|(_, length)| steps + length <= depth)
+            {
+                continue;
+            }
+            for &(_, child) in &node.edges {
+                if seen[child] {
+                    continue;
+                }
+                if node.answer.is_some_and(|(w, _)| w == node.seat)
+                    && self.nodes[child]
+                        .answer
+                        .is_some_and(|(w, _)| w != node.seat)
+                {
+                    continue;
+                }
+                seen[child] = true;
+                todo.push_back((child, steps + 1));
+            }
+        }
+        open
     }
 
     // Retrograde attractor. Starting at one-action wins, a position wins
@@ -147,6 +189,35 @@ impl Graph {
     }
 }
 
+struct Actions {
+    moves: Vec<Action>,
+    finish: Vec<Action>,
+}
+
+// For official two-seat puzzles the candidate list depends only on the
+// acting hand, field and draw constraints. Different deck orders and
+// opponents therefore share the expensive enumeration, never the result.
+fn choice_key(g: &Game) -> Vec<u8> {
+    let available = g.remaining().min(if g.settings.preset == "beginner" {
+        1
+    } else {
+        g.hands[g.turn].len()
+    });
+    let mut key = vec![
+        g.revolution as u8,
+        (g.drew && available > 0) as u8,
+        available as u8,
+    ];
+    key.extend(g.hands[g.turn].iter().map(|c| rank(c) + 16 * suit(c)));
+    key[3..].sort_unstable();
+    key.push(0);
+    if let Some(f) = &g.field {
+        key.extend([f.stair as u8, f.cards.len() as u8]);
+        key.extend_from_slice(f.value.as_bytes());
+    }
+    key
+}
+
 impl Game {
     pub fn solve(&self) -> Result<Solution, String> {
         if self.hands.len() != 2 || self.finished() || !self.settings.official() {
@@ -170,22 +241,52 @@ impl Game {
         }
         graph.add(self.clone());
         let mut depth = 0;
-        while !graph.frontier.is_empty() {
+        let mut cache = HashMap::new();
+        let mut stored = 0;
+        loop {
+            let frontier = graph.frontier(depth);
+            if frontier.is_empty() {
+                break;
+            }
             depth += 1;
-            let end = graph.nodes.len();
-            for id in end - graph.frontier.len()..end {
-                let mut g = graph.frontier.pop_front().unwrap();
+            for id in frontier {
+                let mut g = *graph.nodes[id].pending.take().unwrap();
                 g.log.clear();
-                let choices = Choices::generate(&g, id == 0, &mut budget)?;
-                if !choices.finish.is_empty() {
-                    graph.nodes[id].finish = choices.finish;
+                let key = choice_key(&g);
+                let actions = match cache.get(&key) {
+                    Some(known) => Rc::clone(known),
+                    None => {
+                        let choices = Choices::generate(&g, id == 0, &mut budget)?;
+                        let actions = Rc::new(Actions {
+                            moves: if choices.finish.is_empty() {
+                                choices.moves
+                            } else {
+                                vec![]
+                            },
+                            finish: choices.finish,
+                        });
+                        let size = actions.moves.len() + actions.finish.len();
+                        if size <= 512 && stored + size <= MAX_NODES / 4 {
+                            stored += size;
+                            cache.insert(key, actions.clone());
+                        }
+                        actions
+                    }
+                };
+                if !actions.finish.is_empty() {
+                    graph.nodes[id].finish = actions.finish.clone();
                     continue;
                 }
-                for action in choices.moves {
+                let mut distinct = HashSet::new();
+                for action in &actions.moves {
+                    budget.tick()?;
                     let mut child = g.clone();
                     child.act(g.turn, action.clone())?;
                     let target = graph.add(child);
-                    graph.nodes[id].edges.push((action, target));
+                    if !distinct.insert(target) {
+                        continue;
+                    }
+                    graph.nodes[id].edges.push((action.clone(), target));
                     graph.nodes[target].parents.push(id);
                     if graph.nodes.len() > MAX_STATES {
                         return Err(LIMIT.into());
@@ -227,6 +328,7 @@ struct Choices<'a> {
     finish: Vec<Action>,
     moves: Vec<Action>,
     foul: [bool; MAX_CARDS + 1],
+    max_foul: usize,
 }
 
 impl<'a> Choices<'a> {
@@ -238,8 +340,17 @@ impl<'a> Choices<'a> {
             finish: vec![],
             moves: vec![Action::Pass],
             foul: [false; MAX_CARDS + 1],
+            max_foul: g.remaining().min(if g.settings.preset == "beginner" {
+                1
+            } else {
+                MAX_CARDS
+            }),
         };
+        // A penalty with no available cards is indistinguishable from a
+        // pass. Other wrong declarations only differ by the draw count.
+        this.foul[0] = true;
         let classic = g.settings.preset == "classic";
+        let ordinary = !classic && g.settings.preset != "semiprime";
         if !classic && !g.drew && g.remaining() > 0 {
             this.moves.push(Action::Draw);
         }
@@ -277,7 +388,17 @@ impl<'a> Choices<'a> {
             }
         }
         let mut hand = h.clone();
-        hand.sort_by_key(|c| std::cmp::Reverse(rank(c)));
+        sort_cards(&mut hand);
+        let no_prime_end = hand
+            .iter()
+            .all(|c| matches!(rank(c), 2 | 4 | 5 | 6 | 8 | 10 | 12));
+        let sum_three = !hand.iter().any(|c| c == "X")
+            && hand
+                .iter()
+                .map(|c| rank(c) as usize)
+                .sum::<usize>()
+                .is_multiple_of(3);
+        let prior = g.field.as_ref().map(|f| f.value.parse::<u128>().ok());
         let mut row = vec![];
         let n = hand.len();
         for len in (1..=n).rev() {
@@ -287,6 +408,23 @@ impl<'a> Choices<'a> {
             if !this.finish.is_empty() && len < n && n > 8 {
                 break;
             }
+            if ordinary
+                && g.field.is_none()
+                && len >= 5
+                && n - len < 2
+                && (no_prime_end || len == n && sum_three)
+            {
+                // Neither a short special nor an equation with two RHS
+                // cards fits, and every plain permutation is composite.
+                if !this.foul[len.min(this.max_foul)] {
+                    this.push(Action::Play {
+                        cards: hand[..len].to_vec(),
+                        jokers: vec![],
+                        factors: vec![],
+                    });
+                }
+                continue;
+            }
             let result = permutations(
                 &hand,
                 0,
@@ -295,6 +433,16 @@ impl<'a> Choices<'a> {
                 classic,
                 budget,
                 &mut |row, used, b| {
+                    let value = join(row);
+                    // No choice of factors can change the width or ordering
+                    // of its LHS. Leave special lone jokers to the game.
+                    if !(classic || len == 1 && hand[row[0].0] == "X")
+                        && prior.is_some_and(|p| {
+                            p.is_none_or(|v| if g.revolution { value >= v } else { value <= v })
+                        })
+                    {
+                        return Ok(false);
+                    }
                     let cards: Vec<_> = row.iter().map(|(i, _)| hand[*i].clone()).collect();
                     let mut jokers = if classic {
                         vec![]
@@ -304,7 +452,14 @@ impl<'a> Choices<'a> {
                             .collect::<Vec<_>>()
                     };
                     let solo = cards.len() == 1 && cards[0] == "X";
-                    if !solo || jokers == [1] || classic {
+                    if (!solo || jokers == [1] || classic)
+                        && (!ordinary
+                            || solo
+                            || !this.foul[len.min(this.max_foul)]
+                            || value == 57
+                            || value == 1729
+                            || prime(value))
+                    {
                         let act = Action::Play {
                             cards: cards.clone(),
                             jokers: if solo { vec![] } else { jokers.clone() },
@@ -317,7 +472,6 @@ impl<'a> Choices<'a> {
                     if classic || len == n {
                         return Ok(false);
                     }
-                    let value = join(row);
                     // Any extra count permits a deliberately false single-factor
                     // expression. Its only effect is the number of cards drawn.
                     let rest: Vec<_> = hand
@@ -327,7 +481,7 @@ impl<'a> Choices<'a> {
                         .map(|(_, s)| s.clone())
                         .collect();
                     for take in 1..=rest.len() {
-                        if this.foul[len + take] {
+                        if this.foul[(len + take).min(this.max_foul)] {
                             continue;
                         }
                         let mut xs = jokers.clone();
@@ -345,36 +499,21 @@ impl<'a> Choices<'a> {
                     if rest.len() < 2 || value < 4 || prime(value) {
                         return Ok(false);
                     }
-                    for extra in (2..=rest.len()).rev() {
-                        if permutations(
-                            &rest,
-                            0,
-                            &mut vec![],
-                            extra,
-                            false,
-                            b,
-                            &mut |nums, _, _| {
-                                if let Some(factors) = split(&rest, nums, value) {
-                                    jokers.truncate(
-                                        row.iter().filter(|(i, _)| hand[*i] == "X").count(),
-                                    );
-                                    jokers.extend(
-                                        nums.iter()
-                                            .filter_map(|(i, r)| (rest[*i] == "X").then_some(*r)),
-                                    );
-                                    return Ok(this.push(Action::Play {
-                                        cards: cards.clone(),
-                                        jokers: jokers.clone(),
-                                        factors,
-                                    }));
-                                }
-                                Ok(false)
-                            },
-                        )? {
-                            return Ok(true);
+                    factors::enumerate(&rest, value, b, &mut |nums| {
+                        if let Some(factors) = split(&rest, nums, value) {
+                            jokers.truncate(row.iter().filter(|(i, _)| hand[*i] == "X").count());
+                            jokers.extend(
+                                nums.iter()
+                                    .filter_map(|(i, r)| (rest[*i] == "X").then_some(*r)),
+                            );
+                            return this.push(Action::Play {
+                                cards: cards.clone(),
+                                jokers: jokers.clone(),
+                                factors,
+                            });
                         }
-                    }
-                    Ok(false)
+                        false
+                    })
                 },
             );
             if !this.finish.is_empty() && (result.is_err() || result == Ok(true)) {
@@ -391,10 +530,11 @@ impl<'a> Choices<'a> {
         };
         let len = action.used().len();
         if v.penalty {
-            if self.foul[len] {
+            let paid = len.min(self.max_foul);
+            if self.foul[paid] {
                 return false;
             }
-            self.foul[len] = true;
+            self.foul[paid] = true;
         } else if len == self.g.hands[self.g.turn].len() {
             if !self.finish.contains(&action) {
                 self.finish.push(action);
@@ -404,6 +544,12 @@ impl<'a> Choices<'a> {
         self.moves.push(action);
         false
     }
+}
+
+// Trying joker substitutions in the innermost permutation loop avoids
+// spending the entire budget on one choice whose digit sum is 0 mod 3.
+fn sort_cards(hand: &mut [String]) {
+    hand.sort_by_key(|c| std::cmp::Reverse(rank(c) % 14));
 }
 
 type Digit = (usize, u8);
@@ -514,4 +660,90 @@ fn split(hand: &[String], row: &[Digit], target: u128) -> Option<Vec<Factor>> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Settings;
+    use rand::{rngs::StdRng, Rng, SeedableRng};
+
+    // Deliberately expand even the alternatives to an already proved
+    // result. This is a small, slow oracle for the pruning and memoization.
+    fn exhaustive(game: Game) -> Option<Solution> {
+        let mut graph = Graph::default();
+        graph.add(game);
+        let mut budget = Budget {
+            checks: 0,
+            start: Instant::now(),
+        };
+        let mut id = 0;
+        while id < graph.nodes.len() {
+            if graph.nodes.len() > 256 {
+                return None;
+            }
+            let mut g = *graph.nodes[id].pending.take().unwrap();
+            g.log.clear();
+            let choices = Choices::generate(&g, id == 0, &mut budget).ok()?;
+            if !choices.finish.is_empty() {
+                graph.nodes[id].finish = choices.finish;
+            } else {
+                for action in choices.moves {
+                    let mut child = g.clone();
+                    child.act(g.turn, action.clone()).unwrap();
+                    let target = graph.add(child);
+                    graph.nodes[id].edges.push((action, target));
+                    graph.nodes[target].parents.push(id);
+                }
+            }
+            id += 1;
+        }
+        graph.propagate();
+        Some(graph.answer())
+    }
+
+    #[test]
+    fn bounded_solutions_match_full_small_graphs_for_every_preset() {
+        let mut rng = StdRng::seed_from_u64(61);
+        for preset in ["standard", "beginner", "extended", "semiprime", "classic"] {
+            let mut compared = 0;
+            for _ in 0..24 {
+                let mut hand = |n| {
+                    (0..n)
+                        .map(|_| {
+                            let r = b"A23456789TJQKX"[rng.gen_range(0..14)] as char;
+                            if r == 'X' {
+                                "X".to_string()
+                            } else {
+                                format!("{r}{}", b"shdc"[rng.gen_range(0..4)] as char)
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                };
+                let hands = vec![hand(2), hand(2)];
+                let deck = hand(usize::from(preset != "classic"));
+                let mut g = Game::position(
+                    Settings::preset(preset),
+                    hands,
+                    deck,
+                    None,
+                    rng.gen_range(0..2),
+                    rng.gen(),
+                )
+                .unwrap();
+                let Some(reference) = exhaustive(g.clone()) else {
+                    continue;
+                };
+                let fast = g.solve().unwrap();
+                assert_eq!(fast.winner, reference.winner, "{g:?}");
+                assert_eq!(fast.line.len(), reference.line.len(), "{g:?}");
+                for step in fast.line {
+                    g.act(g.turn, step).unwrap();
+                }
+                assert_eq!(g.rank.first().copied(), reference.winner);
+                compared += 1;
+            }
+            assert!(compared >= 16, "only {compared} compact {preset} games");
+        }
+    }
 }

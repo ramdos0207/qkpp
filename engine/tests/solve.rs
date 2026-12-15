@@ -96,3 +96,23 @@ fn divisible_by_three_still_requires_checking_all_equations_before_a_draw() {
     g.act(0, proof.best).unwrap();
     assert_eq!(g.rank.first(), Some(&0));
 }
+
+#[test]
+fn a_long_defence_and_a_joker_in_a_wide_hand_have_concrete_proofs() {
+    // Ordering joker substitutions last avoids spending the whole search
+    // budget on X=1, which makes every permutation a multiple of three.
+    let mut g = pos("XA23456789J", "K", "");
+    let proof = g.solve().unwrap();
+    assert_eq!(proof.line.len(), 1);
+    g.act(0, proof.best).unwrap();
+    assert_eq!(g.rank[0], 0);
+
+    let mut g = pos("48", "9", "8TQKJ23");
+    let proof = g.solve().unwrap();
+    assert_eq!(proof.winner, Some(1));
+    assert_eq!(proof.line.len(), 10);
+    for action in proof.line {
+        g.act(g.turn, action).unwrap();
+    }
+    assert_eq!(g.rank, [1, 0]);
+}

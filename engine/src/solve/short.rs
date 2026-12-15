@@ -1,6 +1,6 @@
 //! Bounded proof of a win in one or two operations. With at least seven
-//! ordinary cards and a digit sum divisible by three, no permutation can
-//! give an immediate prime (or either short special). Only an equation can
+//! ordinary cards and a digit sum divisible by three (or no possible
+//! final digit), no permutation gives a prime or either special. Only an equation can
 //! finish. Enumerating its shorter side avoids permutations of the entire
 //! hand. A draw and a prime then prove a shortest two-operation line.
 use super::{join, permutations, prime, rank, split, Action, Budget, Digit, Game, Solution};
@@ -9,11 +9,14 @@ pub(super) fn prove(game: &Game, budget: &mut Budget) -> Result<Option<Solution>
     let hand = &game.hands[game.turn];
     if !(7..=11).contains(&hand.len())
         || hand.iter().any(|c| c == "X")
-        || !hand
+        || (!hand
             .iter()
-            .map(|c| rank(c) as usize)
-            .sum::<usize>()
-            .is_multiple_of(3)
+            .all(|c| matches!(rank(c), 2 | 4 | 5 | 6 | 8 | 10 | 12))
+            && !hand
+                .iter()
+                .map(|c| rank(c) as usize)
+                .sum::<usize>()
+                .is_multiple_of(3))
         || game.field.is_some()
         || !matches!(
             game.settings.preset.as_str(),
@@ -31,7 +34,7 @@ pub(super) fn prove(game: &Game, budget: &mut Budget) -> Result<Option<Solution>
     let mut next = game.clone();
     next.act(game.turn, Action::Draw)?;
     let mut hand = next.hands[next.turn].clone();
-    hand.sort_by_key(|c| std::cmp::Reverse(rank(c)));
+    super::sort_cards(&mut hand);
     // We only need a witness. Failure here falls back to the full graph.
     let mut hit = None;
     let mut trials = 0;
@@ -75,7 +78,7 @@ fn solution(seat: usize, line: Vec<Action>) -> Solution {
 
 fn equation(g: &Game, budget: &mut Budget) -> Result<Option<Action>, String> {
     let mut hand = g.hands[g.turn].clone();
-    hand.sort_by_key(|c| std::cmp::Reverse(rank(c)));
+    super::sort_cards(&mut hand);
     let n = hand.len();
     let mut found = None;
     for width in 1..=n - 2 {
@@ -115,6 +118,8 @@ fn equation(g: &Game, budget: &mut Budget) -> Result<Option<Action>, String> {
                     // hand is emptied, the resulting discard order is immaterial.
                     return Ok(factor_digits(
                         target as u64,
+                        0,
+                        0,
                         &mut String::new(),
                         &mut |digits| {
                             spell(&hand, mask, digits.as_bytes(), &mut vec![], &mut |right| {
@@ -152,7 +157,13 @@ fn equation(g: &Game, budget: &mut Budget) -> Result<Option<Action>, String> {
 // If the left side is shorter, find the smallest prime divisor and try
 // every partition of its multiplicity into powers. A space prevents cards
 // spanning two numbers, e.g. using J to spell the end of 31 and start of 13.
-fn factor_digits(n: u64, digits: &mut String, visit: &mut impl FnMut(&str) -> bool) -> bool {
+fn factor_digits(
+    n: u64,
+    previous: u64,
+    minimum: u32,
+    digits: &mut String,
+    visit: &mut impl FnMut(&str) -> bool,
+) -> bool {
     if n == 1 {
         return visit(digits);
     }
@@ -172,12 +183,16 @@ fn factor_digits(n: u64, digits: &mut String, visit: &mut impl FnMut(&str) -> bo
     while rest.is_multiple_of(p) {
         rest /= p;
         exp += 1;
+        // Permuting equal-base powers cannot change an immediate win.
+        if previous == p && exp < minimum {
+            continue;
+        }
         digits.truncate(place);
         if exp > 1 {
             digits.push_str(&exp.to_string());
             digits.push(' ');
         }
-        if factor_digits(rest, digits, visit) {
+        if factor_digits(rest, p, exp, digits, visit) {
             return true;
         }
     }
