@@ -9,9 +9,9 @@ fn red(s: u8) -> bool {
     matches!(s, 2 | 3)
 }
 
-// Keep the number and its X values, but pick actual copies matching the
-// previous suit sequence. A first-suit rule also benefits from a partial
-// match when the other positions cannot be made to fit.
+// Keep the number while choosing physical copies matching the previous
+// suits. A wildcard may cover a missing suit even when another suit of
+// that rank is still in hand. Reserve the equation's right side first.
 fn align(g: &Game, action: &Action, color: bool) -> Option<Action> {
     let Action::Play {
         cards,
@@ -22,38 +22,62 @@ fn align(g: &Game, action: &Action, color: bool) -> Option<Action> {
         return None;
     };
     let field = &g.field.as_ref()?.cards;
-    if cards.len() != field.len() || !factors.is_empty() {
+    if cards.len() != field.len() {
         return None;
     }
     let mut available = g.hands[g.turn].iter().collect::<Vec<_>>();
+    for c in factors
+        .iter()
+        .flat_map(|f| f.cards.iter().chain(&f.exponent))
+    {
+        let i = available.iter().position(|&other| c == other)?;
+        available.swap_remove(i);
+    }
+    let numeric = !g.settings.is_classic() && !g.settings.is_raw();
+    let wild = param(&g.settings, "suitWild") != Some(0);
     let mut selected = Vec::new();
+    let mut original = jokers.iter().copied();
+    let mut assigned = Vec::new();
     for (card, previous) in cards.iter().zip(field) {
-        let r = rank(card);
+        let r = match rank(card) {
+            14 if numeric => original.next().unwrap_or(14),
+            r => r,
+        };
         let target = suit(previous);
         let i = available
             .iter()
             .position(|c| {
                 rank(c) == r
-                    && if color {
+                    && if wild && rank(previous) == 14 {
+                        true
+                    } else if color {
                         red(suit(c)) == red(target)
                     } else {
                         suit(c) == target
                     }
             })
+            .or_else(|| available.iter().position(|c| wild && rank(c) == 14))
             .or_else(|| available.iter().position(|c| rank(c) == r))?;
-        selected.push(available.swap_remove(i).clone());
+        let used = available.swap_remove(i);
+        if numeric && used == "X" && r != 14 {
+            assigned.push(r);
+        }
+        selected.push(used.clone());
     }
+    // Any remaining X values belong to the right side of the equation.
+    assigned.extend(original);
     (selected != *cards).then(|| Action::Play {
         cards: selected,
-        jokers: jokers.clone(),
-        factors: Vec::new(),
+        jokers: assigned,
+        factors: factors.clone(),
     })
 }
 
 pub(super) fn replies(g: &Game, known: &[Action]) -> Vec<Action> {
     let Some(field) = &g.field else { return vec![] };
     let mut out = Vec::new();
-    let color_first = param(&g.settings, "suitMatch") == Some(2);
+    let color_first =
+        param(&g.settings, "suitMatch") == Some(2) || param(&g.settings, "lockMark") == Some(1);
     for color in [color_first, !color_first] {
         for a in known
             .iter()

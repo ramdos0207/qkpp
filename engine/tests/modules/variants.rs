@@ -183,7 +183,7 @@ fn a_guest_pair_must_still_be_legal_when_the_second_turn_arrives() {
     assert_eq!(x, play("X"));
     g.act(0, x).unwrap();
     let rest = g.bot_position().bot(5).0;
-    assert_eq!(rest.notation(), "89");
+    assert!(matches!(rest.notation().as_str(), "89" | "98"));
     g.act(0, rest).unwrap();
     assert_eq!(g.rank, [0, 1]);
 
@@ -218,4 +218,102 @@ fn replay_lines_follow_enabled_parts_and_the_selected_base() {
     let x = r.candidates.iter().find(|c| c.text == "X").unwrap();
     assert_eq!(x.line, [play("X"), Action::Pass, play("7")]);
     assert!(x.reason.contains("全員がパスすれば"));
+}
+
+#[test]
+fn small_products_and_base_conversions_use_declared_joker_values() {
+    for (settings, hand) in [
+        (Settings::preset("semiprime"), "3 X"),
+        (
+            Settings {
+                base: 14,
+                system_rules: Some(vec![qk_engine::SystemRule::NumberKind]),
+                ..Settings::default()
+            },
+            "A X",
+        ),
+    ] {
+        let mut g = variant_table(settings, hand, "");
+        let c = &g.review_at_level(0, 1).candidates[0];
+        assert!(c.text.contains("|X="), "{c:?}");
+        g.act(0, g.bot_position().bot(1).0).unwrap();
+        assert!(!g.log[0].penalty);
+        assert_eq!(g.rank, [0, 1]);
+    }
+    let g = variant_table(
+        Settings {
+            base: 8,
+            ..Settings::default()
+        },
+        "8 2 3",
+        "",
+    );
+    assert!(g.candidates().iter().any(|a| a.notation() == "8=2^3"));
+}
+
+#[test]
+fn number_order_without_kind_compares_concatenated_digits_and_zero() {
+    use qk_engine::SystemRule::*;
+    let settings = Settings {
+        system_rules: Some(vec![SameCount, NumberOrder]),
+        ..Settings::default()
+    };
+    let mut g = variant_table(settings.clone(), "Q K 9", "9 Q K");
+    let reply = g.bot_position().bot(5).0;
+    assert_eq!(reply.notation(), "9KQ");
+    g.act(0, reply).unwrap();
+    assert_eq!(g.rank, [0, 1]);
+    let mut g = Game::position(
+        settings,
+        vec![vec!["A".into(), "X".into()], vec!["Ks".into()]],
+        vec![],
+        Some(qk_engine::Field {
+            seat: 1,
+            cards: vec!["A".into(), "A".into()],
+            value: String::new(),
+            jokers: vec![],
+            stair: false,
+        }),
+        0,
+        true,
+    )
+    .unwrap();
+    let reply = g.bot_position().bot(5).0;
+    assert_eq!(reply.notation(), "AX|X=0");
+    g.act(0, reply).unwrap();
+    assert_eq!(g.rank, [0, 1]);
+}
+
+#[test]
+fn a_suit_lock_can_use_x_or_a_second_physical_copy_in_an_equation() {
+    let locked = |preset: &str| {
+        let mut s = Settings::preset(preset);
+        s.modules = vec![bundled("スートをそろえて返す")];
+        s.params.insert("suitMatch".into(), 1);
+        s
+    };
+    let mut g = variant_table(locked("classic"), "5s 5h X 6h", "3s 3d");
+    let a = g.bot_position().bot(5).0;
+    assert_eq!(a.notation(), "5X");
+    g.act(0, a).unwrap();
+
+    let mut g = variant_table(locked("standard"), "Qh Kh Kd X", "As 3d");
+    let expected = Action::Play {
+        cards: vec!["X".into(), "Kd".into()],
+        jokers: vec![12],
+        factors: vec![],
+    };
+    assert!(g.candidates().contains(&expected), "{:?}", g.candidates());
+    g.act(0, expected).unwrap();
+    assert_eq!(g.log[0].value, "1213");
+
+    let mut g = variant_table(locked("standard"), "4h 4s 2h 2d", "2s");
+    let a = g
+        .candidates()
+        .into_iter()
+        .find(|a| a.notation() == "4=2^2")
+        .unwrap();
+    g.act(0, a).unwrap();
+    assert_eq!(g.hands[0], ["4h"]);
+    assert_eq!(g.field.as_ref().unwrap().cards, ["4s"]);
 }

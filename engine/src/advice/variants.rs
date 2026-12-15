@@ -2,6 +2,7 @@
 //! the required width, the meaning of X, the order, or all three at once.
 //! These are hypotheses from the public settings and the player's cards.
 //! Only Game::evaluate can admit or score one of them.
+pub(super) mod arithmetic;
 mod arrange;
 pub(super) mod score;
 
@@ -127,6 +128,9 @@ fn named_number(g: &Game, value: u32, actions: &mut Vec<Action>) {
                 }
             }
             letters.push(letter(n as u8));
+        }
+        if join && letters.len() == digits.len() {
+            continue;
         }
         if let Some(a) = assemble(&g.hands[g.turn], &letters) {
             actions.push(a);

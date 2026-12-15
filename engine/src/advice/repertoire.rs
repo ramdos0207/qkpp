@@ -224,14 +224,15 @@ fn recall_matching(g: &Game, level: u8, field: Option<&crate::Field>, whole: boo
     if !g.settings.has_rule(SystemRule::NumberKind) {
         return unrestricted(g, hand);
     }
+    let mut moves = super::variants::arithmetic::recipes(g, level);
     if g.settings.base != 10 {
-        return alternatives(hand, if level > 1 { 3 } else { 2 });
+        moves.extend(alternatives(hand, if level > 1 { 3 } else { 2 }));
+        return moves;
     }
     let mut available = [0_u16; 15];
     for c in hand {
         available[rank(c) as usize] += 1;
     }
-    let mut moves = vec![];
     let mut offer = |pattern: &str| {
         if pattern.contains('=')
             && !g.settings.has_rule(SystemRule::Factors)
@@ -363,7 +364,7 @@ fn recall_matching(g: &Game, level: u8, field: Option<&crate::Field>, whole: boo
 /// Try all cards, an exact-width response and a few smaller combinations.
 /// This also supplies hands for tables using only ordering or special parts.
 fn unrestricted(g: &Game, hand: &[String]) -> Vec<Action> {
-    let mut moves = Vec::new();
+    let mut moves = super::variants::arithmetic::ordered(g);
     let raw = g.settings.is_raw();
     let mut add = |cards: &[String]| {
         if !cards.is_empty() && cards.len() <= 128 {
