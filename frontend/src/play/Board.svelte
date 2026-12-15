@@ -94,7 +94,9 @@
     <div class="spread">
       <div class="row">
         <h1>{me === null ? '観戦 ・ ' : ''}{room.label}</h1>
-        {#if room.practice}<span class="tag">指し直し</span>{/if}
+        {#if room.practice}<span class="tag">
+            {room.practiceFrom ? room.practiceFrom + '手後から' : ''}指し直し
+          </span>{/if}
         {#if room.tournament}<span class="tag">大会</span>{/if}
         {#if config.ranked}<span class="tag">レート戦</span>{/if}
         {#if !room.official}<span class="tag">改変あり</span>{/if}

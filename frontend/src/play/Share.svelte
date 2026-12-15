@@ -4,10 +4,12 @@
   export let path: string
   export let label = 'リンクをコピー'
   export let share = false
+  export let beforeShare: (() => void) | undefined = undefined
   let manual = false
   let input: HTMLInputElement
   $: url = location.origin + location.pathname + '#' + path
   async function copy() {
+    beforeShare?.()
     try {
       await navigator.clipboard.writeText(url)
       toast('リンクをコピーしました。')
@@ -20,6 +22,7 @@
     }
   }
   async function send() {
+    beforeShare?.()
     try {
       await navigator.share({ title: 'QK++', url })
     } catch (e) {

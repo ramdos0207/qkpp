@@ -104,6 +104,8 @@ export interface Room {
   label: string
   tournament: boolean
   practice: boolean
+  practiceFrom: number
+  previous: number[]
   round: number
   rematch: string | null
   delay: number
@@ -180,6 +182,9 @@ export async function quickBot(level: number) {
 }
 export async function practiceBot(position: Position, level = 3, seat = 0) {
   await open('practice', { position, level, seat })
+}
+export async function branch(id: string, key: string, index: number, level: number, seat: number) {
+  await open('branch', { id, key, index, level, seat })
 }
 export async function create(data: object = {}) {
   await open('create', data)

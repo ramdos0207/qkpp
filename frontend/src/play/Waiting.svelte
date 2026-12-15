@@ -158,6 +158,7 @@
             <div class="row">
               {#if !p.level && !p.guest}<Avatar user={p} size={32} />{/if}
               <b>{p.name}</b>
+              {#if p.level && cfg.ranked}<span class="tag">bot</span>{/if}
               {#if p.uid === mine?.uid}<small>（自分）</small>{/if}
               {#if !room.tournament && p.uid === host.uid}<span class="tag">ホスト</span>{/if}
               {#if p.guest && p.name !== 'ゲスト'}<span class="tag">ゲスト</span>{/if}

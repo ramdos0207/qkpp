@@ -11,7 +11,7 @@
     <Table
       mode={$route[0]}
       id={$route[1]}
-      secret={($route[0] === 'replay' ? $route[3] : $route[2]) || ''}
+      secret={($route[0] === 'replay' ? $route[$route[3] === 'hand' ? 4 : 3] : $route[2]) || ''}
     />
   {/key}
 {/if}

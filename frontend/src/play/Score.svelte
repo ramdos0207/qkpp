@@ -39,6 +39,9 @@
     {#each rows as m, i}
       {@const label = eventLabel(m)}
       <div class="entry" class:selected={i + 1 === index}>
+        {#if room.practiceFrom && room.practiceFrom === i}
+          <small class="accent"><b>ここから指し直し</b></small>
+        {/if}
         <div class="row">
           <span class="muted num">{i + 1}</span>
           <b>{room.players[m.seat].name}</b>

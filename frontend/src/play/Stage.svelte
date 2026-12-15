@@ -52,6 +52,7 @@
           {#if !p.level && !p.guest}<span class="portrait"><Avatar user={p} size={28} /></span>{/if}
           {#if view.team}<span class="status">{i % 2 ? 'B' : 'A'}組</span>{/if}
           <b>{me === i ? 'あなた' : p.name}</b>
+          {#if p.level && config.ranked}<span class="tag">bot</span>{/if}
           {#if role && role !== '手番'}<small class="status">{role}</small>{/if}
         </div>
         <div class="row">

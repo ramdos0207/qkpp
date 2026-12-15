@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
 import { draft, readPlay, remapOrder } from '../src/play/draft'
 import { queueRefresh } from '../src/play/refresh'
 import { timeToWarn } from '../src/play/alerts'
@@ -147,6 +148,106 @@ test('A bot acts after a pass and the hand remains playable', async ({ page }) =
   await button(page, 'パス').click()
   await expect(button(page, 'パス')).toBeEnabled({ timeout: 15000 })
   await expect(page.getByRole('log', { name: '対局中の数譜' })).toContainText('bot')
+  await leave(page)
+})
+
+test('A private challenge link opens the chosen turn and resumes without a second draw', async ({
+  page,
+  browser,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (value: string) => sessionStorage.setItem('copied', value),
+      },
+    }),
+  )
+  const settings = await room(page)
+  await settings.getByLabel('公開範囲').selectOption('private')
+  await button(page, '設定を保存').click()
+  await button(page, 'botを追加').click()
+  await button(page, '対局開始').click()
+  await button(page, '引く').click()
+  await expect(button(page, 'ドロー済み')).toBeDisabled()
+  await leave(page)
+  await page.getByRole('link', { name: '局後検討' }).click()
+  const step = page.getByLabel('手数を指定')
+  await step.fill('1')
+  await step.press('Tab')
+  await page.getByLabel('次の手を隠して考える').check()
+  await button(page, '出題リンクをコピー').click()
+  const url = await page.evaluate(() => sessionStorage.getItem('copied'))
+  expect(url).toMatch(/\/replay\/[a-f0-9]+\/1\/hand\/[a-f0-9]+$/)
+  const guest = await browser.newPage({ viewport: { width: 360, height: 780 } })
+  try {
+    await guest.goto(url!)
+    await expect(guest.getByLabel('手数を指定')).toHaveValue('1')
+    await expect(guest.getByLabel('次の手を隠して考える')).toBeChecked()
+    await expect(guest.getByRole('heading', { name: '手番の人の手札' })).toBeVisible()
+    await expect(guest.getByRole('log')).toHaveCount(0)
+    await noOverflow(guest)
+    await button(guest, 'そのまま指す').click()
+    await expect(button(guest, 'ドロー済み')).toBeDisabled()
+    await expect(guest.locator('.card-btn')).toHaveCount(12)
+    await expect(guest.getByRole('group', { name: /公開手札/ })).toHaveCount(0)
+    await expect(guest.getByText('1手後から指し直し')).toBeVisible()
+    await noOverflow(guest)
+    await guest.reload()
+    await expect(button(guest, 'ドロー済み')).toBeDisabled()
+    await leave(guest)
+    await guest.getByRole('link', { name: '局後検討' }).click()
+    await expect(guest.getByLabel('手数を指定')).toHaveValue('1')
+    await expect(guest.getByText('ここから指し直し')).toBeVisible()
+    await expect(step).toHaveValue('1')
+  } finally {
+    await guest.close()
+  }
+})
+
+test('A rated game identifies the bot in the waiting room, on the table, and at the finish', async ({
+  page,
+}) => {
+  const handle = 'botgame' + randomUUID().replaceAll('-', '').slice(0, 8)
+  await page.goto('/#/user/register')
+  await page.getByLabel('表示名', { exact: true }).fill(handle)
+  await page.getByLabel('ユーザーID', { exact: true }).fill(handle)
+  await page.getByLabel('メールアドレス', { exact: true }).fill(handle + '@example.invalid')
+  await page.getByLabel('パスワード', { exact: true }).fill(randomUUID())
+  await button(page, '登録する').click()
+  await expect(page).toHaveURL(/#\/user$/)
+  const settings = await room(page)
+  await settings.getByLabel('レート戦').check()
+  await button(page, '設定を保存').click()
+  await button(page, 'botを追加').click()
+  const label = page.getByText('bot', { exact: true })
+  await expect(label).toBeVisible()
+  await button(page, '対局開始').click()
+  await expect(page.getByRole('button', { name: 'パス', exact: true })).toBeEnabled()
+  await expect(label).toBeVisible()
+  await leave(page)
+  await expect(label).toBeVisible()
+})
+
+test('A bot can transfer one card when the client projection permits that custom action', async ({
+  page,
+}) => {
+  await page.goto('/#/play')
+  await button(page, '部屋を作る').click()
+  await button(page, 'botを追加').click()
+  await button(page, '設定を変更').click()
+  const settings = page.getByRole('dialog')
+  await settings.getByLabel('先手').selectOption({ index: 2 })
+  await settings.getByText('ルールの詳細').click()
+  await settings.getByLabel(/配札/).fill('2')
+  await settings.getByLabel(/デッキ数/).fill('1')
+  await settings.getByLabel(/1組のジョーカー/).fill('0')
+  await settings.getByLabel(/1組の札のリスト/).fill('4*4')
+  await settings.getByLabel('ルールを追加').selectOption({ label: '1枚渡す・捨てる' })
+  await button(page, '設定を保存').click()
+  await button(page, '対局開始').click()
+  await expect(page.getByRole('log', { name: '対局中の数譜' })).toContainText('次の人に渡す')
+  await expect(page.locator('.card-btn')).toHaveCount(3)
+  await expect(button(page, 'パス')).toBeEnabled()
   await leave(page)
 })
 

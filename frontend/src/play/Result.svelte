@@ -13,9 +13,11 @@
   let opening = false
   $: view = room.view
   $: privateKey = room.config.access === 'private' ? '/' + (room.key || secret) : ''
-  $: replay = '/replay/' + room.id + '/0' + privateKey
+  $: replay = '/replay/' + room.id + '/' + (room.practiceFrom || 0) + privateKey
   $: own = room.result?.[$me.id]
-  $: mine = view.log.filter((m) => m.seat === room.me && !m.penalty && m.value && m.value !== 'X')
+  $: mine = view.log
+    .slice(room.practiceFrom || 0)
+    .filter((m) => m.seat === room.me && !m.penalty && m.value && m.value !== 'X')
   $: values = Array.from(new Set(mine.map((m) => m.value)))
   $: classic = room.config.settings.preset === 'classic'
   $: replayable = room.me !== null && !room.tournament && !room.practice
@@ -68,6 +70,7 @@
                     {player.name}
                   </a>{:else}{player.name}{/if}
                 {#if seat === room.me}<small>（自分）</small>{/if}
+                {#if player.level && room.config.ranked}<span class="tag">bot</span>{/if}
                 {#if view.left.includes(seat)}<span class="tag">退出</span>{/if}
               </td>
               <td class="num">{view.hands[seat].length}枚</td>
