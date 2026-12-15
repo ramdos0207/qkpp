@@ -79,6 +79,7 @@ impl Sample {
             .extend(self.history.iter().map(|p| crate::MoveRecord {
                 seat: p.seat,
                 give_to: None,
+                lead_to: None,
                 draw_to: None,
                 draw_requested: None,
                 draw_count: None,

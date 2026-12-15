@@ -175,6 +175,7 @@ pub(super) fn link_failure(_compiled: &wasmi::Module) -> String {
             "conceal",
             "penalty",
             "drawFor",
+            "lead",
             "suggest",
             "suggestIndices",
         ] {

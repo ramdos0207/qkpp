@@ -1184,3 +1184,66 @@ mod history;
 
 #[path = "modules/draw_for.rs"]
 mod draw_for;
+
+#[test]
+fn lead_can_go_to_a_passed_seat_and_replay_uses_the_recorded_answer() {
+    let mut settings = configuration(
+        r#"
+        (import "qk" "get" (func $get (param i32 i32) (result i32)))
+        (func (export "rule") (result i32) i32.const 0)
+        (func (export "lead") (result i32) i32.const 28 i32.const 1 call $get)
+    "#,
+    );
+    settings.lock_pass = true;
+    let mut g = Game::position(
+        settings,
+        vec![
+            vec!["2".into(), "Q".into()],
+            vec!["X".into(), "4".into()],
+            vec!["3".into()],
+        ],
+        vec![],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    g.act(0, play("2")).unwrap();
+    g.act(1, Action::Pass).unwrap();
+    g.act(2, Action::Pass).unwrap();
+    assert_eq!(g.turn, 1);
+    assert_eq!(g.log[2].lead_to, Some(1));
+    assert!(g.field.is_none() && g.passed.is_empty());
+    g.act(1, play("X")).unwrap();
+    assert_eq!(g.turn, 2);
+    assert_eq!(g.log[3].lead_to, Some(2));
+    assert_eq!(g.view(None, 1).turn, 1);
+
+    // A historical record with no lead override uses the field owner.
+    g.log[2].lead_to = None;
+    assert_eq!(g.view(None, 1).turn, 0);
+}
+
+#[test]
+fn invalid_leads_and_finished_seats_do_not_block_a_clear() {
+    for answer in ["i32.const 1", "i32.const 45", "unreachable"] {
+        let s = configuration(&format!(
+            r#"
+            (func (export "rule") (result i32) i32.const 0)
+            (func (export "lead") (result i32) {answer})
+        "#
+        ));
+        let mut g = Game::position(
+            s,
+            vec![vec!["X".into()], vec!["7".into()], vec!["J".into()]],
+            vec![],
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        g.act(0, play("X")).unwrap();
+        assert_eq!(g.turn, 1);
+        assert_eq!(g.log[0].lead_to, None);
+    }
+}

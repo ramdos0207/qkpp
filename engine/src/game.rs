@@ -419,7 +419,7 @@ impl Game {
         action: Action,
         verdict: Option<Verdict>,
         mut give_to: Option<usize>,
-        replay_flags: Option<i32>,
+        replay: Option<(i32, Option<usize>)>,
     ) {
         let mut flags = 0;
         let mut value = String::new();
@@ -428,6 +428,7 @@ impl Game {
         let mut penalty = false;
         let mut out = false;
         let mut clear = false;
+        let mut lead_to = None;
         if let Some(v) = verdict {
             penalty = v.penalty;
             value = v.field.value.clone();
@@ -527,7 +528,7 @@ impl Game {
                     .any(|m| m.replaces == Some(SystemRule::FirstWin));
                 // Only a custom policy needs its answer saved. Existing
                 // firstWin logs predate this bit and use the bundled policy.
-                let end_now = if let Some(stored) = replay_flags.filter(|_| custom) {
+                let end_now = if let Some((stored, _)) = replay.filter(|_| custom) {
                     stored & rules::EARLY_END != 0
                 } else {
                     resolve(
@@ -593,12 +594,32 @@ impl Game {
                     decide(&self.settings, Policy::Clear, &[flags, complete as i32]) != 0
                 });
                 if clear {
-                    let lead = self.clear_table().expect("a cut has a field");
-                    self.turn = if self.active(lead) {
-                        lead
+                    // The new trick starts with everyone unpassed. Its
+                    // ordinary lead must ignore the current pass lock.
+                    let owner = self.field.as_ref().expect("a cut has a field").seat;
+                    let default = if self.active(owner) {
+                        owner
                     } else {
-                        self.next(lead)
+                        self.neighbor(owner)
                     };
+                    let selected = match replay {
+                        // A prior game never executes newer lead logic.
+                        Some((_, recorded)) => recorded.unwrap_or(default),
+                        None if self.opening.setup.lead != 0 => rules::lead_after_clear(
+                            self,
+                            self.opening.setup.lead,
+                            default,
+                            self.neighbor(owner),
+                            decide(&self.settings, Policy::Clear, &[flags, 0]) != 0,
+                            seat,
+                        ),
+                        None => default,
+                    };
+                    if selected != default && selected < self.hands.len() && self.active(selected) {
+                        lead_to = Some(selected);
+                    }
+                    self.clear_table();
+                    self.turn = lead_to.unwrap_or(default);
                 } else if seat == self.turn {
                     self.turn = self.next(seat);
                     if order & 4 != 0 && order & 1 == 0 {
@@ -610,6 +631,7 @@ impl Game {
         let mut row = MoveRecord {
             seat,
             give_to,
+            lead_to,
             draw_to: extra_draw.map(|d| d.seat),
             draw_requested: extra_draw.map(|d| d.requested),
             draw_count: extra_draw.filter(|d| d.count > 0).map(|d| d.count),
@@ -772,7 +794,7 @@ impl Game {
                 record.action.clone(),
                 verdict,
                 record.give_to,
-                Some(*flags),
+                Some((*flags, record.lead_to)),
             );
             visit(&game);
         }
@@ -826,6 +848,7 @@ impl Game {
             || view.log.iter().any(|r| {
                 r.seat >= n
                     || r.give_to.is_some_and(|i| i >= n || i == r.seat)
+                    || r.lead_to.is_some_and(|i| i >= n || !r.clear)
                     || !DrawFor::valid(r, n)
             })
             || view.field.as_ref().is_some_and(|f| {
@@ -865,6 +888,9 @@ impl Game {
         ));
         let setup = rules::Setup {
             no_draw: view.no_draw,
+            // Only a simulation can reach a future trick on public input.
+            // Check all configured modules lazily for a lead() export.
+            lead: (1 << settings.modules.len()) - 1,
             reverse: view.reverse,
             team: view.team,
             previous: previous.to_vec(),

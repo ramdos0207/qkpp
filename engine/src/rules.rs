@@ -234,6 +234,7 @@ struct Runner {
     suggest_indices: Option<TypedFunc<(), i32>>,
     penalty: Option<TypedFunc<(), i32>>,
     draw_for: Option<TypedFunc<(), i32>>,
+    lead: Option<TypedFunc<(), i32>>,
     forbid: Option<TypedFunc<(), i32>>,
     conceal: Option<TypedFunc<(), i32>>,
 }
@@ -354,6 +355,7 @@ impl Runner {
         let suggest_indices = optional("suggestIndices")?;
         let penalty = optional("penalty")?;
         let draw_for = optional("drawFor")?;
+        let lead = optional("lead")?;
         let policy = optional("policy")?;
         let forbid = optional("forbid")?;
         let conceal = optional("conceal")?;
@@ -366,6 +368,7 @@ impl Runner {
             suggest_indices,
             penalty,
             draw_for,
+            lead,
             forbid,
             conceal,
         })
@@ -584,6 +587,8 @@ pub(crate) struct Setup {
     pub forbid: u32,
     #[serde(default)]
     pub conceal: u32,
+    #[serde(default, skip_serializing_if = "no_leads")]
+    pub lead: u32,
     #[serde(default)]
     pub refill: Option<i32>,
     #[serde(default)]
@@ -593,6 +598,10 @@ pub(crate) struct Setup {
     pub first: Option<usize>,
     pub extras: Vec<(usize, usize)>,
     pub no_joker: Vec<usize>,
+}
+
+fn no_leads(mask: &u32) -> bool {
+    *mask == 0
 }
 
 pub(crate) fn setup(s: &Settings, players: usize, previous: &[usize]) -> Result<Setup, String> {
@@ -624,6 +633,9 @@ pub(crate) fn setup(s: &Settings, players: usize, previous: &[usize]) -> Result<
         }
         if runner.conceal.is_some() {
             opening.conceal |= 1 << i;
+        }
+        if runner.lead.is_some() {
+            opening.lead |= 1 << i;
         }
         let Some(f) = runner.setup else { continue };
         let (params, lists) = s.arguments(m);
@@ -706,6 +718,49 @@ fn public_turn(game: &Game, m: &Module) -> Facts {
         f[23] = prev.stair as i32;
     }
     facts
+}
+
+// All play effects (including departures and extra draws) are committed,
+// but the field and passes still describe the trick that just ended.
+// No guest may roll back a committed move, or nominate a finished seat.
+pub(crate) fn lead_after_clear(
+    game: &Game,
+    modules: u32,
+    default: usize,
+    following: usize,
+    immediate: bool,
+    actor: usize,
+) -> usize {
+    let mut selected = default;
+    for (i, m) in game.settings.modules.iter().enumerate() {
+        if modules & (1 << i) == 0 {
+            continue;
+        }
+        let Ok(mut runner) = custom(m) else { continue };
+        let Some(f) = runner.lead else { continue };
+        let mut facts = public_turn(game, m);
+        facts.slots[0] = game.hands[default].len() as i32;
+        facts.slots[6] = default as i32;
+        facts.slots[17] = 0;
+        facts.args = [
+            default as i32 + 1,
+            following as i32 + 1,
+            immediate as i32,
+            selected as i32 + 1,
+            actor as i32 + 1,
+        ];
+        match runner.execute(f, &mut facts) {
+            Ok(-1) => selected = default,
+            Ok(index) if index > 0 && index as usize <= game.hands.len() => {
+                let seat = index as usize - 1;
+                if !game.rank.contains(&seat) && !game.left.contains(&seat) {
+                    selected = seat;
+                }
+            }
+            _ => {}
+        }
+    }
+    selected
 }
 
 pub(crate) fn forbidden(game: &Game, modules: u32) -> i32 {

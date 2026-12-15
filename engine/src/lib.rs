@@ -75,6 +75,10 @@ pub struct MoveRecord {
     pub seat: usize,
     #[serde(default, rename = "giveTo", skip_serializing_if = "Option::is_none")]
     pub give_to: Option<usize>,
+    /// A changed lead on the newly empty table. Older games and ordinary
+    /// clears use the owner of the field or their next active neighbour.
+    #[serde(default, rename = "leadTo", skip_serializing_if = "Option::is_none")]
+    pub lead_to: Option<usize>,
     /// An extra draw for another player never exposes cards in the log.
     /// The actual count can be smaller than requested, including zero.
     #[serde(default, rename = "drawTo", skip_serializing_if = "Option::is_none")]
