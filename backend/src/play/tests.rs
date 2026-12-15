@@ -719,3 +719,31 @@ fn branch_restores_the_exact_turn_without_revealing_or_recrediting_the_original(
         original["score"]
     );
 }
+
+#[test]
+fn online_seats_get_turn_notices_outside_the_table_and_only_until_the_turn_ends() {
+    let (mut db, id) = setup();
+    db.online.insert("alice".into());
+    db.online.insert("bob".into());
+    notify(&mut db, "alice", "follow", "friend", "/user/bob");
+    start(&mut db, &id, false);
+    let list = |db: &Db, user| db.read(user, "notices.list", &json!({})).unwrap();
+    let notice = list(&db, "alice")[0].clone();
+    assert_eq!(notice["kind"], "turn");
+    assert_eq!(notice["path"], format!("/room/{id}"));
+    db.write("alice", "notices.read", &json!({"kind":"follow"}))
+        .unwrap();
+    assert_eq!(list(&db, "alice")[0]["read"], false);
+    assert_eq!(list(&db, "alice")[1]["read"], true);
+    let key = list(&db, "alice")[1]["id"].clone();
+    db.write("alice", "notices.read", &json!({"id":key, "read":false}))
+        .unwrap();
+    assert_eq!(list(&db, "alice")[1]["read"], false);
+    play(&mut db, &id, "alice", 0, json!({"type":"draw"})).unwrap();
+    assert_eq!(list(&db, "alice")[0]["id"], notice["id"]);
+    play(&mut db, &id, "alice", 1, json!({"type":"pass"})).unwrap();
+    assert_eq!(list(&db, "alice")[0]["kind"], "follow");
+    assert_eq!(list(&db, "bob")[0]["kind"], "turn");
+    write(&mut db, "alice", "play.leave", &json!({"id":id})).unwrap();
+    assert_eq!(list(&db, "bob"), json!([]));
+}

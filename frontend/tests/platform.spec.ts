@@ -390,3 +390,43 @@ test('a custom AA deck against a bot fills the two-card chart after guest regist
   await page.keyboard.press('Escape')
   await fits(page)
 })
+
+test('turn alerts follow a player outside the table and expire on the next turn', async ({
+  page,
+  browser,
+}) => {
+  const peer = await browser.newPage()
+  try {
+    const host = await register(page)
+    await register(peer)
+    await page.setViewportSize({ width: 360, height: 780 })
+    await page.goto('/#/notices')
+    await peer.goto('/#/user/' + host.handle)
+    await button(peer, 'フォロー').click()
+    await expect(page.locator('main')).toContainText('フォローされました')
+    const room = await operation(page, 'play.create')
+    await operation(page, 'play.config', { ...room, config: { title: '練習卓', first: 0 } })
+    await operation(peer, 'play.join', room)
+    await operation(peer, 'play.ready', { ...room, ready: true })
+    await operation(page, 'play.start', room)
+    const turn = page.locator('main .entry').filter({ hasText: '練習卓であなたの手番です。' })
+    await expect(turn).toBeVisible()
+    await expect(page.getByRole('status')).toContainText('あなたの手番')
+    await page.getByLabel('通知の種類').selectOption('turn')
+    await button(page, '通常の手番を既読にする').click()
+    await expect(button(page, '未読に戻す')).toBeVisible()
+    await button(page, '未読に戻す').click()
+    await expect(turn).toContainText('未読')
+    await fits(page)
+    await operation(page, 'play.action', { ...room, index: 0, action: { type: 'pass' } })
+    await expect(turn).toHaveCount(0)
+    await page.getByLabel('通知の種類').selectOption('')
+    await expect(page.locator('main .entry')).toContainText('フォローされました')
+    await expect(page.locator('main .entry')).toContainText('未読')
+    await operation(page, 'play.leave', room)
+    await link(page, '通知の設定').click()
+    await expect(page.getByText('新しい通知を画面に表示する')).toBeVisible()
+  } finally {
+    await peer.close()
+  }
+})

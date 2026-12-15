@@ -668,13 +668,15 @@ paths:
               type: array
               items: {$ref: '#/components/schemas/Notice'}
           notices.read:
-            summary: 通知を既読にする。id省略時はすべて
+            summary: 通知を既読にする。id省略時は指定した種類の全件。種類も省略するとすべて
             access: 全員
             effect: write
             request:
               type: object
               properties:
                 id: {type: string}
+                kind: {type: string, enum: [turn, async, invite, event, follow, other]}
+                read: {type: boolean, default: true, description: falseの場合はidを指定して1件を未読に戻す}
             result: {$ref: '#/components/schemas/Empty'}
           clubs.list:
             summary: 団体を一覧する
@@ -1422,6 +1424,18 @@ components:
       type: object
       description: 保存時はオブジェクト全体で4096バイトまで。
       properties:
+        hideChat: {type: boolean}
+        dragSort: {type: boolean}
+        replayMs: {type: integer, enum: [750, 1500, 3000]}
+        countdown: {type: integer, enum: [0, 5, 10, 30]}
+        vibrate: {type: boolean}
+        highContrast: {type: boolean}
+        quiet: {type: boolean}
+        quietStart: {type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'}
+        quietEnd: {type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'}
+        cardSounds: {type: boolean}
+        musicInPlay: {type: boolean}
+        musicTheme: {type: string, enum: [study, table, evening]}
         notation: {type: string, enum: [letters, numbers]}
         sort: {type: string, enum: [asc, desc, suit, manual]}
         decimal: {type: boolean}
@@ -1444,6 +1458,7 @@ components:
         invite: {type: boolean}
         event: {type: boolean}
         follow: {type: boolean}
+        other: {type: boolean}
         desktop: {type: boolean}
         motion: {type: boolean}
         smartHints: {type: boolean}

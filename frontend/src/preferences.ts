@@ -33,6 +33,7 @@ export type Preferences = {
   invite: boolean
   event: boolean
   follow: boolean
+  other: boolean
   desktop: boolean
   motion: boolean
   smartHints: boolean
@@ -74,6 +75,7 @@ export const defaults: Preferences = {
   invite: true,
   event: true,
   follow: true,
+  other: true,
   desktop: false,
   motion: true,
   smartHints: true,

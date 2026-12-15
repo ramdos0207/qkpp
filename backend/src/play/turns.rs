@@ -36,21 +36,21 @@ impl Room {
         }
         let path = format!("/room/{}", self.id);
         let correspondence = self.config.clock.mode == Mode::Correspondence;
-        if correspondence || !db.online.contains(&p.uid) {
-            let kind = if correspondence { "async" } else { "turn" };
-            let label = if correspondence {
-                "通信対局"
-            } else {
-                "対局"
-            };
-            notify(
-                db,
-                &p.uid,
-                kind,
-                &format!("{label}であなたの手番です。"),
-                &path,
-            );
-        }
+        // An online user may be browsing another page. The table suppresses
+        // duplicate popups locally. A turn notice expires at the next move.
+        let kind = if correspondence { "async" } else { "turn" };
+        let label = match self.config.title.as_str() {
+            "" if correspondence => "通信対局",
+            "" => "対局",
+            title => title,
+        };
+        notify(
+            db,
+            &p.uid,
+            kind,
+            &format!("{label}であなたの手番です。"),
+            &path,
+        );
     }
 
     fn conclude(&mut self, db: &mut Db) {
@@ -112,6 +112,11 @@ impl Room {
             return Err("今は相手の手番です。自分の手番をお待ちください。".into());
         }
         game.act(seat, action)?;
+        if !self.practice
+            && (game.finished() || (!same_turn && (seat == from || game.turn != from)))
+        {
+            crate::social::clear_turn(db, &self.players[from].uid, &self.id);
+        }
         self.bot = None;
         self.modified = now;
         if game.finished() {

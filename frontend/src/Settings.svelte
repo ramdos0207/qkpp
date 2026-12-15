@@ -2,6 +2,7 @@
   import {
     prefs,
     me,
+    route,
     ready,
     defaults,
     type Preferences,
@@ -29,7 +30,7 @@
     ['a11y', 'アクセシビリティ'],
     ['backup', '書き出し・読み込み'],
   ] as const
-  let panel: string = options[0][0]
+  let panel: string = options.find(([key]) => key === $route[1])?.[0] || options[0][0]
   const keys = [
     ['playKey', '出す'],
     ['passKey', 'パス'],
@@ -48,6 +49,7 @@
     ['invite', '対局の招待'],
     ['event', '大会の開始・呼び出し'],
     ['follow', 'フォロー・フレンド'],
+    ['other', '記録の承認・その他'],
   ] as const
   const colors = [
     ['accent', 'プライマリカラー'],

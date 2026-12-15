@@ -14,7 +14,7 @@ export type Me = Identity & {
   friends: Identity[]
   unread: number
   prefs?: Partial<Preferences>
-  lastNotice?: { id: string; kind: string; message: string; path: string }
+  lastNotice?: { id: string; kind: string; message: string; path: string; at: number }
 }
 const guest: Me = {
   id: '',
@@ -210,6 +210,8 @@ export function call<T = any>(op: string, data: object = {}): Promise<T> {
   })
 }
 let lastNotice = ''
+let lastNoticeTime = 0
+let turnPopup: { id: string; path: string } | undefined
 function updateMe(user: Me, initial = false) {
   const prev = get(me)
   const switched = prev.id && (user.id !== prev.id || user.guest !== prev.guest)
@@ -225,18 +227,36 @@ function updateMe(user: Me, initial = false) {
     (!user.guest && JSON.stringify(user.prefs) !== JSON.stringify(prev.prefs))
   )
     prefs.set(normalize(user.guest ? cached('prefs', {}) : (user.prefs ?? {})))
-  if (initial || user.id !== prev.id) lastNotice = ''
+  if (switched) {
+    lastNotice = ''
+    lastNoticeTime = 0
+    turnPopup = undefined
+  }
   me.set(user)
   const n = user.lastNotice
+  if (turnPopup && turnPopup.id !== n?.id) {
+    if (get(banner)?.path === turnPopup.path) banner.set(null)
+    turnPopup = undefined
+  }
   if (n) {
     const p = get(prefs)
+    const turn = n.kind === 'turn' || n.kind === 'async'
+    const here = get(route)
+    // The table has its own audio, timer and desktop notifications.
+    const atTable = turn && here[0] === 'room' && n.path === '/room/' + here[1]
     if (
       !initial &&
+      !atTable &&
       n.id !== lastNotice &&
+      n.at >= lastNoticeTime &&
       !quietNow(p) &&
       p[n.kind as keyof Preferences] !== false
     ) {
       toast(n.message, false, n.path)
+      if (turn) {
+        turnPopup = { id: n.id, path: n.path }
+        sound('turn')
+      }
       if (
         document.hidden &&
         p.desktop &&
@@ -244,7 +264,8 @@ function updateMe(user: Me, initial = false) {
         Notification.permission === 'granted'
       ) {
         try {
-          const notice = new Notification('QK++', { body: n.message, icon: '/icon.svg', tag: n.id })
+          const tag = turn ? 'turn-' + n.path.split('/').at(-1) : n.id
+          const notice = new Notification('QK++', { body: n.message, icon: '/icon.svg', tag })
           notice.onclick = () => {
             window.focus()
             go(n.path)
@@ -255,6 +276,7 @@ function updateMe(user: Me, initial = false) {
       }
     }
     lastNotice = n.id
+    lastNoticeTime = Math.max(lastNoticeTime, n.at)
   }
 }
 let refreshTimer: number | undefined

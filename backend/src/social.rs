@@ -53,6 +53,11 @@ pub fn notify(db: &mut Db, uid: &str, kind: &str, message: &str, path: &str) {
         return;
     }
     let notices = db.social.notices.entry(uid.to_string()).or_default();
+    // Following someone again or receiving a rematch invitation should not
+    // bury a tournament call under duplicate notices for the same destination.
+    if matches!(kind, "invite" | "follow" | "turn" | "async") {
+        notices.retain(|n| n.kind != kind || n.path != path);
+    }
     notices.insert(
         0,
         Notice {
@@ -65,6 +70,17 @@ pub fn notify(db: &mut Db, uid: &str, kind: &str, message: &str, path: &str) {
         },
     );
     notices.truncate(200)
+}
+pub fn clear_turn(db: &mut Db, uid: &str, room: &str) {
+    if !db.social.notices.contains_key(uid) {
+        return;
+    }
+    if let Some(notices) = db.social.notices.get_mut(uid) {
+        notices.retain(|n| {
+            !matches!(n.kind.as_str(), "turn" | "async")
+                || n.path.strip_prefix("/room/") != Some(room)
+        });
+    }
 }
 pub fn report(db: &mut Db, from: &str, uid: &str, room: &str, reason: &str) {
     db.social.reports.push(Report {
@@ -79,6 +95,14 @@ pub fn report(db: &mut Db, from: &str, uid: &str, room: &str, reason: &str) {
 }
 pub fn remove(db: &mut Db, uid: &str) {
     db.social.notices.remove(uid);
+    if let Some(user) = db.users.get(uid).filter(|user| user.registered()) {
+        // The handle can be reused after withdrawal. Never send an old
+        // follower to a different account using that handle.
+        let path = format!("/user/{}", user.handle);
+        for notices in db.social.notices.values_mut() {
+            notices.retain(|n| n.kind != "follow" || n.path != path);
+        }
+    }
     db.social.following.remove(uid);
     for users in db.social.following.values_mut() {
         users.remove(uid);
@@ -149,7 +173,7 @@ pub fn summary(db: &Db, uid: &str) -> (Value, Value, usize, Value) {
         .social
         .clubs
         .iter()
-        .filter(|c| member(db, &c.id, uid))
+        .filter(|c| c.members.iter().any(|member| member == uid))
         .map(|c| json!({"id":c.id,"name":c.name}))
         .collect();
     let mut friends: Vec<_> = db
@@ -247,9 +271,14 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
     let key = field(data, "id");
     match op {
         "notices.read" => {
+            let kind = field(data, "kind");
+            let read = data["read"].as_bool().unwrap_or(true);
+            if !read && key.is_empty() {
+                return Err("未読に戻す通知を1件選んでください。".into());
+            }
             for n in db.social.notices.entry(uid.into()).or_default() {
-                if key.is_empty() || n.id == key {
-                    n.read = true
+                if (key.is_empty() || n.id == key) && (kind.is_empty() || n.kind == kind) {
+                    n.read = read;
                 }
             }
         }
