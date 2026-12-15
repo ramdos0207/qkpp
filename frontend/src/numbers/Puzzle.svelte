@@ -8,7 +8,7 @@
   import Study from './Study.svelte'
   import Moves from './Moves.svelte'
   import { solver, type Attempt, type Catalog, type Puzzle } from './learn'
-  import { type Action, presets } from '../rules/types'
+  import { type Action, presets, isClassic, hasRule } from '../rules/types'
   import { editPosition } from './api'
 
   const id = $route[2]
@@ -140,6 +140,8 @@
 </div>
 {#if attempt}
   {@const p = attempt.puzzle}
+  {@const room = puzzleRoom(attempt)}
+  {@const classic = isClassic(room.config.settings)}
   <div class="stack">
     <div class="spread">
       <h2 tabindex="-1" bind:this={heading}>{p.title}</h2>
@@ -151,10 +153,10 @@
       </small>
     </div>
     <LearningTable
-      room={puzzleRoom(attempt)}
+      {room}
       act={play}
       busy={busy || reveal}
-      exercise={{ pass: true, draw: p.preset !== 'classic' }}
+      exercise={{ pass: true, draw: hasRule(room.config.settings, 'draw') }}
       done={attempt.finished}
       subtitle={attempt.log.length ? '' : '詰め素数大富豪'}
     >
@@ -171,7 +173,9 @@
             {#each attempt.deck as card}<Card {card} size={40} />{:else}なし{/each}
           </div>
           {#if attempt.discard.length}
-            <small>{p.preset === 'classic' ? '捨て札' : '山札が尽きたら補充'}</small>
+            <small>
+              {hasRule(room.config.settings, 'refill') ? '山札が尽きたら補充' : '捨て札'}
+            </small>
             <div class="row">
               {#each attempt.discard as card}<Card {card} size={36} />{/each}
             </div>
@@ -254,8 +258,8 @@
           <Moves
             label="自分とCPUの手順"
             moves={attempt.log}
-            inspect={attempt.finished && p.preset !== 'classic'}
-            classic={p.preset === 'classic'}
+            inspect={attempt.finished && !classic}
+            {classic}
           />
         {:else}<p class="muted">自分の手番です。先にすべての札を出し切ってください。</p>{/if}
       </div>
@@ -266,11 +270,7 @@
           <Study {attempt} {busy} bind:working={analyzing} retry={(i) => load(false, i)} />
         {/key}
       {/if}
-      <Solution
-        proof={attempt.solution}
-        intended={attempt.intended}
-        classic={p.preset === 'classic'}
-      />
+      <Solution proof={attempt.solution} intended={attempt.intended} {classic} />
       {#if !$me.guest && !p.mine}
         <div class="row">
           <label class="field">

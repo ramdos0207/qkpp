@@ -9,7 +9,7 @@
   import Played from '../play/Played.svelte'
   import { levels, type Position, type Send } from '../play/api'
   import { eventLabel } from '../play/draft'
-  import { presets, type Review } from '../rules/types'
+  import { hasRule, presetLabel, type Review } from '../rules/types'
   import { puzzleNotation } from './learn'
   import {
     PositionLab,
@@ -22,6 +22,7 @@
     type Line,
     type Plan,
   } from './position-lab'
+  import { cardsOnly } from '../play/mode'
   import { zoneName, type Recording } from './position'
 
   export let setup: Position
@@ -57,9 +58,9 @@
   let toHere = false
   let slot = 0
   const { settings } = setup
-  const classic = settings.preset === 'classic'
+  const symbolsOnly = cardsOnly(settings)
   const winning = Array.from(
-    new Map(plan?.winning.map((a) => [puzzleNotation(a, classic), a] as const)).entries(),
+    new Map(plan?.winning.map((a) => [puzzleNotation(a, symbolsOnly), a] as const)).entries(),
   )
   $: room = current ? activeRoom(current.view, setup) : null
   $: cursor = current?.view.log.length ?? 0
@@ -68,7 +69,7 @@
   $: last = current?.view.log.at(-1)
   $: upcoming = end?.log[cursor]
   $: if (!cursor) toHere = false
-  $: snippet = excerpt((toHere ? current?.view.log : end?.log) || [], classic)
+  $: snippet = excerpt((toHere ? current?.view.log : end?.log) || [], symbolsOnly)
   $: extended = intended + (intended ? '\n' : '') + snippet
 
   onMount(() => {
@@ -209,7 +210,7 @@
   <div class="spread">
     <div class="row">
       <h2 tabindex="-1" bind:this={heading}>局面の検討</h2>
-      <span class="tag">{presets[settings.preset]}</span>
+      <span class="tag">{presetLabel(settings)}</span>
     </div>
     <button on:click={close}><ArrowLeft size={16} />編集に戻る</button>
   </div>
@@ -236,7 +237,9 @@
       </div>
       {#if upcoming}
         <small>
-          次の手　{zoneName(upcoming.seat)}　<span class="number">{label(upcoming, classic)}</span>
+          次の手　{zoneName(upcoming.seat)}　<span class="number">
+            {label(upcoming, symbolsOnly)}
+          </span>
         </small>
       {/if}
       {#if !view.finished}
@@ -274,7 +277,7 @@
       {#if last}
         <div class="row">
           <strong>{cursor}手目　{zoneName(last.seat)}</strong>
-          <span class="number">{label(last, classic)}</span>
+          <span class="number">{label(last, symbolsOnly)}</span>
           {#if last.action.type === 'play'}<small>{eventLabel(last)}</small>{/if}
         </div>
       {/if}
@@ -310,12 +313,12 @@
             </section>
           {/each}
           {#if current.estimate}<small class="muted">{current.estimate}</small>{/if}
-          {#if !classic}
+          {#if current.deck.length || hasRule(settings, 'draw')}
             <section>
               <h3>山札　{current.deck.length}枚</h3>
               {#if current.deck.length}
                 <small class="muted">
-                  左から引く順です。{settings.refill === 'shuffle'
+                  左から引く順です。{hasRule(settings, 'refill') && settings.refill === 'shuffle'
                     ? '補充時に捨て札の順が変わります。'
                     : ''}
                 </small>
@@ -342,7 +345,7 @@
                       この手を試す
                     </button>
                   </div>
-                  <Played action={candidate.action} {classic} base={settings.base} />
+                  <Played action={candidate.action} classic={symbolsOnly} base={settings.base} />
                   <small>{candidate.reason}</small>
                 </section>
               {:else}<p class="muted">
@@ -382,7 +385,7 @@
             {#each end.log as move, i}
               <button disabled={busy} class:here={cursor === i + 1} on:click={() => seek(i + 1)}>
                 <small class="num">{i + 1}　{zoneName(move.seat)}</small>
-                <span class="number">{label(move, classic)}</span>
+                <span class="number">{label(move, symbolsOnly)}</span>
                 {#if move.action.type === 'play' && eventLabel(move)}<small
                     class:error={move.penalty}
                   >
@@ -454,7 +457,7 @@
               </div>
               {#if different}
                 <span class="number">
-                  {first + 1}手目　{zoneName(different.seat)}　{label(different, classic)}
+                  {first + 1}手目　{zoneName(different.seat)}　{label(different, symbolsOnly)}
                 </span>
               {:else if first === cursor}<small>現在と同じ局面です。</small>
               {:else}<small>現在の手順の途中です。</small>{/if}

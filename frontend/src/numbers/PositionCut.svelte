@@ -1,12 +1,18 @@
 <script lang="ts">
   import Card from '../Card.svelte'
-  import { modified, preset, presets } from '../rules/types'
+  import { hasRule, isClassic, modified, preset, presets, type Preset } from '../rules/types'
+  import { cardsOnly } from '../play/mode'
   import { parse, position, zoneName, type Content } from './position'
 
   export let value: Content
   export let accept: (next: Content) => void
 
   let opponent = value.field ? value.seat : (value.turn + 1) % value.hands.length
+  let official: Preset = isClassic(value.settings)
+    ? 'classic'
+    : value.settings.preset === 'classic'
+      ? 'standard'
+      : value.settings.preset
   let expanded = false
   let retain = true
   let draws: number | undefined
@@ -16,8 +22,11 @@
   $: hands = seats.map((i) => parse(value.hands[i]))
   $: field = parse(value.field)
   $: deck = parse(value.deck)
-  $: loneX = value.settings.preset !== 'classic' && field.length === 1 && field[0] === 'X'
-  $: includeField = !!value.field && opponent === value.seat && !loneX && retain
+  $: target = preset(official)
+  $: loneX = hasRule(target, 'jokerCut') && field.length === 1 && field[0] === 'X'
+  $: unassigned =
+    field.length > 1 && field.includes('X') && !cardsOnly(target) && cardsOnly(value.settings)
+  $: includeField = !!value.field && opponent === value.seat && !loneX && !unassigned && retain
   $: kept = hands.map((cards, i) => cards.filter((_, j) => !omitted.includes(seats[i] + '-' + j)))
   $: used = kept[0].length + kept[1].length + (includeField ? field.length : 0)
   $: limit = Math.min(deck.length, Math.max(0, 16 - used))
@@ -39,9 +48,9 @@
       own: 0,
       turn: 0,
       field: includeField ? value.field : '',
-      jokers: includeField ? value.jokers : '',
+      jokers: includeField && !cardsOnly(target) ? value.jokers : '',
       deck: deck.slice(0, take).join(' '),
-      settings: preset(value.settings.preset),
+      settings: target,
     }
     try {
       position(next)
@@ -57,12 +66,18 @@
   {#if expanded}
     <div class="stack">
       <p>
-        手番の{zoneName(value.turn)}を解く側にし、公式の{presets[
-          value.settings.preset
-        ]}で別の草案を開きます。
+        手番の{zoneName(value.turn)}を解く側にして、別の草案を開きます。
         {#if value.revolution}革命を引き継ぎます。{/if}
         {#if modified(value.settings)}ルールの変更は引き継ぎません。{/if}
       </p>
+      <label class="field">
+        詰めの公式プリセット
+        <select bind:value={official} on:change={() => (error = '')}>
+          {#each Object.entries(presets) as [id, title]}
+            <option value={id}>{title}</option>
+          {/each}
+        </select>
+      </label>
       {#if value.hands.length > 2}
         <label class="field">
           相手にする席
@@ -96,9 +111,13 @@
         <div><button class="link" on:click={() => (omitted = [])}>手札を全部戻す</button></div>
       {/if}
       {#if value.field}
-        {#if opponent !== value.seat || loneX}
+        {#if opponent !== value.seat || loneX || unassigned}
           <small class="warning">
-            {loneX ? 'Xの1枚出しなので' : '場の札を出した席が外れるので'}場を空にします。
+            {loneX
+              ? 'Xの1枚出しなので'
+              : unassigned
+                ? '元のXには数字の指定がないので'
+                : '場の札を出した席が外れるので'}場を空にします。
           </small>
         {:else}
           <label class="check">

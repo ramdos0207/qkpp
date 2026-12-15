@@ -1,6 +1,6 @@
 <script lang="ts">
   import { dateText } from '../app'
-  import { modified, presets } from '../rules/types'
+  import { modified, presetLabel, systemRules } from '../rules/types'
   import { countCards, type Draft } from './position'
 
   export let entries: Draft[]
@@ -22,7 +22,8 @@
     return [
       d.title || '無題',
       d.collection,
-      presets[d.settings.preset],
+      presetLabel(d.settings),
+      ...(d.settings.systemRules ?? []).map((id) => systemRules[id]?.name || ''),
       ...d.settings.modules.map((m) => m.name),
     ]
       .join(' ')
@@ -70,9 +71,7 @@
             {/if}
           </div>
           <small class="muted">
-            {d.collection ? d.collection + '　' : ''}{presets[d.settings.preset]}{modified(
-              d.settings,
-            )
+            {d.collection ? d.collection + '　' : ''}{presetLabel(d.settings)}{modified(d.settings)
               ? '（改変あり）'
               : ''}　
             {d.hands.length}席・{countCards(d)}枚　{dateText(entry.at)}

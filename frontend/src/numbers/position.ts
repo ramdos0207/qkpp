@@ -1,5 +1,6 @@
 import type { Position } from '../play/api'
-import { preset, validateDraft, type MoveRecord, type Settings } from '../rules/types'
+import { cardsOnly } from '../play/mode'
+import { hasRule, preset, validateDraft, type MoveRecord, type Settings } from '../rules/types'
 import { ranks } from './notation'
 
 export type Zone = number | 'field' | 'deck'
@@ -162,7 +163,7 @@ export function relocate(
 }
 
 function fieldValues(value: Content, cards: string[]) {
-  if (value.settings.preset === 'classic' || cards.length < 2) return []
+  if (cardsOnly(value.settings) || cards.length < 2) return []
   const jokers = declarations(value.jokers).map(Number)
   if (
     jokers.length !== cards.filter((c) => c === 'X').length ||
@@ -179,7 +180,7 @@ export function fieldNumber(value: Content) {
   const base = value.settings.base
   if (
     !cards.length ||
-    value.settings.preset === 'classic' ||
+    cardsOnly(value.settings) ||
     !Number.isInteger(base) ||
     base < 2 ||
     base > 36
@@ -231,7 +232,7 @@ export function position(value: Content): Position {
 export function clearsOnJoker(value: Content) {
   const cards = parse(value.field)
   return (
-    value.settings.preset !== 'classic' &&
+    hasRule(value.settings, 'jokerCut') &&
     !value.settings.modules.length &&
     cards.length === 1 &&
     cards[0] === 'X'

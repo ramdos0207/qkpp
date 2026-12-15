@@ -1,6 +1,6 @@
 import type { Active } from '../play/api'
 import { localTable } from '../play/local'
-import { preset, type MoveRecord, type View } from '../rules/types'
+import { hasRule, preset, type MoveRecord, type View } from '../rules/types'
 import { digits } from './notation'
 import type { Attempt, Run } from './learn'
 
@@ -25,7 +25,10 @@ function layout(hands: string[][]): View {
 export function puzzleRoom(attempt: Attempt) {
   const view = layout(attempt.hands)
   const settings = preset(attempt.puzzle.preset)
-  view.remaining = attempt.deck.length + (settings.refill === 'none' ? 0 : attempt.discard.length)
+  view.noDraw = !hasRule(settings, 'draw')
+  view.remaining =
+    attempt.deck.length +
+    (hasRule(settings, 'refill') && settings.refill !== 'none' ? attempt.discard.length : 0)
   view.log = attempt.log
   view.revolution = attempt.revolution
   view.field = attempt.field
@@ -43,6 +46,7 @@ export function soloRoom(
   const view = layout([Array.from(cards)])
   const settings = preset()
   settings.factors = opts.factors
+  view.noDraw = !opts.draw
   view.revolution = !!opts.revolution
   if (field)
     view.field = {

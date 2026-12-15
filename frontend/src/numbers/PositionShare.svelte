@@ -1,6 +1,6 @@
 <script lang="ts">
   import { route, toast } from '../app'
-  import { presets } from '../rules/types'
+  import { modified, presetLabel, systemRules } from '../rules/types'
   import { type Content, zones, zoneName, raw } from './position'
   import { shareLink, portable, importSetup, type Incoming, maxSize } from './position-share'
   export let current: Content
@@ -103,13 +103,20 @@
       <section class="panel stack">
         <h3>読み込む前の確認</h3>
         <div class="row">
-          <b>{presets[d.settings.preset]}</b>
+          <b>{presetLabel(d.settings)}</b>
           <span>{zoneName(d.turn)}の手番</span>
           {#if d.revolution}<span>革命中</span>{/if}
         </div>
+        {#if d.settings.systemRules}
+          <p>
+            {d.settings.systemRules.map((id) => systemRules[id].name).join('・') ||
+              '基本のルールなし'}
+          </p>
+        {/if}
+        {#if d.settings.base !== 10}<small>{d.settings.base}進数</small>{/if}
         {#if pending.custom}
           <p>
-            元の局面にはルールの変更があります。変更内容は含まれません。必要なら編集画面で同じルールを用意してください。
+            元の局面にはルールの変更があります。基本のルールの組み合わせと進数を引き継ぎます。独自モジュールによる追加や差し替え、配札などの詳細設定は再現されません。
           </p>
         {/if}
         <dl>
@@ -123,7 +130,9 @@
             <dd>{d.jokers}</dd>{/if}
         </dl>
         <div class="row">
-          <button class="primary" on:click={() => load()}>公式設定で開く</button>
+          <button class="primary" on:click={() => load()}>
+            {modified(d.settings) ? 'この設定で開く' : '公式設定で開く'}
+          </button>
           {#if JSON.stringify(current.settings) !== JSON.stringify(d.settings)}
             <button on:click={() => load(true)}>今のルールで開く</button>
           {/if}
@@ -137,7 +146,7 @@
       <p>
         <b>
           すべての手札と山札が含まれます。
-        </b>リンクやファイルを渡した相手は全席の札を確認できます。題名・解説・自作ルール・元の対局へのリンクは含みません。
+        </b>リンクやファイルを渡した相手は全席の札を確認できます。基本のルールの組み合わせと進数を含みます。題名・解説・検討手順・独自モジュール・元の対局へのリンクは含みません。
       </p>
       <div class="row">
         <button on:click={create}>配置のリンクを作る</button>

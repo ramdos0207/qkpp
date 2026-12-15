@@ -1,5 +1,6 @@
 <script lang="ts">
   import { call } from '../app'
+  import { isClassic, preset } from '../rules/types'
   import Card from '../Card.svelte'
   import Moves from './Moves.svelte'
   import PracticeAdd from './PracticeAdd.svelte'
@@ -22,7 +23,7 @@
   let calculating = false
   $: step = steps.find((s) => s.index === index)
   $: longest = steps.reduce((a, b) => (a.ms >= b.ms ? a : b))
-  $: classic = attempt.puzzle.preset === 'classic'
+  $: classic = isClassic(preset(attempt.puzzle.preset))
 
   function duration(ms: number) {
     if (ms < 1000) return '1秒未満'

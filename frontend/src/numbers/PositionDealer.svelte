@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
-  import { validateDraft, type Review } from '../rules/types'
+  import { hasRule, validateDraft, type Review } from '../rules/types'
   import { PositionLab } from './position-lab'
   import { parse, zoneName, type Content, type Placement } from './position'
   import { remainingDeck } from './position-pack'
@@ -19,8 +19,8 @@
     lastCount = value.hands.length
     people = Math.min(16, lastCount)
   }
-  $: classic = value.settings.preset === 'classic'
-  $: if (first !== null && (classic || first >= people)) first = null
+  $: diamond = hasRule(value.settings, 'diamondStart')
+  $: if (first !== null && first >= people) first = null
   onDestroy(() => active?.close())
 
   async function deal(append = false) {
@@ -37,7 +37,7 @@
       await active.ask('start', {
         settings: value.settings,
         players,
-        first: classic || append ? null : first,
+        first: append ? null : first,
         seed,
       })
       const { view, deck } = await active.ask<Review>('analyze')
@@ -91,8 +91,8 @@
         </select>
       </label>
       <label class="field">
-        先手
-        <select bind:value={first} disabled={classic}>
+        {diamond ? 'ダイヤの3がないときの先手' : '先手'}
+        <select bind:value={first}>
           <option value={null}>自動</option>
           {#each Array(people) as _, i}<option value={i}>{zoneName(i)}</option>{/each}
         </select>
@@ -111,7 +111,7 @@
       <button on:click={() => deal()}>配置を入れ替えて配る</button>
     </div>
     <small class="muted">すべての札と手番を入れ替えます。上の「元に戻す」で取り消せます。</small>
-    {#if !classic}
+    {#if !hasRule(value.settings, 'dealAll') || hasRule(value.settings, 'draw')}
       <div>
         <button on:click={() => deal(true)}>残りの札だけ山札に足す</button>
       </div>

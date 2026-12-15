@@ -1,4 +1,4 @@
-import { modified, preset, presets } from '../rules/types'
+import { activeRules, hasRule, modified, preset, presets, systemRules } from '../rules/types'
 import { defaults, parse, position, type Content } from './position'
 
 // Deliberately whitelist every field. A shared position includes the deal
@@ -6,11 +6,17 @@ import { defaults, parse, position, type Content } from './position'
 export function portable(value: Content) {
   const pos = position(value)
   if (pos.hands.length > 16) throw new Error('配置の受け渡しは16席までです。席を減らしてください。')
-  if (pos.settings.preset !== 'classic' && pos.field?.cards.join('') === 'X')
-    throw new Error('共有する基本ルールではXの1枚出しで場が流れます。場を空にしてください。')
+  if (hasRule(pos.settings, 'jokerCut') && pos.field?.cards.join('') === 'X')
+    throw new Error('共有時は差し替えが外れ、Xの1枚出しで場が流れます。場を空にしてください。')
+  const rules = activeRules(pos.settings)
+  const changed = rules.join() !== activeRules(preset(pos.settings.preset)).join()
   return {
     format: 'QK++/position/1',
     preset: pos.settings.preset,
+    // The IDs determine whether a field is raw cards, a group, or a number.
+    // Retain the empty array: absence denotes the original preset instead.
+    systemRules: pos.settings.systemRules ?? (changed ? rules : undefined),
+    base: pos.settings.base === 10 ? undefined : pos.settings.base,
     modified: modified(pos.settings),
     hands: pos.hands.map((h) => h.join('')),
     deck: pos.deck.join(''),
@@ -58,6 +64,13 @@ export function importSetup(text: string, level: number): Incoming {
     item?.format !== 'QK++/position/1' ||
     typeof item.preset !== 'string' ||
     !Object.hasOwn(presets, item.preset) ||
+    (item.systemRules !== undefined &&
+      (!Array.isArray(item.systemRules) ||
+        item.systemRules.length > Object.keys(systemRules).length ||
+        item.systemRules.length !== new Set(item.systemRules).size ||
+        !item.systemRules.every((r) => typeof r === 'string' && Object.hasOwn(systemRules, r)))) ||
+    (item.base !== undefined &&
+      (!Number.isInteger(item.base) || item.base < 2 || item.base > 36)) ||
     !Array.isArray(item.hands) ||
     item.hands.length < 2 ||
     item.hands.length > 16 ||
@@ -86,7 +99,9 @@ export function importSetup(text: string, level: number): Incoming {
     revolution: item.revolution,
     settings: preset(item.preset),
   }
+  if (item.base !== undefined) data.settings.base = item.base
+  if (item.systemRules !== undefined) data.settings.systemRules = item.systemRules
   const checked = position(data)
   if ((checked.field?.jokers?.length || 0) !== item.jokers.length) throw new Error(invalid)
-  return { data, custom: item.modified }
+  return { data, custom: item.modified || modified(data.settings) }
 }

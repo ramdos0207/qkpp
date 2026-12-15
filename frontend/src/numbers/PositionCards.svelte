@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Undo2, Redo2, ArrowLeft, ArrowRight } from 'lucide-svelte'
   import { prefs } from '../app'
+  import { cardsOnly } from '../play/mode'
   import Card from '../Card.svelte'
   import PositionDealer from './PositionDealer.svelte'
   import { ranks, label } from './notation'
@@ -45,7 +46,7 @@
   $: total = countCards(value)
   $: display = fieldNumber(value)
   $: table = parse(value.field)
-  $: showXs = table.length > 1 && table.includes('X') && value.settings.preset !== 'classic'
+  $: showXs = table.length > 1 && table.includes('X') && !cardsOnly(value.settings)
   const prompt = (zone: Zone, own: number) =>
     typeof zone === 'number'
       ? (zone === own ? '自分' : 'CPU') + 'の手札（' + zoneName(zone) + '）'
