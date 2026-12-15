@@ -208,7 +208,11 @@
       name = launch.title
       if (launch.mode === 'trial') preview()
       else if (launch.sample) {
-        const suite = { name: '', players: launch.seats, scenarios: [launch.sample] }
+        const suite = {
+          name: '',
+          players: launch.seats,
+          scenarios: Array.isArray(launch.sample) ? launch.sample : [launch.sample],
+        }
         if (isClassic(config)) classicSuite = suite
         else primeSuite = suite
         loadedFromPlay = true
@@ -739,6 +743,7 @@
           <span class="muted">公式の構成をコピー</span>
           <button on:click={() => startGame('standard')}>素数大富豪</button>
           <button on:click={() => startGame('classic')}>普通の大富豪</button>
+          <a href="#/learn/compose">課題を解いて組み方を覚える</a>
         </div>
       </section>
       <section class="panel stack">
