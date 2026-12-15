@@ -144,7 +144,7 @@ fn named_number(g: &Game, value: u32, actions: &mut Vec<Action>) {
 pub(super) fn cuts(g: &Game) -> Vec<Action> {
     let mut out = Vec::new();
     if g.settings.has_rule(SystemRule::Cut57) {
-        named_number(g, 57, &mut out);
+        arithmetic::special(g, 57, &mut out);
         out.dedup();
     }
     if g.settings.has_rule(SystemRule::JokerCut) {
@@ -196,14 +196,14 @@ fn configured(g: &Game) -> Vec<Action> {
         }
         for name in ["cutNumber", "revolutionNumber"] {
             if let Some(n) = param(s, name).filter(|&n| n > 0) {
-                named_number(g, n as u32, &mut out);
+                arithmetic::special(g, n as u32, &mut out);
             }
         }
         if s.has_rule(SystemRule::Cut57) {
-            named_number(g, 57, &mut out);
+            arithmetic::special(g, 57, &mut out);
         }
         if s.has_rule(SystemRule::Revolution1729) {
-            named_number(g, 1729, &mut out);
+            arithmetic::special(g, 1729, &mut out);
         }
         if s.has_rule(SystemRule::Factors) && !s.has_rule(SystemRule::NumberKind) {
             for pattern in ["4=2^2", "6=2*3", "8=2^3", "T=2*5", "Q=2*2*3", "9=3^2"] {

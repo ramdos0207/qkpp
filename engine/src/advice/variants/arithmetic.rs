@@ -3,13 +3,89 @@
 
 use super::{named_number, param};
 use crate::{
-    cards::{assemble, rank},
+    cards::{assemble, letter, rank},
     Action, Game, SystemRule,
 };
 
 const PRIMES: [u32; 25] = [
     2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97,
 ];
+
+// A named target may split across face cards in several ways. In base 2
+// fifty-seven is 111001, so 3 and 9 (11 and 1001) work even though joining
+// the longest possible prefix first would consume the leading 111 as 7.
+pub(super) fn special(g: &Game, value: u32, out: &mut Vec<Action>) {
+    let start = out.len();
+    named_number(g, value, out);
+    let base = g.settings.base;
+    let digits = num_bigint::BigUint::from(value).to_radix_be(base);
+    if digits.len() < 3
+        || !digits
+            .windows(2)
+            .any(|p| p[0] != 0 && u32::from(p[0]) * base + u32::from(p[1]) <= 13)
+    {
+        return;
+    }
+    fn split(
+        digits: &[u8],
+        base: u32,
+        stock: [usize; 15],
+        prefix: &mut String,
+        patterns: &mut Vec<String>,
+        fuel: &mut usize,
+    ) {
+        if *fuel == 0 || patterns.len() >= 12 {
+            return;
+        }
+        *fuel -= 1;
+        if digits.is_empty() {
+            patterns.push(prefix.clone());
+            return;
+        }
+        let mut n = 0;
+        for (i, &digit) in digits.iter().enumerate() {
+            n = n * base + u32::from(digit);
+            if n > 13 || i > 0 && digits[0] == 0 {
+                break;
+            }
+            let take = if n == 0 || stock[n as usize] == 0 {
+                14
+            } else {
+                n as usize
+            };
+            if stock[take] == 0 {
+                continue;
+            }
+            let mut rest = stock;
+            rest[take] -= 1;
+            prefix.push(letter(n as u8));
+            split(&digits[i + 1..], base, rest, prefix, patterns, fuel);
+            prefix.pop();
+        }
+    }
+    let hand = &g.hands[g.turn];
+    let mut stock = [0usize; 15];
+    for c in hand {
+        stock[rank(c) as usize] += 1;
+    }
+    let mut patterns = Vec::new();
+    let mut fuel = 128;
+    split(
+        &digits,
+        base,
+        stock,
+        &mut String::new(),
+        &mut patterns,
+        &mut fuel,
+    );
+    for text in patterns {
+        if let Some(a) = assemble(hand, &text) {
+            if !out[start..].contains(&a) {
+                out.push(a);
+            }
+        }
+    }
+}
 
 // For instance, a beginner can make 3X = 3×11 in a semiprime game
 // and 4X = 57 (X = A) in base 14. Try the short tables with the
@@ -34,10 +110,10 @@ pub(in crate::advice) fn recipes(g: &Game, level: u8) -> Vec<Action> {
     let mut out = Vec::new();
     if s.base != 10 {
         if s.has_rule(SystemRule::Cut57) {
-            named_number(g, 57, &mut out);
+            special(g, 57, &mut out);
         }
         if s.has_rule(SystemRule::Revolution1729) {
-            named_number(g, 1729, &mut out);
+            special(g, 1729, &mut out);
         }
         if s.has_rule(SystemRule::Factors) {
             // A single rank represents a value unchanged in every base.

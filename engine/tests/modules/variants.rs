@@ -369,3 +369,20 @@ fn gifts_and_discards_protect_classic_cuts_and_semiprime_singles() {
     let g = variant_table(s, "4 7", "9");
     assert_eq!(g.bot_position().bot(5).0, give("7"));
 }
+
+#[test]
+fn a_special_target_can_split_between_multi_digit_cards_in_binary() {
+    let s = Settings {
+        base: 2,
+        ..Settings::default()
+    };
+    let mut g = variant_table(s, "3 X", "");
+    let a = g
+        .candidates()
+        .into_iter()
+        .find(|a| a.notation() == "3X|X=9")
+        .unwrap();
+    g.act(0, a).unwrap();
+    assert_eq!(g.log[0].value, "57");
+    assert!(g.log[0].clear && g.finished());
+}
