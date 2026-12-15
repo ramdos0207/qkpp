@@ -16,6 +16,7 @@
     type Checked,
   } from './position-orders'
   import PositionExample from './PositionExample.svelte'
+  import PositionSuite from './PositionSuite.svelte'
 
   export let setup: Position
   export let view: View
@@ -176,6 +177,9 @@
       {#if status}<small role="status">{status}</small>{/if}
       {#if error}<small class="error" role="alert">{error}</small>{/if}
       {#if checked.length}
+        {#if !worker && checked.length > 1}
+          <PositionSuite {setup} {busy} alternatives={{ view, checks: checked }} {save} />
+        {/if}
         <label class="field">
           判定で絞り込む
           <select bind:value={filter} on:change={() => (page = 0)}>

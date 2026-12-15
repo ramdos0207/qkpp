@@ -5,7 +5,7 @@
   import type { Action, MoveRecord, View } from '../rules/types'
   import type { Position } from '../play/api'
   import { PositionLab } from './position-lab'
-  import { example } from './position-scenario'
+  import { example, extractExamples } from './position-scenario'
 
   export let setup: Position
   export let log: MoveRecord[]
@@ -29,18 +29,14 @@
         sample = example(proposed.view, { seat: proposed.view.turn, action: proposed.action })
         return
       }
-      const initial = await worker.start(setup)
-      let prior = initial.view
-      if (at) {
-        await worker.follow(
-          [],
-          log.slice(0, at),
-          (n) => (progress = n + ' / ' + at + '手を再現中…'),
-        )
-        const state = await worker.ask<{ view: View }>('seek', { index: at })
-        prior = state.view
-      }
-      sample = example(prior, log[at])
+      const result = await extractExamples(
+        worker,
+        setup,
+        log,
+        [at],
+        (n) => (progress = n + ' / ' + at + '手を再現中…'),
+      )
+      sample = result[0]
     } catch (e) {
       error = (e as Error).message
     } finally {

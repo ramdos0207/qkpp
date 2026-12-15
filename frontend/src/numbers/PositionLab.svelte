@@ -26,6 +26,7 @@
   import { cardsOnly } from '../play/mode'
   import { zoneName, type Recording } from './position'
   import PositionExample from './PositionExample.svelte'
+  import PositionSuite from './PositionSuite.svelte'
   import PositionSearch from './PositionSearch.svelte'
 
   export let setup: Position
@@ -454,6 +455,14 @@
             {/each}
           </div>
           {#if maximum}
+            {#key end.log}
+              <PositionSuite
+                {setup}
+                {busy}
+                log={end.log}
+                save={() => end && saveRecording({ log: end.log, cursor }, recordName.trim())}
+              />
+            {/key}
             <details bind:open={recordOpen}>
               <summary>手順ごと下書きに保存</summary>
               <div class="stack inset">
