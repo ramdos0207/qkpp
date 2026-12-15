@@ -292,7 +292,7 @@ async fn perform(
         },
     );
     let result = me(&db, &uid);
-    server.commit(&mut current, db).await?;
+    server.commit(&mut current, db, None).await?;
     Ok((result, Some(secret)))
 }
 pub async fn session(
@@ -311,7 +311,12 @@ pub async fn session(
         server.limiter.allow(ip, "auth", 30)
     };
     let reply = if allowed {
-        perform(&server, &cookie(&headers), &data).await
+        // Once the database commit starts, a cancelled HTTP request must
+        // not interrupt the corresponding in-memory update.
+        let token = cookie(&headers);
+        tokio::spawn(async move { perform(&server, &token, &data).await })
+            .await
+            .unwrap_or_else(|_| Err("認証を完了できませんでした。再度お試しください。".into()))
     } else {
         Err("試行回数が多すぎます。1分待ってから再度お試しください。".into())
     };

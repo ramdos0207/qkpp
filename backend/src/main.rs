@@ -63,7 +63,7 @@ pub struct Db {
     #[serde(skip)]
     pub online: Shared<HashSet<String>>,
     #[serde(skip)]
-    peers: Shared<HashMap<String, u32>>,
+    peers: Shared<HashMap<String, watch::Sender<u64>>>,
 }
 
 impl Db {
@@ -120,22 +120,48 @@ impl Server {
     fn refresh(&self) {
         self.changed.send_modify(|n| *n = n.wrapping_add(1))
     }
-    async fn commit(&self, current: &mut Db, updated: Db) -> Result<(), String> {
+    async fn commit(
+        &self,
+        current: &mut Db,
+        updated: Db,
+        private: Option<&str>,
+    ) -> Result<(), String> {
         self.store.save(current, &updated).await.map_err(|error| {
             eprintln!("Failed to save state: {error}");
             "記録を保存できませんでした。時間をおいて再度お試しください。".to_string()
         })?;
         *current = updated;
-        self.refresh();
+        if let Some(uid) = private {
+            if let Some(peer) = current.peers.get(uid) {
+                peer.send_modify(|n| *n = n.wrapping_add(1));
+            }
+        } else {
+            self.refresh();
+        }
         Ok(())
     }
     async fn tick(&self) {
         let mut db = self.db.write().await;
         if let Some(next) = play::tick(&mut db) {
-            let _ = self.commit(&mut db, next).await;
+            let _ = self.commit(&mut db, next, None).await;
         }
     }
 }
+async fn shutdown() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut term) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = term.recv() => {},
+                _ = tokio::signal::ctrl_c() => {},
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let (store, db) = storage::Store::open().await?;
@@ -159,9 +185,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         listener,
         transport::router(server).into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-    .with_graceful_shutdown(async {
-        let _ = tokio::signal::ctrl_c().await;
-    });
+    .with_graceful_shutdown(shutdown());
     tokio::select! {
         result = serving => { result?; Ok(()) },
         _ = async {

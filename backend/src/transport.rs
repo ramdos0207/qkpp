@@ -132,6 +132,40 @@ async fn process(server: &App, uid: &str, token: &str, request: Request) -> Repl
     if auth::identify(&view, token).as_deref() != Some(uid) {
         return Err("再度ログインしてください。".into());
     }
+    // Expensive projections such as move analysis run on an immutable
+    // snapshot. No other table has to wait for a reader to finish searching.
+    if matches!(
+        op.as_str(),
+        "play.review"
+            | "play.hint"
+            | "stats.book"
+            | "stats.history"
+            | "stats.leaders"
+            | "stats.numbers"
+            | "math.preview"
+            | "learn.verify"
+            | "learn.move"
+    ) {
+        let snapshot = view.clone();
+        drop(view);
+        let who = uid.to_owned();
+        let slot = server
+            .compute
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| "計算を続けられません。再接続してください。")?;
+        let result = tokio::task::spawn_blocking(move || {
+            let _slot = slot;
+            snapshot.read(&who, &op, &data)
+        })
+        .await
+        .map_err(|_| "計算に失敗しました。時間をおいてお試しください。")?;
+        if auth::identify(&*server.db.read().await, token).as_deref() != Some(uid) {
+            return Err("再度ログインしてください。".into());
+        }
+        return result;
+    }
     let result = view.read(uid, &op, &data);
     if result.as_ref().err().map(String::as_str) != Some("unknown") {
         return result;
@@ -143,7 +177,17 @@ async fn process(server: &App, uid: &str, token: &str, request: Request) -> Repl
     }
     let mut db = current.clone();
     let result = db.write(uid, &op, &data)?;
-    server.commit(&mut current, db).await?;
+    let private = matches!(
+        op.as_str(),
+        "math.mark"
+            | "math.import"
+            | "play.saveTemplate"
+            | "play.deleteTemplate"
+            | "notices.read"
+            | "prefs.save"
+    )
+    .then_some(uid);
+    server.commit(&mut current, db, private).await?;
     Ok(result)
 }
 
@@ -155,13 +199,16 @@ async fn send(ws: &mut WebSocket, msg: Message) -> bool {
 }
 async fn run(server: App, mut socket: WebSocket, uid: String, token: String) {
     let mut changes = server.changed.subscribe();
-    {
+    let mut personal = {
         let mut db = server.db.write().await;
-        *db.peers.entry(uid.clone()).or_default() += 1;
         if db.online.insert(uid.clone()) {
             server.refresh()
         }
-    }
+        db.peers
+            .entry(uid.clone())
+            .or_insert_with(|| tokio::sync::watch::channel(0).0)
+            .subscribe()
+    };
     let mut ping = tokio::time::interval(Duration::from_secs(20));
     let mut last = Instant::now();
     let mut window = Instant::now();
@@ -185,7 +232,7 @@ async fn run(server: App, mut socket: WebSocket, uid: String, token: String) {
                     _=>{}
                 }
             }
-            _=changes.changed()=>{
+            _=async {tokio::select! { _=changes.changed()=>{}, _=personal.changed()=>{} }}=>{
                 if auth::identify(&*server.db.read().await,&token).as_deref()!=Some(&uid){break}
                 if !send(&mut socket,Message::Text(r#"{"changed":true}"#.into())).await {break}
             }
@@ -195,12 +242,14 @@ async fn run(server: App, mut socket: WebSocket, uid: String, token: String) {
         }
     }
     let mut db = server.db.write().await;
-    if let Some(n) = db.peers.get_mut(&uid) {
-        *n -= 1;
-        if *n == 0 {
-            db.peers.remove(&uid);
-            db.online.remove(&uid);
-            server.refresh();
-        }
+    drop(personal);
+    if db
+        .peers
+        .get(&uid)
+        .is_some_and(|sender| sender.receiver_count() == 0)
+    {
+        db.peers.remove(&uid);
+        db.online.remove(&uid);
+        server.refresh();
     }
 }
