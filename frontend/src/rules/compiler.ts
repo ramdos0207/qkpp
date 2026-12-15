@@ -2,9 +2,20 @@ import { type Module, type Param, type SystemRule, validateParams } from './type
 import type { sample } from './samples'
 export { examples } from './examples.js'
 
+export interface PartStep {
+  id?: SystemRule
+  module?: number
+  before: number
+  after: number
+  skipped?: boolean
+  reason?: string
+  penalty?: number
+}
+
 export interface Build {
   replaces?: SystemRule
   policy?: number | null
+  trace?: PartStep[]
   wasm: string
   hash: string
   prior: number

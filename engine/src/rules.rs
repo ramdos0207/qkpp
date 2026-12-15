@@ -11,6 +11,9 @@ use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use wasmi::{Caller, Config, Engine, Linker, Store, StoreLimits, StoreLimitsBuilder, TypedFunc};
 
+#[cfg(any(test, target_arch = "wasm32"))]
+mod trace;
+
 const OFFICIAL: &[u8] = include_bytes!("../../rules/official.wasm");
 const BAD: &str = "ルールを実行できません。設定とWasmの形式・処理量を確認してください。";
 const FUEL: u64 = 40_000;
@@ -744,10 +747,35 @@ fn mask(settings: &Settings) -> i32 {
     })
 }
 
+// Only opt-in rule editor requests need individual decisions. Generic
+// dispatch keeps the normal server and bot evaluation free of tracing,
+// JSON allocations and extra Wasmi calls.
+trait Trace {
+    const ENABLED: bool;
+    fn step(
+        &mut self,
+        _part: (Option<SystemRule>, Option<usize>),
+        _before: i32,
+        _after: i32,
+        _skipped: bool,
+        _penalty: Option<i32>,
+        _facts: &Facts,
+    ) {
+    }
+}
+impl Trace for () {
+    const ENABLED: bool = false;
+}
+
 /// Adjacent official parts share one Wasm call. Replacements run in a
 /// fresh, independent store at the exact slot they replace. Input 25 keeps
 /// both the verdict and effects when execution crosses that boundary.
-fn hand_rules(s: &Settings, facts: &mut Facts, allowed: i32) -> Result<i32, String> {
+fn hand_rules<T: Trace>(
+    s: &Settings,
+    facts: &mut Facts,
+    allowed: i32,
+    trace: &mut T,
+) -> Result<i32, String> {
     use SystemRule::*;
     let active = s.applicable_mask();
     let bundled = |facts: &mut Facts, bits: i32, prior: i32| {
@@ -768,23 +796,28 @@ fn hand_rules(s: &Settings, facts: &mut Facts, allowed: i32) -> Result<i32, Stri
             core.as_mut().map_err(|e| e.clone())?.run(facts)
         })
     };
-    if !s
-        .modules
-        .iter()
-        .any(|m| m.replaces.is_some_and(|id| !id.policy()))
+    if !T::ENABLED
+        && !s
+            .modules
+            .iter()
+            .any(|m| m.replaces.is_some_and(|id| !id.policy()))
     {
         return bundled(facts, active, 0);
     }
     let mut pending = 0;
-    let mut flags = 0;
+    let mut flags = if T::ENABLED { bundled(facts, 0, 0)? } else { 0 };
+    if T::ENABLED && flags == 131 {
+        trace.step((Some(Factors), None), 1, flags, false, None, facts);
+    }
     for id in crate::system::HAND_RULES {
         if active & id.bit() == 0 {
             continue;
         }
-        let Some(m) = s.modules.iter().find(|m| m.replaces == Some(id)) else {
+        let index = s.modules.iter().position(|m| m.replaces == Some(id));
+        if !T::ENABLED && index.is_none() {
             pending |= id.bit();
             continue;
-        };
+        }
         if pending != 0 || flags == 0 {
             flags = bundled(facts, pending, flags)?;
             pending = 0;
@@ -794,8 +827,16 @@ fn hand_rules(s: &Settings, facts: &mut Facts, allowed: i32) -> Result<i32, Stri
             && id != SameCount
             && !(id == Stairs && previous == 130 || id == Spade3 && previous == 129)
         {
+            trace.step((Some(id), index), flags, flags, true, None, facts);
             continue;
         }
+        let before = flags;
+        let Some(i) = index else {
+            flags = bundled(facts, id.bit(), flags)?;
+            trace.step((Some(id), None), before, flags, false, None, facts);
+            continue;
+        };
+        let m = &s.modules[i];
         facts.slots[25] = flags;
         (facts.params, facts.lists) = s.arguments(m);
         let change = custom(m)?.run(facts)?;
@@ -817,6 +858,7 @@ fn hand_rules(s: &Settings, facts: &mut Facts, allowed: i32) -> Result<i32, Stri
             flags &= !0x3f00;
         }
         flags |= change & 0x1f_3f00;
+        trace.step((Some(id), index), before, flags, false, None, facts);
     }
     if pending == 0 {
         Ok(flags)
@@ -827,12 +869,29 @@ fn hand_rules(s: &Settings, facts: &mut Facts, allowed: i32) -> Result<i32, Stri
 
 impl Game {
     pub(crate) fn evaluate(&self, seat: usize, action: &Action) -> Result<Verdict, String> {
-        self.judge(seat, action, false)
+        self.judge(seat, action, false, &mut ())
+    }
+
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn traced(
+        &self,
+        action: &Action,
+        preview: bool,
+    ) -> (Result<Verdict, String>, Vec<serde_json::Value>) {
+        let mut trace = Vec::new();
+        let result = self.judge(0, action, preview, &mut trace);
+        (result, trace)
     }
 
     // The editor also needs a rejected verdict as data, so it can compare
     // the named module with the official decision side by side.
-    fn judge(&self, seat: usize, action: &Action, preview: bool) -> Result<Verdict, String> {
+    fn judge<T: Trace>(
+        &self,
+        seat: usize,
+        action: &Action,
+        preview: bool,
+        trace: &mut T,
+    ) -> Result<Verdict, String> {
         let Action::Play {
             cards,
             jokers,
@@ -929,9 +988,9 @@ impl Game {
                 facts.value = n.to_u128();
             }
         }
-        let mut flags = hand_rules(s, &mut facts, allowed)?;
+        let mut flags = hand_rules(s, &mut facts, allowed, trace)?;
         let mut penalties = Vec::new();
-        for m in &s.modules {
+        for (i, m) in s.modules.iter().enumerate() {
             if m.replaces.is_some() {
                 continue;
             }
@@ -939,18 +998,12 @@ impl Game {
             (facts.params, facts.lists) = s.arguments(m);
             let mut runner = custom(m)?;
             if runner.penalty.is_some() {
-                penalties.push(m);
+                penalties.push((i, m));
             }
             let change = runner.run(&mut facts)?;
             let verdict = change & 255;
             if !matches!(verdict, 0 | 1 | 2 | 128) || !(0..32768).contains(&change) {
                 return Err(BAD.into());
-            }
-            if verdict == 128 && !preview {
-                return Err(format!(
-                    "「{}」の条件を満たしません。別の札を選んでください。",
-                    m.name
-                ));
             }
             if verdict != 0 {
                 flags = flags & !255 | verdict;
@@ -959,6 +1012,20 @@ impl Game {
                 flags &= !0x3f00;
             }
             flags |= change & 0x3f00;
+            trace.step((None, Some(i)), facts.slots[25], flags, false, None, &facts);
+            if verdict == 128 && !preview {
+                if T::ENABLED {
+                    for (j, next) in s.modules.iter().enumerate().skip(i + 1) {
+                        if next.replaces.is_none() {
+                            trace.step((None, Some(j)), flags, flags, true, None, &facts);
+                        }
+                    }
+                }
+                return Err(format!(
+                    "「{}」の条件を満たしません。別の札を選んでください。",
+                    m.name
+                ));
+            }
         }
         match flags & 255 {
             1 | 2 => {}
@@ -979,19 +1046,44 @@ impl Game {
             _ => return Err(BAD.into()),
         }
         if flags & 255 == 2
-            && (!penalties.is_empty()
+            && (T::ENABLED
+                || !penalties.is_empty()
                 || s.modules
                     .iter()
                     .any(|m| m.replaces == Some(SystemRule::Penalty)))
         {
             facts.slots[25] = flags;
             facts.penalty = resolve(s, Policy::Penalty, &[facts.slots[19]])?;
-            flags = (flags & !PENALTY_MASK) | ((facts.penalty + 1) << 21);
-            for m in penalties {
+            let replaced = s
+                .modules
+                .iter()
+                .position(|m| m.replaces == Some(SystemRule::Penalty));
+            if T::ENABLED && s.has_rule(SystemRule::Penalty) {
+                trace.step(
+                    (Some(SystemRule::Penalty), replaced),
+                    flags,
+                    flags,
+                    false,
+                    Some(facts.penalty),
+                    &facts,
+                );
+            }
+            if replaced.is_some() || !penalties.is_empty() {
+                flags = (flags & !PENALTY_MASK) | ((facts.penalty + 1) << 21);
+            }
+            for (i, m) in penalties {
                 let mut runner = custom(m)?;
                 let f = runner.penalty.ok_or(BAD)?;
                 (facts.params, facts.lists) = s.arguments(m);
                 let amount = runner.execute(f, &mut facts)?;
+                trace.step(
+                    (None, Some(i)),
+                    facts.slots[25],
+                    facts.slots[25],
+                    false,
+                    Some(if amount == -1 { facts.penalty } else { amount }),
+                    &facts,
+                );
                 if amount == -1 {
                     continue;
                 }
@@ -1080,7 +1172,7 @@ pub(crate) fn inspect(
             stair: false,
         });
     }
-    inspect_turn(module, game, &action)
+    inspect_turn(module, game, &action, false)
 }
 
 /// The richer form supplies a prevalidated turn (including expressions,
@@ -1090,11 +1182,17 @@ pub(crate) fn inspect_turn(
     module: Module,
     mut game: Game,
     action: &Action,
+    trace: bool,
 ) -> Result<serde_json::Value, String> {
-    let prior = game.judge(0, action, true)?.flags;
+    let prior = game.judge(0, action, true, &mut ())?.flags;
     game.settings.modules.push(module);
     game.settings.validate()?;
-    let flags = game.judge(0, action, true)?.flags;
+    let (result, steps) = if trace {
+        game.traced(action, true)
+    } else {
+        (game.judge(0, action, true, &mut ()), vec![])
+    };
+    let flags = result?.flags;
     let module = &game.settings.modules[0];
     let policy = if let Some(id) = module.replaces.filter(|id| id.policy()) {
         let settings = &game.settings;
@@ -1148,8 +1246,12 @@ pub(crate) fn inspect_turn(
     if [conceal, spectator].iter().any(|&n| n < 0 || n & 248 != 0) {
         return Err("conceal の返り値を確認してください。".into());
     }
-    Ok(serde_json::json!({
+    let mut response = serde_json::json!({
         "flags":flags,"prior":prior,"setup":setup,"forbidden":forbidden,"policy":policy,
         "conceal":conceal,"spectator":spectator,
-    }))
+    });
+    if trace {
+        response["trace"] = serde_json::Value::Array(steps);
+    }
+    Ok(response)
 }

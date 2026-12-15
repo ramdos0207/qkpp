@@ -50,11 +50,16 @@ impl Sample {
         Ok(game)
     }
 
-    fn check(&self, settings: &Settings, players: usize) -> Result<Value, String> {
+    fn check(&self, settings: &Settings, players: usize, trace: bool) -> Result<Value, String> {
         let game = self.position(settings, players)?;
         // Use the live evaluator, including terminal rejections by earlier
         // modules and any custom penalty. Only one column can fail at a time.
-        let result = match game.evaluate(0, &self.action) {
+        let (judged, steps) = if trace {
+            game.traced(&self.action, false)
+        } else {
+            (game.evaluate(0, &self.action), vec![])
+        };
+        let mut result = match judged {
             Ok(v) => json!({
                 "flags":v.flags,
                 "value":v.field.value,
@@ -64,11 +69,19 @@ impl Sample {
             }),
             Err(reason) => json!({"flags":128,"reason":reason}),
         };
+        if trace {
+            result["trace"] = Value::Array(steps);
+        }
         Ok(result)
     }
 }
 
-fn compare(settings: Settings, players: usize, samples: Vec<Sample>) -> Result<Value, String> {
+fn compare(
+    settings: Settings,
+    players: usize,
+    samples: Vec<Sample>,
+    trace: bool,
+) -> Result<Value, String> {
     if !(2..=16).contains(&players) || !(1..=12).contains(&samples.len()) {
         return Err("人数は2〜16人、判定する局面は1〜12件を指定してください。".into());
     }
@@ -94,9 +107,10 @@ fn compare(settings: Settings, players: usize, samples: Vec<Sample>) -> Result<V
         .map(|sample| {
             variants
                 .iter()
-                .map(|variant| {
+                .enumerate()
+                .map(|(i, variant)| {
                     sample
-                        .check(variant, players)
+                        .check(variant, players, trace && i + 1 == variants.len())
                         .unwrap_or_else(|error| json!({"error":error}))
                 })
                 .collect::<Vec<_>>()
@@ -117,11 +131,15 @@ enum Command {
         module: Box<crate::Module>,
         sample: Box<Sample>,
         players: usize,
+        #[serde(default)]
+        trace: bool,
     },
     Compare {
         settings: Box<Settings>,
         players: usize,
         samples: Vec<Sample>,
+        #[serde(default)]
+        trace: bool,
     },
     Position {
         settings: Box<Settings>,
@@ -188,19 +206,21 @@ impl Trial {
             module,
             sample,
             players,
+            trace,
         } = op
         {
             let position =
                 sample.position(&crate::SystemRule::example_settings(&module), players)?;
-            return crate::rules::inspect_turn(*module, position, &sample.action);
+            return crate::rules::inspect_turn(*module, position, &sample.action, trace);
         }
         if let Command::Compare {
             settings,
             players,
             samples,
+            trace,
         } = op
         {
-            return compare(*settings, players, samples);
+            return compare(*settings, players, samples, trace);
         }
         if let Command::Position {
             settings,
@@ -395,6 +415,36 @@ mod tests {
             json!({"op":"inspect","cards":[2],"field":[],"module":bad})
         )
         .is_err());
+    }
+
+    #[test]
+    fn trace_shows_the_reversal_from_foul_to_57_cut_without_changing_the_decision() {
+        let mut command = json!({
+            "op":"compare","players":2,"settings":{},"samples":[{
+                "action":{"type":"play","cards":["5s","7h"]},
+                "hand":5,"remaining":10,"drew":false,"revolution":false
+            }]
+        });
+        let plain = send(&mut None, command.clone()).unwrap();
+        command["trace"] = json!(true);
+        let mut detail = send(&mut None, command).unwrap();
+        let trace = detail[0][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("trace")
+            .unwrap();
+        assert_eq!(plain, detail);
+        let step = |id: &str| {
+            trace
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s["id"] == id)
+                .unwrap()
+        };
+        assert_eq!(step("numberKind")["after"], 2);
+        assert_eq!(step("cut57")["before"], 2);
+        assert_eq!(step("cut57")["after"], 257);
     }
 
     #[test]
