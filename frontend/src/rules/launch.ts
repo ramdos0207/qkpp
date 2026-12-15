@@ -1,7 +1,16 @@
 import { get } from 'svelte/store'
 import { go, me } from '../app'
-import type { Settings } from './types'
+import type { Settings, View, MoveRecord } from './types'
 import type { Scenario } from './samples'
+
+/** Private end-of-game material. Kept apart from drafts and exported cases. */
+export interface RecordTrial {
+  initial: Pick<View, 'hands' | 'field' | 'turn' | 'revolution'> & { deck: string[] }
+  steps: MoveRecord[]
+  rank: number[]
+  cursor: number
+  complete: boolean
+}
 
 interface Launch {
   owner: string
@@ -10,6 +19,7 @@ interface Launch {
   title: string
   seats: number
   sample?: Scenario | Scenario[]
+  match?: RecordTrial
 }
 
 let pending: Launch | undefined
@@ -23,6 +33,7 @@ export function openRuleEditor(
   title: string,
   seats: number,
   sample?: Scenario | Scenario[],
+  match?: RecordTrial,
 ) {
   pending = {
     owner: get(me).id,
@@ -31,6 +42,7 @@ export function openRuleEditor(
     title: title.slice(0, 40),
     seats: Math.max(2, Math.min(seats, 16)),
     sample: sample && structuredClone(sample),
+    match: match && structuredClone(match),
   }
   go('/rules')
 }

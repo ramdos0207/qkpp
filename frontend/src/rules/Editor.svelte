@@ -24,7 +24,7 @@
   import { systemSource } from './system-source'
   import { findSource, sourcesFor, type Sources } from './sources'
   import { description, emptyGame, ids, install, recipe, policyText } from './composition'
-  import { takeLaunch } from './launch'
+  import { takeLaunch, type RecordTrial } from './launch'
   import { starters, type Starter } from './starters'
   import { seating, ruleChanges, openHandsNotice } from '../play/setup'
   import {
@@ -102,9 +102,18 @@
     section === 'preset' ? config : compiledModule ? standaloneSettings(compiledModule) : undefined
   $: sameSource = published && published.name === name.trim() ? published : undefined
   let trial:
-    | { name: string; settings: Settings; seats: number; entry?: Scenario; autoStart?: boolean }
+    | {
+        name: string
+        settings: Settings
+        seats: number
+        entry?: Scenario
+        autoStart?: boolean
+        match?: RecordTrial
+        until?: number
+      }
     | undefined
   let previousDeal: TrialDeal | undefined
+  let carried: RecordTrial | undefined
   let parked: typeof trial
   let scrollTrial = 0
   $: paused = !!trial && parked === trial
@@ -235,6 +244,7 @@
   onMount(() => {
     const launch = takeLaunch()
     if (launch) {
+      carried = launch.match
       config = launch.settings
       seatCount = launch.seats
       show('preset')
@@ -873,6 +883,18 @@
       entry: structuredClone(row),
     }
   }
+  function compareRecord(until: number) {
+    if (!carried || !testing || busy) return
+    failure = validateDraft(testing)
+    if (failure) return
+    trial = {
+      name,
+      settings: structuredClone(testing),
+      seats: carried.initial.hands.length,
+      match: carried,
+      until,
+    }
+  }
   function preview(item?: Shared) {
     if (busy) return
     const code = !item && (section === 'code' || section === 'builder')
@@ -1315,6 +1337,45 @@
                   この手を確認
                 </button>
               </div>
+            {/if}
+            {#if carried}
+              <section class="stack panel">
+                <div class="spread">
+                  <h2>
+                    持ち込んだ本譜　{carried.initial.hands.length}人・{carried.steps.length}手
+                  </h2>
+                  <button
+                    class="link"
+                    on:click={() => {
+                      carried = undefined
+                      if (parked?.match) parked = trial = undefined
+                    }}
+                  >
+                    本譜を外す
+                  </button>
+                </div>
+                <p>
+                  下でルールを変更すると、同じ最初の手札、山札、先手で本譜をたどれます。配札や前局の順位による変更は試しません。
+                </p>
+                <div class="row">
+                  <button
+                    class="primary"
+                    disabled={busy}
+                    on:click={() => compareRecord(carried!.steps.length)}
+                  >
+                    最初に違いが出るまで進める
+                  </button>
+                  {#if carried.cursor > 0 && carried.cursor < carried.steps.length}
+                    <button disabled={busy} on:click={() => compareRecord(carried!.cursor)}>
+                      {carried.cursor}手目まで再現
+                    </button>
+                  {/if}
+                  <button disabled={busy} on:click={() => compareRecord(0)}>
+                    配札直後から試す
+                  </button>
+                </div>
+                <small>この画面を離れると本譜は消えます。元の記録や対局成績は変わりません。</small>
+              </section>
             {/if}
             <div class="row quick">
               <button class="link" on:click={() => rulePanel.scrollTo('details')}>

@@ -32,6 +32,8 @@
   import Trace from './Trace.svelte'
   import { prepareLayout, currentLayout, openPosition } from './trial-position'
   import TrialPosition from './TrialPosition.svelte'
+  import type { RecordTrial } from './launch'
+  import type { Follow, FollowResult } from './replay-trial'
 
   export let settings: Settings
   export let name: string
@@ -40,6 +42,8 @@
   export let autoStart = false
   export let close: () => void
   export let paused = false
+  export let match: RecordTrial | undefined = undefined
+  export let until = 0
   export let previousDeal: TrialDeal | undefined = undefined
   export let addCase: ((sample: Scenario, players: number) => void) | undefined = undefined
 
@@ -73,6 +77,13 @@
   let inspection:
     (Result & { view: View; index: number; action: Action; rejected: boolean }) | undefined
   let output: HTMLElement
+  let recorded = false
+  let difference = ''
+  let divergence: number | undefined
+  let following = false
+  let stopping = false
+  let verified = 0
+  $: trialStep = match?.steps[divergence ?? length]
   $: example =
     inspection &&
     fromGame(inspection.view, inspection.view.log, inspection.index, [inspection.action])[0]
@@ -104,7 +115,9 @@
 
   onMount(() => {
     header.focus()
-    if (entry) {
+    if (match) {
+      void restartRecord(until)
+    } else if (entry) {
       try {
         layout = prepareLayout(settings, players, seed, entry)
         void startManual()
@@ -166,6 +179,69 @@
       failure = previous || (e as Error).message
     }
   }
+  // Only a finished game's initial deal is transferred. Apply the recorded
+  // actions afresh, with the active rules, in bounded worker requests.
+  async function restartRecord(end = 0) {
+    if (!match || busy || following) return
+    try {
+      const cfg = { ...settings, openHands }
+      const first = await request<Report>('position', { settings: cfg, seed: 57, ...match.initial })
+      recorded = true
+      activeSettings = cfg
+      report = first
+      spectator = undefined
+      options = false
+      rememberLevel = false
+      initial = undefined
+      inspection = undefined
+      difference = ''
+      divergence = undefined
+      verified = 0
+      if (end) await follow(end)
+    } catch (e) {
+      failure = (e as Error).message
+    }
+  }
+  async function follow(end: number) {
+    if (!match || !report || busy || following || !recorded) return
+    following = true
+    stopping = false
+    difference = ''
+    divergence = undefined
+    inspection = undefined
+    spectator = undefined
+    try {
+      const source = match
+      let at = report.view.log.length
+      while (!stopping && at < end && at < source.steps.length) {
+        const steps = source.steps.slice(at, Math.min(end, at + 32))
+        const next = source.steps[at + steps.length]
+        const finished = source.complete && !next
+        const payload: Follow = {
+          index: at,
+          steps,
+          finished,
+          nextSeat: next?.action.type === 'leave' ? undefined : next?.seat,
+          rank: finished ? source.rank : undefined,
+        }
+        const result = await request<FollowResult>('follow', payload)
+        if (result.report) report = result.report
+        at += result.done
+        if (result.reason) {
+          difference = result.reason
+          divergence = result.divergence
+          verified = result.divergence ?? at
+          break
+        }
+        verified = at
+        if (!result.done) break
+      }
+    } catch (e) {
+      failure = (e as Error).message
+    } finally {
+      following = false
+    }
+  }
   const send: Send = async (op, data) => {
     try {
       const next = await request<Report>(op, data)
@@ -177,6 +253,7 @@
       }
       if (op === 'next') seed = next.seed
       if (op === 'next' || op === 'start') initial = undefined
+      if (op !== 'seek') recorded = false
       report = next
       inspection = undefined
       spectator = undefined
@@ -205,6 +282,7 @@
       const cfg = { ...settings, openHands }
       const input = openPosition(layout, cfg, players, seed)
       let next = await request<Report>('position', input)
+      recorded = false
       report = undefined
       inspection = undefined
       spectator = undefined
@@ -302,6 +380,17 @@
         <button disabled={busy} on:click={close}><ArrowLeft size={16} />編集に戻る</button>
       </div>
     </div>
+    {#if match && (!recorded || !report)}
+      <div class="spread panel">
+        <b>本譜　{match.steps.length}手</b>
+        <div class="row">
+          <button disabled={busy} on:click={() => restartRecord()}>本譜の配札に戻す</button>
+          <button disabled={busy} on:click={() => restartRecord(match!.steps.length)}>
+            最初の違いまで再現
+          </button>
+        </div>
+      </div>
+    {/if}
     {#if options}
       <form class="panel stack" on:submit|preventDefault={start}>
         {#if !report && !manual && repeat}
@@ -393,6 +482,71 @@
       </form>
     {/if}
     {#if failure}<p role="alert" class="error">{failure}</p>{/if}
+    {#if match && recorded && report}
+      <div class="panel stack follow">
+        <div class="spread">
+          <strong>本譜をたどる　{length} / {match.steps.length}手</strong>
+          {#if following}
+            <button on:click={() => (stopping = true)} disabled={stopping}>
+              {stopping ? '停止中…' : 'ここで止める'}
+            </button>
+          {:else if length > 0}
+            <button class="link" disabled={busy} on:click={() => restartRecord()}>
+              配札からやり直す
+            </button>
+          {/if}
+        </div>
+        {#if !spectator}
+          {#if difference}
+            <div role="status">
+              <strong class="accent">{difference}</strong>
+              {#if trialStep}<p class="num">本譜　{trialStep.text}</p>{/if}
+            </div>
+            <div class="row">
+              {#if divergence != null && length !== divergence}
+                <button disabled={busy} on:click={() => send('seek', { index: divergence })}>
+                  違いが出た手の直前へ
+                </button>
+              {/if}
+              {#if divergence != null && trialStep?.action.type === 'play' && length >= divergence}
+                <button
+                  disabled={busy}
+                  on:click={() =>
+                    inspect(divergence!, length === divergence ? trialStep?.action : undefined)}
+                >
+                  この手の判定を調べる
+                </button>
+              {/if}
+            </div>
+          {:else if length === match.steps.length}
+            <strong class="accent" role="status">
+              {match.complete
+                ? '終局まで'
+                : '先頭512手で'}、比較した手の結果に違いはありませんでした。
+            </strong>
+          {:else if trialStep}
+            <p class="num">次の手　席{trialStep.seat + 1}　{trialStep.text}</p>
+          {/if}
+          {#if !following && length <= verified && length < match.steps.length && !report.view.finished}
+            <div class="row">
+              <button disabled={busy} on:click={() => follow(length + 1)}>本譜を1手進める</button>
+              {#if length < match.cursor && match.cursor < match.steps.length}
+                <button disabled={busy} on:click={() => follow(match!.cursor)}>
+                  {match.cursor}手目まで
+                </button>
+              {/if}
+              <button disabled={busy} on:click={() => follow(match!.steps.length)}>
+                違いが出るまで進める
+              </button>
+            </div>
+          {/if}
+        {/if}
+        <small>
+          {#if report.view.finished}手順を戻すと別の手を試せます。{:else}手札から別の手も試せます。{/if}
+          最初の配札と山札を固定します。前局の順位と伏せ札の内訳は比較しません。シャッフルで補充すると同じルールでも札順が変わります。
+        </small>
+      </div>
+    {/if}
     {#if report && room}
       {@const view = room.view}
       <Surface {room} {busy} {send} {spectator} label="試し対局の操作">
@@ -570,6 +724,9 @@
 {/if}
 
 <style>
+  .follow {
+    gap: 8px;
+  }
   .reuse {
     padding-bottom: 12px;
     border-bottom: 1px solid var(--line);

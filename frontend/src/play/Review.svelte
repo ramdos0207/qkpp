@@ -59,6 +59,7 @@
   let level = 3
   let seat = -1
   let starting = false
+  let moving = false
   let revealed = false
   let timer = 0
   let interval = $prefs.replayMs
@@ -236,6 +237,36 @@
   function pause() {
     auto = false
     clearTimeout(timer)
+  }
+  async function useRecord() {
+    if (moving || busy || masked || room.players.length > 16 || cursor !== index) return
+    moving = true
+    pause()
+    try {
+      const pos =
+        cache.get(0) ??
+        (await call<Review>('play.review', { id: room.id, key, index: 0, level: 1 }))
+      if (!queue.active || masked) return
+      const { hands, field, turn, revolution, drew } = pos.view
+      if (
+        drew ||
+        pos.deck.length > 1024 ||
+        hands.some((h) => !h.length || h.length > 128 || h.includes('?')) ||
+        pos.deck.includes('?')
+      )
+        throw new Error('この配札は試し対局で再現できません。単独の手の判定をご利用ください。')
+      openRuleEditor(room.config.settings, 'edit', '本譜と同じ配札', hands.length, undefined, {
+        initial: { hands, field, turn, revolution, deck: pos.deck },
+        steps: room.view.log.slice(0, 512),
+        rank: room.view.rank,
+        cursor: Math.min(512, index),
+        complete: room.view.log.length <= 512,
+      })
+    } catch (e) {
+      if (queue.active) toast((e as Error).message, true)
+    } finally {
+      moving = false
+    }
   }
   function inspect(value: string) {
     pause()
@@ -445,6 +476,27 @@
                 指し直しへ
               </button>{/if}
           </div>
+          {#if !masked && room.view.finished && len && room.players.length <= 16}
+            <details on:toggle={pause}>
+              <summary>この対局の配札でルールを試す</summary>
+              <div class="stack inside">
+                <p>
+                  ルールを変えて本譜をたどり、判定や手番が最初に変わるところで止まります。その局面から別の手も試せます。
+                </p>
+                <small>
+                  全員の最初の手札、山札の順番と本譜の先頭512手までをこの画面から引き継ぎます。ルールの保存・共有にこの配札や本譜は含まれません。
+                </small>
+                <div>
+                  <button
+                    disabled={moving || busy || cursor !== index || (!$online && !cache.has(0))}
+                    on:click={useRecord}
+                  >
+                    {moving ? '配札を準備中…' : '本譜を持ってルール作成へ'}
+                  </button>
+                </div>
+              </div>
+            </details>
+          {/if}
           <ReviewNotes
             restore={(line) => tryLine(undefined, line)}
             id={room.id}
