@@ -1573,6 +1573,7 @@ components:
         revolution1729: {type: boolean}
         lockPass: {type: boolean}
         firstWin: {type: boolean}
+        openHands: {type: boolean}
         modules:
           type: array
           items: {$ref: '#/components/schemas/RuleModule'}
@@ -1656,6 +1657,16 @@ components:
           properties:
             type: {type: string, enum: [draw, pass]}
         - {$ref: '#/components/schemas/PlayCards'}
+        - type: object
+          description: 自作ルールで許可された場合の追加操作。give は giveTo の席に札を1枚渡し、discard は1枚捨てます。
+          required: [type, cards]
+          properties:
+            type: {type: string, enum: [give, discard]}
+            cards:
+              type: array
+              items: {$ref: '#/components/schemas/Card'}
+              minItems: 1
+              maxItems: 1
     LoggedAction:
       oneOf:
         - {$ref: '#/components/schemas/Action'}
@@ -1715,7 +1726,7 @@ components:
     View:
       type: object
       description: 非公開の札は ? に置き換えます。rank は順位順に並べた席番号です。
-      required: [turn, rank, left, passed, hands, field, revolution, drew, remaining, finished, log]
+      required: [turn, rank, left, passed, hands, field, revolution, drew, remaining, finished, log, giveTo, canDiscard]
       properties:
         turn: {type: integer, minimum: 0}
         rank:
@@ -1746,6 +1757,11 @@ components:
         team: {type: boolean}
         noDraw: {type: boolean}
         reverse: {type: boolean}
+        giveTo:
+          anyOf:
+            - {type: integer, minimum: 0}
+            - {type: 'null'}
+        canDiscard: {type: boolean}
     Candidate:
       type: object
       required: [action, value, text, reason]
@@ -1792,8 +1808,8 @@ components:
         wins: {type: integer, minimum: 0}
     RoomSummary:
       type: object
-      required: [id, host, title, seats, capacity, ranked, access, club, clock, label, official, phase, joined, invited, myTurn,
-        tournament, round, created, bots]
+      required: [id, host, title, seats, capacity, ranked, access, club, clock, label, official, openHands, phase, joined, invited,
+        myTurn, tournament, round, created, bots]
       properties:
         id: {type: string}
         host: {type: string}
@@ -1806,6 +1822,7 @@ components:
         clock: {$ref: '#/components/schemas/Clock'}
         label: {type: string}
         official: {type: boolean}
+        openHands: {type: boolean}
         phase: {type: string}
         joined: {type: boolean}
         invited: {type: boolean}

@@ -127,6 +127,13 @@ fn parse_move(input: &str) -> Result<Option<(String, String)>, String> {
     if raw.is_empty() || matches!(raw, "%LEAVE" | "%TIMEOUT" | "%") {
         return Ok(None);
     }
+    if let Some(action) = raw.strip_prefix("G(").or_else(|| raw.strip_prefix("S(")) {
+        let card = action.strip_suffix(')').ok_or(invalid)?;
+        if !valid_cards(card) || card.len() != 1 {
+            return Err(invalid.into());
+        }
+        return Ok(None);
+    }
     let (raw, penalty) = if let Some((left, right)) = raw.split_once(",P(") {
         let (draw, tail) = right.split_once(')').ok_or(invalid)?;
         if !valid_cards(draw) {
@@ -380,5 +387,11 @@ mod tests {
         let ignored = summarize("a:% leave\na:D(5)% leave\na:4,P()\na:% timeout").unwrap();
         assert_eq!(ignored["a"].moves, 4);
         assert!(ignored["a"].numbers.is_empty());
+        let transfers = summarize("a:G(2)\na:D(5)S(3)\na:D(X)G(X)\na:S(K)").unwrap();
+        assert_eq!(transfers["a"].moves, 4);
+        assert!(transfers["a"].numbers.is_empty());
+        for text in ["a:G()", "a:S(?)", "a:D(3)G(5)X"] {
+            assert!(summarize(text).is_err());
+        }
     }
 }
