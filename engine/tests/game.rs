@@ -158,9 +158,20 @@ fn jokers_and_large_values() {
     let mut g = pos(&["XX3", "X2"], "");
     assert!(g.act(0, play_x("X3", &[0])).is_err());
     g.act(0, play("X")).unwrap();
+    assert!(g.field.is_none() && g.log[0].clear);
+    assert_eq!(g.turn, 0);
+    assert!(g.act(1, play("X")).is_err());
+    assert!(g.act(1, Action::Pass).is_err());
+    g.act(0, play("X")).unwrap();
+    assert!(g.field.is_none() && g.log[1].clear);
+    assert_eq!(g.turn, 0);
+    let mut g = pos(&["K3", "X4", "X7"], "");
+    g.act(0, play("K")).unwrap();
     g.act(1, play("X")).unwrap();
-    assert!(g.field.is_none());
     assert_eq!(g.turn, 1);
+    assert!(g.field.is_none() && g.log[1].clear);
+    assert_eq!(g.discard.iter().cloned().collect::<Vec<_>>(), list("KX"));
+    assert!(g.act(2, play("X")).is_err());
     let mut g = pos(&["KKKKKKKKKKK", "X2"], "");
     g.act(0, play("KKKKKKKKKKK")).unwrap();
     assert_eq!(g.log[0].value, "1313131313131313131313");
@@ -260,9 +271,9 @@ fn branch_restores_draw_pass_queue_and_does_not_include_future_moves() {
 
 #[test]
 fn public_input_is_actor_specific_and_never_contains_future_cards() {
-    let mut g = pos(&["X73", "X2"], "KQ");
+    let mut g = pos(&["J73", "X2"], "KQ");
     g.act(0, Action::Draw).unwrap();
-    g.act(0, play("X")).unwrap();
+    g.act(0, play("J")).unwrap();
     let s = g.settings.clone();
     let json = serde_json::to_string(&g.view(Some(1), 0)).unwrap();
     let actor = Game::from_public(s.clone(), serde_json::from_str(&json).unwrap(), &[]).unwrap();
@@ -296,9 +307,9 @@ fn a_winning_immediate_cut_also_clears_the_replay_and_discard_pile() {
         assert!(review.view.field.is_none() && review.view.log[0].clear);
         assert_eq!(review.deck, list(cards));
     }
-    let mut g = pos(&["X4", "X"], "");
+    let mut g = pos(&["XX", "4"], "");
     g.act(0, play("X")).unwrap();
-    g.act(1, play("X")).unwrap();
+    g.act(0, play("X")).unwrap();
     assert!(g.finished() && g.log[1].clear && g.log[1].out);
     assert_eq!(g.review(2).deck, list("XX"));
     assert!(g.field.is_none());

@@ -296,7 +296,7 @@ fn feedback(g: &Game, m: &MoveRecord, candidates: &[Candidate]) -> (bool, &'stat
                 return (
                     true,
                     if c.value == "X" {
-                        "ジョーカーにジョーカーを重ねて場を流せました。"
+                        "ジョーカー1枚でただちに場を流せました。"
                     } else {
                         "57で場を流し、もう一度自分の手番にできました。"
                     },

@@ -55,7 +55,7 @@ export function rule(): i32 {
   if (prev != 0 && count != prev) return COUNT
   if (fact(11) && !param(1)) return NO_FACTOR
   if (param(0)) return classic(count, prev)
-  if (fact(12)) return OK | (fact(13) ? CLEAR : 0) // single X
+  if (fact(12)) return OK | CLEAR // A lone joker cuts immediately, even on the lead.
   if (prev && (fact(13) || (fact(5) > 0 ? fact(4) >= 0 : fact(4) <= 0))) return ORDER
   if (fact(11)) return fact(14) ? OK : FOUL
   if (param(2) && fact(8) == 57) return OK | CLEAR

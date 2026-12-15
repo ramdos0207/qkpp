@@ -21,7 +21,10 @@ test('size, order and declarations are distinct decisions', () => {
 test('special hands', () => {
   assert.equal(run({0:2, 8:57}), 257)
   assert.equal(run({0:4, 8:1729}), 513)
+  assert.equal(run({0:1, 12:1}), 257)
+  assert.equal(run({0:1, 3:1, 12:1}), 257)
   assert.equal(run({0:1, 3:1, 12:1, 13:1}), 257)
+  assert.equal(run({0:1, 3:2, 12:1}), 128)
 })
 test('classic stair, revolution, 8 cut and spade 3', () => {
   assert.equal(run({0:3, 1:[3,4,6], 2:[2,2,2]}, [1]), 130)
