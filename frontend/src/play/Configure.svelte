@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { X } from 'lucide-svelte'
+  import { Redo2, Undo2, X } from 'lucide-svelte'
   import { me } from '../app'
   import Rules from '../rules/Rules.svelte'
   import Trial from '../rules/Trial.svelte'
   import { modified, hasRule, presetLabel, validateDraft, type Settings } from '../rules/types'
   import { accessLabels, type Room, type Config } from './api'
   import ClockPicker from './ClockPicker.svelte'
+  import { RuleHistory, settingsKey } from './ruleHistory'
   import { proposalChanges, seating, usesDeck } from './setup'
   import { replaced } from './mode'
 
@@ -22,6 +23,11 @@
   let original = room.config
   let seats = room.players
   let formVersion = 0
+  let ruleHistory = new RuleHistory(original.settings)
+  let rulesPanel: HTMLElement
+  let headerHeight = 64
+  let restored = ''
+  let restoredAt = -1
   let setupRevision = room.setupRevision
   let modal: HTMLDialogElement
   let saving = false
@@ -50,6 +56,34 @@
     ? undefined
     : seating(draft.settings, room.players.length, room.previous, draft.capacity)
   $: changes = plan && !stale ? proposalChanges(original.settings, draft.settings) : []
+  $: actions = ruleHistory.record(draft.settings, !!plan, editedField())
+
+  function editedField() {
+    const field = document.activeElement
+    return field instanceof HTMLTextAreaElement ||
+      (field instanceof HTMLInputElement && ['text', 'number'].includes(field.type))
+      ? field
+      : null
+  }
+  function showRules() {
+    rulesPanel.focus({ preventScroll: true })
+    rulesPanel.scrollIntoView({ block: 'start' })
+  }
+  async function restoreRules(direction: -1 | 1) {
+    if (saving || stale) return
+    const next = ruleHistory.move(direction)
+    if (!next) return
+    const difference = plan ? proposalChanges(draft.settings, next) : []
+    restoredAt = actions.revision
+    restored =
+      (direction < 0 ? 'ルールを1つ戻しました。' : 'ルールの変更をやり直しました。') +
+      (difference.length === 1 ? difference[0] : presetLabel(next))
+    draft.settings = next
+    formVersion++
+    failure = ''
+    await tick()
+    rulesPanel?.scrollIntoView({ block: 'start' })
+  }
 
   async function beginTrial() {
     if (saving || stale) return
@@ -99,6 +133,8 @@
   }
   function resetDraft() {
     draft = structuredClone(room.config)
+    ruleHistory = new RuleHistory(room.config.settings)
+    restored = ''
     notice = ''
     formVersion++
     trackRoom()
@@ -128,7 +164,7 @@
       return
     }
     // Closing an unchanged draft should not cancel everyone else's readiness.
-    if (JSON.stringify(draft) === JSON.stringify(room.config)) {
+    if (settingsKey(draft) === settingsKey(room.config)) {
       close()
       return
     }
@@ -148,6 +184,7 @@
   aria-labelledby={trial ? undefined : 'config-title'}
   aria-label={trial ? '保存前の試し対局' : undefined}
   bind:this={modal}
+  style:scroll-padding-top={trial ? undefined : headerHeight + 12 + 'px'}
   data-trial={trial ? '' : undefined}
   on:cancel={(e) => {
     if (trial && e.target === modal) {
@@ -168,9 +205,30 @@
     </div>
   {/if}
   <div class="stack" class:hidden={!!trial}>
-    <div class="spread">
+    <div class="spread header" bind:clientHeight={headerHeight}>
       <h2 id="config-title">部屋の設定</h2>
-      <button class="icon" aria-label="閉じる" on:click={close}><X size={20} /></button>
+      <div class="row edits">
+        <button class="link" on:click={showRules}>ルールへ</button>
+        <button
+          class="icon"
+          disabled={saving || stale || !actions.undo}
+          aria-label="ルールを1つ戻す"
+          title="ルールを1つ戻す"
+          on:click={() => restoreRules(-1)}
+        >
+          <Undo2 size={18} />
+        </button>
+        <button
+          class="icon"
+          disabled={saving || stale || !actions.redo}
+          aria-label="ルールの変更をやり直す"
+          title="ルールの変更をやり直す"
+          on:click={() => restoreRules(1)}
+        >
+          <Redo2 size={18} />
+        </button>
+        <button class="icon" aria-label="閉じる" on:click={close}><X size={20} /></button>
+      </div>
     </div>
     {#if notice && !stale}<p class="warning" role="status">{notice}</p>{/if}
     <div class="form-grid">
@@ -217,9 +275,20 @@
       <ClockPicker bind:clock={draft.clock} guest={$me.guest} {friendsOnly} />
     {/key}
     <hr />
-    {#key formVersion}
-      <Rules bind:config={draft.settings} />
-    {/key}
+    <section
+      class="stack preset"
+      aria-label="ルール設定"
+      tabindex="-1"
+      bind:this={rulesPanel}
+      on:focusout={() => ruleHistory.endInput()}
+    >
+      {#if restored && plan && restoredAt === actions.revision}
+        <small class="accent" role="status">{restored}</small>
+      {/if}
+      {#key formVersion}
+        <Rules bind:config={draft.settings} />
+      {/key}
+    </section>
     {#if plan?.warning}
       <p class="warning" role="status">{plan.warning}</p>
     {:else if plan && !plan.uncertain && !hasRule(draft.settings, 'dealAll')}
@@ -242,6 +311,7 @@
         <button
           on:click={() => {
             draft.settings = structuredClone(original.settings)
+            restored = ''
             formVersion++
           }}
         >
@@ -311,12 +381,32 @@
     padding: 0;
     scroll-padding-bottom: 144px;
   }
+  .header {
+    position: sticky;
+    top: 0;
+    background: var(--bg);
+    z-index: 1;
+    gap: 4px;
+    padding-block: 8px;
+    margin-block: -8px;
+  }
+  .edits {
+    gap: 4px;
+    margin-left: auto;
+  }
+  .edits .link {
+    margin-right: 4px;
+  }
+  .preset {
+    gap: 8px;
+  }
   dialog > .stack {
     padding: 24px 24px 0;
   }
   dialog[data-trial] {
     width: 1200px;
     scroll-padding-bottom: 16px;
+    scroll-padding-top: 16px;
   }
   .practice {
     padding: 24px;

@@ -6,6 +6,7 @@ import builtins from '../src/rules/builtins.json' with { type: 'json' }
 import { fieldHint, selectionHint } from '../src/play/conditions'
 import { handFlow } from '../src/play/flow'
 import { arrivals } from '../src/play/arrivals'
+import { RuleHistory, settingsKey } from '../src/play/ruleHistory'
 import { positions } from '../src/play/replay'
 import { queueRefresh } from '../src/play/refresh'
 import { timeToWarn } from '../src/play/alerts'
@@ -141,6 +142,25 @@ test('Timer warnings respect the exact deadline and do not repeat', () => {
   expect(timeToWarn(12000, 12000, 10, 0)).toBe(false)
   expect(timeToWarn(12000, 11000, 0, 0)).toBe(false)
   expect(timeToWarn(null, 2000, 10, 0)).toBe(false)
+})
+
+test('Rule drafts combine numeric input, restore the last valid state and drop branched redo', () => {
+  const original = preset()
+  const versions = new RuleHistory(original)
+  const edit = new EventTarget()
+  const changed = { ...original, handSize: 1 }
+  versions.record(changed, true, edit)
+  changed.handSize = 13
+  versions.record(changed, true, edit)
+  expect(versions.move(-1)).toEqual(original)
+  expect(versions.move(1)?.handSize).toBe(13)
+  versions.record({ ...changed, handSize: 0 }, false, edit)
+  expect(versions.move(-1)?.handSize).toBe(13)
+  expect(versions.move(-1)).toEqual(original)
+  expect(versions.record(preset('classic'), true, null).redo).toBe(false)
+  expect(settingsKey(original)).toBe(
+    settingsKey(Object.fromEntries(Object.entries(original).reverse())),
+  )
 })
 
 test('Unsaved rules reach a private room, a reviewed host draft and a real bot match', async ({
@@ -724,6 +744,19 @@ test('A player can save a finished table and relaunch only the reviewed bot line
   await page.setViewportSize({ width: 360, height: 780 })
   const config = await room(page)
   await config.getByLabel('公開範囲').selectOption('private')
+  await config.getByLabel('部屋名', { exact: true }).fill('ルール練習卓')
+  await button(page, '30秒').click()
+  await button(page, 'ルールへ').click()
+  const presets = config.getByLabel('公式プリセット')
+  await presets.selectOption('classic')
+  await button(page, 'ルールを1つ戻す').click()
+  await expect(presets).toHaveValue('standard')
+  await button(page, 'ルールの変更をやり直す').click()
+  await expect(presets).toHaveValue('classic')
+  await button(page, 'ルールを1つ戻す').click()
+  await expect(config.getByLabel('持ち時間（秒）')).toHaveValue('30')
+  await expect(config.getByLabel('部屋名', { exact: true })).toHaveValue('ルール練習卓')
+  await noOverflow(page)
   await button(page, '設定を保存').click()
   await button(page, 'botを追加').click()
   await button(page, '対局開始').click()
