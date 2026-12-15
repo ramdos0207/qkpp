@@ -53,6 +53,10 @@ struct Hand {
     out: bool,
     factors: bool,
     revolution: bool,
+    #[serde(default)]
+    cut: bool,
+    #[serde(default)]
+    after_draw: bool,
     step: usize,
 }
 #[derive(Default, Clone, Serialize, Deserialize)]
@@ -322,6 +326,10 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
             out: m.out,
             factors: !factors.is_empty(),
             revolution: m.revolution != revolution && m.value == "1729",
+            cut: m.clear && m.value == "57" && factors.is_empty() && game.settings.cut57,
+            after_draw: i > 0
+                && game.log[i - 1].seat == m.seat
+                && matches!(game.log[i - 1].action, Action::Draw),
             step,
         });
         revolution = m.revolution;
@@ -503,6 +511,20 @@ mod tests {
             &["member".into(), "bot:入門bot".into()],
             true,
         );
+        let numbers = read(
+            &db,
+            "member",
+            "stats.numbers",
+            &json!({"matchType":"bot","days":7}),
+        )
+        .unwrap();
+        assert_eq!(numbers["strategy"]["faces"], json!([1, 1, 1]));
+        assert_eq!(numbers["strategy"]["out"], json!([1, 1, 1]));
+        for kind in ["rated", "human"] {
+            let filtered =
+                read(&db, "member", "stats.numbers", &json!({"matchType":kind})).unwrap();
+            assert_eq!(filtered["games"], 0);
+        }
         assert_eq!(result["member"]["hnp"], json!(["1213"]));
         assert_eq!(result["member"]["discoveries"], json!(["1213"]));
         assert_eq!(profile(&db, "member")["ratedGames"], 0);

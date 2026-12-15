@@ -201,6 +201,20 @@ fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
     let people = data["people"].as_u64().unwrap_or_default() as usize;
     let mut freq: [HashMap<&str, usize>; 3] = Default::default();
     let mut tactic: HashMap<usize, (usize, usize, usize, usize)> = HashMap::new();
+    let mut strategy: HashMap<&str, (usize, usize, usize)> = HashMap::new();
+    let match_type = field(data, "matchType");
+    let days = data["days"].as_i64().unwrap_or_default();
+    if !matches!(days, 0 | 7 | 30 | 365)
+        || !matches!(match_type, "" | "human" | "bot" | "rated" | "casual")
+    {
+        return Err("成績の対象と期間を選び直してください。".into());
+    }
+    let since = if days == 0 {
+        i64::MIN
+    } else {
+        day(now()) + 1 - days
+    };
+    let mut supplemental = [0_usize; 2];
     let (mut count, mut wins) = (0, 0);
     let limit = if db.users[uid].registered() {
         day(db.users[uid].created)
@@ -211,12 +225,21 @@ fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
         if !all && (!g.players.iter().any(|u| u == uid) || day(g.at) < limit)
             || !preset.is_empty() && g.preset != preset
             || people > 0 && g.players.len() != people
+            || day(g.at) < since
+            || match match_type {
+                "human" => g.players.iter().any(|p| p.starts_with("bot:")),
+                "bot" => !g.players.iter().any(|p| p.starts_with("bot:")),
+                "rated" => !g.ranked,
+                "casual" => g.ranked,
+                _ => false,
+            }
         {
             continue;
         }
         count += 1;
         wins += usize::from(g.won(uid));
         let mut counted = HashSet::new();
+        let mut applied = HashSet::new();
         for h in &g.hands {
             if !all && h.uid != uid || h.uid.starts_with("bot:") {
                 continue;
@@ -235,10 +258,52 @@ fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
                 entry.3 += 1;
                 continue;
             }
+            for (kind, used) in [
+                ("cut57", h.cut),
+                ("revolution", h.revolution),
+                ("joker", h.cards.contains('X')),
+                ("factors", h.factors),
+                ("afterDraw", h.after_draw),
+                ("out", h.out),
+                ("long", h.cards.len() >= 5),
+                (
+                    "faces",
+                    h.cards.len() >= 2
+                        && h.cards
+                            .bytes()
+                            .all(|c| matches!(c, b'T' | b'J' | b'Q' | b'K')),
+                ),
+            ] {
+                if !used {
+                    continue;
+                }
+                let group = strategy.entry(kind).or_default();
+                group.2 += 1;
+                if applied.insert((&h.uid, kind)) {
+                    group.0 += 1;
+                    group.1 += usize::from(g.won(&h.uid));
+                }
+            }
             if counted.insert((&h.uid, h.cards.len())) {
                 entry.0 += 1;
                 entry.1 += usize::from(g.won(&h.uid))
             }
+        }
+    }
+    // Approved physical records and self-reports affect personal
+    // frequencies only. Neither has server-verified finish order or rules.
+    if !all && preset.is_empty() && people == 0 && match_type.is_empty() {
+        for e in logs(db, uid) {
+            if day(e.at) < since {
+                continue;
+            }
+            let index = match e.kind.as_str() {
+                "offline" if data["onsite"] == true => 0,
+                "import" if data["imports"] == true => 1,
+                _ => continue,
+            };
+            supplemental[index] += 1;
+            *freq[usize::from(!e.prime)].entry(&e.number).or_default() += 1;
         }
     }
     let lists = freq.map(|f| {
@@ -247,7 +312,9 @@ fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
         sorted.truncate(30);
         sorted
     });
-    Ok(json!({"games":count,"wins":wins,"lists":lists,"tactic":tactic}))
+    Ok(
+        json!({"games":count,"wins":wins,"lists":lists,"tactic":tactic,"strategy":strategy,"supplemental":supplemental}),
+    )
 }
 fn leaders(db: &Db, data: &Value) -> Reply {
     let key = field(data, "key");
@@ -269,6 +336,10 @@ fn leaders(db: &Db, data: &Value) -> Reply {
             ratings.push((r.rating.round() as i64, profile));
         }
     }
+    // Preserve an explicit tiebreak across restarts and hash-map seeds.
+    counts.sort_by(|a, b| a.1["handle"].as_str().cmp(&b.1["handle"].as_str()));
+    largest.sort_by(|a, b| a.1["handle"].as_str().cmp(&b.1["handle"].as_str()));
+    ratings.sort_by(|a, b| a.1["handle"].as_str().cmp(&b.1["handle"].as_str()));
     largest.sort_by_key(|(v, _)| std::cmp::Reverse((v.len(), *v)));
     counts.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
     ratings.sort_by_key(|(n, _)| std::cmp::Reverse(*n));

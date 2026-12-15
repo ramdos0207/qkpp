@@ -353,6 +353,12 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await owner('stats.history')
   await owner('stats.awards')
   await owner('stats.numbers')
+  const personal = await owner('stats.numbers', {days: 7, imports: true})
+  assert.deepEqual(personal.supplemental, [0, 1])
+  const confirmed = await peer('stats.numbers', {onsite: true})
+  assert.deepEqual(confirmed.supplemental, [1, 0])
+  const competitive = await peer('stats.numbers', {onsite: true, matchType: 'rated'})
+  assert.deepEqual(competitive.supplemental, [0, 0])
   await owner('stats.leaders')
   // Solve, check a new puzzle, publish and start a daily challenge.
   const puzzle = { id: 'cut' }

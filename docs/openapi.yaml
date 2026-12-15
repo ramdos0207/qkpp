@@ -807,6 +807,13 @@ paths:
                 scope: {type: string}
                 preset: {type: string}
                 people: {type: integer, minimum: 0}
+                days:
+                  type: integer
+                  enum: [0, 7, 30, 365]
+                  description: 日本時間の今日を含む日数。0は全期間。
+                matchType: {type: string, enum: ['', human, bot, rated, casual]}
+                onsite: {type: boolean, description: 承認した対面記録を個人の頻度に加える}
+                imports: {type: boolean, description: 自己申告した数譜を個人の頻度に加える}
             result: {$ref: '#/components/schemas/Frequency'}
           stats.leaders:
             summary: ランキングを取得する。レートには standard:2 などのキーを指定
@@ -2341,8 +2348,22 @@ components:
     Frequency:
       type: object
       description: lists は素数・合成数・誤宣言の順の頻度表です。tactic は主札枚数から対局者別の使用局数、勝局数、手数、誤宣言数へのマップです。
-      required: [games, wins, lists, tactic]
+      required: [games, wins, lists, tactic, strategy, supplemental]
       properties:
+        strategy:
+          type: object
+          description: 戦術ごとの使用局数、勝局数、使用回数。cut57・revolution・joker・factors・afterDraw・out・long・faces のうち使用実績があるもの。
+          additionalProperties:
+            type: array
+            items: {type: integer, minimum: 0}
+            minItems: 3
+            maxItems: 3
+        supplemental:
+          type: array
+          description: 個人の頻度に加えた承認済み対面と自己申告の手の数。人数・対局区分・ルールの指定があるときは含めない。
+          items: {type: integer, minimum: 0}
+          minItems: 2
+          maxItems: 2
         games: {type: integer, minimum: 0}
         wins: {type: integer, minimum: 0}
         lists:

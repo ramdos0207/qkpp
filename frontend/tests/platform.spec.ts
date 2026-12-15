@@ -245,3 +245,26 @@ test('ranked history keeps a progression, rank, and links after five games', asy
     await second.close()
   }
 })
+
+test('verified and self-reported scores can supplement frequencies without granting HNP', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  const account = await register(page)
+  const text = 'east:QK\nwest:6=2*3'
+  const { id } = await operation(page, 'math.record', { text, members: { east: account.handle } })
+  await operation(page, 'math.decide', { id, approve: true })
+  await operation(page, 'math.import', { text, name: 'west' })
+  await page.goto('/#/stats/numbers')
+  await page.getByRole('checkbox', { name: '承認済みの対面記録' }).check()
+  await page.getByRole('checkbox', { name: '自己申告の数譜' }).check()
+  await expect(button(page, '1213')).toBeVisible()
+  await expect(button(page, '6')).toBeVisible()
+  await expect(page.locator('main')).toContainText('0局')
+  await fits(page)
+  await page.getByRole('combobox', { name: '対局の種類' }).selectOption('rated')
+  await expect(button(page, '1213')).not.toBeVisible()
+  const profile = await operation(page, 'stats.profile')
+  expect(profile.count).toBe(0)
+  expect(profile.discoveries).toBe(0)
+})
