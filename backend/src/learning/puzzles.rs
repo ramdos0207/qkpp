@@ -1,3 +1,5 @@
+mod official;
+
 use crate::{Db, Reply, day, encounter, field, id, now, registered, text};
 use qk_engine::{Action, Field, Game, Settings, Solution};
 use serde::{Deserialize, Serialize};
@@ -9,6 +11,7 @@ use std::{
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Puzzles {
+    #[serde(deserialize_with = "official::load")]
     items: BTreeMap<String, Puzzle>,
     attempts: HashMap<String, Attempt>,
     students: HashMap<String, Student>,
@@ -87,137 +90,10 @@ impl Position {
     }
 }
 
-fn cards(letters: &str) -> Vec<String> {
-    letters.chars().map(|c| c.to_string()).collect()
-}
-
-fn builtins() -> Vec<Puzzle> {
-    let examples = [
-        (
-            "alternate",
-            "8枚を一気に",
-            "327682A5",
-            "K",
-            "",
-            "",
-            "32768 = 2¹⁵。8枚の素数 87625231 も作れます。",
-            1550,
-        ),
-        (
-            "pair",
-            "絵札の2枚出し",
-            "QK",
-            "5",
-            "",
-            "9J",
-            "QK で 1213。場の 911 を超える2枚出しです。",
-            800,
-        ),
-        (
-            "draw",
-            "あと1枚",
-            "4",
-            "K",
-            "7",
-            "",
-            "1枚引いて47を作ります。74は偶数です。",
-            900,
-        ),
-        (
-            "times",
-            "2つの上がり方",
-            "632",
-            "K",
-            "",
-            "",
-            "6 = 2 × 3 ならすべての札を使えます。263でも上がれます。",
-            950,
-        ),
-        (
-            "cut",
-            "もう一度、自分の手番",
-            "573",
-            "K",
-            "",
-            "",
-            "57で場を流し、3を出して上がります。3枚を並べると必ず3の倍数です。",
-            1000,
-        ),
-        (
-            "power",
-            "指数の使い道",
-            "A624",
-            "K",
-            "",
-            "",
-            "16 = 2⁴。指数には合成数も使えます。",
-            1100,
-        ),
-        (
-            "queen",
-            "Qを使い切る",
-            "Q223",
-            "K",
-            "",
-            "",
-            "Q = 2² × 3。左辺に1枚、右辺に3枚使います。",
-            1150,
-        ),
-        (
-            "detour",
-            "わざと間違える",
-            "4",
-            "A",
-            "23",
-            "",
-            "2を引き、24を誤宣言して3も引きます。相手の手札はAだけ。パスの後に43、次に2で上がれます。",
-            1500,
-        ),
-    ];
-    examples
-        .into_iter()
-        .filter_map(|(id, title, mine, cpu, deck, field, intended, rating)| {
-            let position = Position {
-                settings: Settings::default(),
-                hands: vec![cards(mine), cards(cpu)],
-                deck: cards(deck),
-                field: (!field.is_empty()).then(|| Field {
-                    cards: cards(field),
-                    seat: 1,
-                    value: "911".into(),
-                    stair: false,
-                    jokers: vec![],
-                }),
-                turn: 0,
-                revolution: false,
-            };
-            let proof = position
-                .game()
-                .and_then(|g| g.solve())
-                .ok()
-                .filter(|s| s.winner == Some(0))?;
-            Some(Puzzle {
-                id: id.into(),
-                title: title.into(),
-                position,
-                proof,
-                intended: intended.into(),
-                rating,
-                author: String::new(),
-                collection: "基本手筋".into(),
-                attempts: 0,
-                solves: 0,
-                votes: Default::default(),
-                at: 0,
-            })
-        })
-        .collect()
-}
-
 impl Default for Puzzles {
     fn default() -> Self {
         Self {
-            items: builtins().into_iter().map(|p| (p.id.clone(), p)).collect(),
+            items: official::OFFICIAL.clone(),
             students: Default::default(),
             attempts: Default::default(),
         }
@@ -327,6 +203,9 @@ fn state(db: &Db, uid: &str, run: &Attempt) -> Reply {
     let mut body = json!({"puzzle":info(db,uid,p),"hands":g.hands,"deck":g.deck,"discard":g.discard,
         "field":g.field,"drew":g.drew,"revolution":g.revolution,"log":g.log,"nonce":run.nonce,
         "finished":run.done(),"won":run.won(),"gaveUp":run.gave_up,"delta":run.delta});
+    if let Some(hint) = official::hint(&p.id) {
+        body["hint"] = json!(hint);
+    }
     if run.done() {
         body["intended"] = json!(p.intended);
         body["solution"] = json!(p.proof);
@@ -558,26 +437,4 @@ pub(super) fn ranking(db: &Db) -> Value {
     rows.sort_by_key(|v| std::cmp::Reverse((v["rating"].as_i64(), v["solved"].as_u64())));
     rows.truncate(100);
     json!(rows)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn official_puzzles() {
-        let puzzles = builtins();
-        for p in &puzzles {
-            let mut g = p.position.game().unwrap();
-            for act in &p.proof.line {
-                g.act(g.turn, act.clone()).unwrap()
-            }
-            assert!(g.finished() && g.rank[0] == 0, "{}", p.id)
-        }
-        assert_eq!(
-            puzzles.len(),
-            8,
-            "{:?}",
-            puzzles.iter().map(|p| &p.id).collect::<Vec<_>>()
-        );
-    }
 }
