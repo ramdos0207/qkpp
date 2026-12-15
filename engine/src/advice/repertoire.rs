@@ -2,7 +2,7 @@
 //! independently of any hand by the repertoire example.
 use crate::{
     cards::{assemble, rank, suit},
-    Action, Game,
+    Action, Game, SystemRule,
 };
 use std::sync::OnceLock;
 
@@ -180,8 +180,11 @@ fn alternatives(hand: &[String], limit: usize) -> Vec<Action> {
 
 pub(super) fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<Action> {
     let hand = &g.hands[g.turn];
-    if g.settings.preset == "classic" {
+    if g.settings.is_classic() {
         return classic_moves(hand);
+    }
+    if !g.settings.has_rule(SystemRule::NumberKind) {
+        return unrestricted(g, hand);
     }
     if g.settings.base != 10 {
         return alternatives(hand, if level > 1 { 3 } else { 2 });
@@ -192,7 +195,10 @@ pub(super) fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<A
     }
     let mut moves = vec![];
     let mut offer = |pattern: &str| {
-        if pattern.contains('=') && !g.settings.factors && g.settings.modules.is_empty() {
+        if pattern.contains('=')
+            && !g.settings.has_rule(SystemRule::Factors)
+            && g.settings.modules.is_empty()
+        {
             return;
         }
         let used = pattern.split('=').next().unwrap().len();
@@ -305,6 +311,43 @@ pub(super) fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<A
     }
     if g.settings.allow.iter().any(|a| a != "prime") {
         moves.extend(alternatives(hand, if level > 1 { 3 } else { 2 }));
+    }
+    moves
+}
+
+/// A blank game does not require a known prime or an X declaration.
+/// Try all cards, an exact-width response and a few smaller combinations.
+/// This also supplies hands for tables using only ordering or special parts.
+fn unrestricted(g: &Game, hand: &[String]) -> Vec<Action> {
+    let mut moves = Vec::new();
+    let raw = g.settings.is_raw();
+    let mut add = |cards: &[String]| {
+        if !cards.is_empty() && cards.len() <= 128 {
+            let jokers = if raw || cards.len() == 1 {
+                vec![]
+            } else {
+                vec![if g.revolution { 1 } else { 13 }; cards.iter().filter(|s| *s == "X").count()]
+            };
+            moves.push(Action::Play {
+                cards: cards.to_vec(),
+                jokers,
+                factors: vec![],
+            });
+        }
+    };
+    let width = g.field.as_ref().map_or(0, |f| f.cards.len());
+    let mut sorted = hand.to_vec();
+    sorted.sort_by_key(|c| if g.revolution { rank(c) } else { 14 - rank(c) });
+    for n in [hand.len().min(128), width, 4, 3, 2] {
+        if n >= 2 && n <= hand.len() {
+            add(&hand[..n]);
+            if hand[..n] != sorted[..n] {
+                add(&sorted[..n]);
+            }
+        }
+    }
+    for c in hand.iter().take(128) {
+        add(std::slice::from_ref(c));
     }
     moves
 }

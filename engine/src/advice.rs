@@ -163,6 +163,13 @@ impl Game {
     }
 
     pub fn review(&self, index: usize) -> Review {
+        self.review_at_level(index, 5)
+    }
+
+    /// Reconstruct the recorded table first. Candidate generation only
+    /// receives the acting seat's perspective and the selected repertoire.
+    pub fn review_at_level(&self, index: usize, level: u8) -> Review {
+        let level = level.clamp(1, 5);
         let g = self.at(index);
         let public = g.bot_position();
         let visible_seats = public
@@ -173,7 +180,7 @@ impl Game {
                 (seat == g.turn || h.first().is_some_and(|c| c != "?")).then_some(seat)
             })
             .collect();
-        let candidates = ranked(&public, 5)
+        let candidates = ranked(&public, level)
             .into_iter()
             .take(6)
             .map(|(_, c)| c)

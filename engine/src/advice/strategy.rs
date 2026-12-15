@@ -1,6 +1,6 @@
 //! Score known legal moves and look for a route through the remaining cards.
 use super::{repertoire::recall, FINISH};
-use crate::{cards::rank, Action, Candidate, Game};
+use crate::{cards::rank, Action, Candidate, Game, SystemRule};
 use std::collections::HashMap;
 
 // Keep the evaluated effects until scoring is complete. The same number
@@ -16,25 +16,29 @@ pub(super) fn unanswerable(g: &Game, action: &Action) -> bool {
     };
     // A module may replace the width comparison. In FIFO or shuffle mode
     // the right side of an accepted equation is immediately drawable.
-    if cards.len() <= 1 || !g.settings.modules.is_empty() {
+    if cards.len() <= 1
+        || !g.settings.modules.is_empty()
+        || !g.settings.has_rule(SystemRule::SameCount)
+    {
         return false;
     }
     let draw = usize::from(
-        g.settings.preset != "classic"
-            && (g.remaining() > 0 || !factors.is_empty() && g.settings.refill != "none"),
+        g.settings.has_rule(SystemRule::Draw)
+            && (g.remaining() > 0 || !factors.is_empty() && g.refill() != 0),
     );
     g.hands.iter().enumerate().all(|(i, h)| {
         i == g.turn
             || g.left.contains(&i)
             || g.rank.contains(&i)
-            || g.settings.lock_pass && g.passed.contains(&i)
+            || g.settings.has_rule(SystemRule::PassLock) && g.passed.contains(&i)
             || h.len() + draw < cards.len()
     })
 }
 
 fn playable_alone(g: &Game, r: u8) -> bool {
     r == 14
-        || g.settings.preset == "classic"
+        || g.settings.is_classic()
+        || !g.settings.has_rule(SystemRule::NumberKind)
         || g.settings.allow.iter().any(|kind| match kind.as_str() {
             "prime" => matches!(r, 2 | 3 | 5 | 7 | 11 | 13),
             "semiprime" => matches!(r, 4 | 6 | 9 | 10),
@@ -52,7 +56,7 @@ fn evaluate_move(g: &Game, a: Action) -> Option<(i32, Candidate, Effects)> {
     if verdict.penalty {
         return None;
     }
-    let classic = g.settings.preset == "classic";
+    let classic = g.settings.is_classic();
     let used = a.used();
     let left = hand.len() - used.len();
     let width = cards.len();
@@ -67,6 +71,9 @@ fn evaluate_move(g: &Game, a: Action) -> Option<(i32, Candidate, Effects)> {
     let flips = verdict.flags & crate::rules::FLIP != 0;
     let after_revolution = g.revolution ^ flips;
     let trump = !classic
+        && g.settings.has_rule(SystemRule::SameCount)
+        && g.settings.has_rule(SystemRule::NumberOrder)
+        && g.settings.has_rule(SystemRule::NumberKind)
         && !after_revolution
         && g.settings.base == 10
         && g.settings.modules.is_empty()
@@ -330,7 +337,14 @@ pub(super) fn ranked(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
     let mut list = recall(
         g,
         recall_level,
-        if custom { None } else { g.field.as_ref() },
+        if custom
+            || !g.settings.has_rule(SystemRule::SameCount)
+            || !g.settings.has_rule(SystemRule::NumberOrder)
+        {
+            None
+        } else {
+            g.field.as_ref()
+        },
     );
     if list.is_empty()
         && level <= 2

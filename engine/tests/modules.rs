@@ -886,3 +886,104 @@ fn bot_prefers_an_immediate_custom_win_over_extra_operations() {
     assert_eq!(g.rank, [0, 1]);
     assert_eq!(g.hands[0].len(), 1);
 }
+
+#[test]
+fn blank_table_and_recombined_deals_drive_human_bot_and_replay_identically() {
+    use qk_engine::SystemRule::*;
+    let blank = Settings {
+        system_rules: Some(vec![]),
+        ..Settings::default()
+    };
+    assert!(!blank.official() && blank.is_raw());
+    let mut game = Game::position(
+        blank,
+        vec![vec!["X".into(), "4".into(), "X".into()], vec!["J".into()]],
+        vec!["2".into()],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    assert!(game.no_draw());
+    let (action, _) = game.bot(1);
+    assert!(matches!(&action,Action::Play{cards,jokers,..} if cards.len()==3 && jokers.is_empty()));
+    game.act(0, action).unwrap();
+    assert_eq!(game.rank, [0, 1]);
+    assert_eq!(game.review(1).view.rank, [0, 1]);
+
+    let mut hybrid = Settings::preset("classic");
+    hybrid.hand_size = 5;
+    hybrid.system_rules = Some(vec![ClassicGroups, Draw, SameCount, Stairs, Cut8]);
+    let mut game = Game::new(hybrid, 2, Some(1)).unwrap();
+    assert_eq!(game.hands[0].len(), 5);
+    game.act(1, Action::Draw).unwrap();
+    assert_eq!(game.hands[1].len(), 6);
+
+    let limited = Settings {
+        system_rules: Some(vec![NumberKind, NumberOrder]),
+        ..Settings::default()
+    };
+    let mut game = Game::position(
+        limited,
+        vec![vec!["X".into(), "4".into()], vec!["X".into(), "8".into()]],
+        vec!["2".into()],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    game.act(0, play("X")).unwrap();
+    assert!(game.act(1, play("X")).is_err());
+    assert!(game.field.is_some());
+    game.act(1, Action::Pass).unwrap();
+    game.act(0, play("4")).unwrap();
+    assert!(game.log.last().unwrap().penalty);
+    assert!(game.log.last().unwrap().drawn.is_empty());
+}
+
+#[test]
+fn replacing_one_rule_does_not_skip_the_others() {
+    use qk_engine::SystemRule::*;
+    let mut s = configuration(
+        r#"
+      (import "qk" "get" (func $get (param i32 i32)(result i32)))
+      (func (export "rule") (result i32)
+       i32.const 8 i32.const 0 call $get i32.const 4 i32.eq
+       if (result i32) i32.const 257 else i32.const 0 end)
+    "#,
+    );
+    s.modules[0].replaces = Some(Cut57);
+    let mut game = pos(s.clone());
+    game.act(0, play("4")).unwrap();
+    assert!(game.log[0].clear && !game.log[0].penalty);
+    let mut game = Game::position(
+        s.clone(),
+        vec![vec!["5".into(), "7".into()], vec!["X".into()]],
+        vec!["2".into()],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    game.act(
+        0,
+        Action::Play {
+            cards: game.hands[0].clone(),
+            jokers: vec![],
+            factors: vec![],
+        },
+    )
+    .unwrap();
+    assert!(game.log[0].penalty && !game.log[0].clear);
+    s.modules.push(s.modules[0].clone());
+    assert!(s.validate().is_err());
+    let mut rejected = configuration(
+        r#"
+      (func (export "policy") (result i32) i32.const -1)
+      (func (export "rule") (result i32) i32.const 0)
+    "#,
+    );
+    rejected.system_rules = Some(vec![DealAll]);
+    rejected.modules[0].replaces = Some(DealAll);
+    assert!(Game::new(rejected, 2, None).is_err());
+}

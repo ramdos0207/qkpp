@@ -171,7 +171,9 @@ enum Command {
         index: usize,
     },
     Hints,
-    Analyze,
+    Analyze {
+        level: Option<u8>,
+    },
     Spectate,
 }
 
@@ -326,8 +328,10 @@ impl Trial {
                     trial.can_act()?;
                     return Ok(json!(trial.game.review(trial.game.log.len()).candidates));
                 }
-                Command::Analyze => {
-                    return Ok(json!(trial.game.review(trial.game.log.len())));
+                Command::Analyze { level } => {
+                    return Ok(json!(trial
+                        .game
+                        .review_at_level(trial.game.log.len(), level.unwrap_or(5))));
                 }
                 Command::Spectate => {
                     return Ok(json!(trial.game.view(None, 0)));
