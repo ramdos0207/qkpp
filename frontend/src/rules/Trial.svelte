@@ -1,14 +1,27 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { ArrowLeft, CornerUpLeft } from 'lucide-svelte'
-  import { levels, type Active, type Player, type Send } from '../play/api'
+  import { levels, type Active, type Send } from '../play/api'
+  import { localTable } from '../play/local'
+  import { editPosition } from '../numbers/api'
   import Hand from '../play/Hand.svelte'
   import Surface from '../play/Surface.svelte'
-  import { presets, type View, type Settings, type Candidate } from './types'
+  import {
+    presets,
+    type View,
+    type Settings,
+    type Candidate,
+    type Review,
+    type Action,
+  } from './types'
+  import { declaration, type Scenario } from './samples'
+  import { prepareLayout, currentLayout, openPosition } from './trial-position'
+  import TrialPosition from './TrialPosition.svelte'
 
   export let settings: Settings
   export let name: string
   export let seats = 2
+  export let entry: Scenario | undefined = undefined
   export let close: () => void
 
   interface Report {
@@ -32,12 +45,24 @@
   let failure = ''
   let header: HTMLElement
   let options = true
+  let manual = !!entry
+  let layout = prepareLayout(settings, players, seed)
+  let initial: { index: number; action: Action } | undefined
+  let copied = false
   $: room = report ? makeRoom(report, activeSettings) : undefined
   $: length = room?.view.log.length ?? 0
   $: if (first !== null && first >= players) first = null
 
   onMount(() => {
     header.focus()
+    if (entry) {
+      try {
+        layout = prepareLayout(settings, players, seed, entry)
+        void startManual()
+      } catch (e) {
+        failure = (e as Error).message
+      }
+    }
     return destroy
   })
   function destroy() {
@@ -82,6 +107,7 @@
         options = false
       }
       if (op === 'next') seed = next.seed
+      if (op === 'next' || op === 'start') initial = undefined
       report = next
       spectator = undefined
       return true
@@ -101,55 +127,86 @@
       failure = (e as Error).message
     }
   }
+  async function startManual() {
+    try {
+      const cfg = { ...settings, openHands }
+      const input = openPosition(layout, cfg, players, seed)
+      let next = await request<Report>('position', input)
+      report = undefined
+      spectator = undefined
+      if (layout.drew) {
+        if (next.view.noDraw)
+          throw new Error('この局面ではドローできません。ドロー済みのチェックを外してください。')
+        next = await request<Report>('action', { index: 0, action: { type: 'draw' } })
+      }
+      initial = layout.proposal.trim()
+        ? { index: next.view.log.length, action: declaration(layout.proposal, settings).action }
+        : undefined
+      activeSettings = cfg
+      report = next
+      options = false
+      copied = false
+      header.focus()
+    } catch (e) {
+      failure = (e as Error).message
+      options = true
+    }
+  }
+  async function capture() {
+    try {
+      const review = await request<Review>('analyze')
+      if (review.view.hands.some((h) => h.length === 0) || review.view.left.length) {
+        failure =
+          '上がった席や退出した席があるため、この局面はコピーできません。手順を戻してください。'
+        return
+      }
+      layout = currentLayout(review)
+      players = layout.hands.length
+      openHands = activeSettings.openHands
+      copied = true
+      manual = true
+      options = true
+      header.focus()
+    } catch (e) {
+      failure = (e as Error).message
+    }
+  }
   function start() {
     if (busy) return
     if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
       failure = '配札番号は0〜4294967295の整数を指定してください。'
       return
     }
-    void send('start', { settings: { ...settings, openHands }, players, seed, first })
+    if (manual) void startManual()
+    else void send('start', { settings: { ...settings, openHands }, players, seed, first })
+  }
+  function copyToLearning() {
+    try {
+      const {
+        settings: cfg,
+        hands,
+        deck,
+        field,
+        turn,
+        revolution,
+      } = openPosition(
+        { ...layout, drew: false, proposal: '' },
+        { ...settings, openHands },
+        players,
+        seed,
+      )
+      editPosition({ settings: cfg, hands, deck, field, turn, revolution })
+    } catch (e) {
+      failure = (e as Error).message
+    }
   }
   function makeRoom(data: Report, cfg: Settings): Active {
-    const players = data.view.hands.map((_, i): Player => ({
-      name: '席' + (i + 1),
-      uid: String(i),
-      guest: true,
-      level: 0,
-      ready: true,
-      wins: 0,
-      handle: '',
-      icon: '',
-    }))
+    const names = data.view.hands.map((_, i) => '席' + (i + 1))
     return {
-      id: 'local',
-      host: '',
-      now: 0,
-      me: data.view.turn,
-      players,
-      config: {
-        title: name,
-        capacity: players.length,
-        access: 'private',
-        club: '',
-        first: null,
-        ranked: false,
-        settings: cfg,
-        clock: { mode: 'none', seconds: 60, increment: 0 },
-      },
-      phase: data.view.finished ? 'finished' : 'playing',
-      setupRevision: 0,
-      official: false,
-      label: name,
-      tournament: false,
-      practice: true,
-      practiceFrom: 0,
+      ...localTable(data.view, cfg, names, name),
       previous: data.previous,
       round: data.round,
-      rematch: null,
-      delay: 0,
-      paused: false,
-      view: data.view,
-      score: data.score,
+      practice: true,
     }
   }
 </script>
@@ -171,18 +228,26 @@
   </div>
   {#if options}
     <form class="panel stack" on:submit|preventDefault={start}>
+      <div class="row">
+        <label class="check">
+          <input type="radio" bind:group={manual} value={false} disabled={busy} />配札番号で配る
+        </label>
+        <label class="check">
+          <input type="radio" bind:group={manual} value={true} disabled={busy} />手札と場を指定
+        </label>
+      </div>
       <div class="options">
         <label class="field">
           人数<select bind:value={players} disabled={busy}>
             {#each Array(15) as _, i}<option value={i + 2}>{i + 2}人</option>{/each}
           </select>
         </label>
-        <label class="field">
-          先手<select bind:value={first} disabled={busy || settings.preset === 'classic'}>
-            <option value={null}>自動</option>
-            {#each Array(players) as _, i}<option value={i}>席{i + 1}</option>{/each}
-          </select>
-        </label>
+        {#if !manual}<label class="field">
+            先手<select bind:value={first} disabled={busy || settings.preset === 'classic'}>
+              <option value={null}>自動</option>
+              {#each Array(players) as _, i}<option value={i}>席{i + 1}</option>{/each}
+            </select>
+          </label>{/if}
         <label class="field">
           配札番号<input
             required
@@ -195,13 +260,36 @@
           />
         </label>
       </div>
+      {#if manual}
+        {#if copied}
+          <small>
+            手札、山札、場、手番、革命、ドロー状態をコピーしました。パス、逆回りの変更、過去の手順は含みません。
+          </small>
+        {/if}
+        <TrialPosition {settings} bind:players bind:layout {seed} {busy} />
+      {/if}
       <label class="check">
         <input type="checkbox" disabled={busy} bind:checked={openHands} />オープン戦として試す
       </label>
-      <p class="muted">同じ配札番号で局面を再現できます。先手はルールの指定が優先されます。</p>
+      {#if manual}
+        <small class="muted">
+          配札番号は自動入力とbotの手の選択に使います。指定した手番から始めます。
+        </small>
+        <details>
+          <summary>学習の局面エディタへ</summary>
+          <p class="muted">
+            札の配置・手番・革命・ルール設定をコピーして移動します。ドロー状態、試す手、未保存のソースは引き継ぎません。
+          </p>
+          <button type="button" disabled={busy} on:click={copyToLearning}>
+            局面をコピーして開く
+          </button>
+        </details>
+      {:else}
+        <p class="muted">同じ配札番号で局面を再現できます。先手はルールの指定が優先されます。</p>
+      {/if}
       <div class="row">
         <button class="primary" type="submit" disabled={busy}>
-          {report ? '配り直す' : '開始する'}
+          {manual ? 'この局面で開始' : report ? '配り直す' : '開始する'}
         </button>
         <button
           type="button"
@@ -237,7 +325,13 @@
       {:else if !spectator}
         <strong>席{view.turn + 1}の手札</strong>
         {#key report}
-          <Hand {room} {busy} {send} localHints={() => request<Candidate[]>('hints')} />
+          <Hand
+            {room}
+            {busy}
+            {send}
+            initialAction={initial?.index === length ? initial.action : undefined}
+            localHints={() => request<Candidate[]>('hints')}
+          />
         {/key}
       {/if}
       <div class="stack actions" slot="side">
@@ -265,6 +359,9 @@
             <button disabled={busy} on:click={() => send('auto', { level, count: 10 })}>
               botで10手
             </button>
+            {#if !spectator}
+              <button disabled={busy} on:click={capture}>この局面を編集</button>
+            {/if}
           </div>
         {/if}
         <details>

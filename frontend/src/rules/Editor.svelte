@@ -37,7 +37,7 @@
   import Parameters from './Parameters.svelte'
   import Trial from './Trial.svelte'
   import Comparison from './Comparison.svelte'
-  import { firstSuite, initialContext, sample as makeSample } from './samples'
+  import { firstSuite, initialContext, sample as makeSample, type Scenario } from './samples'
 
   const slots = [
     '出す枚数',
@@ -91,7 +91,7 @@
   ]
   type Section = 'list' | 'preset' | 'code' | 'drafts' | 'builder'
   let section: Section = 'list'
-  let trial: { name: string; settings: Settings; seats: number } | undefined
+  let trial: { name: string; settings: Settings; seats: number; entry?: Scenario } | undefined
   let comparison: Comparison | undefined
   let primeSuite = firstSuite()
   let classicSuite = firstSuite(true)
@@ -357,6 +357,20 @@
       failure = (e as Error).message
     } finally {
       busy = false
+    }
+  }
+  function tryPosition(row: Scenario, players: number) {
+    if (!testing || busy) return
+    const invalid = validateDraft(testing)
+    if (invalid) {
+      failure = invalid
+      return
+    }
+    trial = {
+      name,
+      settings: structuredClone(testing),
+      seats: players,
+      entry: structuredClone(row),
     }
   }
   function preview(item?: Shared) {
@@ -709,15 +723,30 @@
                   </div>
                 {/if}
                 <small class="muted number">SHA-256　{result.hash}</small>
+                <div>
+                  <button
+                    disabled={busy}
+                    on:click={() =>
+                      tryPosition(declaration, result!.setup & 4 ? 4 : context.players)}
+                  >
+                    この局面で試し対局
+                  </button>
+                </div>
               </div>
             {/if}
           {/if}
           {#if testing}
             {#if testing.preset === 'classic'}
-              <Comparison bind:this={comparison} settings={testing} bind:suite={classicSuite} />
+              <Comparison
+                bind:this={comparison}
+                settings={testing}
+                bind:suite={classicSuite}
+                {tryPosition}
+              />
             {:else}
               <Comparison
                 bind:this={comparison}
+                {tryPosition}
                 settings={testing}
                 bind:suite={primeSuite}
                 current={creating ? declaration : undefined}

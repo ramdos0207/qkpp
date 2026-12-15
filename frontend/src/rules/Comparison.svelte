@@ -17,6 +17,7 @@
   export let settings: Settings
   export let suite: Suite
   export let current: Scenario | undefined = undefined
+  export let tryPosition: (row: Scenario, players: number) => void
 
   let opened = false
   let lab: HTMLDetailsElement
@@ -339,6 +340,9 @@
                       </small>{/if}
                   </div>
                 {/each}
+                {#if !after.error}
+                  <button on:click={() => tryPosition(row, suite.players)}>この手で試し対局</button>
+                {/if}
               </div>
             </details>
           {/if}
