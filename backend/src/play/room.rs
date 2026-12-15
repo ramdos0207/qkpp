@@ -114,6 +114,8 @@ pub struct Room {
     pub result: Value,
     pub tournament: bool,
     pub practice: bool,
+    #[serde(default)]
+    pub practice_from: usize,
     pub round: usize,
     #[serde(default)]
     pub paused: bool,
@@ -143,6 +145,7 @@ impl Room {
             result: Value::Null,
             tournament: false,
             practice: false,
+            practice_from: 0,
             round: 1,
             paused: false,
             rematch: None,
@@ -361,6 +364,7 @@ impl Room {
             "setupRevision": self.setup_revision,
             "official": self.config.settings.official(), "label": self.config.settings.preset_label(),
             "tournament": self.tournament, "practice": self.practice,
+            "practiceFrom": self.practice_from, "previous": self.previous,
             "round": self.round, "rematch": self.rematch, "delay": delay, "paused": self.paused,
             "view": view,
         });

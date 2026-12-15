@@ -578,3 +578,144 @@ fn a_bot_only_stalemate_pauses_every_two_laps_and_keeps_the_same_cards() {
         assert!(!db.play.rooms[id].paused);
     }
 }
+
+#[test]
+fn bot_input_is_derived_from_the_same_rated_player_json_as_a_browser() {
+    let (mut db, id) = setup();
+    let room = json!({"id":id});
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({
+            "id":id,"config":{"ranked":true,"access":"private","first":0}
+        }),
+    )
+    .unwrap();
+    write(&mut db, "alice", "play.bot", &json!({"id":id,"level":2})).unwrap();
+    write(
+        &mut db,
+        "alice",
+        "play.chat",
+        &json!({"id":id,"body":"秘密のメッセージ"}),
+    )
+    .unwrap();
+    write(&mut db, "alice", "play.start", &room).unwrap();
+    play(&mut db, &id, "alice", 0, json!({"type":"draw"})).unwrap();
+    play(&mut db, &id, "alice", 1, json!({"type":"pass"})).unwrap();
+    let uid = db.play.rooms[&id].players[1].uid.clone();
+    let browser = read(&db, &uid, "play.room", &room).unwrap();
+    assert_eq!(browser["config"]["ranked"], true);
+    assert_eq!(browser["players"][1]["level"], 2);
+    assert!(
+        browser["players"][1]["name"]
+            .as_str()
+            .unwrap()
+            .contains("bot")
+    );
+    let snapshot = bot::snapshot(browser.clone());
+    assert_eq!(snapshot["view"], browser["view"]);
+    assert_eq!(snapshot["view"]["hands"][0], json!(vec!["?"; 12]));
+    assert_eq!(snapshot["view"]["log"][0]["text"], "D(?)");
+    assert_eq!(snapshot["view"]["log"][0]["drawn"], json!(["?"]));
+    assert_eq!(
+        snapshot["view"]["hands"][1],
+        json!(db.play.rooms[&id].game.as_ref().unwrap().hands[1])
+    );
+    for key in [
+        "key", "chat", "players", "deck", "opening", "timer", "score", "result",
+    ] {
+        assert!(snapshot.get(key).is_none());
+        assert!(snapshot["view"].get(key).is_none());
+    }
+    assert!(!snapshot.to_string().contains("秘密のメッセージ"));
+    let serialized = serde_json::to_string(&snapshot).unwrap();
+    let (action, _) = bot::think(serde_json::from_str(&serialized).unwrap(), 2).unwrap();
+    let other = read(&db, "alice", "play.room", &room).unwrap();
+    assert!(bot::think(bot::snapshot(other), 2).is_err());
+    play(&mut db, &id, &uid, 2, json!(action)).unwrap();
+    assert!(play(&mut db, &id, &uid, 2, json!({"type":"pass"})).is_err());
+}
+
+#[test]
+fn branch_restores_the_exact_turn_without_revealing_or_recrediting_the_original() {
+    let (mut db, _) = setup();
+    let data = json!({"level":1,"seat":0,"position":{
+        "settings":{},"hands":[["5s","7h"],["4c"]],"deck":["3d","As"],
+        "turn":0,"field":null,"revolution":false
+    }});
+    let room = write(&mut db, "alice", "play.practice", &data).unwrap();
+    let id = room["id"].as_str().unwrap();
+    play(&mut db, id, "alice", 0, json!({"type":"draw"})).unwrap();
+    let key = db.play.rooms[id].key.clone();
+    let from_draw = json!({"id":id,"key":key,"index":1,"level":3});
+    assert!(write(&mut db, "bob", "play.branch", &from_draw).is_err());
+    play(
+        &mut db,
+        id,
+        "alice",
+        1,
+        json!({"type":"play","cards":["5s","7h"]}),
+    )
+    .unwrap();
+    play(
+        &mut db,
+        id,
+        "alice",
+        2,
+        json!({"type":"play","cards":["3d"]}),
+    )
+    .unwrap();
+    let original = read(&db, "alice", "play.room", &room).unwrap();
+    assert_eq!(original["phase"], "finished");
+    for request in [
+        json!({"id":id,"index":1,"level":3}),
+        json!({"id":id,"key":key,"index":3,"level":3}),
+        json!({"id":id,"key":key,"index":2,"seat":4,"level":3}),
+    ] {
+        assert!(write(&mut db, "bob", "play.branch", &request).is_err());
+    }
+    let copy = write(&mut db, "bob", "play.branch", &from_draw).unwrap();
+    let state = read(&db, "bob", "play.room", &copy).unwrap();
+    assert_ne!(state["key"], key);
+    assert_eq!(state["practiceFrom"], 1);
+    assert_eq!(state["config"]["access"], "private");
+    assert_eq!(state["practice"], true);
+    assert_eq!(state["config"]["ranked"], false);
+    assert_eq!(state["view"]["hands"], json!([["5s", "7h", "3d"], ["?"]]));
+    assert_eq!(state["view"]["drew"], true);
+    assert_eq!(state["view"]["remaining"], 1);
+    assert!(
+        play(
+            &mut db,
+            copy["id"].as_str().unwrap(),
+            "bob",
+            1,
+            json!({"type":"draw"})
+        )
+        .is_err()
+    );
+    assert!(read(&db, "alice", "play.room", &copy).is_err());
+    let second = write(
+        &mut db,
+        "bob",
+        "play.branch",
+        &json!({"id":id,"key":key,"index":2,"level":2}),
+    )
+    .unwrap();
+    let second_id = second["id"].as_str().unwrap();
+    play(
+        &mut db,
+        second_id,
+        "bob",
+        2,
+        json!({"type":"play","cards":["3d"]}),
+    )
+    .unwrap();
+    let book = crate::stats::read(&db, "bob", "stats.book", &json!({})).unwrap();
+    assert_eq!(book["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        read(&db, "alice", "play.room", &room).unwrap()["score"],
+        original["score"]
+    );
+}

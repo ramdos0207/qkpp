@@ -62,7 +62,7 @@ impl Room {
             if self.config.settings.preset == "classic" {
                 return;
             }
-            for (i, m) in game.log.iter().enumerate() {
+            for (i, m) in game.log.iter().enumerate().skip(self.practice_from) {
                 let p = &self.players[m.seat];
                 if p.level != 0 || m.penalty || m.value.is_empty() || m.value == "X" {
                     continue;
@@ -207,6 +207,7 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
     // copied to advance an idle clock. Stage persistent edits separately.
     let mut expired = vec![];
     let mut moves = vec![];
+    let mut clients = vec![];
     for (id, room) in current.play.rooms.iter_mut() {
         let Some(game) = &room.game else {
             if !room.tournament {
@@ -234,11 +235,21 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
         if room.timer.expired(now) {
             moves.push((id.clone(), game.turn, None));
         } else if level > 0 {
-            let room = &mut **room;
-            let game = room.game.as_ref().unwrap();
-            if let Some(action) = bot::poll(&mut room.bot, game, level, now) {
-                moves.push((id.clone(), game.turn, Some(action)));
+            if let Some(job) = &room.bot {
+                if let Some(request) = job.poll(now) {
+                    moves.push((id.clone(), game.turn, Some(request)));
+                    room.bot = None;
+                }
+            } else {
+                clients.push((id.clone(), room.players[game.turn].uid.clone(), level));
             }
+        }
+    }
+    for (id, uid, level) in clients {
+        if let Ok(snapshot) = super::read(current, &uid, "play.room", &serde_json::json!({"id":id}))
+            && let Some(job) = bot::start(snapshot, level, now)
+        {
+            current.play.rooms.get_mut(&id).unwrap().bot = Some(job);
         }
     }
     if expired.is_empty() && moves.is_empty() {
@@ -250,19 +261,23 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
     for id in expired {
         db.play.rooms.remove(&id);
     }
-    for (id, seat, action) in moves {
-        if let Some(action) = action {
-            // Run the identical JSON command, player and revision checks as a
-            // WebSocket peer, without creating a second privileged move path.
+    for (id, seat, request) in moves {
+        if let Some(mut request) = request {
+            // Bot names repeat across rooms. Bind this channel to the one
+            // room it was created for and accept only a play.action command.
+            if request["op"] != "play.action" || request["data"]["id"] != id {
+                continue;
+            }
             let room = &db.play.rooms[&id];
             let uid = room.players[seat].uid.clone();
-            let index = room.game.as_ref().unwrap().log.len();
-            for proposed in [action, Action::Pass] {
-                let data = serde_json::json!({"id":id, "index":index, "action":proposed});
-                if super::write_at(db, &uid, "play.action", &data, now).is_ok() {
-                    changed = true;
-                    break;
-                }
+            let data = &mut request["data"];
+            if super::write_at(db, &uid, "play.action", data, now).is_ok() {
+                changed = true;
+            } else {
+                // A speculative play can be rejected by a custom rule. The
+                // fallback is subject to the very same revision and clock.
+                data["action"] = serde_json::json!(Action::Pass);
+                changed |= super::write_at(db, &uid, "play.action", data, now).is_ok();
             }
         } else {
             let mut room = db.play.rooms[&id].clone();

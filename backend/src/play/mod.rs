@@ -217,6 +217,40 @@ fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply
     insert(db, room)
 }
 
+/// An exact replay branch is private practice, never a rated match. Rebuild
+/// from the original log on the server so a drawn card cannot be drawn again
+/// and no private card data has to enter the shared URL or the request.
+fn branch(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
+    let original = find(db, uid, data)?;
+    let index: usize = parse(&data["index"])?;
+    let level = parse(&data["level"])?;
+    let game = original
+        .game
+        .as_ref()
+        .filter(|game| game.finished())
+        .ok_or("まだ終局していません。対局終了後に指し直してください。")?
+        .branch(index)?;
+    let seat: usize = if data["seat"].is_null() {
+        game.turn
+    } else {
+        parse(&data["seat"])?
+    };
+    if seat >= game.hands.len() || game.rank.contains(&seat) || game.left.contains(&seat) {
+        return Err("その席は指せません。まだ対局に参加している席を選んでください。".into());
+    }
+    let mut room = Room::new(uid, now);
+    room.practice = true;
+    room.practice_from = index;
+    room.config.access = Access::Private;
+    room.config.clock.mode = Mode::None;
+    room.config.settings = game.settings.clone();
+    room.previous = original.previous.clone();
+    room.add_bots((1..game.hands.len()).map(|_| level))?;
+    room.players.swap(0, seat);
+    room.begin(db, game, now);
+    insert(db, room)
+}
+
 fn apply_template(db: &Db, uid: &str, template: &str, room: &mut Room) -> Result<(), String> {
     let t = db
         .play
@@ -434,6 +468,7 @@ pub fn withdraw(db: &mut Db, uid: &str) {
 fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
     match op {
         "play.create" => return new_room(db, uid, data, now),
+        "play.branch" => return branch(db, uid, data, now),
         "play.solo" | "play.practice" => return solo(db, uid, data, op == "play.practice", now),
         "play.deleteTemplate" => {
             if let Some(templates) = db.play.templates.get_mut(uid) {
