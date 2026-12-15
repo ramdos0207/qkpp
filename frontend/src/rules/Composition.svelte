@@ -14,6 +14,7 @@
   } from './types'
   import { conflicts, emptyGame, groups, ids, recipe, toggle, modeLabel } from './composition'
   import { policies } from './policies'
+  import { merge } from './merge'
   import { conditionTargets } from './conditions'
   import { Undo2, Redo2 } from 'lucide-svelte'
   export let config: Settings
@@ -37,6 +38,7 @@
   $: selected = new Set(active)
   $: target = activeRules(preset(reference))
   $: missing = target.filter((id) => !selected.has(id))
+  $: completion = open && missing.length > 1 ? merge(config, preset(reference), missing) : null
   $: extra = active.filter((id) => !target.includes(id))
   $: visible = ids.filter(
     (id) =>
@@ -180,6 +182,42 @@
                   {systemRules[id].name}を追加
                 </button>{/each}
             </div>
+            {#if completion}
+              <div class="stack fill">
+                <small>
+                  今の配札と設定値を残し、不足分だけを追加します。設定値もお手本に合わせるには「この構成で組み直す」を使ってください。
+                </small>
+                {#if completion.removed.length}
+                  <small class="warning">
+                    組み合わせられないため外れるルール　{completion.removed
+                      .map((id) => systemRules[id].name)
+                      .join('、')}
+                  </small>
+                {/if}
+                {#if completion.dropped.length}
+                  <small class="warning">
+                    外れる差し替え　{completion.dropped.map((m) => m.name).join('、')}
+                  </small>
+                {/if}
+                {#if completion.error}
+                  <small class="error">{completion.error}</small>
+                {:else}
+                  <div>
+                    <button
+                      type="button"
+                      on:click={() =>
+                        completion &&
+                        change(
+                          completion.next,
+                          missing.length + '件の基本ルールをまとめて追加しました。',
+                        )}
+                    >
+                      不足の{missing.length}件をまとめて追加
+                    </button>
+                  </div>
+                {/if}
+              </div>
+            {/if}
           </details>
         {:else}
           <small>{target.length}件の基本ルールがそろっています。配札や値の違いは含みません。</small>
@@ -347,6 +385,10 @@
   }
   .needed {
     padding-top: 8px;
+  }
+  .fill {
+    margin-top: 8px;
+    gap: 8px;
   }
   .needed button {
     font-size: 14px;

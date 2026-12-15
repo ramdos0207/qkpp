@@ -4,18 +4,38 @@
   import { Search, X, ArrowRight } from 'lucide-svelte'
   import { prefs, route } from './app'
   import { searchLinks, selectedLinks } from './destinations'
+  import { normalize } from './numbers/notation'
+  import { arrangeHand } from './numbers/arrange'
   let dialog: HTMLDialogElement
   let input: HTMLInputElement
   let list: HTMLElement
   let filter = ''
   let current = 0
-  let query = ''
+  function shortcuts(raw: string) {
+    const query = normalize(raw)
+    const out: { name: string; path: string; group: string }[] = []
+    const add = (name: string, path: string, group = '素数判定') =>
+      out.push({ name: '「' + query + '」' + name, path, group })
+    if (/^[0-9ATJQK]+=[0-9ATJQK*^]+$/.test(query))
+      add('を検算', 'math/check/' + encodeURIComponent(query))
+    if (!/^[0-9ATJQKX]{1,64}$/.test(query) || query.split('X').length > 4) return out
+    add(query.includes('X') ? 'のXを調べる' : 'を素数判定', 'math/lookup/' + query)
+    if (!query.includes('0') && query.length <= 32) {
+      add('を手札にして探す', 'math/hand/' + query)
+      if (query.length <= 14) add('を組み切る', 'learn/plan/' + query, '学習')
+      const hand = arrangeHand(query)
+      if (hand) add('を並べ替える', 'learn/arrange/' + hand, '学習')
+    }
+    return out
+  }
   $: links = selectedLinks($prefs.homeLinks)
   $: top = filter.trim() ? [] : links
-  $: matches = [...top, ...searchLinks(filter).filter((d) => !top.includes(d))]
+  $: matches = [
+    ...top,
+    ...shortcuts(filter),
+    ...searchLinks(filter).filter((d) => !top.includes(d)),
+  ]
   $: active = matches[current]
-  $: number = /^[0-9ATJQK]{1,120}$/.test(query)
-  $: query = filter.normalize('NFKC').replace(/\s+/g, '').toUpperCase()
   const start = $route
   $: if ($route !== start && dialog?.open) dialog.close()
   onMount(() => {
@@ -34,7 +54,7 @@
     }
     if (!['ArrowDown', 'ArrowUp'].includes(event.key) || !matches.length) return
     event.preventDefault()
-    const length = matches.length + (number ? 1 : 0)
+    const length = matches.length
     current = (current + length + (event.key === 'ArrowDown' ? 1 : -1)) % length
     const target = list.querySelector<HTMLElement>('#page-' + current)
     target?.scrollIntoView({ block: 'nearest' })
@@ -55,7 +75,7 @@
       maxlength="120"
       bind:this={input}
       aria-label="機能名やキーワード"
-      placeholder="例　数譜、革命、暗記"
+      placeholder="例　数譜、革命、QK、6=2*3"
       autocomplete="off"
       bind:value={filter}
       on:input={() => {
@@ -81,22 +101,11 @@
         <ArrowRight size={16} />
       </a>
     {:else}
-      {#if !number}<p>見つかりませんでした。別の言葉でお試しください。</p>{/if}
+      <p>見つかりませんでした。別の言葉でお試しください。</p>
     {/each}
-    {#if number}
-      <a
-        href={'#/math/lookup/' + query}
-        class:chosen={current === matches.length}
-        id={'page-' + matches.length}
-        on:click={() => dialog.close()}
-      >
-        <span>「{query}」を素数判定</span><ArrowRight size={16} />
-      </a>
-    {/if}
   </nav>
   <small class="muted" role="status">
-    {active ? active.name : number ? '素数判定' : ''}　{matches.length + (number ? 1 : 0)}件　
-    ↑↓で選択　Enterで開く
+    {active?.name ?? ''}　{matches.length}件　 ↑↓で選択　Enterで開く
   </small>
 </dialog>
 

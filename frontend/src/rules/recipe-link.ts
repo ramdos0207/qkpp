@@ -119,7 +119,7 @@ export async function readRecipe(token: string) {
       if (!found) throw invalid
       return found
     })
-    const template = preset(base)
+    const template = preset(base as keyof typeof presets)
     const has = (id: SystemRule) => rules.includes(id)
     // Only locally bundled code can be resolved from a hash. Pass all values
     // through the same isolated engine used for imported rule files.

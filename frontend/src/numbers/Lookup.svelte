@@ -56,9 +56,13 @@
     recordKey = 'search.' + ($me.id || 'guest')
     history = cached(recordKey, [])
   }
-  $: if ($route[1] === 'lookup' && $route[2]) {
-    const query = $route[2].slice(0, 128)
-    switchTo(query.includes('=') ? 'check' : 'number', query)
+  $: if ($route[0] === 'math') {
+    const query = ($route[2] ?? '').slice(0, 128)
+    if ($route[1] === 'hand') switchTo('hand', query, query.length === 1 ? 1 : 2)
+    else if ($route[1] === 'check') switchTo('check', query)
+    else if ($route[1] === 'lookup' && query)
+      switchTo(query.includes('=') ? 'check' : 'number', query)
+    else if (!$route[1]) switchTo('number')
   }
   function switchTo(next: Mode, sample = '', size = 2) {
     ++responseId
