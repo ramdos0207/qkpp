@@ -137,7 +137,7 @@ fn alternatives(hand: &[String], limit: usize) -> Vec<Action> {
             return;
         }
         for (i, c) in hand.iter().enumerate() {
-            if c == "X" || (i > 0 && hand[i - 1] == *c) {
+            if c == "X" || (i > 0 && rank(&hand[i - 1]) == rank(c)) {
                 continue;
             }
             let mut rest = hand.to_vec();
@@ -149,8 +149,12 @@ fn alternatives(hand: &[String], limit: usize) -> Vec<Action> {
     }
     let mut h = hand.to_vec();
     h.sort();
-    h.dedup_by_key(|c| rank(c));
-    h.truncate(13);
+    let mut counts = [0; 15];
+    h.retain(|c| {
+        let index = rank(c) as usize;
+        counts[index] += 1;
+        counts[index] <= limit
+    });
     let mut moves = vec![];
     if hand.iter().any(|c| c == "X") {
         moves.push(assemble(hand, "X").unwrap());
@@ -478,7 +482,13 @@ fn ranked(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
     } else {
         level
     };
-    let mut list = recall(g, recall_level, g.field.as_ref());
+    let custom = !g.settings.modules.is_empty();
+    // Custom comparators can reverse or replace both number and size order.
+    let mut list = recall(
+        g,
+        recall_level,
+        if custom { None } else { g.field.as_ref() },
+    );
     if list.is_empty()
         && level <= 2
         && g.field.is_none()
@@ -487,18 +497,34 @@ fn ranked(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
     {
         list = recall(g, 3, None);
     }
-    let limit = if g.settings.modules.is_empty() {
-        1200
-    } else {
-        12
-    };
-    if list.len() > limit {
-        list.sort_by_cached_key(|a| std::cmp::Reverse(a.used().len()));
-        list.truncate(limit);
-    }
-    if !g.settings.modules.is_empty() {
-        list.splice(0..0, crate::rules::suggestions(g));
-        list.truncate(20);
+    if custom || list.len() > 1200 {
+        // Interleave hand widths so a restrictive rule (e.g. one card
+        // only) cannot leave the entire shortlist full of illegal moves.
+        if custom {
+            for c in &g.hands[g.turn] {
+                list.push(Action::Play {
+                    cards: vec![c.clone()],
+                    jokers: vec![],
+                    factors: vec![],
+                });
+            }
+        }
+        let mut next = std::collections::BTreeMap::new();
+        list.sort_by_cached_key(|a| {
+            let width = if let Action::Play { cards, .. } = a {
+                cards.len()
+            } else {
+                0
+            };
+            let group = next.entry(width).or_insert(0);
+            *group += 1;
+            (*group, std::cmp::Reverse(width))
+        });
+        list.truncate(if custom { 20 } else { 1200 });
+        if custom {
+            list.splice(0..0, crate::rules::suggestions(g));
+            list.truncate(28);
+        }
     }
     let mut candidates = list
         .into_iter()

@@ -72,9 +72,10 @@ self.onmessage = async ({ data }) => {
     facts[25] = prior
     params = data.params
     const change = await run(bytes.buffer)
-    if (change < 0 || change >= 16384 || ![0, 1, 2, 128].includes(change & 255))
+    if (change < 0 || change >= 32768 || ![0, 1, 2, 128].includes(change & 255))
       throw new Error('返り値が無効です。判定と効果の値を確認してください。')
-    const flags = (change & 255 ? change : change | prior) | (prior & ~255)
+    const flags =
+      (change & 255 || prior & 255) | (change & 0x3f00) | (change & 16384 ? 0 : prior & 0x3f00)
     facts = { 7: 2, 20: 10, 26: 11 }
     const setup = await run(bytes.buffer, 'setup')
     if ((setup & ~0x7fffff1f) !== 0 || ((setup >> 8) & 255) > 54)

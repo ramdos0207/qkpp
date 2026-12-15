@@ -62,10 +62,17 @@ impl Runner {
         Self::compile(bytes).map_err(|_| BAD.to_string())
     }
     fn compile(bytes: &[u8]) -> Result<Self, wasmi::Error> {
+        Self::instantiate(Self::prepare(bytes)?)
+    }
+    fn prepare(bytes: &[u8]) -> Result<wasmi::Module, wasmi::Error> {
         let mut config = Config::default();
         config.consume_fuel(true);
         let engine = Engine::new(&config);
-        let module = wasmi::Module::new(&engine, bytes)?;
+        wasmi::Module::new(&engine, bytes)
+    }
+
+    fn instantiate(module: wasmi::Module) -> Result<Self, wasmi::Error> {
+        let engine = module.engine().clone();
         let mut linker = Linker::new(&engine);
         linker.func_wrap("qk", "get", |c: Caller<'_, Context>, slot: i32, i: i32| {
             c.data().facts.get(slot, i)
@@ -145,6 +152,10 @@ impl Runner {
 // on every invocation, including during replay.
 thread_local! {
     static CORE: RefCell<Result<Runner,String>>=RefCell::new(Runner::new(OFFICIAL));
+    // Cache only validated, immutable instruction streams. Every invocation
+    // still has separate memory, globals, host facts and execution fuel.
+    static MODULES: RefCell<std::collections::VecDeque<(String,wasmi::Module)>> =
+      const { RefCell::new(std::collections::VecDeque::new()) };
 }
 
 fn custom(m: &Module) -> Result<Runner, String> {
@@ -155,7 +166,20 @@ fn custom(m: &Module) -> Result<Runner, String> {
     if !bytes.starts_with(b"\0asm") || format!("{:x}", Sha256::digest(&bytes)) != m.hash {
         return Err("Wasmとハッシュが一致しません。再ビルドしてください。".into());
     }
-    Runner::new(&bytes)
+    MODULES.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let compiled = if let Some(i) = cache.iter().position(|(hash, _)| hash == &m.hash) {
+            cache.remove(i).unwrap().1
+        } else {
+            Runner::prepare(&bytes).map_err(|_| BAD)?
+        };
+        let runner = Runner::instantiate(compiled.clone()).map_err(|_| BAD)?;
+        if cache.len() == 8 {
+            cache.pop_front();
+        }
+        cache.push_back((m.hash.clone(), compiled));
+        Ok(runner)
+    })
 }
 
 pub(crate) fn validate(m: &Module) -> Result<(), String> {
@@ -348,7 +372,10 @@ impl Game {
             f[3] = prev.cards.len() as i32;
             f[4] = n.cmp(&prev.value.parse::<BigUint>().unwrap_or_default()) as i32;
             f[13] = (prev.value == "X") as i32;
-            f[22] = prev.value.parse().unwrap_or(13);
+            f[22] = prev
+                .value
+                .parse()
+                .unwrap_or(if prev.value == "X" { 13 } else { -1 });
             f[23] = prev.stair as i32;
         }
         f[5] = self.revolution as i32;
@@ -360,7 +387,11 @@ impl Game {
                 f[9] = 1
             } else if f[8] != 1 {
                 f[9] = 4;
-                if allowed & 2 != 0 && qk_math::is_semiprime(&n) {
+                if allowed & 2 != 0
+                    && factors.is_empty()
+                    && qk_math::check_semiprime(&n)
+                        .ok_or("半素数判定の計算上限を超えました。別の数を選んでください。")?
+                {
                     f[9] |= 2
                 }
             }
@@ -384,7 +415,7 @@ impl Game {
             facts.params = params(m, s);
             let change = custom(m)?.run(&mut facts)?;
             let verdict = change & 255;
-            if !matches!(verdict, 0 | 1 | 2 | 128) || !(0..16384).contains(&change) {
+            if !matches!(verdict, 0 | 1 | 2 | 128) || !(0..32768).contains(&change) {
                 return Err(BAD.into());
             }
             if verdict == 128 {
@@ -396,7 +427,10 @@ impl Game {
             if verdict != 0 {
                 flags = flags & !255 | verdict;
             }
-            flags |= change & !255;
+            if change & 16384 != 0 {
+                flags &= !0x3f00;
+            }
+            flags |= change & 0x3f00;
         }
         match flags & 255 {
             1 | 2 => {}

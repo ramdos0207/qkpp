@@ -396,7 +396,6 @@ impl Game {
                     self.discard.extend(self.pile.drain(..));
                     self.discard.extend(f.cards);
                     self.passed.clear();
-                    self.single_jokers = 0;
                     self.turn = if self.active(f.seat) {
                         f.seat
                     } else {

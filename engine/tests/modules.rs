@@ -130,3 +130,52 @@ fn suggested_moves_must_still_belong_to_the_bot() {
     assert!(actions.iter().any(|a| a.notation() == "34"));
     assert!(actions.iter().all(|a| a.notation() != "89"));
 }
+#[test]
+fn narrow_custom_limits_do_not_hide_bots_single_replies() {
+    let s = configuration(
+        r#"
+      (import "qk" "get" (func $get (param i32 i32) (result i32)))
+      (func (export "rule") (result i32)
+        i32.const 0 i32.const 0 call $get i32.const 1 i32.gt_s
+        if (result i32) i32.const 128 else i32.const 0 end)
+    "#,
+    );
+    let g = Game::position(
+        s,
+        vec![
+            "A23456789JQK".chars().map(|c| c.to_string()).collect(),
+            vec!["8".into()],
+        ],
+        vec![],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    let a = g.bot(5).0;
+    assert!(matches!(a,Action::Play{cards,..} if cards.len()==1));
+}
+#[test]
+fn suppressing_x_clear_allows_a_three_joker_limit() {
+    let s = configuration(
+        r#"
+      (import "qk" "get" (func $get (param i32 i32) (result i32)))
+      (func (export "rule") (result i32)
+        i32.const 24 i32.const 0 call $get i32.const 2 i32.ge_s
+        if (result i32) i32.const 128 else i32.const 16384 end)
+    "#,
+    );
+    let mut g = Game::position(
+        s,
+        vec![vec!["X".into(); 3], vec!["X".into(); 3]],
+        vec![],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    g.act(0, play("X")).unwrap();
+    g.act(1, play("X")).unwrap();
+    assert!(g.field.is_some());
+    assert!(g.act(0, play("X")).is_err());
+}

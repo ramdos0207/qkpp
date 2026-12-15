@@ -130,6 +130,24 @@ export function suggest(): i32 {
     params: [],
     test: 'A3A',
   },
+  {
+    name: '連続ジョーカー制限',
+    source: `export function rule(): i32 {
+  if (get(12, 0) && get(24, 0) >= param(0)) return 128
+  return 0
+}`,
+    params: [
+      {
+        key: 'singleX',
+        kind: 'integer',
+        description: '連続で1枚出しできる回数',
+        default: 2,
+        min: 0,
+        max: 54,
+      },
+    ],
+    test: 'X',
+  },
 ]
 
 export interface Build {
@@ -150,16 +168,16 @@ export async function build(
     throw new Error('ソースが長すぎます。8KiB以内にしてください。')
   const ranks = (str: string) => {
     const list = Array.from(str.trim().toUpperCase().replaceAll('1', 'A'), (c) =>
-      '0A23456789TJQK'.indexOf(c),
+      '0A23456789TJQKX'.indexOf(c),
     )
-    if (list.some((x) => x < 1) || list.length > 11)
-      throw new Error('テストにはA〜Kの札を11枚以内で使ってください。')
+    if (list.some((x) => x < 1) || list.length > 11 || (list.includes(14) && list.length > 1))
+      throw new Error('A〜Kの札を11枚以内、またはXを1枚で試してください。')
     return list
   }
   const cards = ranks(sample),
     field = ranks(prev)
   if (!cards.length) throw new Error('テストで出す札を入力してください。')
-  const n = BigInt(cards.join('')),
+  const n = cards[0] === 14 ? 0n : BigInt(cards.join('')),
     compare = BigInt(field.join(''))
   const { prime } = await compute<{ prime: boolean }>({ op: 'prime', input: n.toString() })
   const facts: Record<number, number | number[]> = {
@@ -171,11 +189,14 @@ export async function build(
     7: 2,
     8: n > 2147483647n ? -1 : Number(n),
     9: prime ? 1 : n > 1n ? 4 : 0,
+    12: Number(cards[0] === 14),
+    13: Number(field[0] === 14),
+    24: Number(field[0] === 14),
     16: [11, 11],
     18: 32,
     19: cards.length,
     20: 10,
-    22: field.length === 0 ? 0 : compare > 2147483647n ? 13 : Number(compare),
+    22: field.length === 0 ? 0 : compare > 2147483647n ? -1 : Number(compare),
   }
   return new Promise<Build>((resolve, reject) => {
     const worker = new Worker(new URL('./compile.worker.ts', import.meta.url), { type: 'module' })

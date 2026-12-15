@@ -64,3 +64,17 @@ fn forced_57_and_large_composite() {
     assert!(s.winning.iter().any(|a| a.notation() == "32768=2^A5"));
     assert!(s.winning.iter().any(|a| a.notation() == "8762523A"));
 }
+#[test]
+fn bigger_puzzles_use_bounded_search_and_wide_numbers() {
+    let mut g = pos("KKKQ243273569", "K", "");
+    let s = g.solve().unwrap();
+    assert!(s
+        .winning
+        .iter()
+        .any(|a| a.notation() == "KKKQ=2^4*3*273569"));
+    g.act(0, s.best).unwrap();
+    assert!(g.finished());
+    let g = pos("4", "K", "723456789TJQKA");
+    assert_eq!(g.solve().unwrap().winner, Some(0));
+    assert!(pos("4", "K", "723456789TJQKA2").solve().is_err());
+}

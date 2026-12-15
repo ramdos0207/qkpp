@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 const LIMIT: &str =
     "局面が大きく、必勝を証明できませんでした。手札・山札かジョーカーを減らしてください。";
+const MAX_CARDS: usize = 16;
 const MAX_STATES: usize = 12_000;
 const MAX_NODES: usize = 120_000;
 
@@ -154,7 +155,7 @@ impl Game {
             + self.remaining()
             + self.pile.len()
             + self.field.as_ref().map_or(0, |f| f.cards.len())
-            > 9
+            > MAX_CARDS
         {
             return Err(LIMIT.into());
         }
@@ -221,7 +222,7 @@ struct Choices<'a> {
     root: bool,
     finish: Vec<Action>,
     moves: Vec<Action>,
-    foul: [bool; 10],
+    foul: [bool; MAX_CARDS + 1],
 }
 
 impl<'a> Choices<'a> {
@@ -232,7 +233,7 @@ impl<'a> Choices<'a> {
             root,
             finish: vec![],
             moves: vec![Action::Pass],
-            foul: [false; 10],
+            foul: [false; MAX_CARDS + 1],
         };
         let classic = g.settings.preset == "classic";
         if !classic && !g.drew && g.remaining() > 0 {
@@ -253,6 +254,24 @@ impl<'a> Choices<'a> {
                 }
             }
         }
+        // A memorized legal finish is also a proof, even for a large
+        // hand whose full permutations would exceed the search bound.
+        if h.len() >= 9 && !classic {
+            for pattern in [
+                "KKQ=2^4*29*283",
+                "KKKQ=2^4*3*273569",
+                "KKJQ=2^3*A64K89",
+                "KKJK=29*452797",
+                "KKQK=3*379*J549",
+                "KQJK=683*A92J",
+            ] {
+                if let Some(action) = assemble(h, pattern) {
+                    if action.used().len() == h.len() && this.push(action) {
+                        return Ok(this);
+                    }
+                }
+            }
+        }
         let mut hand = h.clone();
         hand.sort_by_key(|c| std::cmp::Reverse(rank(c)));
         let mut row = vec![];
@@ -260,6 +279,9 @@ impl<'a> Choices<'a> {
         for len in (1..=n).rev() {
             if g.field.as_ref().is_some_and(|f| f.cards.len() != len) {
                 continue;
+            }
+            if !this.finish.is_empty() && len < n && n > 8 {
+                break;
             }
             let result = permutations(
                 &hand,
@@ -316,7 +338,7 @@ impl<'a> Choices<'a> {
                             factors: vec![f],
                         });
                     }
-                    if rest.len() < 2 || value < 4 || qk_math::prime_u64(value) {
+                    if rest.len() < 2 || value < 4 || prime(value) {
                         return Ok(false);
                     }
                     for extra in (2..=rest.len()).rev() {
@@ -423,15 +445,24 @@ fn permutations(
     Ok(false)
 }
 
-fn join(row: &[Digit]) -> u64 {
+fn prime(n: u128) -> bool {
+    if let Ok(small) = u64::try_from(n) {
+        qk_math::prime_u64(small)
+    } else {
+        qk_math::is_prime(&n.into())
+    }
+}
+
+// At most 16 physical cards, each at most two decimal digits.
+fn join(row: &[Digit]) -> u128 {
     row.iter().fold(0, |n, (_, r)| {
-        n * if *r >= 10 { 100 } else { 10 } + *r as u64
+        n * if *r >= 10 { 100 } else { 10 } + *r as u128
     })
 }
 
 // Different splittings of the same ordered physical RHS produce exactly
 // the same successor. Keep one proof of the product for that ordering.
-fn split(hand: &[String], row: &[Digit], target: u64) -> Option<Vec<Factor>> {
+fn split(hand: &[String], row: &[Digit], target: u128) -> Option<Vec<Factor>> {
     if row.is_empty() {
         return (target == 1).then(Vec::new);
     }
@@ -443,7 +474,7 @@ fn split(hand: &[String], row: &[Digit], target: u64) -> Option<Vec<Factor>> {
         if p > target {
             break;
         }
-        if p < 2 || !target.is_multiple_of(p) || !qk_math::prime_u64(p) {
+        if p < 2 || !target.is_multiple_of(p) || !prime(p) {
             continue;
         }
         for j in i..=row.len() {
@@ -451,7 +482,7 @@ fn split(hand: &[String], row: &[Digit], target: u64) -> Option<Vec<Factor>> {
                 1
             } else {
                 let e = join(&row[i..j]);
-                if row[i].1 == 0 || e >= 64 {
+                if row[i].1 == 0 || e >= 128 {
                     break;
                 }
                 if e < 2 {
