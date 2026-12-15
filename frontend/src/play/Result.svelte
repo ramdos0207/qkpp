@@ -39,12 +39,18 @@
     .filter((m) => m.seat === room.me && !m.penalty && m.value && m.value !== 'X')
   $: values = Array.from(new Set(mine.map((m) => m.value)))
   $: classic = cardsOnly(room.config.settings)
-  $: replayable = room.me !== null && !room.tournament && !room.practice
-  async function again() {
+  $: replayable =
+    room.me !== null && room.players[room.me].uid === $me.id && !room.tournament && !room.practice
+  $: quick =
+    replayable &&
+    !room.rematch &&
+    !room.config.ranked &&
+    room.players.every((p, i) => i === room.me || p.level > 0)
+  async function again(immediate = false) {
     if (busy || opening) return
     opening = true
     try {
-      await rematch(room.id)
+      await rematch(room, immediate)
     } catch (e) {
       toast((e as Error).message, true)
     } finally {
@@ -65,8 +71,13 @@
     <div class="row">
       <a href={'#' + replay} class="button" class:primary={!replayable}>局後検討</a>
       {#if replayable}
-        <button class="primary" disabled={opening || busy} on:click={again}>
-          {room.rematch ? '再戦の部屋へ' : '再戦'}
+        {#if quick}
+          <button class="primary" disabled={opening || busy} on:click={() => again(true)}>
+            すぐに再戦
+          </button>
+        {/if}
+        <button class:primary={!quick} disabled={opening || busy} on:click={() => again()}>
+          {room.rematch ? '再戦の部屋へ' : quick ? '設定を変えて再戦' : '再戦'}
         </button>
       {:else if room.me === null && room.players.some((p) => p.uid === $me.id)}
         <a class="button" href={'#/room/' + room.id}>自分の結果を見る</a>

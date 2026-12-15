@@ -1,4 +1,5 @@
-import { call, go } from '../app'
+import { get } from 'svelte/store'
+import { call, go, me } from '../app'
 import type { Action, Field, Settings, View } from '../rules/types'
 
 export const levels = ['', '入門', '初級', '中級', '上級', '達人']
@@ -203,6 +204,39 @@ export async function create(data: object = {}) {
 export async function join(id: string, key = '') {
   await open('join', { id, key })
 }
-export async function rematch(id: string) {
-  await open('rematch', { id })
+export async function rematch(source: Room, quick: boolean) {
+  const route = location.hash
+  const account = get(me).id
+  const current = () => location.hash === route && get(me).id === account
+  const { id } = await call<{ id: string }>('play.rematch', { id: source.id })
+  try {
+    if (!current() || !quick || source.rematch || source.config.ranked) return
+    // Another tab may have opened this rematch already. Only skip the waiting
+    // room for the exact same bot table, and guard the read–start interval.
+    const next = await call<Room>('play.room', { id })
+    if (
+      current() &&
+      next.phase === 'waiting' &&
+      next.host === account &&
+      next.me !== null &&
+      next.me === source.me &&
+      next.round === source.round + 1 &&
+      !next.practice &&
+      !next.tournament &&
+      Number.isSafeInteger(next.setupRevision) &&
+      next.players.length === source.players.length &&
+      next.players.every(
+        (p, i) =>
+          p.ready &&
+          p.uid === source.players[i].uid &&
+          p.level === source.players[i].level &&
+          (i === next.me || p.level > 0),
+      ) &&
+      JSON.stringify(source.config) === JSON.stringify(next.config)
+    ) {
+      await call('play.start', { id, setupRevision: next.setupRevision })
+    }
+  } finally {
+    if (current()) go('/room/' + id)
+  }
 }
