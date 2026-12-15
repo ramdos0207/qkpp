@@ -1,0 +1,167 @@
+import type { Preferences } from '../app'
+import type { Action, Factor, MoveRecord, View } from '../rules/types'
+
+// Index by physical position in the server hand. Distinct cards may have the
+// same rank AND suit when more than one deck is in play.
+export type Token = number | '=' | '*' | '^'
+export type Declared = Record<number, number>
+export const ranks = '0A23456789TJQKX'
+export const suits = 'shdc'
+export const glyph = (sym: Token) => (sym === '*' ? '×' : sym === '^' ? '指数' : String(sym))
+export const numeric = (t: Token): t is number => typeof t === 'number'
+
+export function sorted(
+  hand: string[],
+  mode: Preferences['sort'],
+  manual: number[],
+  classic = false,
+) {
+  const indices = hand.map((_, i) => i)
+  const weight = (i: number) => {
+    const rank = ranks.indexOf(hand[i][0])
+    const value = classic && rank < 3 ? rank + 13 : classic && rank === 14 ? 16 : rank
+    const suit = suits.indexOf(hand[i][1])
+    if (mode === 'suit') return (suit < 0 ? 4 : suit) * 20 + value
+    return (mode === 'desc' ? -1 : 1) * 20 * value + suit
+  }
+  if (mode === 'manual')
+    return [...manual.filter((i) => i < hand.length), ...indices.filter((i) => !manual.includes(i))]
+  return indices.sort((i, j) => weight(i) - weight(j))
+}
+
+export function canSeparate(tokens: Token[], op: Exclude<Token, number>) {
+  if (!tokens.length || !numeric(tokens[tokens.length - 1])) return false
+  const eq = tokens.indexOf('=')
+  if (op === '=') return eq < 0
+  if (eq < 0) return false
+  if (op === '^') return tokens.lastIndexOf('^') < Math.max(eq, tokens.lastIndexOf('*'))
+  return true
+}
+
+export function draft(
+  tokens: Token[],
+  hand: string[],
+  declared: Declared,
+  base: number,
+  classic: boolean,
+) {
+  let text = ''
+  let decimal = 0n
+  let complete = true
+  const cards: string[] = []
+  const jokers: number[] = []
+  const factors: Factor[] = []
+  const needs: number[] = []
+  let target = cards
+  let leadingZero = false
+  for (const t of tokens) {
+    if (!numeric(t)) {
+      text += t
+      if (t === '^') {
+        if (!factors.length) {
+          complete = false
+          continue
+        }
+        target = factors[factors.length - 1].exponent
+      } else {
+        target = []
+        factors.push({ cards: target, exponent: [] })
+      }
+      continue
+    }
+    const card = hand[t]
+    if (!card) {
+      complete = false
+      continue
+    }
+    target.push(card)
+    if (classic || (tokens.length === 1 && card === 'X')) {
+      text += card[0]
+      continue
+    }
+    const joker = card === 'X'
+    if (joker) needs.push(t)
+    const rank = joker ? declared[t] : ranks.indexOf(card[0])
+    if (rank === undefined) {
+      text += '?'
+      complete = false
+      continue
+    }
+    if (rank === 0 && target.length === 1) leadingZero = true
+    if (joker) jokers.push(rank)
+    const repr = rank.toString(base).toUpperCase()
+    text += repr
+    if (target === cards) decimal = decimal * BigInt(base) ** BigInt(repr.length) + BigInt(rank)
+  }
+  complete =
+    complete &&
+    cards.length > 0 &&
+    numeric(tokens[tokens.length - 1]) &&
+    !leadingZero &&
+    factors.every((f) => f.cards.length)
+  const action: Action = { type: 'play', cards, jokers, factors }
+  return {
+    text,
+    decimal: String(decimal),
+    complete,
+    action,
+    needs,
+    leadingZero,
+    count: cards.length,
+  }
+}
+
+// Preserve the distinction between withdrawing a card and deleting a separator.
+// Removing the last digit of a factor cannot leave a malformed expression.
+export function without(tokens: Token[], index: number) {
+  const remaining = tokens.filter((t) => t !== index)
+  const result: Token[] = []
+  for (const t of remaining) {
+    if (numeric(t) || canSeparate(result, t)) result.push(t)
+  }
+  return result
+}
+
+export function renderBase(value: string, base: number) {
+  return !value || value === 'X' || base === 10 ? value : BigInt(value).toString(base).toUpperCase()
+}
+export function clockText(ms: number) {
+  const s = Math.max(0, Math.ceil(ms / 1000))
+  const pad = (n: number) => ('0' + n).slice(-2)
+  const hours = Math.floor(s / 3600)
+  return (
+    (hours >= 24 ? Math.floor(hours / 24) + '日 ' : '') +
+    (hours ? pad(hours % 24) + ':' : '') +
+    pad(Math.floor(s / 60) % 60) +
+    ':' +
+    pad(s % 60)
+  )
+}
+
+export function status(view: View, index: number) {
+  const place = view.rank.indexOf(index)
+  if (view.left.includes(index)) return '退出'
+  if (place >= 0) return place + 1 + '位'
+  if (view.turn === index) return '手番'
+  if (view.passed.includes(index)) return 'パス'
+  return ''
+}
+export function eventLabel(m: MoveRecord) {
+  switch (m.action.type) {
+    case 'leave':
+      return '途中退出'
+    case 'pass':
+      return 'パス'
+    case 'timeout':
+      return '時間切れ'
+    case 'draw':
+      return '1枚ドロー'
+    case 'play': {
+      if (m.penalty) return '誤宣言・' + m.drawn.length + '枚引く'
+      if (m.out) return '上がり'
+      if (m.clear) return '場流し'
+      if (m.action.factors?.length) return '合成数出し'
+      return ''
+    }
+  }
+}

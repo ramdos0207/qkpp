@@ -1,0 +1,99 @@
+<script lang="ts">
+  import { tick } from 'svelte'
+  import { eventLabel } from './draft'
+  import type { Active } from './api'
+  export let room: Active
+  export let seek: ((index: number) => void) | undefined = undefined
+  export let index = -1
+  let scroll: HTMLDivElement
+  let count = -1
+  $: rows = room.view.log
+  $: if (scroll && count !== rows.length && !seek) void follow(rows.length)
+  $: if (scroll && seek && index >= 0) void focus(index)
+  async function follow(n: number) {
+    const near = count < 0 || scroll.scrollTop + scroll.clientHeight > scroll.scrollHeight - 64
+    count = n
+    await tick()
+    if (near && scroll) scroll.scrollTop = scroll.scrollHeight
+  }
+  async function focus(i: number) {
+    await tick()
+    const current = scroll?.children[Math.max(0, i - 1)] as HTMLElement
+    if (!current) return
+    const top = current.offsetTop
+    if (
+      top < scroll.scrollTop ||
+      top + current.offsetHeight > scroll.scrollTop + scroll.clientHeight
+    )
+      scroll.scrollTop = Math.max(0, top - scroll.clientHeight / 2)
+  }
+</script>
+
+<section class="stack">
+  <div class="spread">
+    <h2>数譜</h2>
+    <small class="muted num">{rows.length}手</small>
+  </div>
+  <div class="log" bind:this={scroll} role="log" aria-label="対局中の数譜">
+    {#each rows as m, i}
+      {@const label = eventLabel(m)}
+      <div class="entry" class:selected={i + 1 === index}>
+        <div class="row">
+          <span class="muted num">{i + 1}</span>
+          <b>{room.players[m.seat].name}</b>
+          {#if label}<small class:error={m.penalty} class:muted={!m.penalty}>{label}</small>{/if}
+        </div>
+        {#if seek}
+          <button class="link num scroll" on:click={() => seek?.(i + 1)}>{m.text}</button>
+        {:else}
+          <p class="num scroll">{m.text}</p>
+        {/if}
+      </div>
+    {:else}
+      <p class="muted">最初の手を待っています。</p>
+    {/each}
+  </div>
+</section>
+
+<style>
+  .stack {
+    gap: 8px;
+  }
+  h2 {
+    font-size: var(--md);
+  }
+  .log {
+    display: grid;
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    min-height: 112px;
+    max-height: 280px;
+    overflow-y: auto;
+    font-size: var(--sm);
+    overscroll-behavior: contain;
+  }
+  .entry {
+    padding: 8px 4px;
+    border-bottom: 2px solid var(--line);
+  }
+  .entry:first-child {
+    padding-top: 0;
+  }
+  .selected {
+    background: var(--subtle);
+  }
+  .entry small,
+  .entry .row .num {
+    font-size: var(--xs);
+  }
+  .entry .num.scroll {
+    display: block;
+    text-align: left;
+  }
+  .entry button {
+    width: 100%;
+    padding: 4px 0;
+    line-height: 1.7;
+  }
+</style>

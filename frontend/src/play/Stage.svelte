@@ -1,0 +1,270 @@
+<script lang="ts">
+  import Card from '../Card.svelte'
+  import { prefs } from '../app'
+  import type { View } from '../rules/types'
+  import type { Config, Player, Timer } from './api'
+  import { clockText, eventLabel, renderBase, status } from './draft'
+
+  export let view: View
+  export let config: Config
+  export let players: Player[]
+  export let timer: Timer | undefined = undefined
+  export let now = 0
+  export let me: number | null = null
+  export let delayed = false
+  export let paused = false
+  let width = 640
+
+  $: field = view.field
+  $: classic = config.settings.preset === 'classic'
+  $: base = config.settings.base
+  $: latest = view.log.at(-1)
+  $: mine = me === view.turn
+  $: player = players[view.turn]
+  $: left = timer?.deadline ? timer.deadline - now : null
+  $: size = Math.round(
+    Math.min(60, Math.max(32, (width - 16) / Math.max(1, field?.cards.length ?? 1) - 8)),
+  )
+  $: shown = field ? renderBase(field.value, base) : ''
+  $: lead = classic
+    ? '組か階段を出せます'
+    : config.settings.allow
+        .map((k) => ({ prime: '素数', semiprime: '半素数', composite: '合成数' })[k])
+        .join('・') + 'を出せます'
+</script>
+
+<div class="stage">
+  <div class="players">
+    {#each players as p, i (p.uid)}
+      {@const role = status(view, i)}
+      <div
+        class="person"
+        class:active={!view.finished && i === view.turn}
+        class:out={view.left.includes(i) || view.rank.includes(i)}
+      >
+        <div class="name">
+          <b>{p.name}</b>
+          {#if me === i}<small>自分</small>{/if}
+          {#if role}<small class="status">{role}</small>{/if}
+        </div>
+        <div class="row">
+          <strong class="num">{view.hands[i].length}枚</strong>
+          {#if config.clock.mode === 'fischer' && timer && !view.finished}
+            <small class="muted num">
+              {clockText(i === view.turn && left !== null && !paused ? left : timer.bank[i])}
+            </small>
+          {/if}
+        </div>
+      </div>
+    {/each}
+  </div>
+  <div class="felt">
+    <div class="spread">
+      <div class="heading" aria-live="polite">
+        {#if view.finished}
+          <strong>終局</strong>
+        {:else if paused}
+          <strong>休止中</strong>
+        {:else}
+          <strong class:own={mine}>{mine ? 'あなた' : player.name}の手番</strong>
+          {#if delayed}<small>2手遅れ</small>{/if}
+          {#if view.revolution}<strong class="flip">革命中</strong>{/if}
+        {/if}
+      </div>
+      {#if left !== null && !paused && !view.finished && $prefs.liveClock}
+        <b class="time num" class:urgent={left <= 10000} role="timer">{clockText(left)}</b>
+      {:else if !classic}
+        <span class="num">山札 {view.remaining}枚</span>
+      {/if}
+    </div>
+    <div class="field" bind:clientWidth={width}>
+      {#if field}
+        <div class="cards scroll">
+          {#each field.cards as card}<Card {card} {size} />{/each}
+        </div>
+        {#if !classic}
+          <div class="value num scroll">
+            {shown}
+            {#if base !== 10 && field.value !== 'X'}<small>（{base}進数）</small>
+              {#if $prefs.decimal}<small> = {field.value}</small>{/if}
+            {/if}
+          </div>
+        {/if}
+        <small class="rule">
+          {#if classic}{field.cards.length}枚{field.stair ? 'の階段' : ''}
+          {:else if field.value === 'X'}ジョーカーで場流し
+          {:else}{field.cards.length}枚で、これより{view.revolution ? '小さい' : '大きい'}数{/if}
+        </small>
+      {:else if view.finished}
+        <strong>{players[view.rank[0]]?.name}の勝ち</strong>
+      {:else}
+        <b class="empty-title">場は空です</b>
+        <small>{lead}</small>
+      {/if}
+    </div>
+    <div class="foot">
+      <div class="last scroll" aria-live="polite">
+        {#if latest}
+          {players[latest.seat].name}　
+          {#if latest.action.type === 'play'}<b>
+              {latest.action.cards?.map((c) => c[0]).join('')}
+            </b>{/if}
+          {eventLabel(latest)}
+        {:else}
+          配札完了
+        {/if}
+      </div>
+      {#if left !== null && !paused && !view.finished && $prefs.liveClock && !classic}
+        <small class="num">山札 {view.remaining}枚</small>
+      {/if}
+    </div>
+  </div>
+</div>
+
+<style>
+  .stage {
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .players {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: stretch;
+  }
+  .person {
+    flex: 1 1 144px;
+    min-width: 0;
+    padding: 8px 12px;
+    background: var(--surface);
+    border-radius: var(--radius);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    flex-wrap: wrap;
+    font-size: var(--sm);
+  }
+  .person.active {
+    background: var(--subtle);
+    color: var(--accent);
+  }
+  .person.out {
+    color: var(--muted);
+  }
+  .name,
+  .heading {
+    display: flex;
+    align-items: center;
+    gap: 4px 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .name small {
+    font-size: var(--xs);
+  }
+  .status {
+    font-weight: 700;
+  }
+  .felt {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+    gap: 8px;
+    min-height: 264px;
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    padding: 16px 24px;
+    border-radius: var(--large-radius);
+  }
+  .heading {
+    font-size: var(--md);
+  }
+  .heading strong {
+    line-height: 1.4;
+  }
+  .own,
+  .flip,
+  .urgent {
+    padding: 4px 8px;
+    border-radius: var(--radius);
+  }
+  .own {
+    background: var(--on-accent);
+    color: var(--accent-fill);
+  }
+  .flip {
+    background: var(--tertiary);
+    color: var(--on-tertiary);
+  }
+  .time {
+    font-size: var(--lg);
+    line-height: 1.4;
+  }
+  .urgent {
+    background: var(--yellow);
+    color: #000;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 4px;
+    min-height: 156px;
+    text-align: center;
+  }
+  .cards {
+    display: flex;
+    gap: 8px;
+    min-width: 0;
+    padding: 4px 0;
+  }
+  .value {
+    line-height: 1.4;
+    font-weight: 700;
+    font-size: var(--xxl);
+  }
+  .value small {
+    font-weight: 400;
+    font-size: var(--sm);
+  }
+  .empty-title {
+    font-size: var(--lg);
+  }
+  .foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .last {
+    white-space: nowrap;
+    font-size: var(--sm);
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 767px) {
+    .stage {
+      gap: 8px;
+    }
+    .felt {
+      padding: 12px;
+      min-height: 224px;
+    }
+    .field {
+      min-height: 124px;
+    }
+    .value {
+      font-size: var(--xl);
+    }
+    .person {
+      padding: 8px;
+    }
+    .cards {
+      gap: 4px;
+    }
+  }
+</style>

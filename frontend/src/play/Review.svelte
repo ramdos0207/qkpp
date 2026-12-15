@@ -1,0 +1,379 @@
+<script lang="ts">
+  import {
+    ChevronLeft,
+    ChevronRight,
+    ChevronsLeft,
+    ChevronsRight,
+    Pause,
+    Play,
+  } from 'lucide-svelte'
+  import { onDestroy } from 'svelte'
+  import { call, online, route, toast } from '../app'
+  import Card from '../Card.svelte'
+  import { editPosition } from '../numbers/api'
+  import type { Review } from '../rules/types'
+  import type { Active } from './api'
+  import Share from './Share.svelte'
+  import Score from './Score.svelte'
+  import Stage from './Stage.svelte'
+  import { saveScore } from './download'
+  import { eventLabel, renderBase } from './draft'
+
+  export let room: Active
+  export let secret: string
+
+  let history: number[][] = []
+  let pos: Review | undefined
+  let cursor = -1
+  let busy = false
+  let error = ''
+  let followed = room.me ?? 0
+  let seq = 0
+  let auto = false
+  let timer = 0
+  let interval = 1500
+  const cache = new Map<number, Review>()
+
+  const len = room.view.log.length
+  const classic = room.config.settings.preset === 'classic'
+  $: key = room.config.access === 'private' ? room.key || secret : ''
+  $: index = Math.min(len, Math.max(0, Math.floor(Number($route[2]) || 0)))
+  $: path = '/replay/' + room.id + '/' + index + (key ? '/' + key : '')
+  $: next = room.view.log[index]
+  $: if ($online && cursor !== index) void load(index)
+  $: points = history.map((rates, i) => x(i) + ',' + y(rates[followed])).join(' ')
+  $: if (auto && !busy && cursor === index) schedule(index, interval)
+  onDestroy(() => clearTimeout(timer))
+  function schedule(i: number, delay: number) {
+    clearTimeout(timer)
+    if (i >= len) {
+      auto = false
+      return
+    }
+    timer = window.setTimeout(() => seek(i + 1, false), delay)
+  }
+  function seek(i: number, manual = true) {
+    if (manual) {
+      auto = false
+      clearTimeout(timer)
+    }
+    void load(Math.max(0, Math.min(len, i)))
+  }
+  async function load(i: number) {
+    const request = ++seq
+    busy = true
+    error = ''
+    try {
+      let data = cache.get(i)
+      if (!data) {
+        const result = await call<Review & { history?: number[][] }>('play.review', {
+          id: room.id,
+          key,
+          index: i,
+          history: !history.length,
+        })
+        if (result.history) history = result.history
+        data = result
+        cache.set(i, data)
+        if (cache.size > 24) cache.delete(cache.keys().next().value!)
+      }
+      if (request !== seq) return
+      pos = data
+      cursor = i
+      // Keep links on the chosen move without filling browser history or
+      // scrolling the review page back to the top on every keystroke.
+      if (index !== i) {
+        window.history.replaceState(
+          null,
+          '',
+          '#/replay/' + room.id + '/' + i + (key ? '/' + key : ''),
+        )
+        route.set(['replay', room.id, String(i), key])
+      }
+    } catch (e) {
+      if (request === seq) {
+        error = (e as Error).message
+        auto = false
+      }
+    } finally {
+      if (request === seq) busy = false
+    }
+  }
+  function x(i: number) {
+    return 8 + (384 * i) / Math.max(1, len)
+  }
+  function y(percent: number) {
+    return 108 - percent
+  }
+  function edit() {
+    if (!pos || pos.view.finished) return
+    const v = pos.view
+    const seats = v.hands.map((_, i) => i).filter((i) => !v.rank.includes(i) && !v.left.includes(i))
+    let field = v.field
+    if (field) field = { ...field, seat: seats.indexOf(field.seat) }
+    if (field && field.seat < 0) {
+      if (!confirm('場の札を出した人はすでに上がっています。場を流して開きますか？')) return
+      field = null
+    }
+    try {
+      editPosition({
+        settings: room.config.settings,
+        hands: seats.map((i) => v.hands[i]),
+        deck: pos.deck,
+        field,
+        turn: seats.indexOf(v.turn),
+        revolution: v.revolution,
+      })
+    } catch {
+      toast('局面を保存できません。ブラウザの空き容量を確認してください。', true)
+    }
+  }
+  function keydown(e: KeyboardEvent) {
+    if (
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey ||
+      e.isComposing ||
+      document.querySelector('dialog[open]')
+    )
+      return
+    if ((e.target as Element)?.closest('input,textarea,select')) return
+    if (e.key === 'ArrowLeft') seek(index - 1)
+    else if (e.key === 'ArrowRight') seek(index + 1)
+    else return
+    e.preventDefault()
+  }
+</script>
+
+<svelte:window on:keydown={keydown} />
+
+<div class="page">
+  <div class="spread">
+    <div>
+      <h1>局後検討</h1>
+      <small class="muted">{room.label} ・ 第{room.round}局</small>
+    </div>
+    <div class="row">
+      <Share {path} label="局面リンク" />
+      <button on:click={() => saveScore(room)}>数譜を保存</button>
+      <a class="button" href={'#/room/' + room.id + (key ? '/' + key : '')}>結果へ</a>
+    </div>
+  </div>
+
+  {#if error}
+    <div class="row">
+      <span class="error">{error}</span><button on:click={() => load(index)}>再読み込み</button>
+    </div>
+  {:else if !pos}
+    <p class="empty">局面を確認しています。</p>
+  {:else}
+    <div class="layout">
+      <div class="stack">
+        <Stage view={pos.view} players={room.players} config={room.config} />
+        <div class="controls">
+          <div class="row steps">
+            <button disabled={!index} class="icon" on:click={() => seek(0)} aria-label="最初へ">
+              <ChevronsLeft size={20} />
+            </button>
+            <button
+              disabled={!index}
+              class="icon"
+              on:click={() => seek(index - 1)}
+              aria-label="1手戻る"
+            >
+              <ChevronLeft size={20} />
+            </button>
+            <button
+              class="icon"
+              on:click={() => {
+                auto = !auto
+                if (auto && index === len) seek(0, false)
+                if (!auto) clearTimeout(timer)
+              }}
+              aria-label={auto ? '停止' : '再生'}
+            >
+              {#if auto}<Pause size={20} />{:else}<Play size={20} />{/if}
+            </button>
+            <button
+              disabled={index >= len}
+              class="icon"
+              on:click={() => seek(index + 1)}
+              aria-label="1手進む"
+            >
+              <ChevronRight size={20} />
+            </button>
+            <button
+              disabled={index >= len}
+              class="icon"
+              on:click={() => seek(len)}
+              aria-label="最後へ"
+            >
+              <ChevronsRight size={20} />
+            </button>
+            <b class="num">{index} / {len}手</b>
+          </div>
+          <select bind:value={interval} aria-label="1手の再生時間">
+            <option value={3000}>3秒</option><option value={1500}>1.5秒</option><option value={750}>
+              0.75秒
+            </option>
+          </select>
+        </div>
+        <input
+          type="range"
+          min="0"
+          max={len}
+          value={index}
+          aria-label="局面"
+          on:input={(e) => seek(+e.currentTarget.value)}
+        />
+        <div class="spread">
+          <h2>全員の手札</h2>
+          <button class="primary" disabled={pos.view.finished || busy} on:click={edit}>
+            この局面から指し直す
+          </button>
+        </div>
+        {#each pos.view.hands as hand, i}
+          <div>
+            <div class="row">
+              <b>{room.players[i].name}</b><small class="muted">{hand.length}枚</small>
+            </div>
+            <div class="cards">
+              {#each hand as card}<Card {card} size={40} />{/each}
+            </div>
+          </div>
+        {/each}
+        <details>
+          <summary>山札　{pos.deck.length}枚</summary>
+          <div class="cards">
+            {#each pos.deck as card}<Card {card} size={36} />{/each}
+          </div>
+        </details>
+        <small class="muted">
+          指し直しでは、残っている人の手札・山札・場・手番・革命を局面エディタに引き継ぎます。
+        </small>
+      </div>
+
+      <aside class="page">
+        <section class="panel stack">
+          <h2>{next ? '次の手' : '終局'}</h2>
+          {#if next}
+            <div>
+              <b>{room.players[next.seat].name}</b>
+              <div class="scroll num">{next.text}</div>
+              {#if pos.mistake}<strong class="error">見直したい手</strong>{/if}
+              <small>{eventLabel(next)}</small>
+            </div>
+            <h3>この局面の候補</h3>
+            {#each pos.candidates as candidate}
+              <div class="suggestion">
+                <div class="scroll num">
+                  <b>{candidate.text}</b>
+                  {#if !classic && candidate.value && candidate.value !== candidate.text}
+                    <small>（{renderBase(candidate.value, room.config.settings.base)}）</small>
+                  {/if}
+                </div>
+                <small class="muted">{candidate.reason}</small>
+              </div>
+            {:else}
+              <small class="muted">探索範囲内に候補がありません。</small>
+            {/each}
+          {:else}
+            <strong>{room.players[room.view.rank[0]].name}の勝ち</strong>
+          {/if}
+        </section>
+        {#if history[index]}
+          <section class="graph">
+            <div class="spread">
+              <h2>推定勝率</h2>
+              <strong class="accent num">{history[index][followed].toFixed(1)}%</strong>
+            </div>
+            <select bind:value={followed} aria-label="勝率を表示する人">
+              {#each room.players as p, i}<option value={i}>{p.name}</option>{/each}
+            </select>
+            <svg
+              viewBox="0 0 400 116"
+              role="img"
+              aria-label={room.players[followed].name + 'の推定勝率の推移'}
+            >
+              {#each [0, 50, 100] as line}<line
+                  x1="8"
+                  x2="392"
+                  y1={y(line)}
+                  y2={y(line)}
+                  stroke="var(--line)"
+                />{/each}
+              <polyline {points} fill="none" stroke="var(--accent)" stroke-linejoin="round" />
+              <line
+                x1={x(index)}
+                x2={x(index)}
+                y1="8"
+                y2="108"
+                stroke="var(--muted)"
+                stroke-dasharray="4 4"
+              />
+              <circle cx={x(index)} cy={y(history[index][followed])} r="6" fill="var(--accent)" />
+            </svg>
+            <small class="muted">残り枚数と手番から算出した目安です。</small>
+          </section>
+        {/if}
+        <Score {room} {seek} {index} />
+      </aside>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(304px, 32%);
+    gap: 24px;
+    align-items: start;
+  }
+  .cards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 8px;
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .controls select {
+    width: auto;
+    font-size: var(--sm);
+  }
+  .steps {
+    gap: 4px;
+  }
+  .steps b {
+    margin-left: 8px;
+  }
+  .panel {
+    gap: 12px;
+  }
+  .suggestion small {
+    display: block;
+  }
+  .graph {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  svg {
+    width: 100%;
+    stroke-width: 2;
+  }
+  @media (max-width: 767px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .steps button {
+      width: 40px;
+      min-height: 40px;
+    }
+  }
+</style>

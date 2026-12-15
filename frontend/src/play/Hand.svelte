@@ -1,0 +1,473 @@
+<script lang="ts">
+  import { CornerUpLeft, Settings, X } from 'lucide-svelte'
+  import { onMount } from 'svelte'
+  import Card from '../Card.svelte'
+  import { online, prefs, sound, toast } from '../app'
+  import type { Action } from '../rules/types'
+  import type { Active, Send } from './api'
+  import { canSeparate, draft, numeric, sorted, without, type Declared, type Token } from './draft'
+  import Expression from './Expression.svelte'
+
+  export let room: Active
+  export let busy: boolean
+  export let send: Send
+
+  let tokens: Token[] = []
+  let declared: Declared = {}
+  let order: number[] = []
+  let sort = $prefs.sort
+  let dragging: number | undefined
+  let sorting = false
+  let width = 640
+  let lastHand: string[] = []
+  let help = false
+  let autoAt = -1
+  let options: HTMLDialogElement
+  let buttons: HTMLButtonElement[] = []
+  $: view = room.view
+  $: seat = room.me!
+  $: mine = seat === view.turn && !room.paused
+  $: hand = view.hands[seat]
+  $: settings = room.config.settings
+  $: classic = settings.preset === 'classic'
+  $: canDraw = !classic && !view.drew && view.remaining > 0
+  $: sortedHand = sorted(hand, sort, order, classic)
+  $: cardSize = Math.round(
+    (Math.max(44, Math.min(60, (width + 8) / Math.min(11, hand.length) - 8)) * $prefs.cardSize) /
+      100,
+  )
+  $: checkHand(hand)
+  $: made = draft(tokens, hand, declared, settings.base, classic)
+  $: factors = tokens.includes('=')
+  $: indices = tokens.filter(numeric)
+  $: required = view.field?.cards.length
+  $: mismatched = !!required && required !== made.count && !settings.modules.length
+  $: playable = made.complete && !mismatched
+  $: disabled = !mine || busy || !$online
+  $: auto =
+    $prefs.autoPass &&
+    !$prefs.confirmPass &&
+    !disabled &&
+    !canDraw &&
+    !!required &&
+    required > hand.length &&
+    !settings.modules.length
+  $: if (auto && autoAt !== view.log.length) void autoPass(view.log.length)
+
+  function checkHand(next: string[]) {
+    if (!lastHand.every((c, i) => next[i] === c)) {
+      clear()
+      order = []
+      sorting = false
+    }
+    lastHand = next
+  }
+  function select(i: number) {
+    if (sorting) {
+      if (dragging === undefined) dragging = i
+      else place(i)
+      return
+    }
+    if (tokens.includes(i)) {
+      tokens = without(tokens, i)
+      delete declared[i]
+    } else tokens = [...tokens, i]
+    sound('tap')
+  }
+  function op(sym: '=' | '*' | '^') {
+    if (canSeparate(tokens, sym)) tokens = [...tokens, sym]
+  }
+  function clear() {
+    tokens = []
+    declared = {}
+  }
+  function undo() {
+    const last = tokens[tokens.length - 1]
+    if (numeric(last)) delete declared[last]
+    tokens = tokens.slice(0, -1)
+  }
+  function place(target: number) {
+    if (dragging === undefined) return
+    if (dragging !== target) {
+      order = [...sortedHand]
+      const index = order.indexOf(target)
+      order.splice(order.indexOf(dragging), 1)
+      order.splice(index, 0, dragging)
+      sort = 'manual'
+    }
+    dragging = undefined
+  }
+  function autoPass(index: number) {
+    autoAt = index
+    void act('pass')
+  }
+  async function act(type: 'play' | 'draw' | 'pass') {
+    if (disabled || (type === 'play' && !playable) || (type === 'draw' && !canDraw)) return
+    if (
+      type === 'play' &&
+      $prefs.confirmPlay &&
+      !confirm(made.text.replaceAll('*', ' × ') + ' を出しますか？')
+    )
+      return
+    if (type === 'pass' && $prefs.confirmPass && !confirm('この手番をパスしますか？')) return
+    const action: Action = type === 'play' ? made.action : { type }
+    if ((await send('action', { index: view.log.length, action })) && type === 'play') clear()
+  }
+  function keydown(e: KeyboardEvent) {
+    if (
+      !$prefs.keys ||
+      e.defaultPrevented ||
+      e.isComposing ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.repeat ||
+      document.querySelector('dialog[open]')
+    )
+      return
+    const node = e.target as HTMLElement
+    if (node?.closest('input,select,textarea,[contenteditable="true"],summary')) return
+    const key = e.key.toLowerCase()
+    if (e.altKey) {
+      if (dragging === undefined && ['arrowleft', 'arrowright'].includes(key)) {
+        const i = buttons.indexOf(node as HTMLButtonElement)
+        const j = sortedHand.indexOf(i) + (key === 'arrowleft' ? -1 : 1)
+        if (i >= 0 && sortedHand[j] !== undefined) {
+          e.preventDefault()
+          dragging = i
+          place(sortedHand[j])
+          requestAnimationFrame(() => buttons[i]?.focus())
+        }
+      }
+      return
+    }
+    if ((key === 'enter' || key === ' ') && node?.closest('button:focus-visible,a')) return
+    if (key === $prefs.playKey.toLowerCase()) void act('play')
+    else if (key === $prefs.passKey.toLowerCase()) void act('pass')
+    else if (key === $prefs.drawKey.toLowerCase()) void act('draw')
+    else if (key === 'escape') clear()
+    else if (key === 'backspace') undo()
+    else if (settings.factors && (key === '=' || key === '*' || key === '^')) op(key)
+    else if (/^[0-9atjqkx]$/.test(key)) {
+      const rank = key === '1' ? 'A' : key === '0' ? 'T' : key.toUpperCase()
+      const next = sortedHand.find((i) => hand[i][0] === rank && !indices.includes(i))
+      if (next !== undefined) select(next)
+      else toast('その札は残っていません。手札を確認してください。', true)
+    } else return
+    e.preventDefault()
+  }
+  onMount(() => {
+    if (sort === 'manual') order = hand.map((_, i) => i)
+  })
+</script>
+
+<svelte:window on:keydown={keydown} />
+
+<section class="composer" aria-label="手札と操作">
+  <div class="preview">
+    <div class="expression" aria-live="polite">
+      {#if tokens.length}
+        <div class="scroll num"><Expression text={made.text} /></div>
+        <small class="muted">
+          {made.count}枚{factors ? ' ＋ 式 ' + (indices.length - made.count) + '枚' : ''}
+          {#if $prefs.decimal && settings.base !== 10 && made.complete && !classic && made.text !== 'X'}
+            <span class="num">（10進数 {made.decimal}）</span>
+          {/if}
+          {#if made.leadingZero}<span class="error">先頭の0を変更してください。</span>
+          {:else if $prefs.smartHints && mismatched}　場には{required}枚で出します。
+          {:else if factors && !made.complete}　因数と指数を札で指定してください。{/if}
+        </small>
+      {:else}
+        <small class="muted">
+          {sorting ? '移動する札、移動先の順に選んでください。' : '出す順に手札を選んでください。'}
+        </small>
+      {/if}
+    </div>
+    <div class="row">
+      <button
+        class="icon"
+        disabled={!tokens.length}
+        aria-label="1つ戻す"
+        title="1つ戻す"
+        on:click={undo}
+      >
+        <CornerUpLeft size={20} />
+      </button>
+      <button
+        class="icon"
+        disabled={!tokens.length}
+        aria-label="選択を解除"
+        title="選択を解除"
+        on:click={clear}
+      >
+        <X size={20} />
+      </button>
+    </div>
+  </div>
+  {#if made.needs.length}
+    <div class="row">
+      {#each made.needs as idx (idx)}
+        {@const pos = tokens.indexOf(idx)}
+        <label class="row joker">
+          {indices.indexOf(idx) + 1}枚目のX
+          <select bind:value={declared[idx]}>
+            <option value={undefined} disabled>値を宣言</option>
+            {#each Array(14) as _, val}
+              <option value={val} disabled={val === 0 && (pos === 0 || !numeric(tokens[pos - 1]))}>
+                {val}
+              </option>
+            {/each}
+          </select>
+        </label>
+      {/each}
+    </div>
+  {/if}
+  <div class="spread handinfo">
+    <h2>手札　<span class="num">{hand.length}枚</span></h2>
+    <div class="row">
+      <select
+        class="sort"
+        aria-label="手札の順序"
+        bind:value={sort}
+        on:change={() => {
+          sorting = false
+          dragging = undefined
+        }}
+      >
+        <option value="asc">昇順</option><option value="desc">降順</option><option value="suit">
+          スート順
+        </option><option value="manual">手動</option>
+      </select>
+      <button
+        class:active={sorting}
+        aria-pressed={sorting}
+        on:click={() => {
+          sorting = !sorting
+          dragging = undefined
+        }}
+      >
+        {sorting ? '並べ替え完了' : '並べ替え'}
+      </button>
+      <button
+        aria-label="操作の説明"
+        title="操作の説明"
+        class="icon"
+        on:click={() => options.showModal()}
+      >
+        <Settings size={16} />
+      </button>
+    </div>
+  </div>
+  <div class="hand" bind:clientWidth={width}>
+    {#each sortedHand as i (i)}
+      {@const n = indices.indexOf(i)}
+      <button
+        class="bare card-btn"
+        class:target={sorting && dragging === i}
+        bind:this={buttons[i]}
+        aria-pressed={n !== -1}
+        draggable={true}
+        on:dragstart={(e) => {
+          e.dataTransfer?.setData('text/plain', String(i))
+          dragging = i
+        }}
+        on:dragover|preventDefault
+        on:drop|preventDefault={() => place(i)}
+        on:dragend={() => (dragging = undefined)}
+        on:click={() => select(i)}
+      >
+        <Card card={hand[i]} size={cardSize} selected={n !== -1} />
+        {#if n !== -1}<span class="order num">{n + 1}</span>{/if}
+      </button>
+    {/each}
+  </div>
+  <div class="actions">
+    {#if settings.factors && !classic}
+      {#if factors}
+        <button on:click={() => (tokens = tokens.slice(0, tokens.indexOf('=')))}>式を外す</button>
+        <button on:click={() => op('*')} disabled={!canSeparate(tokens, '*')}>×</button>
+        <button on:click={() => op('^')} disabled={!canSeparate(tokens, '^')}>指数</button>
+      {:else}
+        <button on:click={() => op('=')} disabled={!canSeparate(tokens, '=')}>分解する</button>
+      {/if}
+    {/if}
+    <div class="controls">
+      {#if !classic}<button on:click={() => act('draw')} disabled={disabled || !canDraw}>
+          {view.drew && mine ? 'ドロー済み' : '引く'}
+        </button>{/if}
+      <button on:click={() => act('pass')} {disabled}>パス</button>
+      <button class="primary" on:click={() => act('play')} disabled={disabled || !playable}>
+        出す
+      </button>
+    </div>
+  </div>
+</section>
+
+<dialog bind:this={options} aria-label="手札の操作">
+  <div class="stack">
+    <div class="spread">
+      <h2>手札の操作</h2>
+      <button class="icon" aria-label="閉じる" on:click={() => options.close()}>
+        <X size={20} />
+      </button>
+    </div>
+    <p>札を押すと選択、もう一度押すと解除します。相手が考えている間も出す札を用意できます。</p>
+    {#if settings.factors && !classic}
+      <p>
+        合成数出しは、数を作って「分解する」を押し、残りの札で式を作ります。「×」で次の素因数、「指数」で累乗を入力します。
+      </p>
+    {/if}
+    <p>
+      手札の順序を変えるには、ドラッグするか「並べ替え」を押し、移動する札、移動先の札の順に選んでください。
+    </p>
+    {#if $prefs.keys}
+      <dl>
+        <dt>札</dt>
+        <dd>A〜K、1〜9、0またはT、X</dd>
+        <dt>出す</dt>
+        <dd>{$prefs.playKey}</dd>
+        <dt>パス</dt>
+        <dd>{$prefs.passKey}</dd>
+        {#if !classic}<dt>引く</dt>
+          <dd>{$prefs.drawKey}</dd>{/if}
+        <dt>取り消し</dt>
+        <dd>Backspace、Escで全解除</dd>
+        <dt>並べ替え</dt>
+        <dd>札にフォーカスしてAlt＋左右キー</dd>
+      </dl>
+    {/if}
+    <button on:click={() => (help = !help)}>{help ? '設定を閉じる' : '操作設定を表示'}</button>
+    {#if help}<a href="#/settings">環境設定でキーや確認方法を変更</a>{/if}
+  </div>
+</dialog>
+
+<style>
+  .composer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .preview {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    padding: 8px 12px;
+    min-height: 76px;
+    background: var(--surface);
+    border-radius: var(--radius);
+  }
+  .preview > .row {
+    flex-wrap: nowrap;
+    flex: none;
+  }
+  .expression {
+    min-width: 0;
+  }
+  .expression .num:not(span) {
+    font-size: var(--xl);
+    line-height: 1.4;
+    font-weight: 700;
+    padding-top: 4px;
+  }
+  .expression small {
+    display: block;
+    overflow: auto;
+  }
+  .hand {
+    display: flex;
+    gap: 16px 8px;
+    flex-wrap: wrap;
+    padding: 8px 0;
+    min-width: 0;
+  }
+  .handinfo h2 {
+    font-size: var(--md);
+  }
+  .handinfo button,
+  .sort {
+    width: auto;
+    min-height: 36px;
+    padding: 4px 8px;
+    font-size: var(--sm);
+  }
+  .joker {
+    font-size: var(--sm);
+    font-weight: 700;
+  }
+  .joker select {
+    width: auto;
+  }
+  .card-btn {
+    position: relative;
+    cursor: pointer;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .order {
+    position: absolute;
+    top: -12px;
+    right: -4px;
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    border-radius: var(--radius);
+    min-width: 20px;
+    line-height: 20px;
+    font-size: var(--xs);
+  }
+  .card-btn.target,
+  .active {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .actions,
+  .controls {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .actions {
+    flex-wrap: wrap;
+  }
+  .controls {
+    margin-left: auto;
+  }
+  .controls button {
+    min-width: 80px;
+  }
+  .controls button.primary {
+    min-width: 128px;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 8px 16px;
+    font-size: var(--sm);
+  }
+  dt {
+    font-weight: 700;
+  }
+  @media (max-width: 767px) {
+    .hand {
+      justify-content: center;
+    }
+    .controls {
+      width: 100%;
+    }
+    .controls button {
+      min-width: 0;
+      flex: 1;
+    }
+    .controls button.primary {
+      min-width: 0;
+      flex: 1.5;
+    }
+    .preview {
+      padding: 8px;
+    }
+    .preview button {
+      width: 36px;
+      min-height: 36px;
+    }
+  }
+</style>

@@ -3,7 +3,12 @@ import type { Field, Settings, View } from '../rules/types'
 
 export const levels = ['', '入門', '初級', '中級', '上級', '達人']
 export const accessLabels = { public: '公開', private: '招待制', club: 'クラブ限定' }
-export const modeLabels = { perTurn: '手番ごと', fischer: 'フィッシャー', none: '時間無制限', correspondence: '通信対局' }
+export const modeLabels = {
+  perTurn: '手番ごと',
+  fischer: 'フィッシャー',
+  none: '時間無制限',
+  correspondence: '通信対局',
+}
 export interface Clock {
   mode: keyof typeof modeLabels
   seconds: number
@@ -25,13 +30,13 @@ export interface Template {
   config: Config
   bots: number[]
 }
-export interface Summary extends Omit<Config,'settings'|'first'> {
+export interface Summary extends Omit<Config, 'settings' | 'first'> {
   id: string
   host: string
   seats: number
   label: string
   official: boolean
-  phase: 'waiting'|'playing'
+  phase: 'waiting' | 'playing'
   joined: boolean
   invited: boolean
   myTurn: boolean
@@ -40,7 +45,10 @@ export interface Summary extends Omit<Config,'settings'|'first'> {
   created: number
   bots: number
 }
-export interface Lobby { online: number; rooms: Summary[] }
+export interface Lobby {
+  online: number
+  rooms: Summary[]
+}
 export interface Player {
   uid: string
   name: string
@@ -75,22 +83,22 @@ export interface Room {
   key?: string
   now: number
   chat?: Message[]
-  me: number|null // index of this user, null in spectator mode
+  me: number | null // index of this user, null in spectator mode
   players: Player[]
   config: Config
-  phase: 'waiting'|'playing'|'finished'
+  phase: 'waiting' | 'playing' | 'finished'
   official: boolean
   label: string
   tournament: boolean
   practice: boolean
   round: number
-  rematch: string|null
+  rematch: string | null
   delay: number
   paused: boolean
   timer?: Timer
-  view: View|null
+  view: View | null
   score?: string
-  result?: Record<string,Outcome>
+  result?: Record<string, Outcome>
 }
 export type Active = Room & { view: View }
 export interface Position {
@@ -102,32 +110,46 @@ export interface Position {
   revolution: boolean
 }
 
-export type Send = (op:string,data?:object) => Promise<boolean>
+export type Send = (op: string, data?: object) => Promise<boolean>
 
-function duration(seconds:number) {
-  if (seconds%86400===0) return seconds/86400+'日'
-  if (seconds%3600===0) return seconds/3600+'時間'
-  if (seconds%60===0) return seconds/60+'分'
-  return seconds+'秒'
+function duration(seconds: number) {
+  if (seconds % 86400 === 0) return seconds / 86400 + '日'
+  if (seconds % 3600 === 0) return seconds / 3600 + '時間'
+  if (seconds % 60 === 0) return seconds / 60 + '分'
+  return seconds + '秒'
 }
-export function clockLabel(clock:Clock):string {
+export function clockLabel(clock: Clock): string {
   switch (clock.mode) {
-    case 'none': return '時間無制限'
-    case 'perTurn': return '1手'+duration(clock.seconds)
-    case 'correspondence': return '通信・1手'+duration(clock.seconds)
-    case 'fischer': return duration(clock.seconds)+'＋'+duration(clock.increment)
+    case 'none':
+      return '時間無制限'
+    case 'perTurn':
+      return '1手' + duration(clock.seconds)
+    case 'correspondence':
+      return '通信・1手' + duration(clock.seconds)
+    case 'fischer':
+      return duration(clock.seconds) + '＋' + duration(clock.increment)
   }
 }
-export function roomName(room: Pick<Summary,'title'|'host'>) {
-  return room.title || (room.host+'の部屋')
+export function roomName(room: Pick<Summary, 'title' | 'host'>) {
+  return room.title || room.host + 'の部屋'
 }
 
-async function open(op:string, data:object) {
-  const {id} = await call<{id:string}>('play.'+op, data)
-  go('/room/'+id)
+async function open(op: string, data: object) {
+  const { id } = await call<{ id: string }>('play.' + op, data)
+  go('/room/' + id)
 }
-export async function quickBot(level:number) { await open('solo',{level}) }
-export async function practiceBot(position:Position,level=3,seat=0) { await open('practice',{position,level,seat}) }
-export async function create(data:object={}) { await open('create',data) }
-export async function join(id:string,key='') { await open('join',{id,key}) }
-export async function rematch(id:string) { await open('rematch',{id}) }
+export async function quickBot(level: number) {
+  await open('solo', { level })
+}
+export async function practiceBot(position: Position, level = 3, seat = 0) {
+  await open('practice', { position, level, seat })
+}
+export async function create(data: object = {}) {
+  await open('create', data)
+}
+export async function join(id: string, key = '') {
+  await open('join', { id, key })
+}
+export async function rematch(id: string) {
+  await open('rematch', { id })
+}
