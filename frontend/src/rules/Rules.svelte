@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { call } from '../app'
+  import { ArrowUp, ArrowDown } from 'lucide-svelte'
+  import builtins from './builtins.json'
   import {
     modified,
     numbers,
@@ -19,7 +21,7 @@
   let shared: Shared[] = []
   let error = ''
   let selected = ''
-  let extra = ''
+
   let details = expanded
   onMount(() => {
     void load()
@@ -45,15 +47,22 @@
       details = true
     }
   }
-  function modules(list: Shared[]) {
-    const seen = new Set<string>()
-    return list
-      .flatMap((r) => r.settings.modules.map((m) => ({ m, author: r.author })))
-      .filter(({ m }) => {
-        if (seen.has(m.hash)) return false
-        seen.add(m.hash)
-        return true
-      })
+  function identity(m: Module) {
+    return JSON.stringify([
+      m.hash,
+      m.params.map((p) => [p.key, p.kind, p.min, p.max, p.default, p.options ?? [], p.list]),
+    ])
+  }
+  function modules(list: Shared[], chosen: Module[]) {
+    const seen = new Set(chosen.map(identity))
+    const bundled = (builtins as Module[]).map((m) => ({ m, author: '' }))
+    const user = list.flatMap((r) => r.settings.modules.map((m) => ({ m, author: r.author })))
+    return [...bundled, ...user].filter(({ m }) => {
+      const key = identity(m)
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
   }
   function change(next: Module[]) {
     config.modules = next
@@ -74,15 +83,18 @@
         ]),
     )
     config = { ...config }
-    extra = ''
   }
-  function add(hash: string) {
-    const item = available.find(({ m }) => m.hash === hash)
-    if (item) change([...config.modules, structuredClone(item.m)])
+  function add(select: HTMLSelectElement) {
+    const item = available[Number(select.value)]
+    select.value = ''
+    if (item && config.modules.length < 4) change([...config.modules, structuredClone(item.m)])
   }
-  $: available = modules(shared).filter(
-    ({ m }) => !config.modules.some((rule) => m.hash === rule.hash),
-  )
+  function move(i: number, to: number) {
+    const list = config.modules.slice()
+    list.splice(to, 0, ...list.splice(i, 1))
+    change(list)
+  }
+  $: available = modules(shared, config.modules)
   $: classic = config.preset === 'classic'
   $: changed = modified(config)
   $: invalid = validateDraft(config)
@@ -189,7 +201,6 @@
           {/if}
         {/each}
       </div>
-      {#if invalid}<p class="error" role="alert">{invalid}</p>{/if}
     </div>
   </details>
   {#if config.modules.length || available.length || expanded}
@@ -200,21 +211,53 @@
           <div>
             <strong>{m.name}</strong> <small class="muted number">{m.hash.slice(0, 8)}</small>
           </div>
-          <button on:click={() => change(config.modules.filter((_, j) => j !== i))}>外す</button>
+          <div class="row">
+            {#if config.modules.length > 1}
+              <button
+                class="icon"
+                disabled={i === 0}
+                aria-label={m.name + 'を上へ'}
+                on:click={() => move(i, i - 1)}
+              >
+                <ArrowUp size={16} />
+              </button>
+              <button
+                class="icon"
+                disabled={i === config.modules.length - 1}
+                aria-label={m.name + 'を下へ'}
+                on:click={() => move(i, i + 1)}
+              >
+                <ArrowDown size={16} />
+              </button>
+            {/if}
+            <button on:click={() => change(config.modules.filter((_, j) => j !== i))}>外す</button>
+          </div>
         </div>
       {/each}
       {#if config.modules.length < 4 && available.length}
         <label class="field">
           ルールを追加
-          <select value={extra} on:change={(e) => add(e.currentTarget.value)}>
-            <option value="" disabled>共有ルールから選ぶ</option>
-            {#each available as { m, author }}
-              <option value={m.hash}>{m.name} / {author}</option>
-            {/each}
+          <select on:change={(e) => add(e.currentTarget)}>
+            <option value="" disabled selected>組み合わせるルールを選ぶ</option>
+            <optgroup label="すぐに使えるルール">
+              {#each available as { m, author }, i}
+                {#if !author}<option value={i}>{m.name}</option>{/if}
+              {/each}
+            </optgroup>
+            {#if available.some((item) => item.author)}
+              <optgroup label="共有ルール">
+                {#each available as { m, author }, i}
+                  {#if author}<option value={i}>{m.name} / {author}</option>{/if}
+                {/each}
+              </optgroup>
+            {/if}
           </select>
         </label>
-      {:else if !config.modules.length}
-        <small class="muted">「ルールを作る」で公開したルールを組み合わせられます。</small>
+      {/if}
+      {#if config.modules.length}
+        <small class="muted">
+          最大4つまで、上から順に判定します。名前の横の8文字はルールの版を示します。
+        </small>
       {/if}
       {#each parameterList(config) as p}
         {@const value = Object.hasOwn(config.params, p.key) ? config.params[p.key] : p.default}
@@ -284,6 +327,7 @@
       {/each}
     </div>
   {/if}
+  {#if invalid}<p class="error" role="alert">{invalid}</p>{/if}
 </section>
 
 <style>

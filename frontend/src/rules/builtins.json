@@ -1,0 +1,158 @@
+[
+  {
+    "name": "出す枚数の上限",
+    "params": [
+      {
+        "key": "maxCards",
+        "kind": "integer",
+        "description": "1回に出せる枚数",
+        "min": 1,
+        "max": 54,
+        "default": 3
+      }
+    ],
+    "hash": "1c73aef4336d72af587f4699c88cedafc29b7a803ef2a2a1c1bb9794031311d2",
+    "wasm": "AGFzbQEAAAABEANgAn9/AX9gAX8Bf2AAAX8CFQICcWsDZ2V0AAACcWsFcGFyYW0AAQMCAQIFBAEBAAIHEQIEcnVsZQACBm1lbW9yeQIAChUBEwBBgAFBAEEAQQAQAEEAEAFKGws="
+  },
+  {
+    "name": "末尾で場を流す",
+    "params": [
+      {
+        "key": "ends",
+        "kind": "cards",
+        "description": "最後の札で場流し",
+        "default": 64
+      }
+    ],
+    "hash": "07a521f3824f8ef1d9ca885ae441bb3920ef7c22b9bd843eb05edbeabc080ec4",
+    "wasm": "AGFzbQEAAAABEANgAn9/AX9gAX8Bf2AAAX8CFQICcWsDZ2V0AAACcWsFcGFyYW0AAQMCAQIFBAEBAAIHEQIEcnVsZQACBm1lbW9yeQIACigBJgEBf0EBQQBBABAAQQFrEAAhAEGAAkEAQQAQAUEBIABBAWt0cRsL"
+  },
+  {
+    "name": "双子素数縛り",
+    "params": [],
+    "hash": "012284684b651897ff5e239f77c2ab61b663171a76a26cf01f89f4d561e4a9ea",
+    "wasm": "AGFzbQEAAAABEANgAn9/AX9gAX8Bf2AAAX8CFQICcWsDZ2V0AAACcWsFcHJpbWUAAQMCAQIFBAEBAAIHEQIEcnVsZQACBm1lbW9yeQIACj8BPQEBf0EIQQAQACIAQQJIIABB/f///wdKcgRAQYABDwsgAEECaxABBH9BAQUgAEECahABCwRAQQAPC0GAAQs="
+  },
+  {
+    "name": "偶数枚で逆回り",
+    "params": [],
+    "hash": "74ff804edc83169d205a13b494b485e645ea8670cc6a2a9fae50d3de90086ea3",
+    "wasm": "AGFzbQEAAAABCwJgAn9/AX9gAAF/AgoBAnFrA2dldAAAAwIBAQUEAQEAAgcRAgRydWxlAAEGbWVtb3J5AgAKEwERAEEAQYAIQQBBABAAQQFxGws="
+  },
+  {
+    "name": "小さい数で返す",
+    "params": [],
+    "hash": "8dabc33bfe2d9cd8dfd1bdf644575431345d618763e6e1d8b51b272533631507",
+    "wasm": "AGFzbQEAAAABCwJgAn9/AX9gAAF/AgoBAnFrA2dldAAAAwIBAQUEAQEAAgcRAgRydWxlAAEGbWVtb3J5AgAKTgFMAEEDQQAQAAR/QQxBABAABUEBCwRAQQAPC0EDQQAQAEEAQQAQAEcEQEGAAQ8LQQRBABAAQQBOBEBBgAEPC0EBQQJBCUEAEABBAXEbCw=="
+  },
+  {
+    "name": "2対2のチーム戦",
+    "params": [],
+    "hash": "8a3676a4e6cccaacb0a249dac8dc1d01d3c54f35e55432601be3ef1de700a2b5",
+    "wasm": "AGFzbQEAAAABBQFgAAF/AwMCAAAFBAEBAAIHGQMFc2V0dXAAAARydWxlAAEGbWVtb3J5AgAKCwIEAEEECwQAQQAL"
+  },
+  {
+    "name": "ハンデ戦",
+    "params": [
+      {
+        "key": "seat",
+        "kind": "integer",
+        "description": "ハンデを受ける席",
+        "min": 1,
+        "max": 32768,
+        "default": 1
+      },
+      {
+        "key": "extra",
+        "kind": "integer",
+        "description": "追加枚数",
+        "min": 0,
+        "max": 54,
+        "default": 2
+      },
+      {
+        "key": "noJoker",
+        "kind": "boolean",
+        "description": "ジョーカーを配らない",
+        "default": 1
+      }
+    ],
+    "hash": "1d8963ebe66de5da009f4d280ae54c46f4a2d86d9fb6ae4caf6376379979534a",
+    "wasm": "AGFzbQEAAAABCgJgAAF/YAF/AX8CDAECcWsFcGFyYW0AAQMDAgAABQQBAQACBxkDBXNldHVwAAEEcnVsZQACBm1lbW9yeQIACiUCHgBBABAAQQFrQRB0QQEQAEEIdHJBCEEAQQIQABtyCwQAQQAL"
+  },
+  {
+    "name": "ドローなし",
+    "params": [],
+    "hash": "8e9f8507985dc436ca9b6343abc29bc1a64112122d536227cd3cf46b0fbb1fb6",
+    "wasm": "AGFzbQEAAAABBQFgAAF/AwMCAAAFBAEBAAIHGQMFc2V0dXAAAARydWxlAAEGbWVtb3J5AgAKCwIEAEEBCwQAQQAL"
+  },
+  {
+    "name": "回文縛り",
+    "params": [],
+    "hash": "e1c579a7f706504cd5ea191d908f6455ddcccba27834ef06b721b80aca97292c",
+    "wasm": "AGFzbQEAAAABCwJgAAF/YAJ/fwF/AgoBAnFrA2dldAABAwMCAAAFBAEBAAIHGwMEcnVsZQABB3N1Z2dlc3QAAgZtZW1vcnkCAApvAkoCAX8BfkEIQQAQACIAQQBIBEBBgAEPCwNAIABBAEoEQCAAQQpvrCABQgp+fCEBIABBCm0hAAwBCwtBgAFBACABQQhBABAArFIbCyIBAX9BG0EAEAAiAEUEQEGxAg8LIABBAUYEQEGXDw8LQQAL"
+  },
+  {
+    "name": "1枚渡す・捨てる",
+    "params": [
+      {
+        "key": "give",
+        "kind": "boolean",
+        "description": "次の席に1枚渡せる",
+        "default": 1
+      },
+      {
+        "key": "discard",
+        "kind": "boolean",
+        "description": "1枚捨てられる",
+        "default": 1
+      }
+    ],
+    "hash": "a371c9f5f9df13624ce6ad6e7115d0d0102adaf7d89cccb00dbfcd6a0af3c231",
+    "wasm": "AGFzbQEAAAABCgJgAAF/YAF/AX8CDAECcWsFcGFyYW0AAQMDAgAABQQBAQACBxkDBXNldHVwAAEEcnVsZQACBm1lbW9yeQIACh0CFgBBIEEAQQAQABtBwABBAEEBEAAbcgsEAEEACw=="
+  },
+  {
+    "name": "指定した並びで場流し",
+    "params": [
+      {
+        "key": "cutSequence",
+        "kind": "list",
+        "description": "場を流す札の並び",
+        "default": 0,
+        "list": "2*A,3"
+      }
+    ],
+    "hash": "8b0c31d5dc7dd1585b1efae4182342023e1fc14cee857561d550c80a7a25c20c",
+    "wasm": "AGFzbQEAAAABEANgAn9/AX9gAX8Bf2AAAX8CHwMCcWsFcGFyYW0AAQJxawNnZXQAAAJxawRjYXJkAAADAgECBQQBAQACBxECBHJ1bGUAAwZtZW1vcnkCAApFAUMBAn9BABAAIQFBAEEAEAEgAUcEQEEADwsDQCAAIAFIBEBBASAAEAFBACAAEAJHBEBBAA8LIABBAWohAAwBCwtBgAIL"
+  },
+  {
+    "name": "前局の勝者にハンデ",
+    "params": [
+      {
+        "key": "winnerExtra",
+        "kind": "integer",
+        "description": "前局の勝者に追加する枚数",
+        "default": 2,
+        "min": 0,
+        "max": 54
+      }
+    ],
+    "hash": "9ec743af0b98120c56585d12a1650b08c37fd5ba1e96656a95af4d4caf0e1a9a",
+    "wasm": "AGFzbQEAAAABEANgAAF/YAJ/fwF/YAF/AX8CFQICcWsDZ2V0AAECcWsFcGFyYW0AAgMDAgAABQQBAQACBxkDBXNldHVwAAIEcnVsZQADBm1lbW9yeQIACiwCJQEBf0EdQQAQAEEBayIAQQBIBEBBAA8LIABBEHRBABABQQh0cgsEAEEACw=="
+  },
+  {
+    "name": "連続ジョーカー制限",
+    "params": [
+      {
+        "key": "singleX",
+        "kind": "integer",
+        "description": "連続で1枚出しできる回数",
+        "default": 2,
+        "min": 0,
+        "max": 54
+      }
+    ],
+    "hash": "823ef1daba6dd353d7920fd39c598bca5007175b1443ba3969a6205362636f32",
+    "wasm": "AGFzbQEAAAABEANgAn9/AX9gAX8Bf2AAAX8CFQICcWsDZ2V0AAACcWsFcGFyYW0AAQMCAQIFBAEBAAIHEQIEcnVsZQACBm1lbW9yeQIACiQBIgBBDEEAEAAEf0EYQQAQAEEAEAFOBUEACwRAQYABDwtBAAs="
+  }
+]

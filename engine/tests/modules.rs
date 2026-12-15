@@ -427,3 +427,49 @@ fn classic_rematch_exchanges_cards_and_recalculates_the_lead() {
     assert_eq!(g.turn, 3);
     assert_eq!(g.review(0).view.hands, g.hands);
 }
+
+#[test]
+fn every_bundled_rule_validates_and_runs_on_the_authoritative_server() {
+    let examples: Vec<Module> =
+        serde_json::from_str(include_str!("../../frontend/src/rules/builtins.json")).unwrap();
+    assert!(examples.len() >= 13);
+    for module in examples {
+        let name = module.name.clone();
+        let s = Settings {
+            modules: vec![module],
+            ..Settings::default()
+        };
+        let g = Game::new_round(s.clone(), 4, None, &[1, 2, 3, 0])
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let mut p = Game::position(
+            s,
+            vec![vec!["A".into(), "A".into(), "3".into(), "2".into()]; 4],
+            vec![],
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        match name.as_str() {
+            "1枚渡す・捨てる" => {
+                assert!(p.view(Some(0), 0).can_discard);
+                p.act(0, give("A")).unwrap();
+            }
+            "指定した並びで場流し" => {
+                let a = Action::Play {
+                    cards: p.hands[0][..3].to_vec(),
+                    jokers: vec![],
+                    factors: vec![],
+                };
+                p.act(0, a).unwrap();
+                assert!(p.log[0].clear);
+            }
+            "前局の勝者にハンデ" => assert_eq!(g.hands[1].len(), 13),
+            "ドローなし" => assert!(g.no_draw()),
+            "2対2のチーム戦" => assert!(g.team()),
+            _ => p
+                .act(0, play("3"))
+                .unwrap_or_else(|e| panic!("{name}: {e}")),
+        }
+    }
+}

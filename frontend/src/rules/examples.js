@@ -1,0 +1,231 @@
+// Keep the same sources and options in the browser editor and the
+// prebuilt, offline-ready examples offered to room hosts.
+export const imports = `@external("qk","get") declare function get(slot: i32, index: i32): i32
+@external("qk","param") declare function param(index: i32): i32
+@external("qk","prime") declare function prime(n: i32): i32
+@external("qk","card") declare function card(index: i32, pos:i32): i32
+`
+
+export const compilerArgs = [
+  'rule.ts',
+  '--outFile',
+  'rule.wasm',
+  '-Oz',
+  '--runtime',
+  'stub',
+  '--noAssert',
+  '--noColors',
+  '--noUnsafe',
+  '--maximumMemory',
+  '2',
+]
+
+/** @type {{name:string,source:string,params: import('./types').Param[], test:string}[]} */
+export const examples = [
+  {
+    name: '出す枚数の上限',
+    source: `export function rule(): i32 {
+  return get(0, 0) > param(0) ? 128 : 0
+}`,
+    params: [
+      {
+        key: 'maxCards',
+        kind: 'integer',
+        description: '1回に出せる枚数',
+        min: 1,
+        max: 54,
+        default: 3,
+      },
+    ],
+    test: 'KJQJ',
+  },
+  {
+    name: '末尾で場を流す',
+    source: `export function rule(): i32 {
+  const count = get(0, 0)
+  const last = get(1, count - 1)
+  return (param(0) & (1 << (last-1))) ? 256 : 0
+}`,
+    params: [{ key: 'ends', kind: 'cards', description: '最後の札で場流し', default: 64 }],
+    test: '47',
+  },
+  {
+    name: '双子素数縛り',
+    source: `export function rule(): i32 {
+  const n = get(8, 0)
+  if (n < 2 || n > 2147483645) return 128
+  if (prime(n - 2) || prime(n + 2)) return 0
+  return 128
+}`,
+    params: [],
+    test: '59',
+  },
+  {
+    name: '偶数枚で逆回り',
+    source: `export function rule(): i32 {
+  return get(0, 0) % 2 == 0 ? 1024 : 0
+}`,
+    params: [],
+    test: 'QK',
+  },
+  {
+    name: '小さい数で返す',
+    source: `export function rule(): i32 {
+  if (get(3, 0) == 0 || get(12, 0)) return 0
+  if (get(3, 0) != get(0, 0)) return 128
+  if (get(4, 0) >= 0) return 128
+  return (get(9, 0) & 1) ? 1 : 2
+}`,
+    params: [],
+    test: '23',
+  },
+  {
+    name: '2対2のチーム戦',
+    source: `export function setup(): i32 {
+  return 4
+}
+
+export function rule(): i32 {
+  return 0
+}`,
+    params: [],
+    test: 'QK',
+  },
+  {
+    name: 'ハンデ戦',
+    source: `export function setup(): i32 {
+  const seat = param(0) - 1
+  const extra = param(1)
+  return (seat << 16) | (extra << 8) | (param(2) ? 8 : 0)
+}
+
+export function rule(): i32 {
+  return 0
+}`,
+    params: [
+      {
+        key: 'seat',
+        kind: 'integer',
+        description: 'ハンデを受ける席',
+        min: 1,
+        max: 32768,
+        default: 1,
+      },
+      { key: 'extra', kind: 'integer', description: '追加枚数', min: 0, max: 54, default: 2 },
+      { key: 'noJoker', kind: 'boolean', description: 'ジョーカーを配らない', default: 1 },
+    ],
+    test: '47',
+  },
+  {
+    name: 'ドローなし',
+    source: `export function setup(): i32 {
+  return 1
+}
+
+export function rule(): i32 {
+  return 0
+}`,
+    params: [],
+    test: 'A729',
+  },
+  {
+    name: '回文縛り',
+    source: `export function rule(): i32 {
+  let n = get(8, 0)
+  if (n < 0) return 128
+  let reverse: i64 = 0
+  while (n > 0) {
+    reverse = reverse * 10 + n % 10
+    n /= 10
+  }
+  return reverse == get(8, 0) ? 0 : 128
+}
+
+// 既知の回文の例をbotにも提案します。
+export function suggest(): i32 {
+  const i = get(27, 0)
+  if (i == 0) return 0x131
+  if (i == 1) return 0x797
+  return 0
+}`,
+    params: [],
+    test: 'A3A',
+  },
+  {
+    name: '1枚渡す・捨てる',
+    source: `export function setup(): i32 {
+  return (param(0) ? 32 : 0) | (param(1) ? 64 : 0)
+}
+
+export function rule(): i32 {
+  return 0
+}`,
+    params: [
+      { key: 'give', kind: 'boolean', description: '次の席に1枚渡せる', default: 1 },
+      { key: 'discard', kind: 'boolean', description: '1枚捨てられる', default: 1 },
+    ],
+    test: '47',
+  },
+  {
+    name: '指定した並びで場流し',
+    source: `export function rule(): i32 {
+  const n = param(0)
+  if (get(0, 0) != n) return 0
+  for (let i = 0; i < n; i++) {
+    if (get(1, i) != card(0, i)) return 0
+  }
+  return 256
+}`,
+    params: [
+      {
+        key: 'cutSequence',
+        kind: 'list',
+        description: '場を流す札の並び',
+        default: 0,
+        list: '2*A,3',
+      },
+    ],
+    test: 'AA3',
+  },
+  {
+    name: '前局の勝者にハンデ',
+    source: `export function setup(): i32 {
+  const winner = get(29, 0) - 1
+  if (winner < 0) return 0
+  return (winner << 16) | (param(0) << 8)
+}
+
+export function rule(): i32 {
+  return 0
+}`,
+    params: [
+      {
+        key: 'winnerExtra',
+        kind: 'integer',
+        description: '前局の勝者に追加する枚数',
+        default: 2,
+        min: 0,
+        max: 54,
+      },
+    ],
+    test: 'QK',
+  },
+  {
+    name: '連続ジョーカー制限',
+    source: `export function rule(): i32 {
+  if (get(12, 0) && get(24, 0) >= param(0)) return 128
+  return 0
+}`,
+    params: [
+      {
+        key: 'singleX',
+        kind: 'integer',
+        description: '連続で1枚出しできる回数',
+        default: 2,
+        min: 0,
+        max: 54,
+      },
+    ],
+    test: 'X',
+  },
+]

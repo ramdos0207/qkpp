@@ -2,37 +2,18 @@
 // provided to the compiler. Source is never executed as JavaScript.
 import officialUrl from '../../../rules/official.wasm?url'
 
-const imports = `@external("qk","get") declare function get(slot: i32, index: i32): i32
-@external("qk","param") declare function param(index: i32): i32
-@external("qk","prime") declare function prime(n: i32): i32
-@external("qk","card") declare function card(index: i32, pos:i32): i32
-`
+import { imports, compilerArgs } from './examples.js'
 self.onmessage = async ({ data }) => {
   try {
     const { default: asc } = await import('assemblyscript/asc')
     let bytes: Uint8Array<ArrayBuffer> = new Uint8Array()
-    const result = await asc.main(
-      [
-        'rule.ts',
-        '--outFile',
-        'rule.wasm',
-        '-Oz',
-        '--runtime',
-        'stub',
-        '--noAssert',
-        '--noColors',
-        '--noUnsafe',
-        '--maximumMemory',
-        '2',
-      ],
-      {
-        readFile: (name) => (name === 'rule.ts' ? imports + data.source : null),
-        writeFile: (name, content) => {
-          if (name === 'rule.wasm' && typeof content !== 'string') bytes = new Uint8Array(content)
-        },
-        listFiles: () => [],
+    const result = await asc.main([...compilerArgs], {
+      readFile: (name) => (name === 'rule.ts' ? imports + data.source : null),
+      writeFile: (name, content) => {
+        if (name === 'rule.wasm' && typeof content !== 'string') bytes = new Uint8Array(content)
       },
-    )
+      listFiles: () => [],
+    })
     if (result.error)
       throw new Error(
         'コンパイルに失敗しました。先頭4行は組み込み宣言です。\n' +
