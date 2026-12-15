@@ -38,6 +38,9 @@ impl User {
     pub fn registered(&self) -> bool {
         !self.handle.is_empty() && !self.deleted
     }
+    pub fn predates_account(&self, time: i64) -> bool {
+        self.registered() && crate::day(time) < crate::day(self.created)
+    }
     pub fn admin(&self) -> bool {
         self.registered()
             && std::env::var("QK_ADMIN_ID").is_ok_and(|id| !id.is_empty() && id == self.id)
@@ -255,6 +258,7 @@ async fn perform(
         user.password = hash;
         if action == "register" {
             stats::transfer(&mut db, &uid);
+            crate::learning::transfer(&mut db, &uid);
         }
     }
     if action == "delete" || action == "change" {

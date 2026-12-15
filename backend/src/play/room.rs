@@ -249,13 +249,36 @@ impl Room {
         }
     }
 
+    fn former_guest(&self, db: &Db, uid: &str) -> bool {
+        self.done()
+            && db.users.get(uid).is_some_and(|user| {
+                user.predates_account(self.created)
+                    && user.predates_account(
+                        crate::stats::finished_at(db, &self.id).unwrap_or(self.modified),
+                    )
+            })
+    }
+    // Keep aliases distinct within this replay without linking to a later account.
+    fn display_id(&self, db: &Db, uid: &str) -> String {
+        if self.former_guest(db, uid) {
+            format!("guest-{}", self.seat(uid).map_or(0, |seat| seat + 1))
+        } else {
+            uid.to_owned()
+        }
+    }
+
     /// Line breaks, colons and duplicate display names cannot identify players
     /// uniquely in the plain-text score sheet.
     pub fn names(&self, db: &Db) -> Vec<String> {
         let mut names = Vec::with_capacity(self.players.len());
         let mut used = HashMap::new();
         for p in &self.players {
-            let base = p.name(db).replace(':', "：").replace(char::is_control, " ");
+            let raw = if self.former_guest(db, &p.uid) {
+                "ゲスト".to_owned()
+            } else {
+                p.name(db)
+            };
+            let base = raw.replace(':', "：").replace(char::is_control, " ");
             let mut name = base.clone();
             let mut i = *used.get(&base).unwrap_or(&1);
             while used.contains_key(&name) {
@@ -356,10 +379,19 @@ impl Room {
             .players
             .iter()
             .zip(&names)
-            .map(|(p, name)| p.public(db, name))
+            .map(|(p, name)| {
+                let mut value = p.public(db, name);
+                if self.former_guest(db, &p.uid) {
+                    value["uid"] = json!(self.display_id(db, &p.uid));
+                    value["guest"] = json!(true);
+                    value["handle"] = json!("");
+                    value["icon"] = json!("");
+                }
+                value
+            })
             .collect();
         let mut out = json!({
-            "id": self.id, "me": me, "host": self.host,
+            "id": self.id, "me": me, "host": self.display_id(db,&self.host),
             "players": players, "config": self.config, "phase": self.phase(),
             "setupRevision": self.setup_revision,
             "official": self.config.settings.official(), "label": self.config.settings.preset_label(),
@@ -372,8 +404,8 @@ impl Room {
             out["key"] = json!(self.key);
             out["chat"] = json!(self.chat.iter().map(|msg| {
                 json!({
-                    "uid": msg.uid, "body": msg.body, "at": msg.at,
-                    "name": self.seat(&msg.uid).map(|i|names[i].as_str()).unwrap_or_else(|| db.users.get(&msg.uid).map_or("退会したユーザー", |u| u.name.as_str())),
+                    "uid": self.display_id(db,&msg.uid), "body": msg.body, "at": msg.at,
+                    "name": if self.former_guest(db,&msg.uid) {"ゲスト"} else {self.seat(&msg.uid).map(|i|names[i].as_str()).unwrap_or_else(|| db.users.get(&msg.uid).map_or("退会したユーザー", |u| u.name.as_str()))},
                 })
             }).collect::<Vec<_>>());
         }

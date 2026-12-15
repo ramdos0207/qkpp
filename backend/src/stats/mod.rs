@@ -168,6 +168,17 @@ fn logs<'a>(db: &'a Db, uid: &str) -> &'a [Encounter] {
         entries
     }
 }
+// A guest may register days later, then an opponent can still load an old
+// public replay. Use completion, not last activity (e.g. a rematch), as cutoff.
+pub(crate) fn finished_at(db: &Db, room: &str) -> Option<i64> {
+    db.stats
+        .games
+        .iter()
+        .rev()
+        .find(|g| g.id == room)
+        .map(|g| g.at)
+}
+
 pub fn club_rating(db: &Db, uid: &str) -> i64 {
     db.stats
         .ratings
@@ -452,6 +463,40 @@ mod tests {
                 ..Default::default()
             },
         );
+    }
+    #[test]
+    fn registration_does_not_publish_a_previous_days_guest_identity() {
+        use crate::play;
+        let mut db = Db::default();
+        add(&mut db, "alice");
+        add(&mut db, "bob");
+        db.users.get_mut("alice").unwrap().handle.clear();
+        let created = play::write(&mut db, "alice", "play.create", &json!({})).unwrap();
+        let room = json!({"id":created["id"]});
+        play::write(&mut db, "bob", "play.join", &room).unwrap();
+        play::write(
+            &mut db,
+            "bob",
+            "play.ready",
+            &json!({"id":created["id"],"ready":true}),
+        )
+        .unwrap();
+        play::write(&mut db, "alice", "play.start", &room).unwrap();
+        play::write(&mut db, "alice", "play.leave", &room).unwrap();
+        let user = db.users.get_mut("alice").unwrap();
+        user.handle = "future".into();
+        user.name = "Private".into();
+        user.created = now() + 86_400_000;
+        let replay = play::read(&db, "bob", "play.room", &room).unwrap();
+        assert_eq!(replay["players"][0]["name"], "ゲスト");
+        assert_eq!(replay["players"][0]["uid"], replay["host"]);
+        let history = read(&db, "bob", "stats.history", &json!({})).unwrap();
+        assert_eq!(history[0]["players"][1]["name"], "ゲスト");
+        for result in [replay, history] {
+            for secret in ["alice", "Private", "future"] {
+                assert!(!result.to_string().contains(secret), "leaked {secret}");
+            }
+        }
     }
     #[test]
     fn only_matching_personal_online_plays_discover() {

@@ -16,6 +16,18 @@ fn target<'a>(db: &'a Db, uid: &'a str, data: &Value, kind: &str) -> Result<&'a 
     }
     Ok(&u.id)
 }
+fn at_match(db: &Db, uid: &str, when: i64) -> Value {
+    if db
+        .users
+        .get(uid)
+        .is_some_and(|user| user.predates_account(when))
+    {
+        json!({"name":"ゲスト","id":"","handle":"","icon":""})
+    } else {
+        identity(db, uid)
+    }
+}
+
 fn discovery(db: &Db, n: &str) -> Value {
     db.stats
         .first
@@ -47,7 +59,7 @@ fn details(db: &Db, uid: &str, data: &Value) -> Reply {
                             g.players
                                 .iter()
                                 .filter(|u| u.as_str() != subject)
-                                .map(|u| identity(db, u)["name"].clone())
+                                .map(|u| at_match(db, u, g.at)["name"].clone())
                                 .collect::<Vec<_>>()
                         );
                     }
@@ -70,7 +82,7 @@ fn details(db: &Db, uid: &str, data: &Value) -> Reply {
     {
         for h in g.hands.iter().filter(|h| h.number == value && !h.penalty) {
             let person = if g.ranked || visible(db, uid, &h.uid, "history") {
-                identity(db, &h.uid)
+                at_match(db, &h.uid, g.at)
             } else {
                 Value::Null
             };
@@ -186,7 +198,7 @@ fn history(db: &Db, uid: &str, data: &Value) -> Reply {
         let names = g
             .players
             .iter()
-            .map(|u| identity(db, u))
+            .map(|u| at_match(db, u, g.at))
             .collect::<Vec<_>>();
         result.push(json!({"id":g.id,"at":g.at,"rank":g.players.iter().position(|u|u==owner).map(|v|v+1),
             "team":g.team,"won":g.won(owner),"players":names,"label":g.label,"preset":g.preset,"ranked":g.ranked,"official":g.official,
