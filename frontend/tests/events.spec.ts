@@ -1,5 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { calendar } from '../src/events/calendar'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const select = (page: Page, name: string) => page.getByRole('combobox', { name, exact: true })
@@ -195,4 +197,52 @@ test('online team boards feed standings, support spectating and resolve unstarte
     await expect(page.getByText('不戦勝', { exact: false })).toHaveCount(2)
     await expect(page.getByRole('link', { name: '局後検討', exact: true })).toHaveCount(1)
   })
+})
+
+test('calendar text folds by UTF-8 bytes and escapes arbitrary venue and description lines', () => {
+  const longName = '素数大富豪の大会'.repeat(6)
+  const value = calendar(
+    {
+      id: 'abc123',
+      start: Date.parse('2026-12-18T00:05:00+09:00'),
+      name: longName,
+      mode: 'swiss',
+      preset: 'standard',
+      onsite: true,
+      venue: '東館,集会室;第2卓',
+      about: 'A\\B\r\nBEGIN:VEVENT\r\nATTENDEE:test',
+    },
+    'https://example.test',
+    Date.parse('2026-12-15T12:11:00Z'),
+  )
+  for (const line of value.split('\r\n')) expect(Buffer.byteLength(line)).toBeLessThanOrEqual(75)
+  const lines = value.replaceAll('\r\n ', '').split('\r\n')
+  expect(lines.filter((l) => l === 'BEGIN:VEVENT')).toHaveLength(1)
+  expect(lines.some((l) => l.startsWith('ATTENDEE:'))).toBe(false)
+  expect(lines).toContain('DTSTART:20261217T150500Z')
+  expect(lines).toContain('SUMMARY:' + longName)
+  expect(lines).toContain('LOCATION:東館\\,集会室\\;第2卓')
+  expect(lines).toContain('URL:https://example.test/#/events/abc123')
+  expect(lines.find((l) => l.startsWith('DESCRIPTION:'))).toContain(
+    'A\\\\B\\nBEGIN:VEVENT\\nATTENDEE:test',
+  )
+})
+
+test('an open tournament can be saved to a calendar from a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await register(page)
+  await page.goto('/#/events/new')
+  await page.getByLabel('大会名').fill('素数の夕べ')
+  await select(page, '会場').selectOption({ label: '対面' })
+  await page.getByLabel('会場名').fill('和室')
+  await button(page, '大会を公開').click()
+  const calendarFile = page.waitForEvent('download')
+  await button(page, 'カレンダーに保存').click()
+  const download = await calendarFile
+  expect(download.suggestedFilename()).toMatch(/^qkpp-[a-f0-9]+\.ics$/)
+  const contents = await readFile(await download.path(), 'utf8')
+  expect(contents).toContain('SUMMARY:素数の夕べ\r\n')
+  expect(contents).toContain('LOCATION:和室\r\n')
+  expect(contents.replaceAll('\r\n ', '')).toContain('URL:' + page.url())
+  await fits(page)
 })

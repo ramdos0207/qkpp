@@ -2,6 +2,7 @@
   import { Copy } from 'lucide-svelte'
   import { me, toast } from '../app'
   import { query, mutate } from '../query'
+  import { downloadCalendar } from './calendar'
   import { labels, tablePath, type EventDetail } from './model'
   import Overview from './Overview.svelte'
   import Registration from './Registration.svelte'
@@ -65,7 +66,12 @@
   <div class="panel stack">
     <div class="spread">
       <Overview event={current} />
-      <button on:click={share}><Copy size={16} />大会リンク</button>
+      <div class="row">
+        {#if open}
+          <button on:click={() => current && downloadCalendar(current)}>カレンダーに保存</button>
+        {/if}
+        <button on:click={share}><Copy size={16} />大会リンク</button>
+      </div>
     </div>
     {#if current.about}<p class="about">{current.about}</p>{/if}
     {#if team}
