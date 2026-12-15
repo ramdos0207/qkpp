@@ -5,6 +5,7 @@ import { preset, type Module, type MoveRecord, type View } from '../src/rules/ty
 import builtins from '../src/rules/builtins.json' with { type: 'json' }
 import { fieldHint, selectionHint } from '../src/play/conditions'
 import { handFlow } from '../src/play/flow'
+import { arrivals } from '../src/play/arrivals'
 import { positions } from '../src/play/replay'
 import { queueRefresh } from '../src/play/refresh'
 import { timeToWarn } from '../src/play/alerts'
@@ -37,6 +38,24 @@ test('Extra draws keep the original move, credit seat zero and count only dealt 
   expect(handFlow(log, 0, 0, 6, false).counts).toEqual([5, 5, 6, 6])
   expect(handFlow(log, 1, 0, 6, true).extra).toBe(1)
   expect(handFlow(log, 0, 1, 2, false).counts).toEqual([5, 4, 3, 2])
+  const recent: MoveRecord[] = [
+    { ...play, seat: 0, penalty: true, drawn: ['2d'] },
+    { ...play, action: { type: 'give', cards: ['2d'] }, giveTo: 0 },
+    ...log,
+    { ...play, seat: 0, action: { type: 'draw' }, drawn: ['2d'] },
+  ]
+  expect([...arrivals(recent, 0, 0, 6)]).toEqual([
+    [5, '引'],
+    [4, '追'],
+    [3, '受'],
+    [2, '罰'],
+  ])
+  expect([...arrivals(recent, 2, 0, 6)]).toEqual([
+    [5, '引'],
+    [4, '追'],
+  ])
+  recent.push({ ...play, seat: 0, action: { type: 'pass' } })
+  expect(arrivals(recent, 0, 0, 6).size).toBe(0)
 })
 
 test('Temporary table limits track accepted plays, pass clears and a finishing equation', () => {

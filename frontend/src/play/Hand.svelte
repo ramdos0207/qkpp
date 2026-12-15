@@ -6,6 +6,7 @@
   import { hasRule, isClassic, type Action, type Candidate, type View } from '../rules/types'
   import { cardsOnly } from './mode'
   import { selectionHint } from './conditions'
+  import { arrivals } from './arrivals'
   import type { Exercise } from './local'
   import type { Active, Send } from './api'
   import {
@@ -145,6 +146,7 @@
   $: mine = seat === view.turn && !room.paused
   $: giveTo = view.giveTo == null ? undefined : room.players[view.giveTo]
   $: hand = view.hands[seat]
+  $: received = arrivals(view.log, room.practiceFrom || 0, seat, hand.length)
   $: settings = room.config.settings
   $: classic = isClassic(settings)
   $: symbolsOnly = cardsOnly(settings)
@@ -584,7 +586,7 @@
     {select}
     bind:sorting
     bind:sortedHand
-    drawn={mine && view.drew && view.log.at(-1)?.action.type === 'draw'}
+    {received}
     help={() => options.showModal()}
   />
   <div class="actions">
@@ -849,6 +851,9 @@
       </button>
     </div>
     <p>札を押すと選択、もう一度押すと解除します。相手が考えている間も出す札を用意できます。</p>
+    <p>
+      新しく手札に入った札には、引（ドロー）、受（受け取り）、追（追加ドロー）、罰（誤宣言）の印が付きます。「並べ替え」で新しい札を前にまとめられます。
+    </p>
     <p>
       「{allowFactors
         ? '札と式を編集'

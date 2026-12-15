@@ -4,6 +4,7 @@
   import Card from '../Card.svelte'
   import { prefs, type Preferences } from '../app'
   import { remapOrder, sorted } from './draft'
+  import { origins, type Arrivals } from './arrivals'
 
   export let hand: string[]
   export let handVersion: number
@@ -11,7 +12,7 @@
   export let indices: number[]
   export let reserved: Map<number, number[]>
   export let classic: boolean
-  export let drawn: boolean
+  export let received: Arrivals
   export let select: (index: number) => void
   export let help: () => void
   export let sortedHand: number[]
@@ -96,6 +97,16 @@
     order = [...sortedHand.filter((i) => !reserved.has(i)), ...reserved.keys()]
     sort = 'manual'
     feedback = '控えた札を控えの順に後ろへまとめました。'
+  }
+  function collectReceived() {
+    reset()
+    save()
+    order = [
+      ...Array.from(received.keys()).reverse(),
+      ...sortedHand.filter((i) => !received.has(i)),
+    ]
+    sort = 'manual'
+    feedback = received.size + '枚を受け取った順に前へまとめました。'
   }
 
   async function place(from: number, to: number | undefined, focus = false) {
@@ -244,6 +255,9 @@
       {#if reserved.size}
         <button on:click={collectPlans}>控えを後ろへ</button>
       {/if}
+      {#if received.size}
+        <button on:click={collectReceived}>新しい札を前へ</button>
+      {/if}
     {:else}
       <select
         class="sort"
@@ -330,7 +344,10 @@
       {:else if plans}<span class="order plan num" title={'控え' + plans.join('、')}>
           {plans.length === 1 ? '控' + plans[0] : '重複'}
         </span>
-      {:else if drawn && i === hand.length - 1}<span class="order">引</span>{/if}
+      {:else if received.has(i)}
+        {@const origin = received.get(i)!}
+        <span class="order" title={origins[origin]}>{origin}</span>
+      {/if}
     </button>
   {/each}
 </div>
