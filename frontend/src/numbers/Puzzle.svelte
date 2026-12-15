@@ -158,7 +158,22 @@
       busy={busy || reveal}
       exercise={{ pass: true, draw: hasRule(room.config.settings, 'draw') }}
       done={attempt.finished}
-      subtitle={attempt.log.length ? '' : '詰め素数大富豪'}
+      quiz={attempt.gaveUp
+        ? {
+            title: '解答を確認した局面',
+            cards: attempt.field?.cards ?? [],
+            text: attempt.field
+              ? classic
+                ? '場の札　' + attempt.field.cards.length + '枚'
+                : attempt.field.value
+              : '場は空です',
+          }
+        : undefined}
+      subtitle={attempt.gaveUp
+        ? 'ここまで' + attempt.log.length + '手'
+        : attempt.log.length
+          ? ''
+          : '詰め素数大富豪'}
     >
       <div class="form-grid" slot="above">
         <div class="pile">

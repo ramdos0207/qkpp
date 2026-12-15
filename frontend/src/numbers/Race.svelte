@@ -121,7 +121,7 @@
           act={submit}
           stopwatch={elapsed(time)}
           subtitle={run.step + '手　加算 ' + run.penalty / 1000 + '秒'}
-          hint="手札をすべて出し切ります"
+          quiz={{ title: '手札を出し切る', cards: [], text: 'あと' + run.hand.length + '枚' }}
           exercise={{ pass: false, draw: true, drawLabel: '引く ＋3秒' }}
         >
           <svelte:fragment slot="above">

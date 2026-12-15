@@ -156,9 +156,17 @@
     {act}
     {initialAction}
     exercise={{ pass: false, draw: false, feedback: true, offline: true }}
-    subtitle="ルールを試す"
+    quiz={{
+      title: 'ルールを試す',
+      cards: setup.field?.cards || [],
+      text: room.view.field
+        ? cardsOnly(setup.settings)
+          ? '場の札　' + room.view.field.cards.length + '枚'
+          : room.view.field.value
+        : '場は空です',
+    }}
+    subtitle="1手ずつ判定し、元の場と手札に戻します"
   >
-    <p slot="above">1手ずつ判定し、元の場と手札に戻します。</p>
     <div role="status">
       {#if feedback}
         <div class="panel stack">

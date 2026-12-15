@@ -151,6 +151,12 @@
           busy={busy || !options.length}
           done={!!answer || !options.length}
           exercise={{ pass: false, draw: false, feedback: true, offline: true }}
+          quiz={{
+            title:
+              (task.topic === 'reverse' ? '革命中　' : '') + '場の札　' + task.field.length + '枚',
+            cards: Array.from(task.field),
+            text: digits(task.field),
+          }}
           subtitle={topics[task.topic]}
         >
           {#if answer}

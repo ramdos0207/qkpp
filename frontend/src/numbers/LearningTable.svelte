@@ -12,6 +12,7 @@
   export let stopwatch = ''
   export let hint = ''
   export let subtitle = ''
+  export let quiz: { title: string; cards: string[]; text: string } | undefined = undefined
   export let initialAction: Action | undefined = undefined
   const send: Send = async (op, data) => {
     const { index, action } = data as { index: number; action: Action }
@@ -23,7 +24,16 @@
   }
 </script>
 
-<Surface {room} {send} busy={busy || done} {stopwatch} {hint} {subtitle} hideDeck={!exercise.draw}>
+<Surface
+  {room}
+  {send}
+  busy={busy || done}
+  {stopwatch}
+  {hint}
+  {subtitle}
+  {quiz}
+  hideDeck={!exercise.draw || (done && !!quiz)}
+>
   <slot name="above" />
   {#if !done}
     <Hand {room} {busy} {send} {exercise} {initialAction} />

@@ -111,6 +111,7 @@
   if (index < 0) index = 0
   let showHint = false
   let solved = false
+  let result: { title: string; cards: string[]; text: string } | undefined
   let drew = false
   let feedback = ''
   let busy = false
@@ -124,6 +125,7 @@
   function choose(i: number) {
     index = i
     showHint = drew = solved = false
+    result = undefined
     feedback = ''
   }
   async function act(action: Action) {
@@ -159,6 +161,11 @@
         return
       }
       solved = true
+      result = {
+        title: 'あなたの手',
+        cards: action.cards ?? [],
+        text: action.type === 'pass' ? 'パス' : lesson.expression ? digits(notation(action)) : n,
+      }
       sound('win')
       if (n) mark(n, 'learn')
       if (!complete.includes(index)) {
@@ -196,8 +203,20 @@
           offline: true,
           feedback: true,
         }}
-        subtitle={lesson.name}
-        hint={lesson.goal === 'pass' ? 'この手番はパスできます' : ''}
+        quiz={result ?? {
+          title: lesson.field ? '場の札　' + lesson.field.length + '枚' : '場は空です',
+          cards: Array.from(lesson.field),
+          text: lesson.field
+            ? digits(lesson.field)
+            : lesson.goal === '47' && drew
+              ? '47を作る'
+              : lesson.name,
+        }}
+        subtitle={solved
+          ? lesson.name + '　完了'
+          : lesson.goal === 'pass'
+            ? 'この手番はパスできます'
+            : '手札　' + room.view.hands[0].length + '枚'}
       >
         {#if solved}
           <div class="stack panel">
