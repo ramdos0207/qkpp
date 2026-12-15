@@ -4,7 +4,7 @@ use super::{
     room::Room,
 };
 use crate::{Db, encounter, finish, notify, now};
-use qk_engine::{Action, Game};
+use qk_engine::{Action, Game, SystemRule};
 
 impl Room {
     pub fn start(&mut self, db: &mut Db, now: i64) -> Result<(), String> {
@@ -60,7 +60,7 @@ impl Room {
             self.players[winner].wins += 1;
         }
         if self.practice {
-            if self.config.settings.preset == "classic" {
+            if self.config.settings.is_classic() || self.config.settings.is_raw() {
                 return;
             }
             for (i, m) in game.log.iter().enumerate().skip(self.practice_from) {
@@ -174,7 +174,11 @@ impl Room {
                 drew |= matches!(extra.action, Action::Draw);
                 discarded |= matches!(extra.action, Action::Discard { .. });
             }
-            if drew != discarded || (discarded && game.settings.refill == "none") {
+            if drew != discarded
+                || (discarded
+                    && (!game.settings.has_rule(SystemRule::Refill)
+                        || game.settings.refill == "none"))
+            {
                 break;
             }
             passes += 1;
