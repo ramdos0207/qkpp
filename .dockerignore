@@ -20,5 +20,6 @@
 !frontend/src/**
 !frontend/public/**
 frontend/public/qk_math.wasm
+frontend/public/qk_engine.wasm
 !deploy/nginx.conf
 !frontend/scripts/**

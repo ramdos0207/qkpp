@@ -56,6 +56,22 @@ impl Game {
         first: Option<usize>,
         previous: &[usize],
     ) -> Result<Self, String> {
+        Self::deal(
+            settings,
+            players,
+            first,
+            previous,
+            &mut crate::default_rng(),
+        )
+    }
+
+    pub(crate) fn deal(
+        settings: Settings,
+        players: usize,
+        first: Option<usize>,
+        previous: &[usize],
+        rng: &mut impl Rng,
+    ) -> Result<Self, String> {
         settings.validate()?;
         if players < 2 || first.is_some_and(|i| i >= players) {
             return Err("人数または先手が不正です。2人以上で席を確認してください。".into());
@@ -89,8 +105,7 @@ impl Game {
             return Err("人数分の札がありません。デッキ数を増やしてください。".into());
         }
         let mut all: Vec<_> = deck.into_iter().cycle().take(total).collect();
-        let mut rng = rand::thread_rng();
-        all.shuffle(&mut rng);
+        all.shuffle(rng);
         let mut hands = vec![vec![]; players];
         for (i, c) in all
             .drain(..if size == 0 { total } else { base })
@@ -221,7 +236,7 @@ impl Game {
                 field: None,
                 turn,
                 revolution,
-                seed: rand::random(),
+                seed: crate::default_rng().gen(),
                 setup,
             },
         );

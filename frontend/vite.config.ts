@@ -5,6 +5,9 @@ const proxy = { '/api': { target: process.env.QK_BACKEND || 'http://127.0.0.1:34
 export default defineConfig({
   plugins: [svelte()],
   worker: { format: 'es' },
+  // Prebundle the on-demand compiler to keep Vite from reloading the
+  // rules editor (and dropping the current source) on its first build.
+  optimizeDeps: { include: ['assemblyscript/asc'] },
   server: { proxy },
   preview: { proxy },
   build: { target: 'es2022' },

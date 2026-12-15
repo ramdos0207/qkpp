@@ -505,6 +505,12 @@ fn mask(settings: &Settings) -> i32 {
 
 impl Game {
     pub(crate) fn evaluate(&self, seat: usize, action: &Action) -> Result<Verdict, String> {
+        self.judge(seat, action, false)
+    }
+
+    // The editor also needs a rejected verdict as data, so it can compare
+    // the named module with the official decision side by side.
+    fn judge(&self, seat: usize, action: &Action, preview: bool) -> Result<Verdict, String> {
         let Action::Play {
             cards,
             jokers,
@@ -605,7 +611,7 @@ impl Game {
             if !matches!(verdict, 0 | 1 | 2 | 128) || !(0..32768).contains(&change) {
                 return Err(BAD.into());
             }
-            if verdict == 128 {
+            if verdict == 128 && !preview {
                 return Err(format!(
                     "「{}」の条件を満たしません。別の札を選んでください。",
                     m.name
@@ -621,6 +627,7 @@ impl Game {
         }
         match flags & 255 {
             1 | 2 => {}
+            128..=131 if preview => {}
             128 => return Err("場と同じ枚数の札を選んでください。".into()),
             129 => {
                 return Err(if self.revolution {
@@ -660,4 +667,98 @@ impl Game {
             penalty: flags & 255 == 2,
         })
     }
+}
+
+/// A single declaration from the code editor. Start with the standard
+/// two-seat context, independent of seat count requirements of setup().
+/// Interactive trials additionally validate the actual requested deal.
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) fn inspect(
+    module: Module,
+    cards: Vec<u8>,
+    field: Vec<u8>,
+) -> Result<serde_json::Value, String> {
+    let suit_cards = |ranks: Vec<u8>| -> Result<Vec<String>, String> {
+        if ranks.len() > 11
+            || ranks.iter().any(|&r| !(1..=14).contains(&r))
+            || ranks.len() > 1 && ranks.contains(&14)
+        {
+            return Err("A〜Kの札を11枚以内、またはXを1枚で試してください。".into());
+        }
+        Ok(ranks
+            .into_iter()
+            .map(|r| {
+                if r == 14 {
+                    "X".into()
+                } else {
+                    format!("{}s", letter(r))
+                }
+            })
+            .collect())
+    };
+    let mut game = Game::new(Settings::default(), 2, Some(0))?;
+    let action = Action::Play {
+        cards: suit_cards(cards)?,
+        jokers: vec![],
+        factors: vec![],
+    };
+    if !field.is_empty() {
+        let cards = suit_cards(field)?;
+        let value = if cards[0] == "X" {
+            game.single_jokers = 1;
+            "X".into()
+        } else {
+            number(&cards, &mut &[][..], 10)?.to_string()
+        };
+        game.field = Some(Field {
+            seat: 1,
+            cards,
+            value,
+            jokers: vec![],
+            stair: false,
+        });
+    }
+    let prior = game.judge(0, &action, true)?.flags;
+    game.settings.modules.push(module);
+    game.settings.validate()?;
+    let flags = game.judge(0, &action, true)?.flags;
+    let module = &game.settings.modules[0];
+    let (params, lists) = game.settings.arguments(module);
+    let mut facts = Facts {
+        params,
+        lists,
+        ..Facts::default()
+    };
+    facts.slots[7] = 2;
+    facts.slots[20] = 10;
+    facts.slots[26] = 11;
+    let run = |mut facts: Facts,
+               hook: fn(&Runner) -> Option<TypedFunc<(), i32>>|
+     -> Result<i32, String> {
+        let mut runner = custom(module)?;
+        if let Some(f) = hook(&runner) {
+            runner.execute(f, &mut facts)
+        } else {
+            Ok(0)
+        }
+    };
+    let setup = run(facts, |r| r.setup)?;
+    if setup & !0x7fffff7f != 0 || setup >> 8 & 255 > 54 {
+        return Err("setup の返り値を確認してください。".into());
+    }
+    let forbidden = run(public_turn(&game, module), |r| r.forbid)?;
+    if forbidden & !97 != 0 {
+        return Err("forbid の返り値を確認してください。".into());
+    }
+    let conceal = run(public_turn(&game, module), |r| r.conceal)?;
+    let mut spectator_view = public_turn(&game, module);
+    spectator_view.slots[31] = -1;
+    let spectator = run(spectator_view, |r| r.conceal)?;
+    if [conceal, spectator].iter().any(|&n| n < 0 || n & 248 != 0) {
+        return Err("conceal の返り値を確認してください。".into());
+    }
+    Ok(serde_json::json!({
+        "flags":flags,"prior":prior,"setup":setup,"forbidden":forbidden,
+        "conceal":conceal,"spectator":spectator,
+    }))
 }

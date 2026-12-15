@@ -7,6 +7,21 @@ mod game;
 mod rules;
 mod settings;
 mod solve;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod trial;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn default_rng() -> impl rand::Rng {
+    rand::thread_rng()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn default_rng() -> impl rand::Rng {
+    use rand::SeedableRng;
+    // A local test defaults to a replayable deal. The browser passes its
+    // own seed to deal() and bot_with_rng() for an explicitly chosen deal.
+    rand::rngs::StdRng::seed_from_u64(57)
+}
 
 pub use game::Game;
 use serde::{Deserialize, Serialize};

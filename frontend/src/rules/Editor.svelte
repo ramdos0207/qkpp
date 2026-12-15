@@ -14,9 +14,11 @@
   import { preset, presets, validateDraft, type Shared, type Settings, type Param } from './types'
   import Rules from './Rules.svelte'
   import Parameters from './Parameters.svelte'
+  import Trial from './Trial.svelte'
 
   type Section = 'list' | 'preset' | 'code'
   let section: Section = 'list'
+  let trial: { name: string; settings: Settings; seats: number } | undefined
   let saved: Shared[] = []
   let loading = true
   let busy = false
@@ -108,6 +110,26 @@
       busy = false
     }
   }
+  function preview(item?: Shared) {
+    if (busy) return
+    const code = !item && section === 'code'
+    const settings = item
+      ? item.settings
+      : code && valid
+        ? { ...preset(), modules: [moduleOf(name.trim() || '試し判定', params, result!)] }
+        : config
+    const error = validateDraft(settings)
+    if (error) {
+      failure = error
+      return
+    }
+    failure = ''
+    trial = {
+      name: item?.name ?? name,
+      settings: structuredClone(settings),
+      seats: code && result && result.setup & 4 ? 4 : 2,
+    }
+  }
   async function save() {
     if (!name.trim()) {
       failure = '名前を入力してください。'
@@ -168,270 +190,284 @@
   }
 </script>
 
-<div class="page">
-  <div class="spread">
-    <h1>ルール</h1>
-    <a href="#/play">ロビーへ</a>
-  </div>
-  <div class="tabs">
-    <button class:active={section === 'list'} on:click={() => show('list')}>みんなのルール</button>
-    <button class:active={section === 'preset'} on:click={() => show('preset')}>
-      プリセットを組む
-    </button>
-    <button class:active={section === 'code'} on:click={() => show('code')}>ルールを作る</button>
-  </div>
-  {#if section === 'list'}
+{#if trial}
+  <Trial {...trial} close={() => (trial = undefined)} />
+{:else}
+  <div class="page">
     <div class="spread">
-      <input
-        class="search"
-        type="search"
-        aria-label="ルールを検索"
-        placeholder="名前・作者で検索"
-        bind:value={search}
-      />
-      <label class="check"><input type="checkbox" bind:checked={own} />自分の作品</label>
+      <h1>ルール</h1>
+      <a href="#/play">ロビーへ</a>
     </div>
-    {#if loading}
-      <p class="muted">ルールを読み込んでいます。</p>
-    {:else if failure}
-      <div class="row">
-        <p class="error" role="alert">{failure}</p>
-        <button on:click={() => refresh()}>再読み込み</button>
+    <div class="tabs">
+      <button class:active={section === 'list'} on:click={() => show('list')}>
+        みんなのルール
+      </button>
+      <button class:active={section === 'preset'} on:click={() => show('preset')}>
+        プリセットを組む
+      </button>
+      <button class:active={section === 'code'} on:click={() => show('code')}>ルールを作る</button>
+    </div>
+    {#if section === 'list'}
+      <div class="spread">
+        <input
+          class="search"
+          type="search"
+          aria-label="ルールを検索"
+          placeholder="名前・作者で検索"
+          bind:value={search}
+        />
+        <label class="check"><input type="checkbox" bind:checked={own} />自分の作品</label>
       </div>
-    {:else if !rows.length}
-      <div class="panel stack">
-        {#if !saved.length}
-          <h2>共有ルールはまだありません</h2>
-          <p>公式ルールの配札や特殊役を変更して、対局に使えるプリセットを公開できます。</p>
-          <div>
-            <button class="primary" on:click={() => show('preset')}>プリセットを組む</button>
-          </div>
-        {:else}
-          <p>条件に合う作品がありません。検索条件を変更してください。</p>
-        {/if}
-      </div>
-    {:else}
-      <div aria-live="polite">
-        {#each rows as r (r.id)}
-          <article class:recent={r.id === dest}>
-            <div class="spread">
-              <div class="row">
-                <h2><a href={'#/rules/' + r.id} on:click={() => edit(r)}>{r.name}</a></h2>
-                <span class="tag">{r.source ? '名前付きルール' : 'プリセット'}</span>
+      {#if loading}
+        <p class="muted">ルールを読み込んでいます。</p>
+      {:else if failure}
+        <div class="row">
+          <p class="error" role="alert">{failure}</p>
+          <button on:click={() => refresh()}>再読み込み</button>
+        </div>
+      {:else if !rows.length}
+        <div class="panel stack">
+          {#if !saved.length}
+            <h2>共有ルールはまだありません</h2>
+            <p>公式ルールの配札や特殊役を変更して、対局に使えるプリセットを公開できます。</p>
+            <div>
+              <button class="primary" on:click={() => show('preset')}>プリセットを組む</button>
+            </div>
+          {:else}
+            <p>条件に合う作品がありません。検索条件を変更してください。</p>
+          {/if}
+        </div>
+      {:else}
+        <div aria-live="polite">
+          {#each rows as r (r.id)}
+            <article class:recent={r.id === dest}>
+              <div class="spread">
+                <div class="row">
+                  <h2><a href={'#/rules/' + r.id} on:click={() => edit(r)}>{r.name}</a></h2>
+                  <span class="tag">{r.source ? '名前付きルール' : 'プリセット'}</span>
+                </div>
+                <small class="muted">{r.author}</small>
               </div>
-              <small class="muted">{r.author}</small>
-            </div>
-            <p>
-              {presets[r.settings.preset]} / {r.settings.preset === 'classic'
-                ? '全札配り'
-                : r.settings.handSize + '枚配り・' + r.settings.base + '進数'}
-            </p>
-            {#each r.settings.modules as m}
-              <small class="muted">
-                {m.name}　<span class="number">{m.hash.slice(0, 12)}</span>
-              </small>
-            {/each}
-            <div class="row">
-              <button on:click={() => edit(r)}>{r.source ? 'ソースを見る' : '詳細を見る'}</button>
-              {#if r.source}<button
-                  on:click={() => {
-                    config = structuredClone(r.settings)
-                    name = ''
-                    show('preset')
-                  }}
-                >
-                  組み込む
-                </button>{/if}
-              <button on:click={() => copy(r.id)}>リンクをコピー</button>
-              {#if r.own}
-                {#if confirm === r.id}
-                  <button disabled={busy} class="danger" on:click={() => remove(r.id)}>
-                    削除を確定
-                  </button>
-                  <button on:click={() => (confirm = '')}>キャンセル</button>
-                {:else}
-                  <button on:click={() => (confirm = r.id)}>削除</button>
+              <p>
+                {presets[r.settings.preset]} / {r.settings.preset === 'classic'
+                  ? '全札配り'
+                  : r.settings.handSize + '枚配り・' + r.settings.base + '進数'}
+              </p>
+              {#each r.settings.modules as m}
+                <small class="muted">
+                  {m.name}　<span class="number">{m.hash.slice(0, 12)}</span>
+                </small>
+              {/each}
+              <div class="row">
+                <button on:click={() => edit(r)}>{r.source ? 'ソースを見る' : '詳細を見る'}</button>
+                {#if r.source}<button
+                    on:click={() => {
+                      config = structuredClone(r.settings)
+                      name = ''
+                      show('preset')
+                    }}
+                  >
+                    組み込む
+                  </button>{/if}
+                <button disabled={busy} on:click={() => preview(r)}>試し対局</button>
+                <button on:click={() => copy(r.id)}>リンクをコピー</button>
+                {#if r.own}
+                  {#if confirm === r.id}
+                    <button disabled={busy} class="danger" on:click={() => remove(r.id)}>
+                      削除を確定
+                    </button>
+                    <button on:click={() => (confirm = '')}>キャンセル</button>
+                  {:else}
+                    <button on:click={() => (confirm = r.id)}>削除</button>
+                  {/if}
                 {/if}
-              {/if}
+              </div>
+            </article>
+          {/each}
+        </div>
+      {/if}
+    {:else}
+      <div class="layout">
+        <div class="stack">
+          {#if section === 'preset'}
+            <Rules bind:config expanded />
+          {:else}
+            <label class="field">
+              ひな形
+              <select
+                value={selected}
+                on:change={(e) => applyExample(Number(e.currentTarget.value))}
+              >
+                {#if selected === -1}<option value={-1}>公開済みのルール</option>{/if}
+                {#each examples as item, i}<option value={i}>{item.name}</option>{/each}
+              </select>
+            </label>
+            <label class="field">
+              AssemblyScript
+              <textarea bind:value={source} rows="9" spellcheck="false" autocapitalize="off"
+              ></textarea>
+            </label>
+            <Parameters bind:params />
+            <h2>手元で試す</h2>
+            <div class="form-grid">
+              <label class="field">
+                出す札<input bind:value={sample} maxlength="11" placeholder="KJQJ" />
+              </label>
+              <label class="field">
+                場の札<input bind:value={field} maxlength="11" placeholder="空の場" />
+              </label>
             </div>
-          </article>
-        {/each}
+            <small class="muted">
+              標準ルールの2人対局で、A〜Kの札をスペードとして試します。Xは1枚出しだけ使えます。判定には設定の既定値を使います。
+            </small>
+            <div>
+              <button class="primary" on:click={test} disabled={busy}>
+                {busy && !valid ? 'ビルド中…' : 'ビルドして判定'}
+              </button>
+            </div>
+            {#if result && valid}
+              <div class="panel stack" role="status">
+                <div class="row"><span>公式</span><strong>{describe(result.prior)}</strong></div>
+                <div class="row">
+                  <span>追加後</span><strong class="accent">{describe(result.flags)}</strong>
+                </div>
+                {#if result.setup}
+                  <div class="row">
+                    <span>開始時</span><strong>{describeSetup(result.setup)}</strong>
+                  </div>
+                {/if}
+                {#if result.forbidden}
+                  <div class="row">
+                    <span>手番</span><strong>{describeRestriction(result.forbidden)}</strong>
+                  </div>
+                {/if}
+                {#if result.conceal}
+                  <div class="row">
+                    <span>対局者</span><strong>{describeConceal(result.conceal)}</strong>
+                  </div>
+                {/if}
+                {#if result.spectator}
+                  <div class="row">
+                    <span>観戦者</span><strong>{describeConceal(result.spectator)}</strong>
+                  </div>
+                {/if}
+                <small class="muted number">SHA-256　{result.hash}</small>
+              </div>
+            {/if}
+          {/if}
+          <hr />
+          <label class="field">
+            {section === 'code' ? 'ルール名' : 'プリセット名'}<input
+              maxlength="40"
+              bind:value={name}
+            />
+          </label>
+          <small class="muted">
+            作者名と設定{section === 'code'
+              ? '・ソースコード'
+              : ''}を全員に公開します。個人情報や秘密の情報は含めないでください。
+          </small>
+          {#if failure}<pre class="error" role="alert">{failure}</pre>{/if}
+          <div class="row">
+            <button
+              class="primary"
+              disabled={busy || !name.trim() || (section === 'code' && !valid)}
+              on:click={save}
+            >
+              {saved.some((r) => r.name === name.trim() && r.own) ? '同名の作品を更新' : '公開する'}
+            </button>
+            <button disabled={busy || (section === 'code' && !valid)} on:click={() => preview()}>
+              試し対局
+            </button>
+            <button disabled={busy} on:click={() => show('list')}>一覧へ戻る</button>
+          </div>
+        </div>
+        <aside class="panel stack">
+          {#if section === 'code'}
+            <h2>ルールの書き方</h2>
+            <p>札を出すたびに <code>rule()</code> を実行します。すべての入出力は整数です。</p>
+            <details>
+              <summary>最初のルールを試す</summary>
+              <ol>
+                <li>ひな形「出す枚数の上限」を選びます。</li>
+                <li>「ビルドして判定」を押します。4枚のKJQJは上限3枚を超えるので拒否されます。</li>
+                <li>既定値を4に変えてもう一度試します。今度は受理されます。</li>
+                <li>「試し対局」を開き、実際に手札から出したり、botに指させたりします。</li>
+                <li>名前を付けて公開し、待合室の共有プリセットから選びます。</li>
+              </ol>
+            </details>
+            <h3>値を読む</h3>
+            <p>
+              <code>get(0, 0)</code> で出す枚数、<code>get(1, i)</code> で左から i 番目の札を読みます。位置は0から数えます。
+            </p>
+            <details>
+              <summary>読み取れる値</summary>
+              <table>
+                <tbody>
+                  {#each ['出す枚数', '札の数（Xは14）', 'スート（♠♥♦♣が1〜4）', '場の枚数', '大小（小・同・大が-1・0・1）', '革命中', '現在の席', '対局人数', '出す数（32ビット超は-1）', '素数1・半素数2・合成数4の和', 'ジョーカー宣言数', '因数の有無', 'Xの1枚出し', '場がX', '式が正しい', 'Xの宣言値', '各席の手札枚数', 'ドロー済み', '引ける枚数', '式を含む枚数', '進数', '操作数', '場の数', '場が階段', 'Xの1枚出し連続回数', '直前の判定'] as label, i}
+                    <tr><td>{i}</td><td>{label}</td></tr>
+                  {/each}
+                </tbody>
+              </table>
+            </details>
+            <p><code>prime(n)</code> は素数なら1、それ以外は0を返します。1手64回までです。</p>
+            <p>
+              <code>param(i)</code> は待合室の設定を読みます。同じ共有キーは値を共有します。複数選択は先頭から順に1、2、4…を足した値です。
+            </p>
+            <p>
+              札のリストは <code>param(i)</code> が枚数、<code>card(i, j)</code> がリスト中の j 番目の札です。「指定した並びで場流し」のひな形で試せます。
+            </p>
+            <h3>返り値</h3>
+            <p>判定は0で変更なし、1で受理、2で誤宣言、128で拒否します。</p>
+            <p>
+              場流し256、革命512、逆回り1024、1人飛ばす2048、連続手番4096、終局8192を足せます。16384で、それまでの効果を除きます。
+            </p>
+            <details>
+              <summary>配札とチーム戦</summary>
+              <p>
+                <code>setup()</code> でドローなし1、逆回り2、2対2のチーム戦4、ジョーカーを配らない8、先手16、1枚渡す32、1枚捨てる64を組み合わせます。指定する席は0から数えます。「ハンデ戦」のひな形で試せます。
+              </p>
+              <p>
+                チーム戦は4人で席1・3と席2・4に分かれます。どちらかが上がったら勝ち、1人でも退出したら負けです。
+              </p>
+            </details>
+            <details>
+              <summary>操作と手札の公開を制限する</summary>
+              <p>
+                <code>forbid()</code> はドロー1、渡す32、捨てる64を禁止します。この中の
+                <code>get(0, 0)</code> は手番の人の手札枚数です。
+              </p>
+              <p>
+                <code>conceal()</code>
+                でオープン戦の手札公開を制限できます。1は全員、2は味方以外、4は手番の人の札を伏せます。自分の手札は常に見えます。<code>
+                  get(31, 0)
+                </code> は閲覧者の席番号で、観戦者なら-1です。
+              </p>
+            </details>
+            <details>
+              <summary>前局の順位</summary>
+              <p>
+                連戦では <code>get(29, 0)</code> が前局1位の席番号、<code>get(30, i)</code> が席 i の前局順位です。返る値は1から始まり、前局がなければ0です。
+              </p>
+            </details>
+            <details>
+              <summary>botへの候補手</summary>
+              <p>
+                <code>suggest()</code> で最大8通りの札を提案できます。<code>get(27, 0)</code>
+                に0から順に候補の番号が入ります。例えば <code>0x131</code> はA、3、Aです。0で終了します。
+              </p>
+            </details>
+          {:else}
+            <h2>対局で使うには</h2>
+            <p>公開すると、部屋の設定にある「共有プリセット」から選べます。</p>
+            <p>設定を変えた対局はレートに反映されません。</p>
+            <p>名前付きルールを4つまで追加できます。同じ共有キーの設定は一緒に変わります。</p>
+          {/if}
+        </aside>
       </div>
     {/if}
-  {:else}
-    <div class="layout">
-      <div class="stack">
-        {#if section === 'preset'}
-          <Rules bind:config expanded />
-        {:else}
-          <label class="field">
-            ひな形
-            <select value={selected} on:change={(e) => applyExample(Number(e.currentTarget.value))}>
-              {#if selected === -1}<option value={-1}>公開済みのルール</option>{/if}
-              {#each examples as item, i}<option value={i}>{item.name}</option>{/each}
-            </select>
-          </label>
-          <label class="field">
-            AssemblyScript
-            <textarea bind:value={source} rows="9" spellcheck="false" autocapitalize="off"
-            ></textarea>
-          </label>
-          <Parameters bind:params />
-          <h2>手元で試す</h2>
-          <div class="form-grid">
-            <label class="field">
-              出す札<input bind:value={sample} maxlength="11" placeholder="KJQJ" />
-            </label>
-            <label class="field">
-              場の札<input bind:value={field} maxlength="11" placeholder="空の場" />
-            </label>
-          </div>
-          <small class="muted">
-            標準ルールの2人対局で、A〜Kの札をスペードとして試します。Xは1枚出しだけ使えます。判定には設定の既定値を使います。
-          </small>
-          <div>
-            <button class="primary" on:click={test} disabled={busy}>
-              {busy && !valid ? 'ビルド中…' : 'ビルドして判定'}
-            </button>
-          </div>
-          {#if result && valid}
-            <div class="panel stack" role="status">
-              <div class="row"><span>公式</span><strong>{describe(result.prior)}</strong></div>
-              <div class="row">
-                <span>追加後</span><strong class="accent">{describe(result.flags)}</strong>
-              </div>
-              {#if result.setup}
-                <div class="row">
-                  <span>開始時</span><strong>{describeSetup(result.setup)}</strong>
-                </div>
-              {/if}
-              {#if result.forbidden}
-                <div class="row">
-                  <span>手番</span><strong>{describeRestriction(result.forbidden)}</strong>
-                </div>
-              {/if}
-              {#if result.conceal}
-                <div class="row">
-                  <span>対局者</span><strong>{describeConceal(result.conceal)}</strong>
-                </div>
-              {/if}
-              {#if result.spectator}
-                <div class="row">
-                  <span>観戦者</span><strong>{describeConceal(result.spectator)}</strong>
-                </div>
-              {/if}
-              <small class="muted number">SHA-256　{result.hash}</small>
-            </div>
-          {/if}
-        {/if}
-        <hr />
-        <label class="field">
-          {section === 'code' ? 'ルール名' : 'プリセット名'}<input
-            maxlength="40"
-            bind:value={name}
-          />
-        </label>
-        <small class="muted">
-          作者名と設定{section === 'code'
-            ? '・ソースコード'
-            : ''}を全員に公開します。個人情報や秘密の情報は含めないでください。
-        </small>
-        {#if failure}<pre class="error" role="alert">{failure}</pre>{/if}
-        <div class="row">
-          <button
-            class="primary"
-            disabled={busy || !name.trim() || (section === 'code' && !valid)}
-            on:click={save}
-          >
-            {saved.some((r) => r.name === name.trim() && r.own) ? '同名の作品を更新' : '公開する'}
-          </button>
-          <button disabled={busy} on:click={() => show('list')}>一覧へ戻る</button>
-        </div>
-      </div>
-      <aside class="panel stack">
-        {#if section === 'code'}
-          <h2>ルールの書き方</h2>
-          <p>札を出すたびに <code>rule()</code> を実行します。すべての入出力は整数です。</p>
-          <details>
-            <summary>最初のルールを試す</summary>
-            <ol>
-              <li>ひな形「出す枚数の上限」を選びます。</li>
-              <li>「ビルドして判定」を押します。4枚のKJQJは上限3枚を超えるので拒否されます。</li>
-              <li>既定値を4に変えてもう一度試します。今度は受理されます。</li>
-              <li>名前を付けて公開し、待合室の共有プリセットから選びます。</li>
-            </ol>
-          </details>
-          <h3>値を読む</h3>
-          <p>
-            <code>get(0, 0)</code> で出す枚数、<code>get(1, i)</code> で左から i 番目の札を読みます。位置は0から数えます。
-          </p>
-          <details>
-            <summary>読み取れる値</summary>
-            <table>
-              <tbody>
-                {#each ['出す枚数', '札の数（Xは14）', 'スート（♠♥♦♣が1〜4）', '場の枚数', '大小（小・同・大が-1・0・1）', '革命中', '現在の席', '対局人数', '出す数（32ビット超は-1）', '素数1・半素数2・合成数4の和', 'ジョーカー宣言数', '因数の有無', 'Xの1枚出し', '場がX', '式が正しい', 'Xの宣言値', '各席の手札枚数', 'ドロー済み', '引ける枚数', '式を含む枚数', '進数', '操作数', '場の数', '場が階段', 'Xの1枚出し連続回数', '直前の判定'] as label, i}
-                  <tr><td>{i}</td><td>{label}</td></tr>
-                {/each}
-              </tbody>
-            </table>
-          </details>
-          <p><code>prime(n)</code> は素数なら1、それ以外は0を返します。1手64回までです。</p>
-          <p>
-            <code>param(i)</code> は待合室の設定を読みます。同じ共有キーは値を共有します。複数選択は先頭から順に1、2、4…を足した値です。
-          </p>
-          <p>
-            札のリストは <code>param(i)</code> が枚数、<code>card(i, j)</code> がリスト中の j 番目の札です。「指定した並びで場流し」のひな形で試せます。
-          </p>
-          <h3>返り値</h3>
-          <p>判定は0で変更なし、1で受理、2で誤宣言、128で拒否します。</p>
-          <p>
-            場流し256、革命512、逆回り1024、1人飛ばす2048、連続手番4096、終局8192を足せます。16384で、それまでの効果を除きます。
-          </p>
-          <details>
-            <summary>配札とチーム戦</summary>
-            <p>
-              <code>setup()</code> でドローなし1、逆回り2、2対2のチーム戦4、ジョーカーを配らない8、先手16、1枚渡す32、1枚捨てる64を組み合わせます。指定する席は0から数えます。「ハンデ戦」のひな形で試せます。
-            </p>
-            <p>
-              チーム戦は4人で席1・3と席2・4に分かれます。どちらかが上がったら勝ち、1人でも退出したら負けです。
-            </p>
-          </details>
-          <details>
-            <summary>操作と手札の公開を制限する</summary>
-            <p>
-              <code>forbid()</code> はドロー1、渡す32、捨てる64を禁止します。この中の
-              <code>get(0, 0)</code> は手番の人の手札枚数です。
-            </p>
-            <p>
-              <code>conceal()</code>
-              でオープン戦の手札公開を制限できます。1は全員、2は味方以外、4は手番の人の札を伏せます。自分の手札は常に見えます。<code>
-                get(31, 0)
-              </code> は閲覧者の席番号で、観戦者なら-1です。
-            </p>
-          </details>
-          <details>
-            <summary>前局の順位</summary>
-            <p>
-              連戦では <code>get(29, 0)</code> が前局1位の席番号、<code>get(30, i)</code> が席 i の前局順位です。返る値は1から始まり、前局がなければ0です。
-            </p>
-          </details>
-          <details>
-            <summary>botへの候補手</summary>
-            <p>
-              <code>suggest()</code> で最大8通りの札を提案できます。<code>get(27, 0)</code>
-              に0から順に候補の番号が入ります。例えば <code>0x131</code> はA、3、Aです。0で終了します。
-            </p>
-          </details>
-        {:else}
-          <h2>対局で使うには</h2>
-          <p>公開すると、部屋の設定にある「共有プリセット」から選べます。</p>
-          <p>設定を変えた対局はレートに反映されません。</p>
-          <p>名前付きルールを4つまで追加できます。同じ共有キーの設定は一緒に変わります。</p>
-        {/if}
-      </aside>
-    </div>
-  {/if}
-</div>
+  </div>
+{/if}
 
 <style>
   .search {

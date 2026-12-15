@@ -18,6 +18,8 @@ const assets = (await readdir(dir, { recursive: true, withFileTypes: true }))
   .sort()
 
 if (!assets.includes('/qk_math.wasm')) throw new Error('Build qk_math.wasm first. See README.md.')
+if (!assets.includes('/qk_engine.wasm'))
+  throw new Error('Build qk_engine.wasm first. See README.md.')
 const hash = createHash('sha256')
 for (const file of assets) hash.update(file).update(await readFile(dir + file))
 const worker = await readFile(new URL('sw.js', import.meta.url), 'utf8')

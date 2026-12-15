@@ -19,7 +19,7 @@ impl Game {
         ranked(self, 5).into_iter().map(|(_, c)| c.action).collect()
     }
     pub fn bot(&self, level: u8) -> (Action, u64) {
-        self.bot_with_rng(level, &mut rand::thread_rng())
+        self.bot_with_rng(level, &mut crate::default_rng())
     }
 
     /// Deterministic policy testing when supplied with a seeded RNG.

@@ -10,6 +10,7 @@
 /data/
 *.tmp
 /frontend/public/qk_math.wasm
+/frontend/public/qk_engine.wasm
 /playwright-report/
 /test-results/
 

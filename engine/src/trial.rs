@@ -1,0 +1,287 @@
+//! A disposable table inside a dedicated browser worker, for testing
+//! unpublished rules. No network, clock, account, reward or storage APIs.
+//! Only this trusted crate is instantiated by the browser. Individual named
+//! modules run under the exact same Wasmi sandbox as live games.
+
+use crate::{Action, Game, Settings};
+use rand::{rngs::StdRng, SeedableRng};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+const MAX_MOVES: usize = 512;
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+enum Command {
+    Inspect {
+        module: Box<crate::Module>,
+        cards: Vec<u8>,
+        field: Vec<u8>,
+    },
+    Start {
+        settings: Box<Settings>,
+        players: usize,
+        first: Option<usize>,
+        seed: u32,
+    },
+    Next {
+        seed: u32,
+    },
+    Action {
+        index: usize,
+        action: Action,
+    },
+    Auto {
+        count: usize,
+        level: u8,
+    },
+    Seek {
+        index: usize,
+    },
+    Hints,
+    Spectate,
+}
+
+struct Trial {
+    game: Game,
+    seed: u32,
+    round: usize,
+}
+
+impl Trial {
+    fn can_act(&self) -> Result<(), String> {
+        if self.game.finished() {
+            return Err("この局は終了しました。次の局を開始してください。".into());
+        }
+        if self.game.log.len() >= MAX_MOVES {
+            return Err("試し対局は512手までです。手順を戻すか、配り直してください。".into());
+        }
+        Ok(())
+    }
+
+    fn execute(slot: &mut Option<Self>, input: &[u8]) -> Result<Value, String> {
+        let op = serde_json::from_slice(input).map_err(|_| "試し対局の入力を確認してください。")?;
+        if let Command::Inspect {
+            module,
+            cards,
+            field,
+        } = op
+        {
+            return crate::rules::inspect(*module, cards, field);
+        }
+        if let Command::Start {
+            settings,
+            players,
+            first,
+            seed,
+        } = op
+        {
+            if !(2..=16).contains(&players) {
+                return Err("試し対局の人数は2〜16人です。".into());
+            }
+            let game = Game::deal(
+                *settings,
+                players,
+                first,
+                &[],
+                &mut StdRng::seed_from_u64(seed.into()),
+            )?;
+            *slot = Some(Self {
+                game,
+                seed,
+                round: 1,
+            });
+        } else {
+            let trial = slot.as_mut().ok_or("試し対局を開始してください。")?;
+            match op {
+                Command::Start { .. } | Command::Inspect { .. } => unreachable!(),
+                Command::Next { seed } => {
+                    if !trial.game.finished() {
+                        return Err("終局後に次の局を開始できます。".into());
+                    }
+                    trial.game = Game::deal(
+                        trial.game.settings.clone(),
+                        trial.game.hands.len(),
+                        None,
+                        &trial.game.rank,
+                        &mut StdRng::seed_from_u64(seed.into()),
+                    )?;
+                    trial.seed = seed;
+                    trial.round += 1;
+                }
+                Command::Action { index, action } => {
+                    trial.can_act()?;
+                    if trial.game.log.len() != index {
+                        return Err("手番が変わりました。もう一度選んでください。".into());
+                    }
+                    trial.game.act(trial.game.turn, action)?;
+                }
+                Command::Seek { index } => {
+                    if index > trial.game.log.len() {
+                        return Err("戻る手順を確認してください。".into());
+                    }
+                    trial.game = trial.game.at(index);
+                }
+                Command::Auto { count, level } => {
+                    trial.can_act()?;
+                    if !(1..=20).contains(&count) || !(1..=5).contains(&level) {
+                        return Err("自動進行の手数と強さを確認してください。".into());
+                    }
+                    // Apply the batch atomically. Going back and asking the
+                    // same level to play again gives the same move.
+                    let mut game = trial.game.clone();
+                    for _ in 0..count {
+                        if game.finished() || game.log.len() >= MAX_MOVES {
+                            break;
+                        }
+                        let actor = Game::from_public(
+                            game.settings.clone(),
+                            game.view(Some(game.turn), 0),
+                            game.previous(),
+                        )?;
+                        let seed = (u64::from(trial.seed) << 32) | game.log.len() as u64;
+                        let (action, _) =
+                            actor.bot_with_rng(level, &mut StdRng::seed_from_u64(seed));
+                        game.act(game.turn, action)?;
+                    }
+                    trial.game = game;
+                }
+                Command::Hints => {
+                    trial.can_act()?;
+                    return Ok(json!(trial.game.review(trial.game.log.len()).candidates));
+                }
+                Command::Spectate => {
+                    return Ok(json!(trial.game.view(None, 0)));
+                }
+            }
+        }
+        let trial = slot.as_ref().ok_or("試し対局を開始してください。")?;
+        Ok(json!({
+            "view": trial.game.view(Some(trial.game.turn), 0),
+            "round": trial.round,
+            "seed": trial.seed,
+            "previous": trial.game.previous(),
+            "score": if trial.game.finished() { trial.game.score_sheet(&[]) } else { String::new() },
+        }))
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+mod abi {
+    use super::Trial;
+    use serde_json::json;
+    use std::cell::RefCell;
+
+    thread_local! {
+        static INPUT: RefCell<Vec<u8>> = const {RefCell::new(Vec::new())};
+        static OUTPUT: RefCell<String> = const {RefCell::new(String::new())};
+        static TABLE: RefCell<Option<Trial>> = const {RefCell::new(None)};
+    }
+
+    // The worker never frees Rust pointers. The input lives through qk_run,
+    // the result through the next call. Reject larger messages in JS as well.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn qk_prepare(length: usize) -> *mut u8 {
+        INPUT.with(|bytes| {
+            let mut bytes = bytes.borrow_mut();
+            bytes.resize(length.min(256 * 1024), 0);
+            bytes.as_mut_ptr()
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn qk_run() -> usize {
+        let result = TABLE.with(|table| {
+            INPUT.with(|bytes| Trial::execute(&mut table.borrow_mut(), &bytes.borrow()))
+        });
+        let output = match result {
+            Ok(data) => json!({"data":data}),
+            Err(error) => json!({"error":error}),
+        }
+        .to_string();
+        let len = output.len();
+        OUTPUT.with(|text| text.replace(output));
+        len
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn qk_result() -> *const u8 {
+        OUTPUT.with(|text| text.borrow().as_ptr())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn send(table: &mut Option<Trial>, command: Value) -> Result<Value, String> {
+        Trial::execute(table, command.to_string().as_bytes())
+    }
+
+    #[test]
+    fn inspect_includes_the_official_and_extension_results() {
+        let modules: Vec<crate::Module> =
+            serde_json::from_str(include_str!("../../frontend/src/rules/builtins.json")).unwrap();
+        let result = send(
+            &mut None,
+            json!({"op":"inspect","cards":[13,11,12,11],"field":[],"module":modules[0]}),
+        )
+        .unwrap();
+        assert_eq!(result["prior"], 1);
+        assert_eq!(result["flags"], 128);
+        let mut bad = modules[0].clone();
+        bad.hash = "0".repeat(64);
+        assert!(send(
+            &mut None,
+            json!({"op":"inspect","cards":[2],"field":[],"module":bad})
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn undo_replays_identical_bot_turns_and_spectator_cannot_see_hands() {
+        let mut slot = None;
+        let start =
+            json!({"op":"start","players":2,"first":1,"seed":57,"settings":Settings::default()});
+        let first = send(&mut slot, start).unwrap();
+        assert_eq!(first["view"]["turn"], 1);
+        assert_eq!(first["view"]["hands"][0][0], "?");
+        assert_ne!(first["view"]["hands"][1][0], "?");
+        let public = send(&mut slot, json!({"op":"spectate"})).unwrap();
+        assert_eq!(public["hands"][1][0], "?");
+        let auto = json!({"op":"auto","count":6,"level":2});
+        let later = send(&mut slot, auto.clone()).unwrap();
+        assert_ne!(later, first);
+        assert_eq!(
+            send(&mut slot, json!({"op":"seek","index":0})).unwrap(),
+            first
+        );
+        assert_eq!(send(&mut slot, auto).unwrap(), later);
+    }
+
+    #[test]
+    fn invalid_steps_are_atomic_and_next_round_preserves_places() {
+        let mut slot = None;
+        let start = json!({"op":"start","players":2,"seed":1,"settings":Settings::default()});
+        let first = send(&mut slot, start).unwrap();
+        assert!(send(
+            &mut slot,
+            json!({"op":"action","index":1,"action":{"type":"leave"}})
+        )
+        .is_err());
+        assert_eq!(
+            send(&mut slot, json!({"op":"seek","index":0})).unwrap(),
+            first
+        );
+        let end = send(
+            &mut slot,
+            json!({"op":"action","index":0,"action":{"type":"leave"}}),
+        )
+        .unwrap();
+        assert_eq!(end["view"]["finished"], true);
+        assert!(end["score"].as_str().unwrap().contains("% leave"));
+        let second = send(&mut slot, json!({"op":"next","seed":2})).unwrap();
+        assert_eq!(second["round"], 2);
+        assert_eq!(second["previous"], end["view"]["rank"]);
+    }
+}

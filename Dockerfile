@@ -22,7 +22,9 @@ EXPOSE 34157
 CMD ["qk-server"]
 
 FROM rust AS wasm
-RUN rustup target add wasm32-unknown-unknown && cargo build --release --locked --target wasm32-unknown-unknown -p qk-math
+COPY engine/src ./engine/src
+COPY rules/official.wasm ./rules/
+RUN rustup target add wasm32-unknown-unknown && cargo build --release --locked --target wasm32-unknown-unknown -p qk-math -p qk-engine -j 1
 
 FROM node:24.21.0-bookworm-slim AS ui
 WORKDIR /app/frontend
@@ -31,6 +33,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 COPY frontend/ ./
 COPY rules/official.wasm /app/rules/
 COPY --from=wasm /app/target/wasm32-unknown-unknown/release/qk_math.wasm public/qk_math.wasm
+COPY --from=wasm /app/target/wasm32-unknown-unknown/release/qk_engine.wasm public/qk_engine.wasm
 RUN npm run build
 
 FROM nginx:stable-alpine AS frontend
