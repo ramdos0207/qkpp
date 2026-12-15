@@ -11,6 +11,7 @@
   import { onDestroy, tick } from 'svelte'
   import { call, numberInfo, online, route, toast, prefs } from '../app'
   import Card from '../Card.svelte'
+  import { planLink } from '../plans/model'
   import PracticeMove from '../numbers/PracticeMove.svelte'
   import { editPosition } from '../numbers/api'
   import type { Review, Action } from '../rules/types'
@@ -532,6 +533,20 @@
                   >
                     局面エディタで調整する
                   </button>
+                  {#if !cardsOnly(room.config.settings) && room.config.settings.base === 10}
+                    {@const handPlan = planLink(
+                      pos.view.hands[seat < 0 ? pos.view.turn : seat],
+                      pos.view.revolution,
+                    )}
+                    {#if handPlan}
+                      <div>
+                        <a href={handPlan} target="_blank" rel="noopener">
+                          この手札で組み切りを練習
+                        </a>
+                      </div>
+                      <small class="muted">標準ルールで場を空にして、別のタブで開きます。</small>
+                    {/if}
+                  {/if}
                 </div>
               {/if}
             </section>

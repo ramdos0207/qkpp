@@ -77,6 +77,7 @@
       <div class="row">
         <a href="#/learn/puzzles">問題を探す</a>
         <a href="#/learn/review">復習{marked ? '　' + marked + '手' : ''}</a>
+        <a href="#/learn/plan">組み切り</a>
         <a href="#/learn/editor">局面エディタ</a>
       </div>
     </section>
@@ -101,6 +102,7 @@
   <div class="columns">
     <div class="stack">
       <h2>手札をすべて使う練習</h2>
+      <a href="#/learn/plan">組み切りの練習</a>
       <a href="#/learn/time">タイムアタック</a>
       <a href="#/learn/daily">デイリーチャレンジ</a>
     </div>

@@ -8,6 +8,7 @@
   import Editor from './Editor.svelte'
   import Drill from './Drill.svelte'
   import Families from './Families.svelte'
+  import Planner from '../plans/Planner.svelte'
   import Arrange from './Arrange.svelte'
   import Recall from './Recall.svelte'
   import Tutorial from './Tutorial.svelte'
@@ -19,9 +20,17 @@
   $: page = $route[1] || ''
   $: playing =
     (page === 'editor' && analyzing) ||
-    ['tutorial', 'compose', 'daily', 'time', 'recall', 'drill', 'families', 'arrange'].includes(
-      page,
-    ) ||
+    [
+      'tutorial',
+      'compose',
+      'daily',
+      'time',
+      'recall',
+      'drill',
+      'families',
+      'arrange',
+      'plan',
+    ].includes(page) ||
     (['puzzles', 'review'].includes(page) && !!$route[2])
 </script>
 
@@ -36,9 +45,16 @@
       <a class:active={page === 'puzzles' || page === 'review'} href="#/learn/puzzles">解く</a>
       <a class:active={page === 'editor'} href="#/learn/editor">作る</a>
       <a
-        class:active={['solo', 'daily', 'time', 'drill', 'recall', 'families', 'arrange'].includes(
-          page,
-        )}
+        class:active={[
+          'solo',
+          'daily',
+          'time',
+          'drill',
+          'recall',
+          'families',
+          'arrange',
+          'plan',
+        ].includes(page)}
         href="#/learn/solo"
       >
         ひとりで遊ぶ
@@ -50,6 +66,7 @@
       {:else if page === 'editor'}<Editor bind:analyzing />
       {:else if page === 'drill'}<Drill />
       {:else if page === 'families'}<Families />
+      {:else if page === 'plan'}<Planner />
       {:else if page === 'arrange'}<Arrange />
       {:else if page === 'recall'}<Recall />
       {:else if page === 'time' || page === 'daily'}<Race />
