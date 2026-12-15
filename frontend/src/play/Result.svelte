@@ -9,6 +9,7 @@
   import { replayPath } from './replay'
   import Played from './Played.svelte'
   import HandFlow from './HandFlow.svelte'
+  import PracticeMove from '../numbers/PracticeMove.svelte'
   import Share from './Share.svelte'
   import RuleLink from './RuleLink.svelte'
   export let room: Active
@@ -206,6 +207,14 @@
                 <a href={'#' + replayPath(room.id, moment.index, false, privateKey)}>
                   {moment.index + 1}手目を検討
                 </a>
+                {#if room.me === m.seat}
+                  <PracticeMove
+                    move={m}
+                    settings={room.config.settings}
+                    reverse={view.log[moment.index - 1]?.revolution ?? false}
+                    newTab
+                  />
+                {/if}
               </article>
             {/each}
           </section>

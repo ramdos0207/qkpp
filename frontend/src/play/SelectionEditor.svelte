@@ -11,6 +11,7 @@
   import {
     boundary,
     exchange,
+    factorEdits,
     insertAfter,
     reverseNumber,
     setBoundary,
@@ -53,6 +54,7 @@
   $: made = draft(tokens, hand, current.declared, settings.base, symbolsOnly)
   $: marker = boundary(tokens, cursor)
   $: reverse = reverseNumber(tokens, cursor)
+  $: part = factors ? factorEdits(tokens, cursor) : undefined
   $: leading = atStart(tokens, cursor)
   $: wildcard = made.needs.indexOf(cursor)
   $: pending = made.needs.filter(
@@ -138,6 +140,12 @@
     const next = setBoundary(tokens, cursor, symbol)
     if (next) change(next, chosen[pos + 1] ?? cursor)
   }
+  function movePart(next?: Token[]) {
+    if (!next) return
+    const ids = next.filter(numeric)
+    change(next, next.includes(cursor) ? cursor : (ids[pos] ?? ids.at(-1) ?? -1))
+    void reveal(current.card)
+  }
   function atStart(values: Token[], id: number) {
     const i = values.indexOf(id)
     return i === 0 || !numeric(values[i - 1])
@@ -190,7 +198,8 @@
     } else if (key === 'arrowleft' || key === 'arrowright') {
       const direction = key === 'arrowleft' ? -1 : 1
       const next = chosen[pos + direction]
-      if (event.altKey) shift(direction)
+      if (event.altKey && event.shiftKey) movePart(direction < 0 ? part?.earlier : part?.later)
+      else if (event.altKey) shift(direction)
       else if (next !== undefined) {
         replacing = false
         mark(next)
@@ -324,6 +333,7 @@
             <button
               aria-pressed={marker === symbol}
               class:marked={marker === symbol}
+              title={symbol === '=' && tokens.includes('=') ? '＝の位置を移す' : labels[symbol]}
               disabled={!setBoundary(tokens, cursor, symbol)}
               on:click={() => separate(symbol)}
             >
@@ -331,6 +341,32 @@
             </button>
           {/each}
         </div>
+        {#if part}
+          <div class="row tools parts" role="group" aria-label="因数を編集">
+            <small>{part.position + 1}番目の因数</small>
+            {#if part.count > 1}
+              <button
+                class="icon"
+                aria-label="指数ごと前の因数と交換"
+                title="指数ごと前へ"
+                disabled={!part.earlier}
+                on:click={() => movePart(part?.earlier)}
+              >
+                <ArrowLeft size={16} />
+              </button>
+              <button
+                class="icon"
+                aria-label="指数ごと次の因数と交換"
+                title="指数ごと後ろへ"
+                disabled={!part.later}
+                on:click={() => movePart(part?.later)}
+              >
+                <ArrowRight size={16} />
+              </button>
+            {/if}
+            <button on:click={() => movePart(part?.remove)}>因数を外す</button>
+          </div>
+        {/if}
       {/if}
       <div class="spread">
         <small class="muted">
@@ -459,6 +495,12 @@
     color: var(--accent);
     border-color: var(--accent);
     background: var(--subtle);
+  }
+  .tools.parts button {
+    font-size: var(--sm);
+    padding: 4px 8px;
+    min-width: 36px;
+    min-height: 36px;
   }
   .declare {
     display: grid;

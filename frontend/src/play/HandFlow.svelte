@@ -7,6 +7,7 @@
   import { replayPath } from './replay'
   import { cardsOnly } from './mode'
   import Played from './Played.svelte'
+  import PracticeMove from '../numbers/PracticeMove.svelte'
 
   export let room: Active
   export let privateKey: string
@@ -172,6 +173,14 @@
           <a href={'#' + replayPath(room.id, Math.max(position - 1, start), false, privateKey)}>
             {move ? 'この手の直前から検討' : '開始時の局面を検討'}
           </a>
+          {#if move?.action.type === 'play'}
+            <PracticeMove
+              {move}
+              settings={room.config.settings}
+              reverse={log[position - 2]?.revolution ?? false}
+              newTab
+            />
+          {/if}
         </div>
         <small class="muted">
           {#if start}指し直しの開始局面以降を集計。{/if}

@@ -15,9 +15,13 @@ export function boundary(tokens: Token[], card: number): Boundary {
  * Keep the rest of the expression untouched and disable that edit instead.
  * A trailing operator is allowed while selecting an operand. */
 export function setBoundary(tokens: Token[], card: number, symbol: Boundary) {
-  const slot = tokens.indexOf(card)
-  if (slot < 0) return
   const next = [...tokens]
+  // Moving the equality sign joins its former neighbours. Keep every other
+  // operator; reject a move that would leave a product on the left.
+  const equals = next.indexOf('=')
+  if (symbol === '=' && equals >= 0 && boundary(tokens, card) !== '=') next.splice(equals, 1)
+  const slot = next.indexOf(card)
+  if (slot < 0) return
   next.splice(slot + 1, boundary(tokens, card) ? 1 : 0, ...(symbol ? [symbol] : []))
   const before: Token[] = []
   for (const token of next) {
@@ -25,6 +29,31 @@ export function setBoundary(tokens: Token[], card: number, symbol: Boundary) {
     before.push(token)
   }
   return next
+}
+
+/** Treat a factor and its exponent as one editable unit. */
+export function factorEdits(tokens: Token[], card: number) {
+  const eq = tokens.indexOf('=')
+  if (eq < 0 || tokens.indexOf(card) <= eq) return
+  const parts: Token[][] = [[]]
+  for (const token of tokens.slice(eq + 1)) {
+    if (token === '*') parts.push([])
+    else parts.at(-1)!.push(token)
+  }
+  if (parts.some((group) => !group.length || !numeric(group[group.length - 1]))) return
+  const position = parts.findIndex((group) => group.includes(card))
+  if (position < 0) return
+  function edit(offset: number) {
+    const groups = [...parts]
+    const target = position + offset
+    if (target < 0 || target >= groups.length) return
+    const [selected] = groups.splice(position, 1)
+    if (offset !== 0) groups.splice(target, 0, selected)
+    const result = tokens.slice(0, eq)
+    for (const [i, group] of groups.entries()) result.push(i ? '*' : '=', ...group)
+    return result
+  }
+  return { position, count: parts.length, earlier: edit(-1), later: edit(1), remove: edit(0) }
 }
 
 /** Insert after the marked card. At the last card, continue a pending factor

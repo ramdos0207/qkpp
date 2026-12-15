@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BookmarkPlus, CornerUpLeft, Keyboard, X } from 'lucide-svelte'
+  import { BookmarkPlus, CornerUpLeft, CornerUpRight, Keyboard, X } from 'lucide-svelte'
   import { onMount, tick } from 'svelte'
   import HandCards from './HandCards.svelte'
   import { call, online, prefs, sound, toast } from '../app'
@@ -39,6 +39,9 @@
   let tokens: Token[] = []
   let declared: Declared = {}
   let saved: Plan[] = []
+  type Edit = Selection & { saved: Plan[] }
+  let back: Edit[] = []
+  let forward: Edit[] = []
   let pending: Submission | undefined
   $: reserved = reservations(saved)
   $: overlap = [...reserved.values()].filter((slots) => slots.length > 1).length
@@ -66,6 +69,7 @@
   }
   function accept(selection: Selection) {
     if (syncing) return
+    remember()
     tokens = selection.tokens
     declared = selection.declared
     sorting = false
@@ -218,7 +222,7 @@
           ? afterPlay(saved, lastHand, next, spent[0], pending)
           : []
       handVersion++
-      clear()
+      resetEdits()
       sorting = false
       advisedAt = -1
       advice = []
@@ -231,6 +235,7 @@
     lastHand = next
   }
   function select(i: number) {
+    remember()
     if (tokens.includes(i)) {
       tokens = without(tokens, i)
       delete declared[i]
@@ -238,28 +243,66 @@
     sound('tap')
   }
   function op(sym: '=' | '*' | '^') {
-    if (canSeparate(tokens, sym)) tokens = [...tokens, sym]
+    if (!canSeparate(tokens, sym)) return
+    remember()
+    tokens = [...tokens, sym]
+  }
+  // History covers edits to this hand only, never an action sent to the
+  // table. Token lists and plans are immutable, declarations are editable.
+  function snapshot(): Edit {
+    return { tokens, declared: { ...declared }, saved }
+  }
+  function remember() {
+    back = [...back.slice(-31), snapshot()]
+    forward = []
+  }
+  function restoreEdit(redo = false) {
+    const edit = (redo ? forward : back).at(-1)
+    if (!edit || syncing) return
+    const previous = snapshot()
+    back = redo ? [...back, previous] : back.slice(0, -1)
+    forward = redo ? forward.slice(0, -1) : [...forward, previous]
+    tokens = edit.tokens
+    declared = edit.declared
+    saved = edit.saved
+    sorting = false
+  }
+  function resetEdits() {
+    back = []
+    forward = []
+    clear()
+  }
+  function cancelSelection() {
+    if (!tokens.length) return
+    remember()
+    clear()
   }
   function clear() {
     tokens = []
     declared = {}
   }
   function removeFormula() {
+    remember()
     const main = tokens.slice(0, tokens.indexOf('='))
     for (const i of made.needs) if (!main.includes(i)) delete declared[i]
     tokens = main
   }
   function keep() {
     if (!tokens.length || saved.length >= 3 || alreadySaved) return
+    remember()
     saved = [...saved, { tokens: [...tokens], declared: { ...declared }, text: made.text }]
     clear()
   }
   function restore(s: Plan) {
+    if (saved[chosenPlan] === s) return
+    remember()
     sorting = false
     tokens = [...s.tokens]
     declared = { ...s.declared }
   }
-  function undo() {
+  function backspace() {
+    if (!tokens.length) return
+    remember()
     const last = tokens[tokens.length - 1]
     if (numeric(last)) delete declared[last]
     tokens = tokens.slice(0, -1)
@@ -285,7 +328,7 @@
     if (type === 'pass' && $prefs.confirmPass && !confirm('この手番をパスしますか？')) return
     const action: Action = type === 'play' ? made.action : { type }
     const submitted = await submit(action)
-    if (submitted && exercise?.feedback && type === 'play') clear()
+    if (submitted && exercise?.feedback && type === 'play') resetEdits()
   }
   async function transfer(type: 'give' | 'discard') {
     if (disabled || tokens.length !== 1 || indices.length !== 1) return
@@ -312,8 +355,6 @@
       !$prefs.keys ||
       e.defaultPrevented ||
       e.isComposing ||
-      e.ctrlKey ||
-      e.metaKey ||
       e.repeat ||
       document.querySelector('dialog[open]:not([data-trial])')
     )
@@ -324,6 +365,13 @@
     if (e.altKey) return
     if (sorting) {
       if (key === 'escape') sorting = false
+      return
+    }
+    if (e.ctrlKey || e.metaKey) {
+      if (key === 'z' || key === 'y') {
+        e.preventDefault()
+        restoreEdit(e.shiftKey || key === 'y')
+      }
       return
     }
     if (
@@ -338,8 +386,8 @@
     else if (key === 'b' && planKey) {
       if (!e.shiftKey) keep()
       else if (saved.length) restore(saved[(chosenPlan + 1) % saved.length])
-    } else if (key === 'escape') clear()
-    else if (key === 'backspace') undo()
+    } else if (key === 'escape') cancelSelection()
+    else if (key === 'backspace') backspace()
     else if (allowFactors && (key === '=' || key === '*' || key === '^')) op(key)
     else if (/^[0-9atjqkx]$/.test(key)) {
       const rank = key === '1' ? 'A' : key === '0' ? 'T' : key.toUpperCase()
@@ -416,19 +464,28 @@
       </button>
       <button
         class="icon"
-        disabled={!tokens.length}
+        disabled={!back.length}
         aria-label="1つ戻す"
-        title="1つ戻す"
-        on:click={undo}
+        title="選択を1つ戻す"
+        on:click={() => restoreEdit()}
       >
         <CornerUpLeft size={20} />
+      </button>
+      <button
+        class="icon"
+        disabled={!forward.length}
+        aria-label="選択をやり直す"
+        title="選択をやり直す"
+        on:click={() => restoreEdit(true)}
+      >
+        <CornerUpRight size={20} />
       </button>
       <button
         class="icon"
         disabled={!tokens.length}
         aria-label="選択を解除"
         title="選択を解除"
-        on:click={clear}
+        on:click={cancelSelection}
       >
         <X size={20} />
       </button>
@@ -440,7 +497,13 @@
         {@const pos = tokens.indexOf(idx)}
         <label class="row joker">
           {indices.indexOf(idx) + 1}枚目のX
-          <select bind:value={declared[idx]}>
+          <select
+            value={declared[idx]}
+            on:change={(e) => {
+              remember()
+              declared[idx] = Number(e.currentTarget.value)
+            }}
+          >
             <option value={undefined} disabled>値を宣言</option>
             {#each Array(14) as _, val}
               <option value={val} disabled={val === 0 && (pos === 0 || !numeric(tokens[pos - 1]))}>
@@ -508,7 +571,10 @@
           </button>
           <button
             class="icon"
-            on:click={() => (saved = saved.filter((s) => s !== item))}
+            on:click={() => {
+              remember()
+              saved = saved.filter((s) => s !== item)
+            }}
             title="控えを削除"
             aria-label={'控え' + (i + 1) + 'を削除'}
           >
@@ -569,7 +635,7 @@
     {room}
     {now}
     {syncing}
-    order={sortedHand}
+    order={preferred}
     {accept}
     dismiss={() => (editing = false)}
   />
@@ -705,7 +771,10 @@
         合成数出しは、数を作って「分解する」を押し、残りの札で式を作ります。「×」で次の素因数、「指数」で累乗を入力します。
       </p>
       <p>
-        札を先に並べた場合は「札と式を編集」で札を選び、その後の記号を決めます。「つなぐ」で記号を外せます。
+        札を先に並べた場合は「札と式を編集」で札を選び、その後の記号を決めます。「つなぐ」で記号を外せます。別の位置で「＝」を押すと等号を移動します。
+      </p>
+      <p>
+        式の右辺を選ぶと、因数を指数ごと外したり順番を入れ替えたりできます。{#if $prefs.keys}Alt＋Shift＋左右キーでも入れ替えられます。{/if}
       </p>
     {/if}
     <p>
@@ -725,8 +794,10 @@
         <dd>{$prefs.passKey}</dd>
         {#if drawEnabled}<dt>引く</dt>
           <dd>{$prefs.drawKey}</dd>{/if}
-        <dt>取り消し</dt>
-        <dd>Backspace、Escで全解除</dd>
+        <dt>解除</dt>
+        <dd>Backspaceで末尾、Escで全解除</dd>
+        <dt>選択を戻す</dt>
+        <dd>Ctrl＋Z、Shiftも押すとやり直し。Macでは⌘を使えます。</dd>
         {#if planKey}<dt>控え</dt>
           <dd>Bで控える、Shift＋Bで順に戻す</dd>{/if}
         <dt>並べ替え</dt>
@@ -757,6 +828,7 @@
   }
   .tools {
     margin-left: auto;
+    gap: 4px;
   }
   .expression {
     flex: 1 1 200px;
@@ -888,14 +960,18 @@
     }
     .preview button.edit {
       min-height: 36px;
-      padding: 4px 8px;
+      padding: 4px;
+      font-size: var(--sm);
     }
     .tools {
       width: 100%;
+      flex-wrap: nowrap;
       justify-content: flex-end;
     }
     .tools button.edit {
       margin-right: auto;
+      min-width: 0;
+      letter-spacing: 0;
     }
   }
 </style>
