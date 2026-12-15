@@ -14,8 +14,9 @@
   export let close: () => void
   export let incoming: Settings | undefined = undefined
 
-  let draft: Config = structuredClone(room.config)
-  if (incoming) draft.settings = structuredClone(incoming)
+  let draft: Config = structuredClone(
+    incoming ? { ...room.config, settings: incoming } : room.config,
+  )
   let original = room.config
   let seats = room.players
   let formVersion = 0
