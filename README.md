@@ -1,1 +1,60 @@
-# qkpp
+# QK++
+
+素数大富豪で、出した素数を図鑑に集めるWebアプリです。友達との対局、botとの練習、詰め素数大富豪、対面の審判・記録を一つのサイトで使えます。
+
+## 起動する
+
+Docker と Docker Compose が使える環境で、このリポジトリのルートから実行します。
+
+```sh
+docker compose up -d --build
+docker compose ps
+```
+
+[ホーム](http://127.0.0.1:8080/) を開きます。初回はイメージの取得とビルドに時間がかかります。起動直後に接続できない場合は `docker compose logs backend` で起動状況を確認してください。ポートが使用中なら `QK_PORT=8081 docker compose up -d --build` で変更できます。
+
+- **友達と遊ぶ**　「部屋を作る」で待合室を開き、招待リンクを共有します。空席のある公開部屋にはホームから直接入れます。初期設定では同じPCからだけアクセスできます。
+- **ひとりで試す**　ホームでbotの強さを選んで「対局開始」。初めてなら[学習](http://127.0.0.1:8080/#/learn)で札の出し方から練習できます。
+- **数を調べる**　[素数判定](http://127.0.0.1:8080/#/math)に `1213` や `QK` を入力すると、性質や札での作り方が分かります。対面で使う際はあらかじめオンラインで開き、オフラインで再度起動できることを確認してください。
+- **図鑑を育てる**　[ユーザー](http://127.0.0.1:8080/#/user)から登録します。ゲストのまま遊んでも、同じブラウザでその日のうちに新規登録すると記録を引き継げます。日付の区切りは日本時間の午前0時です。
+
+自分がオンライン対局で初めて出した素数がHNP、サイトで初めてなら新種発見です。bot戦やデッキを指定した部屋も対象です。調べた数や学習、局面からの指し直し、対面記録、自己申告は出会い方を区別して表示します。
+
+## 保存と停止
+
+Compose はフロント、対局サーバー、PostgreSQL 16 を起動します。停止するには `docker compose down` を使います。データは名前付きボリュームに残ります。**`down -v` はデータも削除します。** 更新前にはリポジトリ外の安全な場所へバックアップしてください。
+
+```sh
+umask 077
+docker compose exec -T db pg_dump -U qkpp -Fc qkpp > "$HOME/qkpp-$(date +%Y%m%d-%H%M%S).dump"
+```
+
+公開する場合は [運用・開発ガイド](docs/dev.md) の接続設定、管理権限、保存範囲と制限を確認してください。初期構成はローカル向けです。
+
+## 開発する
+
+Linux で [mise](https://mise.jdx.dev/) とシステムのビルド用ヘッダーを用意します。`mise.toml` の内容を確認して実行してください。
+
+```sh
+mise trust
+mise install node rust clang
+mise run --skip-tools setup
+mise run --skip-tools dev
+```
+
+[開発画面](http://127.0.0.1:5173/) を開きます。開発用の保存先は `data/qk.json` です。環境に `DATABASE_URL` があるとそのDBを使うため、開発用の接続先かを確認してください。
+
+```sh
+# ブラウザテストの初回のみ
+(cd frontend && npx playwright install chromium)
+mise run --skip-tools verify
+```
+
+インストール済みの Chrome を使う場合は、代わりに `CHROME_PATH=/usr/bin/google-chrome mise run --skip-tools verify` を実行できます。検証用のサーバーと記録は一時的に作られます。
+
+## 関連資料
+
+- [機能仕様](docs/specification.md)・[デザイン](docs/design.md)
+- [重要な仕様判断](check-important.md)・[細部と追加機能](check-normal.md)
+- [構成・運用・テスト](docs/dev.md)・[HTTP / WebSocket API](docs/openapi.yaml)
+- [ルールとbot](docs/engine-notes.md)・[対局](docs/play-notes.md)・[数と学習](docs/numbers-notes.md)・[大会](docs/events-notes.md)

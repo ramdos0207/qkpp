@@ -1,9 +1,94 @@
-# QK++ 内部API
+# 運用・開発ガイド
 
-- Svelte 5、TypeScript、lucide-svelte。各画面は main 内に置く。max-width 1160px、padding はシェル側、h1 24px を各画面で書く。
-- frontend/src/app.ts から import { me, prefs, route, online, revision, call, go, toast, numberInfo, sound }。me, prefs, route, online, revision は Svelte Writable。$me は常に {id:string,handle:string,name:string,icon:string,guest:boolean,clubs:{id:string,name:string}[],friends:{id:string,name:string}[],admin:boolean}。$route は string[] で #/play/abc → ['play','abc']。go('/play/abc')、リンク href="#/play/abc"。$online は接続有無、$revision は全体更新毎に増加 read 再取得のきっかけに。call<T = any>(op:string, data:object = {}):Promise<T> 失敗時 Error。toast(message:string, error=false)。numberInfo(value:string) で図鑑モーダル。sound('turn'|'card'|'win'|'error'|'tap')。
-- $prefs は {notation:'letters'|'numbers', fourColor:boolean, decimal:boolean, sort:'asc'|'desc'|'suit'|'manual', keys:boolean, playKey:string,passKey:string,drawKey:string (KeyboardEvent.key), confirmPlay:boolean, confirmPass:boolean, autoPass:boolean, ...}。frontend/src/Card.svelte は <Card card="As" size={52} selected={false} /> (sizeはpx幅、裏面は card="?"、クリックは親button class="bare"で包む)。CSS共通変数 --bg --surface --text --muted --line --accent --accent-fill --on-accent --tertiary --on-tertiary --error --warning --radius --red --black --blue --green。共通 class .stack (縦gap16) .row (横wrap gap8 center) .spread (横wrap gap16 center between) .panel (surface padding24 mobile16) .muted .num .error .tabs (横wrap、子a/buttonに.active) .scroll (overflow-x:auto) button.primary,button.bare,button.danger,a.button。
-- パスは / (ホーム、私)、/play /room/:id /watch/:id /overlay/:id /replay/:id (play/Play.svelte)、/math /learn (numbers/Numbers.svelte)、/rules (rules/Editor.svelte)、/stats /history /events /user /settings /clubs /notices (私)。どれもpropsなし。下位パスは各担当で自由に。/user/:handle は公開プロフィール。/user は自分/ログイン・登録。ゲスト名変更は call('guest.name',{name})。me 再取得は revision 更新時シェルで対応。
-- backend は crate 直下に Db,User, friends(db:&Db,a:&str,b:&str)->bool, member(db:&Db,club:&str,uid:&str)->bool, now()->i64 (unix ms), id()->String, notify(db:&mut Db,uid:&str,kind:&str,message:&str,path:&str) [kind=turn,async,invite,event,follow,other; path=/room/xxx など], encounter(db:&mut Db,uid:&str,kind:&str,value:&str,cards:&str,link:&str) [kind=learn,lookup,factor,offline,import,miss,seen; cards数譜文字, link=/...空可], finish(db:&mut Db, room:&str, game:&qk_engine::Game, players:&[String], ranked:bool)->serde_json::Value (各uidをkeyに {delta:number,achievements:string[],hnp:string[],discoveries:string[]} 値)。db.users: HashMap<String,User>。User.id/name/handle/icon はString。guest判定はhandle.is_empty()。db.online は HashSet<String>。crate::play::tournament(db:&mut Db,players:&[String],preset:&str)->Result<String,String> は部屋ID、preset名はengineに合わせる。
-- crate::learning と crate::play ごとにそれぞれ pub fn read(db:&Db,uid:&str,op:&str,data:&Value)->Result<Value,String> と pub fn write(db:&mut Db,uid:&str,op:&str,data:&Value)->Result<Value,String>。prefix 込み op、read は該当無しなら Err("unknown".into()) を返すと write にルーティング。write は Err 時巻き戻し、Ok 時永続化・revision 通知。play::tick(db:&mut Db)->bool は約500msごと、変更時true。db.learning:learning::Learning, db.play: play::Play は Default Clone Serialize Deserialize 必須。
-- 各担当で op 一覧と用途・パラメータを notes に記載して共有。秘密と個人情報はコミットしない。リポジトリのroot Cargo.lock と frontend/package*.json は私が管理。mise.toml で Rust 及び Node を用意、一時的に source /tmp/qk-build/env も可。
+起動と停止は [README](../README.md) を参照してください。
+
+## 構成と保存先
+
+| 部分 | 入口 | 担当 |
+| --- | --- | --- |
+| UI | `frontend/src/App.svelte` | Svelte 5、TypeScript、ハッシュルーティング。共通の通信・環境設定は `app.ts` と `preferences.ts` |
+| HTTP と WebSocket | `backend/src/transport.rs` | Axum。セッションは `auth.rs`、機能ごとの振り分けは `main.rs` |
+| 対局 | `backend/src/play/` | 待合室、時計、bot、手番、公開範囲に応じた情報の切り分け、リプレイ |
+| ルール | `engine/src/`、`rules/` | Rust の対局状態と探索、AssemblyScript の公式ルール、Wasm の実行と検証 |
+| 数の計算 | `math/src/` | Rust。サーバーとブラウザの Web Worker で共用。大きな数は文字列で通信 |
+| 学習・対面 | `backend/src/learning.rs`、`frontend/src/numbers/` | デイリー、詰め、対面記録、インポート |
+| 大会・コミュニティ | `backend/src/events.rs`、`social.rs` | 組み合わせ、進行、クラブ、フォロー、通知、通報 |
+| 図鑑・成績 | `backend/src/stats/` | 出会い、実績、レート、統計と公開範囲 |
+| 保存 | `backend/src/storage.rs` | Compose は PostgreSQL 16。単体起動で `DATABASE_URL` がない場合はローカルファイル |
+
+サーバーは起動時に保存済みの状態をメモリーへ読み込みます。更新は書き込みロック内で状態のコピーに適用し、保存が成功してから確定します。PostgreSQL では更新した区画を一度の `MERGE` で反映します。開発用ファイルは全体を一時ファイルへ書き出して置換します。
+
+同じDBにつき対局サーバーを1プロセスだけ動かします。PostgreSQL のアドバイザリーロックを失ったプロセスは終了し、Compose の再起動後に最後の確定状態から再開します。**停止中も手番の期限は経過します。** レート戦や大会の開催中は更新を避けてください。対局数に応じて履歴の保存容量とメモリー使用量が増えるため、定期的に確認してください。
+
+## Compose を使う場合
+
+`compose.yaml` は Nginx のみをホストへ公開します。DB は TCP 接続を無効にしており、バックエンドとの共有ボリューム上の Unix ソケット経由で認証なしのローカル接続を許可しています。ほかのコンテナからソケットやデータボリュームを参照できないようにしてください。
+
+| 環境変数 | 既定値 | 使い方 |
+| --- | --- | --- |
+| `QK_LISTEN` | `127.0.0.1` | フロントを公開するホスト側のIPアドレス |
+| `QK_PORT` | `8080` | フロントのホスト側ポート |
+| `QK_ADMIN_ID` | 空 | 通報の処理や殿堂入りを扱う登録者の内部ID。ログイン後「ユーザー」の「アカウントの内部ID」からコピー |
+| `QK_SECURE_COOKIE` | `0` | HTTPS で運用する場合は `1`。HTTP での検証時は `0` |
+
+設定はローカルの `.env` などで管理し、変更後は同じ Compose プロジェクトで `docker compose up -d` を実行します。リポジトリには設定、DBやバックアップを含めないでください。セッションは HttpOnly の Cookie で保持され、同じホスト名ならポートが違っても共有されます。テストと実運用はホスト名やブラウザプロファイルを分けてください。
+
+### 外部からアクセスする場合
+
+- TLS を終端するリバースプロキシを用意し、サイトのルートに配信します。ブラウザに見える Host を維持し、`/api/ws` の Upgrade と長時間接続を許可してください。対面ツールのオフライン起動や通知には localhost または HTTPS が必要です。
+- Nginx はバックエンドへ `X-Real-IP` を上書きして渡します。前段がプロキシのときは、そのアドレスが全員に使われると認証の回数制限を共有します。アクセス元ごとに制御する場合は信頼するプロキシを限定して実際の接続元を復元してください。
+- メールアドレスの到達確認やパスワード再発行メールはありません。公開前にアカウントの扱い、通報の確認、データ保持期間や問い合わせ窓口を決めてください。ブラウザ通知はサイトを開いている間に利用でき、閉じていた期間の通知は次の接続時にサイト内で確認できます。
+- 対局記録や公開作品、自由記述、バックアップの取り扱いに注意してください。退会しても対局や発見は匿名化した形で残ります。招待リンクや限定リプレイのURLは、受け取った人が再共有できます。
+
+### バックアップの復元を試す
+
+空の**別プロジェクト**へ、信頼できるバックアップを読み込みます。下記の `qkpp-restore` が未使用であることと、`8081` が空いていることを確認してください。既存データがある場合は新しい名前を使います。
+
+```sh
+docker compose -p qkpp-restore up -d --wait db
+docker compose -p qkpp-restore exec -T db pg_restore -U qkpp -d qkpp --exit-on-error --single-transaction --no-owner < /path/to/qkpp.dump
+QK_PORT=8081 docker compose -p qkpp-restore up -d --build
+```
+
+専用ブラウザプロファイルで、保存済みの図鑑、リプレイや待合室を開いて確認します。作業後は `docker compose -p qkpp-restore down` で停止できます。バックアップにも認証情報や非公開の手札が含まれます。
+
+## 開発用の単体起動
+
+`mise run --skip-tools dev` で API と Vite を並行して起動します。別々のターミナルで `mise run --skip-tools api` と `mise run --skip-tools ui` を実行することもできます。
+
+| 環境変数 | 既定値 | 対象 |
+| --- | --- | --- |
+| `QK_BIND` | `127.0.0.1:34157` | API の待ち受け先 |
+| `QK_BACKEND` | `http://127.0.0.1:34157` | Vite の API 転送先 |
+| `DATABASE_URL` | 未設定 | PostgreSQL の接続文字列。サーバーはローカルの非TLS接続を想定 |
+| `QK_DATA` | `data/qk.json` | DB が未指定の場合の開発用ファイル |
+| `QK_ORIGIN` | リクエストの Host に一致する HTTP / HTTPS | ブラウザの Origin を固定する場合の値。末尾のスラッシュなし |
+| `QK_BEHIND_PROXY` | 未設定 | 信頼するプロキシからのみ接続を受ける場合、`1` で `X-Real-IP` を使用 |
+
+`POST /api/session` でセッションを取得してから `/api/ws` に接続します。要求は `{"id":1,"op":"play.lobby","data":{}}` の形式で、応答は同じ `id` と `ok`、`data` または `error` を含みます。更新通知 `{"changed":true}` を受けたら表示中のデータを再取得します。コマンド一覧は [OpenAPI](openapi.yaml) を参照してください。
+
+`mise run --skip-tools wasm` は Rust のブラウザ用モジュールを生成します。公式ルールを変更したら `mise run --skip-tools rules` で `rules/official.wasm` を再生成し、ソースとともにコミットします。サーバーは投稿者のソースをコンパイルしません。
+
+## テスト
+
+- `mise run --skip-tools check` はルールの再現性、Rust のテスト、Svelte の型、フロントのビルドを確認します。
+- `mise run --skip-tools verify` は上記に加え、書式、Clippy、API 契約、Chromium を使ったブラウザ操作を確認します。API 契約とブラウザの各テストが専用のサーバーを起動します。
+- ビルド済みの画面だけ再検査する場合は `npm --prefix frontend run test:browser -- platform.spec.ts` のようにファイル名を指定できます。Service Worker は本番ビルドで生成します。
+- `mise run --skip-tools e2e` は起動中の開発用インスタンスにデータを書き込みます。初期の接続先は `http://127.0.0.1:5173` です。
+
+### 実時間での追加検証
+
+次のスクリプトは通常のテストに含めていません。専用のローカル環境で実行してください。対局履歴は試験後も残ります。
+
+```sh
+# 本番ビルドと一時サーバーで日本時間の午前0時まで待つ。15秒以上前に開始
+npm --prefix frontend run test:browser -- --midnight
+# 以下はテスト専用の起動中インスタンスを使う
+export QK_URL=http://127.0.0.1:8081
+# 1時間単位で不在、再接続、時間切れ、通知を確認
+node frontend/scripts/correspondence.mjs 2
+# 3人がそれぞれ10局。5段階のbotと対戦し、各局で再接続
+node frontend/scripts/endurance.mjs 10 3
+# 途中の2回の入力待ちで専用環境を再起動してから Enter
+node frontend/scripts/recovery.mjs
+```
