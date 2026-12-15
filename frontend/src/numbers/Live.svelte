@@ -84,6 +84,8 @@
   let recording = saved?.recording ?? false
   let title = saved?.title ?? ''
   let table: Table | undefined
+  let loadingTable = false
+  let submitting = false
   let winner = ''
   let screen: HTMLElement
   let fullscreen = false
@@ -111,6 +113,11 @@
   let savedOk = true
   $: places = log.filter((entry) => entry.line.endsWith('#')).map((entry) => entry.seat)
   $: complete = places.length >= setup.players.length - 1
+  $: firstHandle = setup.players[places[0]]?.handle.trim().replace(/^@+/, '').toLowerCase()
+  $: first = firstHandle
+    ? table?.players.find((p) => p.handle.toLowerCase() === firstHandle)
+    : undefined
+  $: if (eventId && tableId && $online) void loadTable()
   $: warningMs = (setup.signal ?? $prefs.countdown) * 1000
   $: low = frame.running && warningMs > 0 && frame.values[frame.seat] - elapsed <= warningMs
   frame.running = false
@@ -157,7 +164,6 @@
     window.addEventListener('pagehide', suspend)
     document.addEventListener('visibilitychange', checkpoint)
     document.addEventListener('fullscreenchange', update)
-    if (eventId && tableId) void loadTable()
     const clockTask = window.setInterval(() => {
       if (!frame.running) return
       const previous = frame.values[frame.seat] - elapsed
@@ -186,11 +192,32 @@
     }
   })
   async function loadTable() {
+    if (loadingTable) return
+    loadingTable = true
     try {
       table = await call<Table>('events.table', { eventId, tableId })
       winner = ''
-      if (!saved && table.players.length >= 2) {
-        setup.players = table.players.map((p) => ({ name: p.name, handle: p.handle }))
+      // A first offline visit may already have saved the placeholder
+      // seats. Populate them on reconnect, but never reassign a live score.
+      if (
+        !title &&
+        !log.length &&
+        !input &&
+        !draw &&
+        !record &&
+        !frame.running &&
+        setup.players.length === initials.length &&
+        setup.players.every((p, i) => p.name === initials[i].name && !p.handle) &&
+        table.players.length >= 2
+      ) {
+        const labels = table.players.map((p) => p.name.replaceAll('：', '・').trim())
+        const distinguish = new Set(labels).size !== labels.length
+        setup.players = table.players.map((p, i) => ({
+          name: distinguish
+            ? i + 1 + '席 ' + Array.from(labels[i]).slice(0, 18).join('')
+            : labels[i],
+          handle: p.handle,
+        }))
         title = (table.name + ' 第' + table.round + '回戦 第' + table.table + '卓 ' + table.role)
           .trim()
           .slice(0, 60)
@@ -199,21 +226,36 @@
       }
     } catch (e) {
       toast((e as Error).message, true)
+    } finally {
+      loadingTable = false
     }
   }
   async function submitWinner() {
     const player = table?.players.find((p) => p.id === winner)
     if (
       !table?.host ||
+      submitting ||
       !player ||
-      !confirm('第' + table.table + '卓を' + player.name + 'さんの勝利で確定しますか？')
+      !confirm(
+        (first && first.id !== winner ? '数譜の1位と異なります。\n' : '') +
+          '第' +
+          table.table +
+          '卓を' +
+          player.name +
+          'さん（@' +
+          player.handle +
+          '）の勝利で確定しますか？',
+      )
     )
       return
+    submitting = true
     try {
       await call('events.result', { eventId, tableId, winner })
       go('/events/' + eventId)
     } catch (e) {
       toast((e as Error).message, true)
+    } finally {
+      submitting = false
     }
   }
   async function full() {
@@ -500,6 +542,7 @@
     resumeOnRecord = false
     const entry = log.at(-1)
     if (!entry) return
+    if (entry.line.endsWith('#') && places[0] === entry.seat) winner = ''
     freeze()
     frame.seat = entry.seat
     frame.values = [...entry.values]
@@ -526,6 +569,7 @@
   }
   function clearLog() {
     freeze()
+    winner = ''
     log = []
     award = mistake = false
     frame.reading = blank
@@ -768,19 +812,44 @@
       <h2>{table.name}　第{table.round}回戦 第{table.table}卓 {table.role}</h2>
       {#if table.host}
         <label class="field">
-          勝者<select bind:value={winner}>
+          勝者<select bind:value={winner} disabled={submitting}>
             <option value="">勝者を選択</option>
             {#each table.players as p}<option value={p.id}>{p.name} (@{p.handle})</option>{/each}
           </select>
         </label>
+        {#if first}
+          <div class="row">
+            <span>数譜の1位　{first.name}（@{first.handle}）</span>
+            <button
+              class="link"
+              disabled={submitting || winner === first.id}
+              on:click={() => (winner = first?.id || '')}
+            >
+              1位を選ぶ
+            </button>
+          </div>
+          {#if winner && winner !== first.id}<small class="warning" role="status">
+              選択した勝者と数譜の1位が異なります。結果を確認してください。
+            </small>{/if}
+        {/if}
       {:else}<small class="muted">結果は大会の主催者が登録します。</small>{/if}
       <div class="row">
-        {#if table.host}<button disabled={!winner} on:click={submitWinner}>
+        {#if table.host}<button
+            disabled={!winner || submitting || !$online}
+            on:click={submitWinner}
+          >
             大会に結果を登録
           </button>{/if}
         <a href={'#/events/' + eventId}>大会に戻る</a>
       </div>
     </section>
+  {:else if eventId && tableId}
+    <div class="row">
+      {#if !$online}<small>通信が戻ると大会の情報を取得します。</small>
+      {:else if loadingTable}<small>大会の卓を確認しています。</small>
+      {:else}<button on:click={loadTable}>大会の卓を再読み込み</button>{/if}
+      <a href={'#/events/' + eventId}>大会に戻る</a>
+    </div>
   {/if}
   <details>
     <summary>卓と時計の設定</summary>
