@@ -1,0 +1,614 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { Maximize, Minimize } from 'lucide-svelte'
+  import { cached, remember, online, call, route, go, toast, sound, type Identity } from '../app'
+  import { compute, type Verification } from './compute'
+  import { normalize, formula, verdict, factors } from './notation'
+  import {
+    type Seat,
+    type Frame,
+    type Reading,
+    times,
+    clock,
+    declared,
+    blank,
+    initials,
+    download,
+    saveDraft,
+  } from './board'
+  import { mark } from './api'
+  import Keypad from './Keypad.svelte'
+  import ReadingBox from './Reading.svelte'
+
+  type Setup = { players: Seat[]; minutes: number; increment: number; mode: 'turn' | 'total' }
+  type Entry = { line: string; seat: number; values: number[] }
+  type Table = { name: string; table: number; players: Identity[] }
+  const [, , eventId, tableId] = $route
+  const localKey = 'live.' + (eventId || '') + '.' + (tableId || '')
+  const saved = cached<{
+    setup: Setup
+    frame: Frame
+    log: Entry[]
+    title: string
+    recording: boolean
+  } | null>(localKey, null)
+  let setup: Setup = saved?.setup ?? { players: initials, minutes: 1, increment: 0, mode: 'turn' }
+  let frame: Frame = saved?.frame ?? {
+    values: setup.players.map(() => setup.minutes * 60000),
+    seat: 0,
+    running: false,
+    reading: blank,
+  }
+  let log: Entry[] = saved?.log ?? []
+  let recording = saved?.recording ?? false
+  let title = saved?.title ?? ''
+  let table: Table | undefined
+  let winner = ''
+  let screen: HTMLElement
+  let fullscreen = false
+  let busy = false
+  let error = ''
+  let input = ''
+  let jokerValues: number[] = []
+  let record = ''
+  let mistake = false
+  let award = false
+  let draw = ''
+  let penalties = ''
+  let resetConfirm = false
+  let elapsed = 0
+  let started = performance.now()
+  let channel: BroadcastChannel | undefined
+  let key = ''
+  let sharing = false
+  let shareUrl = ''
+  let nowBusy = false
+  let pending = false
+  frame.running = false
+  $: raw = normalize(input)
+  $: jokerCount = raw === 'X' ? 0 : raw.split('X').length - 1
+  $: if (jokerValues.length !== jokerCount)
+    jokerValues = Array.from({ length: jokerCount }, (_, i) => jokerValues[i] ?? 1)
+  $: snapshot = { setup, frame, log, title, recording }
+  $: remember(localKey, snapshot)
+  $: text = log.map((e) => e.line).join('\n')
+  $: if (key) void send(frame)
+
+  onMount(() => {
+    function update() {
+      fullscreen = !!document.fullscreenElement
+    }
+    document.addEventListener('fullscreenchange', update)
+    if (eventId && tableId) void loadTable()
+    const clockTask = window.setInterval(() => {
+      if (!frame.running) return
+      elapsed = performance.now() - started
+      if (elapsed >= frame.values[frame.seat]) {
+        freeze()
+        sound('error')
+        toast(setup.players[frame.seat].name + ' の時間切れです。')
+      }
+    }, 100)
+    const ping = window.setInterval(() => {
+      if (key) void send(frame)
+    }, 20000)
+    return () => {
+      clearInterval(clockTask)
+      clearInterval(ping)
+      document.removeEventListener('fullscreenchange', update)
+      channel?.close()
+    }
+  })
+  async function loadTable() {
+    try {
+      table = await call<Table>('events.table', { eventId, tableId })
+      winner = table.players[0]?.id || ''
+      if (!saved && table.players.length >= 2) {
+        setup.players = table.players.map((p) => ({ name: p.name, handle: p.handle }))
+        title = table.name + ' 第' + table.table + '卓'
+        recording = true
+        resetClock()
+      }
+    } catch (e) {
+      toast((e as Error).message, true)
+    }
+  }
+  async function submitWinner() {
+    try {
+      await call('events.result', { eventId, tableId, winner })
+      go('/events/' + eventId)
+    } catch (e) {
+      toast((e as Error).message, true)
+    }
+  }
+  async function full() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await screen.requestFullscreen()
+    } catch {
+      toast('全画面にできません。ブラウザの設定をご確認ください。', true)
+    }
+  }
+  function freeze() {
+    if (!frame.running) return
+    const spent = performance.now() - started
+    frame = { ...frame, values: times(frame, spent), running: false }
+    elapsed = 0
+  }
+  function start() {
+    if (frame.running) return
+    if (frame.values[frame.seat] <= 0) {
+      error = '持ち時間が残っていません。手番を進めるか時計をリセットしてください。'
+      return
+    }
+    elapsed = 0
+    started = performance.now()
+    frame.running = true
+  }
+  function resetClock() {
+    if (!setup.minutes || setup.minutes <= 0) setup.minutes = 1
+    setup.increment = Math.max(0, setup.increment || 0)
+    elapsed = 0
+    frame = {
+      ...frame,
+      values: setup.players.map(() => setup.minutes * 60000),
+      seat: 0,
+      running: false,
+    }
+  }
+  function next(seat = (frame.seat + 1) % setup.players.length) {
+    const active = frame.running
+    freeze()
+    const index = frame.seat
+    if (setup.mode === 'turn') frame.values[index] = setup.minutes * 60000
+    else frame.values[index] += setup.increment * 1000
+    frame.seat = seat
+    if (active) start()
+  }
+  function addSeat() {
+    setup.players = [
+      ...setup.players,
+      { name: '第' + (setup.players.length + 1) + '席', handle: '' },
+    ]
+    resetClock()
+  }
+  function removeSeat(i: number) {
+    setup.players = setup.players.filter((_, idx) => idx !== i)
+    resetClock()
+  }
+  function setReading(value: Reading, body: string, isMistake: boolean) {
+    frame.reading = value
+    record = body
+    mistake = isMistake
+    sound(isMistake ? 'error' : 'tap')
+  }
+  async function judge() {
+    busy = true
+    error = ''
+    record = ''
+    const wasRunning = frame.running
+    freeze()
+    try {
+      const { expression, record: line } = declared(raw, jokerValues)
+      if (!raw) throw new Error('数が空です。数字または札を入力してください。')
+      if (raw === 'X') {
+        setReading(
+          { number: 'X', verdict: 'ジョーカー', detail: '1枚出し', prime: false, mistake: false },
+          line,
+          false,
+        )
+      } else if (expression.includes('=')) {
+        const data = await compute<Verification>({ input: expression, op: 'check' })
+        const detail = data.invalid.length
+          ? '素数でない因数　' + data.invalid.join('、')
+          : '右辺の積　' + data.product
+        setReading(
+          {
+            number: data.number,
+            prime: false,
+            mistake: !data.valid,
+            verdict: data.valid ? '正しい合成数出し' : '誤った式',
+            detail,
+          },
+          line,
+          !data.valid,
+        )
+        mark(data.number)
+      } else {
+        const data = await compute({ input: expression, op: 'number' })
+        const special = data.number === '57' || data.number === '1729'
+        const invalid = !data.prime && !special
+        let detail =
+          data.number === '57'
+            ? 'グロタンディーク素数切り'
+            : data.number === '1729'
+              ? 'ラマヌジャン革命'
+              : ''
+        if (data.factors?.length && !data.prime)
+          detail += (detail ? '　' : '') + factors(data.factors)
+        if (data.probable) detail = '確率的判定です。'
+        setReading(
+          {
+            number: data.number,
+            verdict: verdict(data.number, data.prime),
+            detail,
+            prime: data.prime,
+            mistake: false,
+          },
+          line,
+          invalid,
+        )
+        mark(data.number)
+      }
+      input = ''
+      if (!recording && wasRunning) next()
+    } catch (e) {
+      error = (e as Error).message
+    } finally {
+      busy = false
+      if (wasRunning && !recording) start()
+    }
+  }
+  function append(pass = false) {
+    error = ''
+    const player = setup.players[frame.seat]
+    if (
+      setup.players.some((p) => !p.name.trim() || /[:：\n]/.test(p.name)) ||
+      new Set(setup.players.map((p) => p.name.trim())).size !== setup.players.length
+    ) {
+      error = '名前が未入力、不正または重複しています。卓の設定で確認してください。'
+      return
+    }
+    const picked = normalize(draw).replaceAll('1', 'A')
+    const penalty = normalize(penalties).replaceAll('1', 'A')
+    const valid = /^[A2-9TJQKX]*$/
+    if (!valid.test(picked) || picked.length > 1 || !valid.test(penalty)) {
+      error = '札を読めません。ドローは1枚まで、A〜K・X で入力してください。'
+      return
+    }
+    const [body, ...tail] = record.split('|')
+    if (!pass && body.includes('0')) {
+      error = '0の札はありません。T または X の宣言で入力してください。'
+      return
+    }
+    let line = player.name.trim() + ':' + (picked ? 'D(' + picked + ')' : '')
+    if (pass) line += frame.values[frame.seat] <= 0 ? '% timeout' : '%'
+    else
+      line +=
+        body +
+        (mistake ? ',P(' + penalty + ')' : '') +
+        tail.map((x) => '|' + x).join('') +
+        (award && !mistake ? '#' : '')
+    log = [...log, { line, seat: frame.seat, values: [...frame.values] }]
+    record = draw = penalties = ''
+    mistake = award = false
+    next()
+  }
+  function undo() {
+    const entry = log.at(-1)
+    if (!entry) return
+    freeze()
+    frame.seat = entry.seat
+    frame.values = entry.values
+    log = log.slice(0, -1)
+    record = ''
+  }
+  function clearLog() {
+    freeze()
+    log = []
+    frame.reading = blank
+    resetClock()
+    resetConfirm = false
+    record = draw = penalties = ''
+  }
+  function review() {
+    freeze()
+    saveDraft({
+      title,
+      text,
+      offline: true,
+      members: Object.fromEntries(setup.players.map((p) => [p.name, p.handle])),
+    })
+    go('/math/import')
+  }
+  function snapshotForCast() {
+    return { ...frame, values: times(frame, frame.running ? performance.now() - started : 0) }
+  }
+  async function share() {
+    sharing = true
+    try {
+      if (key) {
+        const previous = key
+        key = shareUrl = ''
+        channel?.close()
+        if (!previous.startsWith('local-')) await call('math.cast', { key: previous, close: true })
+      } else {
+        key = $online
+          ? (await call('math.cast', { frame: snapshotForCast() })).key
+          : 'local-' + crypto.randomUUID()
+        channel = new BroadcastChannel('qk-screen-' + key)
+        channel.onmessage = (e) => {
+          if (e.data === 'request') channel?.postMessage(snapshotForCast())
+        }
+        shareUrl = location.origin + location.pathname + '#/math/mirror/' + key
+      }
+    } catch (e) {
+      toast((e as Error).message, true)
+    } finally {
+      sharing = false
+    }
+  }
+  async function send(_f: Frame) {
+    const projected = snapshotForCast()
+    channel?.postMessage(projected)
+    if (!key || key.startsWith('local-') || !$online) return
+    if (nowBusy) {
+      pending = true
+      return
+    }
+    nowBusy = true
+    try {
+      await call('math.cast', { key, frame: projected })
+    } catch (e) {
+      toast((e as Error).message, true)
+    } finally {
+      nowBusy = false
+      if (pending) {
+        pending = false
+        void send(frame)
+      }
+    }
+  }
+</script>
+
+<section class="stack live" bind:this={screen}>
+  <div class="clock stack">
+    <div class="row">
+      {#each times(frame, elapsed) as remaining, i}
+        <button
+          class="seat"
+          class:active={i === frame.seat}
+          class:expired={remaining <= 0}
+          on:click={() => {
+            if (i !== frame.seat) next(i)
+          }}
+        >
+          <span>{setup.players[i].name}</span><strong class="num">{clock(remaining)}</strong>
+        </button>
+      {/each}
+    </div>
+    <div class="spread">
+      <div class="row">
+        <button on:click={() => (frame.running ? freeze() : start())}>
+          {frame.running ? '一時停止' : '時計を開始'}
+        </button>
+        <button on:click={() => next()}>次の手番</button>
+      </div>
+      {#if document.fullscreenEnabled}
+        <button class="icon" on:click={full} aria-label={fullscreen ? '全画面を終了' : '全画面'}>
+          {#if fullscreen}<Minimize size={20} />{:else}<Maximize size={20} />{/if}
+        </button>
+      {/if}
+    </div>
+  </div>
+  <nav class="tabs" aria-label="対局支援モード">
+    <button class:active={!recording} on:click={() => (recording = false)}>審判</button>
+    <button class:active={recording} on:click={() => (recording = true)}>記録係</button>
+  </nav>
+  <div class="board">
+    <div class="stack results">
+      <ReadingBox value={frame.reading} />
+      {#if recording}
+        <h3>{setup.players[frame.seat].name} の手番</h3>
+        {#if record}<strong class="number">{record}</strong>{/if}
+        <div class="row">
+          <label class="field">
+            ドロー（任意）<input bind:value={draw} maxlength="1" aria-label="引いた札" />
+          </label>
+          {#if record && mistake}
+            <label class="field">ペナルティの札<input bind:value={penalties} /></label>
+          {:else if record}<label class="check">
+              <input type="checkbox" bind:checked={award} />上がり
+            </label>{/if}
+        </div>
+        <div class="row">
+          <button class="primary" disabled={!record} on:click={() => append()}>記録する</button>
+          <button on:click={() => append(true)}>パスを記録</button>
+          {#if log.length}<button on:click={undo}>1手戻す</button>{/if}
+        </div>
+      {/if}
+    </div>
+    <form class="stack panel" on:submit|preventDefault={judge}>
+      <Keypad bind:value={input} title="宣言された数または式" mode="live" disabled={busy} />
+      {#if jokerCount}
+        <div class="row">
+          {#each jokerValues as _, i}
+            <label class="field">
+              X{i + 1}
+              <select bind:value={jokerValues[i]}>
+                {#each Array(14) as _, j}<option value={j}>{j}</option>{/each}
+              </select>
+            </label>
+          {/each}
+        </div>
+      {/if}
+      <button class="primary" disabled={busy}>{busy ? '判定中…' : '判定する'}</button>
+    </form>
+  </div>
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if table}
+    <section class="stack">
+      <h2>{table.name}　第{table.table}卓</h2>
+      <label class="field">
+        勝者<select bind:value={winner}>
+          {#each table.players as p}<option value={p.id}>{p.name}</option>{/each}
+        </select>
+      </label>
+      <div class="row">
+        <button on:click={submitWinner}>大会に結果を登録</button><a href={'#/events/' + eventId}>
+          大会に戻る
+        </a>
+      </div>
+    </section>
+  {/if}
+  <details>
+    <summary>卓と時計の設定</summary>
+    <div class="panel stack">
+      <label class="field">対局名<input bind:value={title} maxlength="60" /></label>
+      {#each setup.players as _, i}
+        <div class="row player">
+          <label class="field">
+            第{i + 1}席の名前<input maxlength="24" bind:value={setup.players[i].name} />
+          </label>
+          <label class="field">ID（任意）<input bind:value={setup.players[i].handle} /></label>
+          <button
+            disabled={log.length > 0 || setup.players.length <= 2}
+            on:click={() => removeSeat(i)}
+          >
+            外す
+          </button>
+        </div>
+      {/each}
+      <div class="row">
+        <button disabled={log.length > 0 || setup.players.length >= 128} on:click={addSeat}>
+          席を追加
+        </button>
+      </div>
+      <div class="form-grid">
+        <label class="field">
+          方式<select bind:value={setup.mode}>
+            <option value="turn">手番ごと</option><option value="total">フィッシャー</option>
+          </select>
+        </label>
+        <label class="field">
+          持ち時間（分）<input type="number" min="0.1" step="0.1" bind:value={setup.minutes} />
+        </label>
+        {#if setup.mode === 'total'}<label class="field">
+            1手の加算（秒）<input type="number" min="0" bind:value={setup.increment} />
+          </label>{/if}
+      </div>
+      <div><button on:click={resetClock}>時計をリセット</button></div>
+    </div>
+  </details>
+  <details>
+    <summary>画面をミラーリング</summary>
+    <div class="stack panel">
+      <p>
+        リンクを知っている人に時計と判定結果を共有します。{$online
+          ? '別端末でも開けます。'
+          : '通信がない間はこの端末の別タブで開けます。'}
+      </p>
+      <div>
+        <button on:click={share} disabled={sharing}>{key ? '共有を停止' : 'リンクを作る'}</button>
+      </div>
+      {#if shareUrl}
+        <a href={shareUrl} target="_blank" rel="noreferrer">{shareUrl}</a>
+        <div>
+          <button
+            on:click={() =>
+              navigator.clipboard
+                .writeText(shareUrl)
+                .then(() => toast('リンクをコピーしました。'))
+                .catch(() => toast('リンクを選択してコピーしてください。', true))}
+          >
+            リンクをコピー
+          </button>
+        </div>
+      {/if}
+    </div>
+  </details>
+  {#if log.length}
+    <h2>数譜　{log.length}手</h2>
+    <pre class="panel number">{text}</pre>
+    <div class="row">
+      <button on:click={review}>記録を確認</button>
+      <button on:click={() => download(text, title)}>数譜を保存</button>
+      {#if resetConfirm}
+        <button class="danger" on:click={clearLog}>数譜を消して次の対局へ</button>
+        <button on:click={() => (resetConfirm = false)}>戻る</button>
+      {:else}<button on:click={() => (resetConfirm = true)}>次の対局</button>{/if}
+    </div>
+  {/if}
+</section>
+
+<style>
+  .live:fullscreen {
+    background: var(--bg);
+    padding: 16px;
+    overflow: auto;
+  }
+  .clock {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--bg);
+    padding: 8px 0;
+    gap: 8px;
+  }
+  .seat {
+    font-size: var(--sm);
+    flex: 1;
+    background: var(--surface);
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .seat strong {
+    font-size: var(--xl);
+  }
+  .active {
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    border-color: var(--accent-fill);
+  }
+  .expired {
+    background: var(--surface);
+    color: var(--error);
+    border-color: var(--error);
+  }
+  .board {
+    display: grid;
+    gap: 24px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .results {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .player label {
+    flex: 1;
+  }
+  .player {
+    align-items: end;
+  }
+  .row label.field {
+    max-width: 144px;
+  }
+  .player label.field {
+    max-width: none;
+  }
+  details .panel {
+    margin-top: 8px;
+  }
+  pre {
+    white-space: pre-wrap;
+    max-height: 300px;
+    overflow: auto;
+    font-family: inherit;
+  }
+  @media (max-width: 767px) {
+    .board {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      align-items: stretch;
+    }
+    .live :global(.reading) {
+      min-height: 100px;
+    }
+    .seat {
+      padding: 4px;
+      gap: 4px;
+    }
+  }
+</style>

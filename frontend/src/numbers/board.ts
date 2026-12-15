@@ -1,0 +1,90 @@
+import { cached, remember } from '../app'
+import { normalize, ranks } from './notation'
+
+export type Reading = {
+  number: string
+  verdict: string
+  detail: string
+  prime: boolean
+  mistake: boolean
+}
+export type Frame = { values: number[]; seat: number; running: boolean; reading: Reading }
+export type Seat = { name: string; handle: string }
+export type Sheet = {
+  title: string
+  text: string
+  members: Record<string, string>
+  offline: boolean
+}
+export const blank: Reading = {
+  number: '',
+  verdict: '判定待ち',
+  detail: '',
+  prime: false,
+  mistake: false,
+}
+export const initials: Seat[] = [
+  { name: '先手', handle: '' },
+  { name: '後手', handle: '' },
+]
+
+export function clock(ms: number) {
+  const seconds = Math.ceil(Math.max(0, ms) / 1000)
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+}
+export function times(frame: Frame, elapsed: number) {
+  return frame.values.map((v, i) =>
+    i === frame.seat && frame.running ? Math.max(0, v - elapsed) : v,
+  )
+}
+export function validate(input: unknown): input is Frame {
+  if (!input || typeof input !== 'object') return false
+  const frame = input as Frame
+  return (
+    Array.isArray(frame.values) &&
+    frame.values.length <= 128 &&
+    frame.values.every((n) => Number.isFinite(n) && n >= 0) &&
+    Number.isInteger(frame.seat) &&
+    typeof frame.running === 'boolean' &&
+    !!frame.reading &&
+    [frame.reading.number, frame.reading.verdict, frame.reading.detail].every(
+      (s) => typeof s === 'string',
+    ) &&
+    typeof frame.reading.prime === 'boolean' &&
+    typeof frame.reading.mistake === 'boolean'
+  )
+}
+
+export function declared(input: string, jokers: number[]) {
+  let i = 0
+  const raw = normalize(input)
+  if (raw === 'X') return { expression: raw, record: raw }
+  if (
+    raw.split('X').length - 1 !== jokers.length ||
+    jokers.some((j) => !Number.isInteger(j) || j < 0 || j > 13)
+  )
+    throw new Error('ジョーカーの値を0〜13から選んでください。')
+  const expression = raw.replaceAll('X', () => String(jokers[i++]))
+  // Preserve explicit card boundaries. The only literal 0 available on a
+  // decimal card face occurs in 10 (T). Standalone 0 requires a joker.
+  const record =
+    raw.replaceAll('10', 'T').replaceAll('1', 'A') +
+    jokers.map((j) => '|X=' + (j === 0 ? '0' : ranks[j - 1])).join('')
+  return { expression, record }
+}
+
+export function download(text: string, title: string) {
+  const href = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.download = (title || 'QK++ 数譜') + '.txt'
+  link.href = href
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(href), 1000)
+}
+
+export function draft(): Sheet {
+  return cached('sheet', { title: '', text: '', members: {}, offline: false })
+}
+export function saveDraft(sheet: Sheet) {
+  remember('sheet', sheet)
+}

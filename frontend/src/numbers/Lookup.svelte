@@ -1,6 +1,6 @@
 <script lang="ts">
   import Card from '../Card.svelte'
-  import { cached, dateText, numberInfo, remember, sound, me, toast } from '../app'
+  import { cached, dateText, numberInfo, remember, sound, me, toast, route } from '../app'
   import Keypad from './Keypad.svelte'
   import {
     compute,
@@ -50,6 +50,10 @@
   $: if (recordKey !== 'search.' + ($me.id || 'guest')) {
     recordKey = 'search.' + ($me.id || 'guest')
     history = cached(recordKey, [])
+  }
+  $: if ($route[1] === 'lookup' && $route[2]) {
+    const query = $route[2].slice(0, 128)
+    switchTo(query.includes('=') ? 'check' : 'number', query)
   }
   $: shown =
     hand?.moves.filter(

@@ -253,7 +253,7 @@ impl Attempt {
 // user-bound results are consumed only against the matching game revision.
 #[derive(Clone)]
 enum Outcome {
-    Proof(Position, Solution),
+    Proof(Box<Position>, Solution),
     Move(Box<Attempt>),
 }
 struct Job {
@@ -370,7 +370,9 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             let position: Position = serde_json::from_value(data["position"].clone())
                 .map_err(|_| "局面が不正です。札と場を確認してください。")?;
             let game = position.game()?;
-            queue(uid, move || Ok(Outcome::Proof(position, game.solve()?)))
+            queue(uid, move || {
+                Ok(Outcome::Proof(Box::new(position), game.solve()?))
+            })
         }
         "learn.move" => {
             let run = store
@@ -508,7 +510,7 @@ pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
                 title,
                 author: uid.to_string(),
                 collection: field(data, "collection").chars().take(40).collect(),
-                position,
+                position: *position,
                 proof,
                 intended: field(data, "intended").chars().take(1000).collect(),
                 rating: 1200,
