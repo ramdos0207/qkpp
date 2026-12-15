@@ -13,10 +13,12 @@ impl Room {
         }
         self.validate(db)?;
         let cfg = &self.config;
-        let mut game = Game::new(cfg.settings.clone(), self.players.len(), cfg.first)?;
-        if cfg.settings.preset == "classic" && !self.previous.is_empty() {
-            game.exchange(&self.previous)?;
-        }
+        let game = Game::new_round(
+            cfg.settings.clone(),
+            self.players.len(),
+            cfg.first,
+            &self.previous,
+        )?;
         self.begin(db, game, now);
         Ok(())
     }

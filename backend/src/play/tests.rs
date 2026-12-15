@@ -197,6 +197,25 @@ fn ranked_viewers_have_a_delay_and_rematch_preserves_immutable_replay() {
     let second = read(&db, "bob", "play.room", &rematch).unwrap();
     assert_eq!(second["round"], 2);
     assert_eq!(second["players"][1]["wins"], 1);
+    let next = rematch["id"].as_str().unwrap();
+    assert_eq!(db.play.rooms[next].previous, [1, 0]);
+    write(
+        &mut db,
+        "bob",
+        "play.seat",
+        &json!({"id":next,"from":1,"to":0}),
+    )
+    .unwrap();
+    assert_eq!(db.play.rooms[next].previous, [0, 1]);
+    write(
+        &mut db,
+        "alice",
+        "play.ready",
+        &json!({"id":next,"ready":true}),
+    )
+    .unwrap();
+    write(&mut db, "bob", "play.start", &rematch).unwrap();
+    assert_eq!(db.play.rooms[next].phase(), "playing");
     assert_eq!(
         result["score"],
         read(&db, "alice", "play.room", &room).unwrap()["score"]
