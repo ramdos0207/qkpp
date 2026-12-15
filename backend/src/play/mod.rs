@@ -190,13 +190,11 @@ fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply
             pos.turn,
             pos.revolution,
         )?;
-        for _ in 1..count {
-            room.add_bot(level)?;
-        }
+        room.add_bots((1..count).map(|_| level))?;
         room.players.swap(0, seat);
         room.begin(db, game, now);
     } else {
-        room.add_bot(level)?;
+        room.add_bots([level])?;
         room.config.first = Some(0);
         room.start(db, now)?;
     }
@@ -215,9 +213,7 @@ fn apply_template(db: &Db, uid: &str, template: &str, room: &mut Room) -> Result
     }
     room.config = t.config.clone();
     room.players.retain(|p| p.level == 0);
-    for &level in &t.bots {
-        room.add_bot(level)?;
-    }
+    room.add_bots(t.bots.iter().copied())?;
     if room.config.first.is_some_and(|i| i >= room.players.len()) {
         room.config.first = None;
     }
@@ -477,7 +473,7 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                         room.reset_series();
                     }
                     "play.bot" => {
-                        room.add_bot(parse(&data["level"])?)?;
+                        room.add_bots([parse(&data["level"])?])?;
                         room.validate_players(db)?;
                         room.reset_series();
                     }

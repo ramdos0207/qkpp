@@ -6,6 +6,7 @@ use crate::Db;
 use qk_engine::{Game, Settings};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
 
 pub const LEVELS: [&str; 6] = ["", "入門", "初級", "中級", "上級", "達人"];
 
@@ -209,25 +210,29 @@ impl Room {
         cfg.settings.validate()
     }
 
-    pub fn add_bot(&mut self, level: u8) -> Result<(), String> {
-        if !(1..=5).contains(&level) {
-            return Err("botの強さを1から5の中から選んでください。".into());
-        }
-        let mut number = 1;
-        let name = LEVELS[level as usize];
-        let uid = loop {
-            let candidate = format!("bot:{name}bot {number}");
-            if self.seat(&candidate).is_none() {
-                break candidate;
+    pub fn add_bots(&mut self, levels: impl IntoIterator<Item = u8>) -> Result<(), String> {
+        let used: HashSet<_> = self.players.iter().map(|p| p.uid.clone()).collect();
+        let mut counters = [0; LEVELS.len()];
+        for level in levels {
+            if !(1..=5).contains(&level) {
+                return Err("botの強さを1から5の中から選んでください。".into());
             }
-            number += 1;
-        };
-        self.players.push(Player {
-            uid,
-            level,
-            ready: true,
-            wins: 0,
-        });
+            let number = &mut counters[level as usize];
+            let name = LEVELS[level as usize];
+            let uid = loop {
+                *number += 1;
+                let candidate = format!("bot:{name}bot {number}");
+                if !used.contains(&candidate) {
+                    break candidate;
+                }
+            };
+            self.players.push(Player {
+                uid,
+                level,
+                ready: true,
+                wins: 0,
+            });
+        }
         Ok(())
     }
 
@@ -240,15 +245,20 @@ impl Room {
     /// Line breaks, colons and duplicate display names cannot identify players
     /// uniquely in the plain-text score sheet.
     pub fn names(&self, db: &Db) -> Vec<String> {
-        let mut names = Vec::new();
+        let mut names = Vec::with_capacity(self.players.len());
+        let mut used = HashMap::new();
         for p in &self.players {
             let base = p.name(db).replace(':', "：").replace(char::is_control, " ");
             let mut name = base.clone();
-            let mut i = 1;
-            while names.contains(&name) {
+            let mut i = *used.get(&base).unwrap_or(&1);
+            while used.contains_key(&name) {
                 i += 1;
                 name = format!("{base} ({i})");
             }
+            if i != 1 {
+                used.insert(base, i);
+            }
+            used.insert(name.clone(), 1);
             names.push(name);
         }
         names

@@ -366,3 +366,29 @@ fn assigned_opener_follows_a_seat_move_and_private_links_rotate_after_kick() {
     assert_eq!(db.play.rooms[&id].config.first, Some(0));
     assert!(write(&mut db, "bob", "play.join", &invitation).is_err());
 }
+
+#[test]
+fn many_players_have_distinct_names_even_when_some_suffixes_already_exist() {
+    let (mut db, id) = setup();
+    db.users.get_mut("bob").unwrap().name = "alice (2)".into();
+    db.users.get_mut("eve").unwrap().name = "alice".into();
+    db.users.get_mut("guest").unwrap().name = "alice".into();
+    let mut room = db.play.rooms.remove(&id).unwrap();
+    for uid in ["bob", "eve", "guest"] {
+        room.players.push(Player::human(uid, true));
+    }
+    assert_eq!(
+        room.names(&db),
+        ["alice", "alice (2)", "alice (3)", "alice (4)"]
+    );
+    room.add_bots(std::iter::repeat_n(1, 1_000)).unwrap();
+    let removed = room.players.remove(23);
+    room.add_bots([1, 2, 1]).unwrap();
+    assert_eq!(room.players[1_003].uid, removed.uid);
+    assert_eq!(room.players[1_005].uid, "bot:入門bot 1001");
+    let names = room.names(&db);
+    assert_eq!(
+        names.iter().collect::<std::collections::HashSet<_>>().len(),
+        names.len()
+    );
+}
