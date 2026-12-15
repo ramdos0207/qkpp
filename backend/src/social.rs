@@ -199,49 +199,91 @@ fn contact(db: &Db, uid: &str, u: &User) -> Value {
     row
 }
 pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
-    match op{
-        "users.search"=>{
-            let term=field(data,"q").to_lowercase();
-            let filter=field(data,"filter");
-            let mut users:Vec<_>=db.users.values().filter(|u|u.registered()&&u.id!=uid&&
-                (u.name.to_lowercase().contains(&term)||u.handle.contains(&term))&&
-                match filter {
-                    "following"=>follows(db,uid,&u.id),
-                    "followers"=>follows(db,&u.id,uid),
-                    "friends"=>friends(db,uid,&u.id),
-                    _=>visible(db,uid,&u.id,"profile")||u.handle==term
-                }).collect();
-            users.sort_by_key(|u|&u.handle);
-            Ok(json!(users.into_iter().take(100).map(|u|contact(db,uid,u)).collect::<Vec<_>>()))
+    match op {
+        "users.search" => {
+            let term = field(data, "q").to_lowercase();
+            let filter = field(data, "filter");
+            let mut users: Vec<_> = db
+                .users
+                .values()
+                .filter(|u| {
+                    u.registered()
+                        && u.id != uid
+                        && (u.name.to_lowercase().contains(&term) || u.handle.contains(&term))
+                        && match filter {
+                            "following" => follows(db, uid, &u.id),
+                            "followers" => follows(db, &u.id, uid),
+                            "friends" => friends(db, uid, &u.id),
+                            _ => visible(db, uid, &u.id, "profile") || u.handle == term,
+                        }
+                })
+                .collect();
+            users.sort_by_key(|u| &u.handle);
+            Ok(json!(
+                users
+                    .into_iter()
+                    .take(100)
+                    .map(|u| contact(db, uid, u))
+                    .collect::<Vec<_>>()
+            ))
         }
-        "users.profile"=>{
-            let handle=field(data,"handle");
-            let u=if handle.is_empty(){&db.users[uid]}else{
-                db.users.values().find(|u|u.handle==handle&&u.registered()).ok_or("ユーザーが見つかりません。IDを確認してください。")?
+        "users.profile" => {
+            let handle = field(data, "handle");
+            let u = if handle.is_empty() {
+                &db.users[uid]
+            } else {
+                db.users
+                    .values()
+                    .find(|u| u.handle == handle && u.registered())
+                    .ok_or("ユーザーが見つかりません。IDを確認してください。")?
             };
-            let mut value=contact(db,uid,u);
-            if visible(db,uid,&u.id,"profile"){
-                value["bio"]=json!(u.bio);
-                value["favorite"]=json!(u.favorite);
-                value["profile"]=stats::profile(db,&u.id);
+            let mut value = contact(db, uid, u);
+            if visible(db, uid, &u.id, "profile") {
+                value["bio"] = json!(u.bio);
+                value["favorite"] = json!(u.favorite);
+                value["profile"] = stats::profile(db, &u.id);
             }
-            value["history"]=json!(visible(db,uid,&u.id,"history"));
-            value["book"]=json!(visible(db,uid,&u.id,"book"));
+            value["history"] = json!(visible(db, uid, &u.id, "history"));
+            value["book"] = json!(visible(db, uid, &u.id, "book"));
             Ok(value)
         }
-        "notices.list"=>Ok(json!(db.social.notices.get(uid).map(Vec::as_slice).unwrap_or_default())),
-        "clubs.list" => Ok(json!(db.social.clubs.iter().map(|club|club.view(db,uid,false)).collect::<Vec<_>>())),
+        "notices.list" => Ok(json!(
+            db.social
+                .notices
+                .get(uid)
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+        )),
+        "clubs.list" => Ok(json!(
+            db.social
+                .clubs
+                .iter()
+                .map(|club| club.view(db, uid, false))
+                .collect::<Vec<_>>()
+        )),
         "clubs.get" => {
-            let club=db.social.clubs.iter().find(|c|c.id==field(data,"id")).ok_or("団体が見つかりません。一覧を確認してください。")?;
-            Ok(club.view(db,uid,true))
+            let club = db
+                .social
+                .clubs
+                .iter()
+                .find(|c| c.id == field(data, "id"))
+                .ok_or("団体が見つかりません。一覧を確認してください。")?;
+            Ok(club.view(db, uid, true))
         }
-        "rules.list"=>Ok(rules::list(db,uid)),
-        "rules.get"=>rules::get(db,uid,field(data,"id")),
-        "reports.list" if db.users[uid].admin()=> Ok(json!(db.social.reports.iter().rev().map(|r|json!({
-            "report":r,"from":identity(db,&r.from),"user":identity(db,&r.uid),
-            "suspended":db.users.get(&r.uid).is_some_and(|u|u.suspended)
-        })).collect::<Vec<_>>())),
-        _=>Err("unknown".into())
+        "rules.list" => Ok(rules::list(db, uid)),
+        "rules.get" => rules::get(db, uid, field(data, "id")),
+        "reports.list" if db.users[uid].admin() => Ok(json!(
+            db.social
+                .reports
+                .iter()
+                .rev()
+                .map(|r| json!({
+                    "report":r,"from":identity(db,&r.from),"user":identity(db,&r.uid),
+                    "suspended":db.users.get(&r.uid).is_some_and(|u|u.suspended)
+                }))
+                .collect::<Vec<_>>()
+        )),
+        _ => Err("unknown".into()),
     }
 }
 
