@@ -9,11 +9,15 @@
   let view: HTMLElement
   let error = ''
   let refreshing = false
+  let closed = false
+  $: places = frame?.score?.places ?? []
+  $: complete = !!frame && places.length === frame.values.length - 1
   async function refresh() {
-    if (!$online || refreshing || $route[2]?.startsWith('local-')) return
+    if (!$online || refreshing || closed || $route[2]?.startsWith('local-')) return
     refreshing = true
     try {
       const data = await call<{ frame: Frame; age: number }>('math.screen', { key: $route[2] })
+      if (closed) return
       if (!validate(data.frame))
         throw new Error('ミラーの表示データが不正です。卓で共有をやり直してください。')
       frame = data.frame
@@ -21,6 +25,8 @@
       elapsed = data.age
       error = ''
     } catch (e) {
+      if (closed) return
+      if ($online) frame = undefined
       error = (e as Error).message
     } finally {
       refreshing = false
@@ -29,7 +35,13 @@
   onMount(() => {
     const local = new BroadcastChannel('qk-screen-' + $route[2])
     local.onmessage = (e) => {
-      if (!validate(e.data)) return
+      if (e.data === 'closed') {
+        closed = true
+        frame = undefined
+        error = '卓で共有を停止しました。もう一度見るには新しいリンクを開いてください。'
+        return
+      }
+      if (closed || !validate(e.data)) return
       frame = e.data
       updated = performance.now()
       elapsed = 0
@@ -64,9 +76,28 @@
   {#if frame}
     <div class="row">
       {#each times(frame, elapsed) as t, i}
-        <span class:active={frame.seat === i} class="num">{i + 1}席　{clock(t)}</span>
+        <span class:active={!complete && frame.seat === i} class="num">
+          {i + 1}席　{places.includes(i)
+            ? places.indexOf(i) + 1 + '位'
+            : complete
+              ? frame.values.length + '位'
+              : clock(t)}
+        </span>
       {/each}
     </div>
+    {#if frame.score}
+      <div class="row state">
+        {#if complete}<strong>終局</strong>
+        {:else}
+          {#if frame.score.revolution}<strong class="accent">革命中</strong>{/if}
+          <strong class="number">
+            {frame.score.count
+              ? '場　' + frame.score.value + '（' + frame.score.count + '枚）'
+              : '場は空です。'}
+          </strong>
+        {/if}
+      </div>
+    {/if}
     <Reading value={frame.reading} />
   {:else if !error}
     <p>卓からの表示を待っています。</p>
@@ -93,6 +124,9 @@
   .active {
     background: var(--accent-fill);
     color: var(--on-accent);
+  }
+  .state {
+    font-size: var(--lg);
   }
   .mirror:fullscreen :global(.reading) {
     flex: 1;

@@ -1,5 +1,7 @@
 <script lang="ts">
   import ScreenAwake from './ScreenAwake.svelte'
+  import LiveRanks from './LiveRanks.svelte'
+  import { comparison, redraft, track, type Entry } from './live-trick'
   import SheetReview from './SheetReview.svelte'
   import OfflineReady from '../OfflineReady.svelte'
   import { onMount } from 'svelte'
@@ -22,6 +24,7 @@
   import {
     type Seat,
     type Frame,
+    type PublicScore,
     type Reading,
     times,
     clock,
@@ -37,7 +40,15 @@
   import ReadingBox from './Reading.svelte'
 
   type Setup = { players: Seat[]; minutes: number; increment: number; mode: 'turn' | 'total' }
-  type Entry = { line: string; seat: number; values: number[] }
+  type Pending = {
+    record: string
+    source: string
+    values: number[]
+    mistake: boolean
+    award: boolean
+    draw: string
+    penalties: string
+  }
   type Table = {
     name: string
     table: number
@@ -54,6 +65,7 @@
     log: Entry[]
     title: string
     recording: boolean
+    edit?: Pending
   } | null>(localKey, null)
   let setup: Setup = saved?.setup ?? {
     players: structuredClone(initials),
@@ -78,12 +90,14 @@
   let error = ''
   let input = ''
   let jokerValues: number[] = []
-  let record = ''
+  let record = saved?.edit?.record ?? ''
+  let source = saved?.edit?.source ?? ''
+  let values = saved?.edit?.values ?? []
   let resumeOnRecord = false
-  let mistake = false
-  let award = false
-  let draw = ''
-  let penalties = ''
+  let mistake = saved?.edit?.mistake ?? false
+  let award = saved?.edit?.award ?? false
+  let draw = saved?.edit?.draw ?? ''
+  let penalties = saved?.edit?.penalties ?? ''
   let resetConfirm = false
   let elapsed = 0
   let started = performance.now()
@@ -101,10 +115,24 @@
   $: jokerCount = raw === 'X' ? 0 : raw.split('X').length - 1
   $: if (jokerValues.length !== jokerCount)
     jokerValues = Array.from({ length: jokerCount }, (_, i) => jokerValues[i] ?? 1)
-  $: snapshot = { setup, frame, log, title, recording }
+  $: editing = recording && !!record
+  $: edit = recording ? { record, source, values, mistake, award, draw, penalties } : undefined
+  $: snapshot = { setup, frame, log, title, recording, edit }
   $: savedOk = remember(localKey, snapshot)
   $: text = log.map((e) => e.line).join('\n')
-  $: if (key) void send(frame)
+  $: trick = track(log, setup.players.length)
+  $: caution = comparison(trick, record, frame.reading.number)
+  $: used = record.split('|')[0].replace(/[=*^]/g, '').length
+  $: score =
+    recording && trick
+      ? {
+          count: trick.field?.count ?? 0,
+          value: trick.field?.value ?? '',
+          revolution: trick.revolution,
+          places,
+        }
+      : undefined
+  $: if (key) void send(frame, score)
 
   onMount(() => {
     function update() {
@@ -114,7 +142,10 @@
     // Backgrounding the tab does not pause a game that is still in progress.
     function checkpoint() {
       if (frame.running)
-        remember(localKey, { ...snapshot, frame: { ...snapshotForCast(), running: false } })
+        remember(localKey, {
+          ...snapshot,
+          frame: { ...frame, values: times(frame, performance.now() - started), running: false },
+        })
     }
     function suspend() {
       checkpoint()
@@ -240,18 +271,55 @@
     ]
     resetClock()
   }
+  function rename(i: number, field: HTMLInputElement) {
+    const name = field.value.trim()
+    if (
+      !name ||
+      /[:：\n]/.test(name) ||
+      setup.players.some((p, j) => i !== j && p.name.trim() === name)
+    ) {
+      field.value = setup.players[i].name
+      toast('名前を変更できません。空欄、重複、コロンを避けてください。', true)
+      return
+    }
+    setup.players[i].name = name
+    log = log.map((entry) =>
+      entry.seat === i
+        ? { ...entry, line: name + entry.line.slice(entry.line.indexOf(':')) }
+        : entry,
+    )
+  }
   function removeSeat(i: number) {
     setup.players = setup.players.filter((_, idx) => idx !== i)
     resetClock()
   }
   function setReading(value: Reading, body: string, isMistake: boolean) {
     frame.reading = value
-    record = body
+    record = recording ? body : ''
+    source = input
+    values = [...jokerValues]
     mistake = isMistake
     sound(isMistake ? 'error' : 'tap')
   }
+  function correct() {
+    input = source
+    jokerValues = [...values]
+    record = ''
+    frame.reading = blank
+    error = ''
+  }
+  function clearTurn() {
+    input = record = source = draw = penalties = error = ''
+    values = []
+    mistake = award = false
+  }
+  function cancelTurn() {
+    clearTurn()
+    frame.reading = blank
+    if (resumeOnRecord) start()
+  }
   async function judge() {
-    if (busy || complete) return
+    if (busy || complete || editing) return
     busy = true
     error = ''
     record = ''
@@ -344,7 +412,11 @@
     const picked = normalize(draw).replaceAll('1', 'A')
     const penalty = normalize(penalties).replaceAll('1', 'A')
     const valid = /^[A2-9TJQKX]*$/
-    if (!valid.test(picked) || picked.length > 1 || !valid.test(penalty)) {
+    if (
+      !valid.test(picked) ||
+      picked.length > 1 ||
+      (!pass && mistake && (!valid.test(penalty) || penalty.length > 128))
+    ) {
       error = '札を読めません。ドローは1枚まで、A〜K・X で入力してください。'
       return
     }
@@ -365,7 +437,15 @@
         (mistake ? ',P(' + penalty + ')' : '') +
         tail.map((x) => '|' + x).join('') +
         (award && !mistake ? '#' : '')
-    log = [...log, { line, seat: frame.seat, values: [...frame.values] }]
+    log = [
+      ...log,
+      {
+        line,
+        seat: frame.seat,
+        values: [...frame.values],
+        reading: pass ? undefined : frame.reading,
+      },
+    ]
     const cut =
       !pass &&
       !body.includes('=') &&
@@ -373,8 +453,7 @@
       !mistake &&
       !award
     const finished = line.endsWith('#') ? [...places, frame.seat] : places
-    record = draw = penalties = ''
-    mistake = award = false
+    clearTurn()
     next(cut ? frame.seat : undefined, finished)
   }
   function undo() {
@@ -385,7 +464,25 @@
     frame.seat = entry.seat
     frame.values = [...entry.values]
     log = log.slice(0, -1)
-    record = ''
+    clearTurn()
+    frame.reading = entry.reading ?? blank
+    try {
+      const value = redraft(entry)
+      draw = value.draw
+      penalties = value.penalties
+      award = value.award
+      mistake = value.mistake
+      if (value.input && entry.reading) {
+        source = value.input
+        values = value.jokerValues
+        record = declared(source, values).record
+      } else {
+        input = value.input
+        jokerValues = value.jokerValues
+      }
+    } catch {
+      toast('戻した手の入力を復元できません。札を入力し直してください。', true)
+    }
   }
   function clearLog() {
     freeze()
@@ -394,7 +491,7 @@
     frame.reading = blank
     resetClock()
     resetConfirm = false
-    record = draw = penalties = ''
+    clearTurn()
   }
   $: sheet = {
     title,
@@ -408,8 +505,16 @@
     saveDraft(sheet)
     go('/math/import')
   }
-  function snapshotForCast() {
-    return { ...frame, values: times(frame, frame.running ? performance.now() - started : 0) }
+  function snapshotForCast(): Frame {
+    // Do not project the draft, player names, account handles, or private
+    // draws. The score shows only what is already public at the table.
+    return {
+      seat: frame.seat,
+      reading: frame.reading,
+      running: frame.running,
+      values: times(frame, frame.running ? performance.now() - started : 0).map(Math.ceil),
+      score,
+    }
   }
   async function share() {
     sharing = true
@@ -417,6 +522,7 @@
       if (key) {
         const previous = key
         key = shareUrl = ''
+        channel?.postMessage('closed')
         channel?.close()
         if (!previous.startsWith('local-')) await call('math.cast', { key: previous, close: true })
       } else {
@@ -435,7 +541,7 @@
       sharing = false
     }
   }
-  async function send(_f: Frame) {
+  async function send(_f: Frame, _score?: PublicScore) {
     const projected = snapshotForCast()
     channel?.postMessage(projected)
     if (!key || key.startsWith('local-') || !$online) return
@@ -465,7 +571,7 @@
         <button
           class="seat"
           class:active={!complete && i === frame.seat}
-          disabled={busy || complete || places.includes(i)}
+          disabled={busy || complete || editing || places.includes(i)}
           class:expired={remaining <= 0}
           on:click={() => {
             if (i !== frame.seat) next(i)
@@ -483,10 +589,13 @@
     </div>
     <div class="spread">
       <div class="row">
-        <button disabled={complete || busy} on:click={() => (frame.running ? freeze() : start())}>
+        <button
+          disabled={complete || busy || editing}
+          on:click={() => (frame.running ? freeze() : start())}
+        >
           {frame.running ? '一時停止' : '時計を開始'}
         </button>
-        <button disabled={complete || busy} on:click={() => next()}>次の手番</button>
+        <button disabled={complete || busy || editing} on:click={() => next()}>次の手番</button>
       </div>
       {#if document.fullscreenEnabled}
         <button class="icon" on:click={full} aria-label={fullscreen ? '全画面を終了' : '全画面'}>
@@ -499,7 +608,11 @@
       端末に記録を保存できません。画面を離れる前に数譜をファイルに保存してください。
     </p>{/if}
   <nav class="tabs" aria-label="対局支援モード">
-    <button disabled={busy} class:active={!recording} on:click={() => (recording = false)}>
+    <button
+      disabled={busy || editing}
+      class:active={!recording}
+      on:click={() => (recording = false)}
+    >
       審判
     </button>
     <button disabled={busy} class:active={recording} on:click={() => (recording = true)}>
@@ -509,27 +622,76 @@
   <div class="board">
     <div class="stack results">
       <ReadingBox value={frame.reading} />
+      {#if !record && !input && source && !complete}
+        <div>
+          <button class="link" disabled={busy} on:click={correct}>判定した数を入力欄へ</button>
+        </div>
+      {/if}
       {#if complete}
         <h3>終局</h3>
         <div class="row"><button disabled={busy} on:click={undo}>1手戻す</button></div>
       {:else if recording}
-        <h3>{setup.players[frame.seat].name} の手番</h3>
-        {#if record}<strong class="number">{record}</strong>{/if}
+        <div class="spread">
+          <h3>{setup.players[frame.seat].name} の手番</h3>
+          {#if trick?.revolution}<strong class="accent">革命中</strong>{/if}
+        </div>
+        {#if trick && log.length}
+          <div class="row" aria-label="標準ルールでの場">
+            {#if trick.field}
+              <strong class="number">場　{trick.field.value}（{trick.field.count}枚）</strong>
+              <small>
+                {setup.players[trick.field.seat]?.name}　{trick.revolution
+                  ? '小さい'
+                  : '大きい'}数で返す
+                {trick.passed ? '　パス' + trick.passed + '人' : ''}
+              </small>
+            {:else}
+              <strong>場は空です。</strong>
+              {#if trick.cleared}<small>{trick.cleared}で場流し</small>{/if}
+            {/if}
+          </div>
+        {/if}
+        {#if record}
+          <div class="row">
+            <strong class="number">{record}</strong>
+            <button class="link" disabled={busy} on:click={correct}>宣言を直す</button>
+            <button class="link" disabled={busy} on:click={cancelTurn}>判定を取り消す</button>
+          </div>
+          {#if caution}<p class="warning" role="status">
+              {caution}　記録を続ける場合は卓のルールを確認してください。
+            </p>{/if}
+        {/if}
         <div class="row">
           <label class="field">
-            ドロー（任意）<input bind:value={draw} maxlength="1" aria-label="引いた札" />
+            ドロー（任意）<input
+              bind:value={draw}
+              disabled={busy}
+              maxlength="1"
+              aria-label="引いた札"
+            />
           </label>
           {#if record && mistake}
-            <label class="field">ペナルティの札<input bind:value={penalties} /></label>
+            <label class="field">
+              ペナルティの札<input bind:value={penalties} maxlength="128" disabled={busy} />
+            </label>
           {:else if record}<label class="check">
               <input type="checkbox" bind:checked={award} />上がり
             </label>{/if}
         </div>
+        {#if record && mistake}
+          <small class:warning={normalize(penalties).length !== used}>
+            ペナルティ {normalize(penalties)
+              .length}枚　標準は{used}枚です。山札が足りなければ実際に引いた札だけを記録します。
+          </small>
+        {/if}
+        {#key log.length}
+          <LiveRanks bind:draw bind:penalties disabled={busy} many={!!record && mistake} />
+        {/key}
         <div class="row">
           <button class="primary" disabled={!record || busy} on:click={() => append()}>
             記録する
           </button>
-          <button disabled={busy} on:click={() => append(true)}>パスを記録</button>
+          <button disabled={busy || editing} on:click={() => append(true)}>パスを記録</button>
           {#if log.length}<button disabled={busy} on:click={undo}>1手戻す</button>{/if}
         </div>
       {/if}
@@ -539,7 +701,7 @@
         bind:value={input}
         title="宣言された数または式"
         mode="live"
-        disabled={busy || complete}
+        disabled={busy || complete || editing}
       />
       {#if jokerCount}
         <div class="row">
@@ -553,7 +715,9 @@
           {/each}
         </div>
       {/if}
-      <button class="primary" disabled={busy || complete}>{busy ? '判定中…' : '判定する'}</button>
+      <button class="primary" disabled={busy || complete || editing}>
+        {busy ? '判定中…' : '判定する'}
+      </button>
     </form>
   </div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -583,11 +747,16 @@
       {#each setup.players as _, i}
         <div class="row player">
           <label class="field">
-            第{i + 1}席の名前<input maxlength="24" bind:value={setup.players[i].name} />
+            第{i + 1}席の名前<input
+              maxlength="24"
+              value={setup.players[i].name}
+              disabled={busy}
+              on:change={(e) => rename(i, e.currentTarget)}
+            />
           </label>
           <label class="field">ID（任意）<input bind:value={setup.players[i].handle} /></label>
           <button
-            disabled={log.length > 0 || setup.players.length <= 2}
+            disabled={busy || editing || log.length > 0 || setup.players.length <= 2}
             on:click={() => removeSeat(i)}
           >
             外す
@@ -595,10 +764,14 @@
         </div>
       {/each}
       <div class="row">
-        <button disabled={log.length > 0 || setup.players.length >= 128} on:click={addSeat}>
+        <button
+          disabled={busy || editing || log.length > 0 || setup.players.length >= 128}
+          on:click={addSeat}
+        >
           席を追加
         </button>
       </div>
+      {#if log.length}<small>席の名前を変更すると、この卓の数譜にも反映されます。</small>{/if}
       <div class="form-grid">
         <label class="field">
           方式<select bind:value={setup.mode}>
@@ -612,7 +785,9 @@
             1手の加算（秒）<input type="number" min="0" bind:value={setup.increment} />
           </label>{/if}
       </div>
-      <div><button disabled={busy || complete} on:click={resetClock}>時計をリセット</button></div>
+      <div>
+        <button disabled={busy || complete || editing} on:click={resetClock}>時計をリセット</button>
+      </div>
       <ScreenAwake running={frame.running} />
     </div>
   </details>
@@ -620,7 +795,7 @@
     <summary>画面をミラーリング</summary>
     <div class="stack panel">
       <p>
-        リンクを知っている人に時計と判定結果を共有します。{$online
+        リンクを知っている人に時計と判定結果、記録係では場・革命・着順も共有します。{$online
           ? '別端末でも開けます。'
           : '通信がない間はこの端末の別タブで開けます。'}
       </p>

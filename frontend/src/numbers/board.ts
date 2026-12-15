@@ -10,7 +10,14 @@ export type Reading = {
   prime: boolean
   mistake: boolean
 }
-export type Frame = { values: number[]; seat: number; running: boolean; reading: Reading }
+export type PublicScore = { count: number; value: string; revolution: boolean; places: number[] }
+export type Frame = {
+  values: number[]
+  seat: number
+  running: boolean
+  reading: Reading
+  score?: PublicScore
+}
 export type Seat = { name: string; handle: string }
 export type Sheet = {
   title: string
@@ -44,9 +51,13 @@ export function validate(input: unknown): input is Frame {
   const frame = input as Frame
   return (
     Array.isArray(frame.values) &&
+    frame.values.length >= 2 &&
     frame.values.length <= 128 &&
     frame.values.every((n) => Number.isFinite(n) && n >= 0) &&
     Number.isInteger(frame.seat) &&
+    frame.seat >= 0 &&
+    frame.seat < frame.values.length &&
+    (frame.score === undefined || validScore(frame.score, frame.values.length)) &&
     typeof frame.running === 'boolean' &&
     !!frame.reading &&
     [frame.reading.number, frame.reading.verdict, frame.reading.detail].every(
@@ -54,6 +65,22 @@ export function validate(input: unknown): input is Frame {
     ) &&
     typeof frame.reading.prime === 'boolean' &&
     typeof frame.reading.mistake === 'boolean'
+  )
+}
+
+function validScore(score: PublicScore, seats: number) {
+  return (
+    !!score &&
+    typeof score.revolution === 'boolean' &&
+    Number.isInteger(score.count) &&
+    score.count >= 0 &&
+    score.count <= 128 &&
+    typeof score.value === 'string' &&
+    (score.count === 0 ? score.value === '' : /^[1-9][0-9]{0,255}$/.test(score.value)) &&
+    Array.isArray(score.places) &&
+    score.places.length < seats &&
+    new Set(score.places).size === score.places.length &&
+    score.places.every((i) => Number.isInteger(i) && i >= 0 && i < seats)
   )
 }
 
