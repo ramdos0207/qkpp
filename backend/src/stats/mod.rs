@@ -33,9 +33,21 @@ struct Match {
     deltas: HashMap<String, i64>,
     points: HashMap<String, i64>,
     hands: Vec<Hand>,
+    // Includes nonnumeric plays (single jokers and classic Daifugo).
+    #[serde(default)]
+    plays: Option<usize>,
     left: Vec<String>,
 }
 impl Match {
+    fn early_exit(&self, uid: &str) -> bool {
+        // A legacy classic summary has no numeric hands, so the duration
+        // of those games cannot be inferred from the summary alone.
+        let short = self.plays.map_or_else(
+            || self.preset != "classic" && self.hands.len() < 2,
+            |plays| plays < 2,
+        );
+        self.ranked && self.players.len() == 2 && short && self.left.iter().any(|u| u == uid)
+    }
     fn won(&self, uid: &str) -> bool {
         self.players
             .iter()
@@ -273,7 +285,12 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
         && game.settings.official()
         && players
             .iter()
-            .all(|u| u.starts_with("bot:") || db.users.get(u).is_some_and(User::registered));
+            // Ranked admission is enforced at the start of play. Withdrawal
+            // later anonymizes a registered seat and must not void other seats.
+            .all(|u| {
+                u.starts_with("bot:")
+                    || db.users.get(u).is_some_and(|p| p.registered() || p.deleted)
+            });
     let mut deltas = HashMap::new();
     let mut points = HashMap::new();
     if ranked {
@@ -303,12 +320,14 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
         }
     }
     let mut hands = vec![];
+    let mut plays = 0;
     let mut outcomes = json!({});
     let mut revolution = false;
     for (i, m) in game.log.iter().enumerate() {
         let Action::Play { cards, factors, .. } = &m.action else {
             continue;
         };
+        plays += 1;
         if game.settings.preset == "classic" || m.value.is_empty() || m.value == "X" {
             continue;
         }
@@ -344,12 +363,13 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
             encounter(db, user, kind, &m.value, &recipe, &link)
         }
     }
-    if ranked && players.len() == 2 && hands.len() < 2 && !game.left.is_empty() {
+    if ranked && players.len() == 2 && plays < 2 && !game.left.is_empty() {
         for &seat in &game.left {
             let uid = &players[seat];
             let recent = games(db, uid)
+                .rev()
                 .take(5)
-                .filter(|g| g.ranked && g.left.contains(uid) && g.hands.len() < 2)
+                .filter(|g| g.early_exit(uid))
                 .count();
             if recent >= 2 {
                 social::report(
@@ -374,6 +394,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
         deltas: deltas.clone(),
         points,
         hands,
+        plays: Some(plays),
         left: game.left.iter().map(|&i| players[i].clone()).collect(),
     }));
     let prefix = format!("/replay/{room}/");
@@ -548,5 +569,88 @@ mod tests {
         assert!(logs(&db, "guest")[0].hnp);
         assert!(!db.stats.first.contains_key("23"));
         assert_eq!(db.stats.first.get("47").unwrap(), "guest");
+    }
+
+    fn single(card: &str) -> Action {
+        Action::Play {
+            cards: vec![card.into()],
+            jokers: vec![],
+            factors: vec![],
+        }
+    }
+    #[test]
+    fn withdrawal_during_a_multiplayer_game_preserves_the_other_ratings() {
+        let mut db = Db::default();
+        let players = ["alice".to_owned(), "bob".into(), "carol".into()];
+        for p in &players {
+            add(&mut db, p)
+        }
+        let mut game = Game::position(
+            Settings::default(),
+            vec![vec!["2".into()], vec!["3".into()], vec!["5".into()]],
+            vec![],
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        game.act(2, Action::Leave).unwrap();
+        assert!(!game.finished());
+        db.users.insert(
+            "carol".into(),
+            User {
+                id: "carol".into(),
+                name: "退会したユーザー".into(),
+                deleted: true,
+                ..Default::default()
+            },
+        );
+        game.act(0, single("2")).unwrap();
+        finish(&mut db, "rated", &game, &players, true);
+        assert_eq!(profile(&db, "alice")["ratedGames"], 1);
+        assert_eq!(profile(&db, "bob")["ratedGames"], 1);
+        assert_eq!(db.stats.ratings["alice"]["standard:3"].games, 1);
+        assert_eq!(db.stats.ratings["bob"]["standard:3"].games, 1);
+        let history = read(&db, "alice", "stats.history", &json!({})).unwrap();
+        assert_eq!(history[0]["players"][2]["name"], "退会したユーザー");
+        assert_eq!(history[0]["ranked"], true);
+    }
+    #[test]
+    fn review_signals_count_recent_matches_and_include_classic_plays() {
+        let mut db = Db::default();
+        add(&mut db, "a");
+        add(&mut db, "b");
+        let players = ["a".to_owned(), "b".to_owned()];
+        let reports = |db: &Db| {
+            serde_json::to_value(&db.social).unwrap()["reports"]
+                .as_array()
+                .unwrap()
+                .len()
+        };
+        for i in 0..9 {
+            let mut game = Game::position(
+                Settings::preset("classic"),
+                vec![
+                    vec!["3d".into(), "4d".into()],
+                    vec!["5s".into(), "6s".into()],
+                ],
+                vec![],
+                None,
+                0,
+                false,
+            )
+            .unwrap();
+            if i < 6 {
+                game.act(0, single("3d")).unwrap();
+                game.act(1, single("5s")).unwrap();
+            }
+            game.act(0, Action::Leave).unwrap();
+            finish(&mut db, &i.to_string(), &game, &players, true);
+            assert_eq!(reports(&db), usize::from(i == 8));
+        }
+        let history = read(&db, "a", "stats.history", &json!({})).unwrap();
+        assert_eq!(history[0]["moves"], 0);
+        assert_eq!(history[3]["moves"], 2);
+        assert!(logs(&db, "a").is_empty());
     }
 }

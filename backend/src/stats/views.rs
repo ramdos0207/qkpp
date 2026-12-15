@@ -191,7 +191,7 @@ fn history(db: &Db, uid: &str, data: &Value) -> Reply {
         result.push(json!({"id":g.id,"at":g.at,"rank":g.players.iter().position(|u|u==owner).map(|v|v+1),
             "team":g.team,"won":g.won(owner),"players":names,"label":g.label,"preset":g.preset,"ranked":g.ranked,"official":g.official,
             "delta":g.deltas.get(owner),"rating":g.points.get(owner),"public":public,"hall":hall,"votes":votes,
-            "stars":starred,"moves":g.hands.len(),"left":g.left.iter().any(|u|u==owner)}));
+            "stars":starred,"moves":g.plays.unwrap_or(g.hands.len()),"left":g.left.iter().any(|u|u==owner)}));
     }
     Ok(json!(result))
 }
