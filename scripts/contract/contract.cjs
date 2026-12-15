@@ -280,8 +280,13 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await owner('play.lobby')
   await owner('play.seat', { ...room, from: 0, to: 1 })
   await owner('play.seat', { ...room, from: 0, to: 1 })
-  await owner('play.room', room)
-  await peer('play.ready', { ...room, ready: true })
+  const { setupRevision } = await owner('play.room', room)
+  await peer(
+    'play.ready',
+    { ...room, ready: true, setupRevision: setupRevision + 1 },
+    false,
+  )
+  await peer('play.ready', { ...room, ready: true, setupRevision })
   await owner('play.chat', { ...room, body: 'よろしく' })
   await owner('play.start', room)
   await owner('play.room', room)
@@ -412,6 +417,46 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     })
     await owner('events.get', event)
   }
+  // The other player took ownership of the original club above. Each
+  // manager enters three players. Only the organizer checks in whole teams.
+  const secondClub = await owner('clubs.save', { name: 'Second club' })
+  const teams = await owner('events.create', {
+    name: '団体戦',
+    start: Date.now() + 60000,
+    preset: 'standard',
+    mode: 'knockout',
+    onsite: true,
+    teamSize: 3,
+  })
+  for (const [manager, person, roster] of [
+    [owner, host, secondClub],
+    [peer, other, club],
+  ]) {
+    const members = [person.me.id]
+    for (const role of ['middle', 'last']) {
+      const player = await account(person.me.handle + role)
+      const client = await connect(player.cookie)
+      await client('clubs.join', roster)
+      members.push(player.me.id)
+      await client.close()
+    }
+    await manager('events.lineup', { ...teams, club: roster.id, members })
+    await owner('events.check', { ...teams, club: roster.id, checked: true })
+  }
+  await owner('events.advance', teams)
+  const openTeams = await owner('events.get', teams)
+  assert.equal(openTeams.tables.length, 3)
+  await owner('events.notify', { ...teams, tableId: openTeams.tables[0].id })
+  for (const board of openTeams.tables) {
+    await owner('events.result', {
+      eventId: teams.id,
+      tableId: board.id,
+      winner: board.players[0],
+    })
+  }
+  const final = await owner('events.get', teams)
+  assert.equal(final.status, 'ended')
+  assert.equal(final.teamStandings[0].boardWins, 3)
   // Two missed turns per disconnected player pause the table. Rejoin and resume.
   const short = await owner('play.create')
   await owner('play.config', {

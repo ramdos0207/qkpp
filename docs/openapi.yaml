@@ -271,7 +271,7 @@ paths:
                 body: {type: string, maxLength: 280, minLength: 1}
             result: {$ref: '#/components/schemas/Id'}
           play.ready:
-            summary: 準備完了状態を更新する。大会卓は全員の準備完了で開始
+            summary: 準備完了状態を更新する。大会卓は全員の準備完了で開始。手札公開の部屋の準備完了には最新の setupRevision が必須
             access: 参加者
             effect: write
             request:
@@ -281,6 +281,7 @@ paths:
                 id: {type: string}
                 key: {type: string}
                 ready: {type: boolean}
+                setupRevision: {type: integer, minimum: 0}
             result: {$ref: '#/components/schemas/Id'}
           play.resume:
             summary: 切断による休止状態から対局を再開する
@@ -388,6 +389,7 @@ paths:
                 id: {type: string}
                 key: {type: string}
                 seat: {type: integer, minimum: 0}
+                setupRevision: {type: integer, minimum: 0}
             result: {$ref: '#/components/schemas/Id'}
           play.seat:
             summary: 2席を入れ替える
@@ -401,12 +403,19 @@ paths:
                 key: {type: string}
                 from: {type: integer, minimum: 0}
                 to: {type: integer, minimum: 0}
+                setupRevision: {type: integer, minimum: 0}
             result: {$ref: '#/components/schemas/Id'}
           play.start:
             summary: 対局を開始する
             access: 待合室のホスト
             effect: write
-            request: {$ref: '#/components/schemas/RoomId'}
+            request:
+              type: object
+              required: [id]
+              properties:
+                id: {type: string}
+                key: {type: string}
+                setupRevision: {type: integer, minimum: 0}
             result: {$ref: '#/components/schemas/Id'}
           rules.list:
             summary: 共有された名前付きルールの組み合わせを取得する
@@ -455,7 +464,7 @@ paths:
             request: {$ref: '#/components/schemas/TableId'}
             result:
               type: object
-              required: [name, table, players, host]
+              required: [name, table, players, host, round, clubs, role]
               properties:
                 name: {type: string}
                 table: {type: integer, minimum: 0}
@@ -463,8 +472,13 @@ paths:
                   type: array
                   items: {$ref: '#/components/schemas/Identity'}
                 host: {type: boolean}
+                round: {type: integer, minimum: 0}
+                clubs:
+                  type: array
+                  items: {type: string}
+                role: {type: string}
           events.create:
-            summary: 大会を作成する。start は10年以内のUnix時刻ミリ秒
+            summary: 大会を作成する。start は10年以内のUnix時刻ミリ秒。参加制限のclubは個人戦のみ
             access: 登録者
             effect: write
             request:
@@ -475,6 +489,7 @@ paths:
                 preset: {$ref: '#/components/schemas/Preset'}
                 mode: {$ref: '#/components/schemas/EventMode'}
                 start: {type: integer, minimum: 1}
+                teamSize: {$ref: '#/components/schemas/TeamSize'}
                 rounds: {type: integer, minimum: 1, maximum: 32}
                 club: {type: string}
                 about: {type: string, maxLength: 1000}
@@ -482,7 +497,7 @@ paths:
                 onsite: {type: boolean}
             result: {$ref: '#/components/schemas/Id'}
           events.enter:
-            summary: 大会に参加登録または辞退する
+            summary: 個人戦に登録または辞退する。団体戦では本人の辞退のみ
             access: 登録者
             effect: write
             request:
@@ -492,8 +507,34 @@ paths:
                 id: {type: string}
                 enter: {type: boolean}
             result: {$ref: '#/components/schemas/Empty'}
+          events.lineup:
+            summary: 1クラブにつき1チーム登録する。出場順の配列を渡す。更新と削除には既存のversionが必要。空配列で削除
+            access: クラブ管理者
+            effect: write
+            request:
+              type: object
+              required: [id, club, members]
+              properties:
+                id: {type: string}
+                club: {type: string}
+                members:
+                  oneOf:
+                    - type: array
+                      items: {type: string}
+                      minItems: 0
+                      maxItems: 0
+                    - type: array
+                      items: {type: string}
+                      minItems: 3
+                      maxItems: 3
+                    - type: array
+                      items: {type: string}
+                      minItems: 5
+                      maxItems: 5
+                version: {type: string}
+            result: {$ref: '#/components/schemas/Empty'}
           events.check:
-            summary: 出席を更新する。主催者のみ他の参加者のuidを指定可能
+            summary: 出席を更新する。個人戦と対面大会の主催者は選手のuidを指定可能。対面団体戦の主催者はclubで一括受付できる
             access: 登録者
             effect: write
             request:
@@ -503,15 +544,21 @@ paths:
                 id: {type: string}
                 checked: {type: boolean}
                 uid: {type: string}
+                club: {type: string}
             result: {$ref: '#/components/schemas/Empty'}
           events.notify:
-            summary: 参加者を呼び出す
+            summary: 全員またはtableIdで指定した進行中の卓の選手を呼び出す
             access: 主催者
             effect: write
-            request: {$ref: '#/components/schemas/Id'}
+            request:
+              type: object
+              required: [id]
+              properties:
+                id: {type: string}
+                tableId: {type: string}
             result: {$ref: '#/components/schemas/Empty'}
           events.advance:
-            summary: 次の回戦を組むか、全日程を終了する
+            summary: 全卓の結果確定後に次の回戦を組む
             access: 主催者
             effect: write
             request: {$ref: '#/components/schemas/Id'}
@@ -523,10 +570,17 @@ paths:
             request: {$ref: '#/components/schemas/Id'}
             result: {$ref: '#/components/schemas/Empty'}
           events.result:
-            summary: 対面卓の結果を登録する
+            summary: 対面卓の勝者IDを登録する。大会終了前の現在の回戦では、previousに訂正前の勝者IDを指定して訂正可能
             access: 主催者
             effect: write
-            request: {$ref: '#/components/schemas/TableResult'}
+            request:
+              type: object
+              required: [eventId, tableId, winner]
+              properties:
+                eventId: {type: string}
+                tableId: {type: string}
+                winner: {type: string}
+                previous: {type: string}
             result: {$ref: '#/components/schemas/Empty'}
           events.forfeit:
             summary: 開始前のオンライン卓で不戦勝を登録する
@@ -1140,6 +1194,7 @@ components:
             - events.table
             - events.create
             - events.enter
+            - events.lineup
             - events.check
             - events.notify
             - events.advance
@@ -1516,7 +1571,10 @@ components:
       properties:
         key: {type: string}
         description: {type: string}
-        kind: {type: string, enum: [integer, boolean, choice, multiple, cards]}
+        kind: {type: string, enum: [integer, boolean, choice, multiple, cards, list]}
+        list:
+          type: string
+          description: kind=list の札の並びの初期値。例は 4*A,2,T,X です。default は0にします。
         default: {type: integer}
         min:
           anyOf:
@@ -1580,6 +1638,9 @@ components:
         params:
           type: object
           additionalProperties: {type: integer}
+        lists:
+          type: object
+          additionalProperties: {type: string}
     SharedRule:
       type: object
       required: [id, name, settings, source, author, own]
@@ -1772,7 +1833,7 @@ components:
         reason: {type: string}
     Review:
       type: object
-      description: history は全局面における各席の推定勝率。値は0〜100です。estimate は計算方法、comment は対局の解説です。
+      description: history は全局面における各席の推定勝率。値は0〜100です。estimate は計算方法、comment は対局の解説です。visibleSeats は手番の本人を含め手札が見えていた席番号の一覧です。
       required: [view, deck, candidates, winRates, mistake]
       properties:
         view: {$ref: '#/components/schemas/View'}
@@ -1793,6 +1854,9 @@ components:
             items: {type: number}
         estimate: {type: string}
         comment: {type: string}
+        visibleSeats:
+          type: array
+          items: {type: integer, minimum: 0}
     Player:
       type: object
       description: level=0 は人間、1〜5はbotです。
@@ -1806,6 +1870,10 @@ components:
         level: {type: integer, minimum: 0}
         ready: {type: boolean}
         wins: {type: integer, minimum: 0}
+    Restriction:
+      type: string
+      enum: [full, tournament, rated, friends]
+      description: 参加不可の理由です。入室可能な場合、入室済み、対局開始後は null です。
     RoomSummary:
       type: object
       required: [id, host, title, seats, capacity, ranked, access, club, clock, label, official, openHands, phase, joined, invited,
@@ -1831,6 +1899,11 @@ components:
         round: {type: integer, minimum: 0}
         created: {type: integer, minimum: 0}
         bots: {type: integer, minimum: 0}
+        paused: {type: boolean}
+        restriction:
+          anyOf:
+            - {$ref: '#/components/schemas/Restriction'}
+            - {type: 'null'}
     Lobby:
       type: object
       required: [online, rooms]
@@ -1879,7 +1952,7 @@ components:
       type: object
       description: me は自分の席、観戦者は null。key と chat は参加者だけに返します。遅延観戦時に timer は返しません。score と result は終局後のみです。
       required: [id, me, host, players, config, phase, official, label, tournament, practice, round, rematch, delay, paused, view,
-        now]
+        now, setupRevision]
       properties:
         id: {type: string}
         me:
@@ -1914,6 +1987,11 @@ components:
           items: {$ref: '#/components/schemas/Chat'}
         timer: {$ref: '#/components/schemas/Timer'}
         score: {type: string}
+        setupRevision: {type: integer, minimum: 0}
+        restriction:
+          anyOf:
+            - {$ref: '#/components/schemas/Restriction'}
+            - {type: 'null'}
         result:
           type: object
           additionalProperties: {$ref: '#/components/schemas/Outcome'}
@@ -1925,10 +2003,12 @@ components:
         id: {type: string}
         key: {type: string}
     EventMode: {type: string, enum: [swiss, league, knockout]}
+    TeamSize: {type: integer, enum: [1, 3, 5], default: 1, description: 1は個人戦、3と5はクラブ団体戦の選手数です。}
     Event:
       type: object
+      description: entries、checkedは人数です。団体戦ではteamCountが登録クラブ数、qualifiedが全員の受付を終えたクラブ数です。
       required: [id, name, owner, start, status, entries, checked, round, rounds, onsite, venue, mode, preset, club, joined, ready,
-        canAdvance]
+        canAdvance, teamSize, teamCount, qualified]
       properties:
         id: {type: string}
         name: {type: string}
@@ -1947,9 +2027,13 @@ components:
         joined: {type: boolean}
         ready: {type: boolean}
         canAdvance: {type: boolean}
+        teamSize: {$ref: '#/components/schemas/TeamSize'}
+        teamCount: {type: integer, minimum: 0}
+        qualified: {type: integer, minimum: 0}
     EventTable:
       type: object
-      required: [id, table, round, players, room, winner, forfeit]
+      description: players は選手ID、clubs は対応するクラブID。個人戦の clubs と role は空です。table=0 は組み合わせによる不戦勝です。
+      required: [id, table, round, players, room, winner, forfeit, clubs, role]
       properties:
         id: {type: string}
         table: {type: integer, minimum: 0}
@@ -1960,12 +2044,17 @@ components:
         room: {type: string}
         winner: {type: string}
         forfeit: {type: boolean}
+        clubs:
+          type: array
+          items: {type: string}
+        role: {type: string}
     Entrant:
       type: object
-      required: [user, checked]
+      required: [user, checked, eligible]
       properties:
         user: {$ref: '#/components/schemas/Identity'}
         checked: {type: boolean}
+        eligible: {type: boolean}
     Standing:
       type: object
       required: [user, wins, losses, tie]
@@ -1974,11 +2063,52 @@ components:
         wins: {type: integer, minimum: 0}
         losses: {type: integer, minimum: 0}
         tie: {type: integer, minimum: 0}
+    EventTeam:
+      type: object
+      description: idはクラブID、membersは出場順の選手IDです。途中辞退した席は空文字です。
+      required: [id, name, members, ready, version]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        members:
+          type: array
+          items: {type: string}
+        ready: {type: boolean}
+        version: {type: string}
+    TeamStanding:
+      type: object
+      description: クラブの勝敗と、各卓の勝敗の合計です。組み合わせによる不戦勝は卓勝から除きます。
+      required: [club, wins, losses, tie, boardWins, boardLosses]
+      properties:
+        club: {type: string}
+        wins: {type: integer, minimum: 0}
+        losses: {type: integer, minimum: 0}
+        tie: {type: integer, minimum: 0}
+        boardWins: {type: integer, minimum: 0}
+        boardLosses: {type: integer, minimum: 0}
+    EventFixture:
+      type: object
+      description: 1対戦。sidesとwinnerは個人戦なら選手ID、団体戦ならクラブIDです。tablesは卓ID、winsは各側の卓勝数。過半数でwinnerが決まり、全卓が終了するとcompleteがtrueになります。
+      required: [id, round, sides, tables, wins, winner, complete]
+      properties:
+        id: {type: string}
+        round: {type: integer, minimum: 0}
+        sides:
+          type: array
+          items: {type: string}
+        tables:
+          type: array
+          items: {type: string}
+        wins:
+          type: array
+          items: {type: integer, minimum: 0}
+        winner: {type: string}
+        complete: {type: boolean}
     EventDetail:
       allOf:
         - {$ref: '#/components/schemas/Event'}
         - type: object
-          required: [about, entrants, tables, standings]
+          required: [about, entrants, tables, standings, teams, teamStandings, fixtures, roles]
           properties:
             about: {type: string}
             entrants:
@@ -1990,6 +2120,18 @@ components:
             standings:
               type: array
               items: {$ref: '#/components/schemas/Standing'}
+            teams:
+              type: array
+              items: {$ref: '#/components/schemas/EventTeam'}
+            teamStandings:
+              type: array
+              items: {$ref: '#/components/schemas/TeamStanding'}
+            fixtures:
+              type: array
+              items: {$ref: '#/components/schemas/EventFixture'}
+            roles:
+              type: array
+              items: {type: string}
     TableId:
       type: object
       required: [eventId, tableId]
