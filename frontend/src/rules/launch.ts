@@ -9,20 +9,20 @@ interface Launch {
   settings: Settings
   title: string
   seats: number
-  sample?: Scenario
+  sample?: Scenario | Scenario[]
 }
 
 let pending: Launch | undefined
 
 // A room can send its rule settings. The position lab can additionally
-// include one declaration and field, all in memory. Never include room
+// include one declaration and field or a workshop exercise, all in memory. Never include room
 // ids, invite credentials, private hands or user identities in the URL.
 export function openRuleEditor(
   settings: Settings,
   mode: Launch['mode'],
   title: string,
   seats: number,
-  sample?: Scenario,
+  sample?: Scenario | Scenario[],
 ) {
   pending = {
     owner: get(me).id,
