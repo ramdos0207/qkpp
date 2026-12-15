@@ -17,6 +17,8 @@
   import RuleDiff from './RuleDiff.svelte'
   import PolicyDesign from './PolicyDesign.svelte'
   import { policies, matchingPolicy } from './policies'
+  import { library, pin, type Entry } from './library'
+  import LocalRules from './LocalRules.svelte'
   import Files from './Files.svelte'
   import type { Project } from './transfer'
   import { systemSource } from './system-source'
@@ -492,6 +494,53 @@
     flushRecovery()
     openPlay(config, name, deal.seats)
   }
+  $: pinned = new Map($library.map((e) => [moduleKey(e.rule), e]))
+  $: toStore = (creating ? (compiledModule ? [compiledModule] : []) : config.modules).filter(
+    (m) =>
+      !pinned.has(moduleKey(m)) ||
+      (!pinned.get(moduleKey(m))?.maker && (creating || findSource(m, sources, saved))),
+  )
+  function saveRules(modules: Module[], fromEditor: boolean) {
+    try {
+      pin(
+        modules.map((rule) => ({
+          rule,
+          maker: fromEditor
+            ? {
+                source: activeSource,
+                params: activeParams,
+                sample,
+                field,
+                replaces: replacement,
+              }
+            : findSource(rule, sources, saved),
+        })),
+      )
+      toast('この端末の「手元のルール」に保存しました。')
+    } catch (e) {
+      toast((e as Error).message, true)
+    }
+  }
+  function takeStored(rows: Entry[]) {
+    const next = { ...sources }
+    for (const row of rows) if (row.maker) next[moduleKey(row.rule)] = structuredClone(row.maker)
+    sources = next
+  }
+  function editStored(row: Entry) {
+    if (!row.maker) return
+    loadMaker(structuredClone(row.maker), row.rule.name)
+    inPreset = false
+  }
+  function includeStored(row: Entry) {
+    takeStored([row])
+    combine(row.rule)
+  }
+  function tryStored(row: Entry) {
+    const m = row.rule
+    const settings = standaloneSettings(m)
+    const team = row.maker && readProgram(row.maker.source)?.setup
+    trial = { name: m.name, settings, seats: team && team & 4 ? 4 : 2 }
+  }
   function keep() {
     if (!name.trim()) {
       failure = '下書きに名前を付けてください。'
@@ -921,6 +970,11 @@
         <button aria-pressed={section === 'drafts'} on:click={() => show('drafts')}>
           下書き{local.length ? ' ' + local.length : ''}
         </button>
+        {#if $library.length && section !== 'drafts'}
+          <button class="link" on:click={() => show('drafts')}>
+            手元のルール　{$library.length}
+          </button>
+        {/if}
         <a href="#/play">ロビーへ</a>
       </div>
     </div>
@@ -982,6 +1036,7 @@
           {/each}
         </section>
       {/if}
+      <LocalRules edit={editStored} combine={includeStored} tryRule={tryStored} />
       <h2>この端末の下書き</h2>
       <p class="muted">下書きは公開されません。待合室では、保存したプリセットを直接選べます。</p>
       {#if failure}<p class="error" role="alert">{failure}</p>{/if}
@@ -1124,6 +1179,11 @@
                   >
                     組み込む
                   </button>{/if}
+                {#if r.settings.modules.some((m) => !pinned.has(moduleKey(m)))}
+                  <button on:click={() => saveRules(r.settings.modules, false)}>
+                    ルールを手元に保存
+                  </button>
+                {/if}
                 <button disabled={busy} on:click={() => preview(r)}>試し対局</button>
                 <button on:click={() => copy(r.id)}>リンクをコピー</button>
                 {#if r.versions > 1}
@@ -1220,7 +1280,27 @@
               </button>
               <button class="link" on:click={() => rulePanel.scrollTo('parts')}>基本ルール</button>
             </div>
-            <Rules bind:this={rulePanel} bind:config expanded {customize} {editModule} {editable} />
+            <Rules
+              bind:this={rulePanel}
+              bind:config
+              expanded
+              {customize}
+              {editModule}
+              {editable}
+              {takeStored}
+            />
+            {#if config.modules.length}
+              <div class="row">
+                {#if toStore.length}
+                  <button on:click={() => saveRules(toStore, false)}>
+                    未保存のルール{toStore.length}件を手元に保存
+                  </button>
+                  <small>
+                    個別に使えるようにします。設定の変更値はプリセットの下書きに残せます。
+                  </small>
+                {:else}<small>追加・差し替えたルールはすべて手元に保存済みです。</small>{/if}
+              </div>
+            {/if}
           {:else}
             {#if section === 'builder'}
               <label class="field">
@@ -1490,6 +1570,16 @@
               ? '・ソースコード'
               : ''}が全員に表示されます。個人情報や秘密の情報は含めないでください。
           </small>
+          {#if creating && valid}
+            <div class="row">
+              {#if toStore.length}
+                <button disabled={busy || !name.trim()} on:click={() => saveRules(toStore, true)}>
+                  手元に保存
+                </button>
+                <small>公開せず、この端末のプリセット作成と待合室で使えます。</small>
+              {:else}<small>同じ処理と初期値のルールが手元にあります。</small>{/if}
+            </div>
+          {/if}
           {#if failure}<pre class="error" role="alert">{failure}</pre>{/if}
           <div class="row">
             <button disabled={busy || !name.trim()} on:click={keep}>

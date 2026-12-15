@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { call, me } from '../app'
+  import { call, me, toast } from '../app'
   import { drafts } from './drafts'
   import Composition from './Composition.svelte'
-  import { description, install } from './composition'
+  import { library, assemble, type Entry } from './library'
+  import PickRules from './PickRules.svelte'
+  import { description } from './composition'
   import Deck from './Deck.svelte'
   import { ArrowUp, ArrowDown } from 'lucide-svelte'
   import builtins from './builtins.json'
@@ -35,6 +37,8 @@
   export let editModule: ((m: Module) => void) | undefined = undefined
   export let editable: Set<string> = new Set()
   export let customize: ((id: SystemRule, visual?: boolean) => void) | undefined = undefined
+  export let takeStored: ((entries: Entry[]) => void) | undefined = undefined
+  let picker: PickRules
   let shared: Shared[] = []
   let error = ''
   let selected = ''
@@ -79,11 +83,16 @@
       details = true
     }
   }
-  function modules(list: Shared[], chosen: Module[]) {
+  function modules(list: Shared[], chosen: Module[], local: Entry[]) {
     const seen = new Set(chosen.map(moduleKey))
     const bundled = (builtins as Module[]).map((m) => ({ m, author: '' }))
     const user = list.flatMap((r) => r.settings.modules.map((m) => ({ m, author: r.author })))
-    return [...bundled, ...user].filter(({ m }) => {
+    const rows: { m: Module; author: string; local?: Entry }[] = [
+      ...local.map((r) => ({ m: r.rule, author: '', local: r })),
+      ...bundled,
+      ...user,
+    ]
+    return rows.filter(({ m }) => {
       const key = moduleKey(m)
       if (seen.has(key)) return false
       seen.add(key)
@@ -96,15 +105,25 @@
   function add(select: HTMLSelectElement) {
     const item = available[Number(select.value)]
     select.value = ''
-    if (item && config.modules.length < maxModules)
-      config = install(config, structuredClone(item.m))
+    if (!item) return
+    const { config: next, error: issue, removed, lost } = assemble(config, [item.m])
+    if (removed.length || lost.length || issue) {
+      void picker.propose(item.m)
+      return
+    }
+    apply(next, item.local ? [item.local] : [])
+  }
+  function apply(next: Settings, rows: Entry[]) {
+    if (rows.length) takeStored?.(rows)
+    config = next
+    if (rows.length) toast('手元のルールを組み込みました。')
   }
   function move(i: number, to: number) {
     const list = config.modules.slice()
     list.splice(to, 0, ...list.splice(i, 1))
     change(list)
   }
-  $: available = modules(shared, config.modules)
+  $: available = modules(shared, config.modules, $library)
   function relevant(key: string, cfg: Settings) {
     if (key === 'base') return !isClassic(cfg) && !isRaw(cfg)
     if (key === 'handSize')
@@ -303,14 +322,21 @@
           <small class="muted">{ruleDescription(m)}</small>
         {/if}
       {/each}
-      {#if config.modules.length < maxModules && available.length}
+      {#if available.length}
         <label class="field">
           ルールを追加
           <select on:change={(e) => add(e.currentTarget)}>
             <option value="" disabled selected>組み合わせるルールを選ぶ</option>
+            {#if available.some((item) => item.local)}
+              <optgroup label="手元のルール">
+                {#each available as { m, local }, i}
+                  {#if local}<option value={i}>{m.name} / {m.hash.slice(0, 8)}</option>{/if}
+                {/each}
+              </optgroup>
+            {/if}
             <optgroup label="すぐに使えるルール">
-              {#each available as { m, author }, i}
-                {#if !author}<option value={i}>{m.name}</option>{/if}
+              {#each available as { m, author, local }, i}
+                {#if !author && !local}<option value={i}>{m.name}</option>{/if}
               {/each}
             </optgroup>
             {#if available.some((item) => item.author)}
@@ -326,6 +352,12 @@
             {/if}
           </select>
         </label>
+        <PickRules bind:this={picker} {config} items={available} commit={apply} />
+        {#if $library.length && !expanded}
+          <small>
+            手元のルールも、部屋に保存した設定と処理は参加者や観戦者に公開されます。自分用のメモとソースコードは送りません。
+          </small>
+        {/if}
       {/if}
       {#if config.modules.length}
         <small class="muted">
