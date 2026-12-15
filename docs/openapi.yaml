@@ -499,8 +499,14 @@ paths:
             result:
               type: array
               items: {$ref: '#/components/schemas/SharedRule'}
+          rules.get:
+            summary: 一覧の最新版または公開中の旧版を指定して、同名の作品の公開履歴と一緒に取得する
+            access: 全員
+            effect: read
+            request: {$ref: '#/components/schemas/Id'}
+            result: {$ref: '#/components/schemas/SharedRule'}
           rules.save:
-            summary: ルールを設定値とともに共有する。設定は128 KiB、ソースは8192バイト以内
+            summary: ルールを設定値とともに共有する。同名の作品は新しい10版まで。設定は160KiB、ソースは8192バイト以内
             access: 全員
             effect: write
             request:
@@ -510,12 +516,19 @@ paths:
                 name: {type: string, maxLength: 40, minLength: 1}
                 settings: {$ref: '#/components/schemas/Settings'}
                 source: {type: string}
+                previous: {type: string, description: 編集時点での最新版ID。新規は空文字}
+                summary: {type: string, maxLength: 160, description: 説明・変更点。改行不可}
             result: {$ref: '#/components/schemas/Id'}
           rules.delete:
-            summary: 自分が共有したルールを削除する
+            summary: 最新版のID指定は公開中の全版を削除する。旧版のID指定はその版だけを削除する
             access: 全員
             effect: write
-            request: {$ref: '#/components/schemas/Id'}
+            request:
+              type: object
+              required: [id]
+              properties:
+                id: {type: string}
+                latest: {type: string, description: 旧版を削除する場合に必要な最新版ID}
             result: {$ref: '#/components/schemas/Empty'}
           events.list:
             summary: 大会を一覧する
@@ -1365,6 +1378,7 @@ components:
             - play.seat
             - play.start
             - rules.list
+            - rules.get
             - rules.save
             - rules.delete
             - events.list
@@ -1861,6 +1875,23 @@ components:
         source: {type: string}
         author: {type: string}
         own: {type: boolean}
+        at: {type: integer, minimum: 0, description: 公開日時。記録がない旧データは0}
+        latest: {type: string}
+        versions: {type: integer, minimum: 1, maximum: 10}
+        version: {type: integer, minimum: 1}
+        summary: {type: string, maxLength: 160}
+        history:
+          type: array
+          maxItems: 10
+          description: rules.getのみ。公開中の版を新しい順に返す
+          items:
+            type: object
+            required: [id, version, at, summary]
+            properties:
+              id: {type: string}
+              version: {type: integer, minimum: 1}
+              at: {type: integer, minimum: 0}
+              summary: {type: string}
     Clock:
       type: object
       description: 手番ごと・フィッシャーの持ち時間は5〜86400秒。フィッシャーの加算は1〜3600秒。通信対局は3600〜2592000秒。

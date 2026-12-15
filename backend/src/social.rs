@@ -1,4 +1,5 @@
 mod clubs;
+mod rules;
 use crate::{Db, Reply, User, field, id, now, registered, stats, text};
 use clubs::Club;
 use serde::{Deserialize, Serialize};
@@ -13,14 +14,6 @@ struct Notice {
     path: String,
     at: i64,
     read: bool,
-}
-#[derive(Clone, Serialize, Deserialize)]
-struct Rule {
-    id: String,
-    owner: String,
-    name: String,
-    settings: qk_engine::Settings,
-    source: String,
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Report {
@@ -38,7 +31,7 @@ pub struct Social {
     following: HashMap<String, HashSet<String>>,
     notices: HashMap<String, Vec<Notice>>,
     clubs: Vec<Club>,
-    rules: Vec<Rule>,
+    rules: Vec<crate::Shared<rules::Rule>>,
     reports: Vec<Report>,
 }
 
@@ -242,9 +235,8 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             let club=db.social.clubs.iter().find(|c|c.id==field(data,"id")).ok_or("団体が見つかりません。一覧を確認してください。")?;
             Ok(club.view(db,uid,true))
         }
-        "rules.list"=>Ok(json!(db.social.rules.iter().rev().map(|r|json!({"id":r.id,"name":r.name,
-            "settings":r.settings,"source":r.source,"author":db.users[&r.owner].name,"own":uid==r.owner
-        })).collect::<Vec<_>>())),
+        "rules.list"=>Ok(rules::list(db,uid)),
+        "rules.get"=>rules::get(db,uid,field(data,"id")),
         "reports.list" if db.users[uid].admin()=> Ok(json!(db.social.reports.iter().rev().map(|r|json!({
             "report":r,"from":identity(db,&r.from),"user":identity(db,&r.uid),
             "suspended":db.users.get(&r.uid).is_some_and(|u|u.suspended)
@@ -268,30 +260,8 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
                 }
             }
         }
-        "rules.save" => {
-            let name = text(data, "name", 40)?;
-            let source = field(data, "source");
-            let settings: qk_engine::Settings = serde_json::from_value(data["settings"].clone())
-                .map_err(|_| "ルールの設定を確認してください。")?;
-            if source.len() > 8192 || data["settings"].to_string().len() > 160 * 1024 {
-                return Err("ルールが大きすぎます。内容を短くしてください。".into());
-            }
-            settings.validate()?;
-            db.social.rules.retain(|r| r.name != name || r.owner != uid);
-            if db.social.rules.iter().filter(|r| r.owner == uid).count() >= 30 {
-                return Err("共有は30件までです。不要なルールを削除してください。".into());
-            }
-            let id = id();
-            db.social.rules.push(Rule {
-                id: id.clone(),
-                name,
-                settings,
-                source: source.into(),
-                owner: uid.into(),
-            });
-            return Ok(json!({"id":id}));
-        }
-        "rules.delete" => db.social.rules.retain(|r| r.id != key || r.owner != uid),
+        "rules.save" => return rules::save(db, uid, data),
+        "rules.delete" => return rules::delete(db, uid, data),
         _ => {
             registered(db, uid)?;
             return write_member(db, uid, op, data);
