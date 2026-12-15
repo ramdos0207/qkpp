@@ -32,7 +32,7 @@ impl Game {
         if extra != 0
             && options
                 .first()
-                .is_none_or(|(_, best)| best.action.used().len() < n)
+                .is_none_or(|(score, best)| *score < FINISH && best.action.used().len() < n)
         {
             // Preserve the best play. Shed an unmatched card first,
             // prioritizing even ranks that cannot be played alone.
@@ -287,14 +287,26 @@ fn feedback(g: &Game, m: &MoveRecord, candidates: &[Candidate]) -> (bool, &'stat
             "誤宣言になりました。判定ツールで数の性質を見直せます。",
         );
     }
-    if m.action == Action::Pass && g.settings.preset == "standard" && g.settings.official() {
-        if candidates.iter().any(|c| c.value == "57") {
-            return (true, "57で場を流し、もう一度自分の手番にできました。");
+    if m.action == Action::Pass && g.settings.preset != "classic" && g.settings.official() {
+        for c in candidates {
+            if matches!(c.value.as_str(), "57" | "X")
+                && g.evaluate(g.turn, &c.action)
+                    .is_ok_and(|v| v.flags & crate::rules::CLEAR != 0)
+            {
+                return (
+                    true,
+                    if c.value == "X" {
+                        "ジョーカーにジョーカーを重ねて場を流せました。"
+                    } else {
+                        "57で場を流し、もう一度自分の手番にできました。"
+                    },
+                );
+            }
         }
-        if candidates.iter().any(|c| {
-            matches!(&c.action,Action::Play{cards,..}
-                    if g.hands.iter().enumerate().all(|(i,h)|i==g.turn || h.len()+1<cards.len()))
-        }) {
+        if candidates
+            .iter()
+            .any(|c| strategy::unanswerable(g, &c.action))
+        {
             return (
                 true,
                 "相手が引いても枚数が足りず、返されない候補があります。",

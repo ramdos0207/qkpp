@@ -183,7 +183,7 @@ pub(super) fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<A
     if g.settings.preset == "classic" {
         return classic_moves(hand);
     }
-    if g.settings.base != 10 || !g.settings.allow.iter().any(|a| a == "prime") {
+    if g.settings.base != 10 {
         return alternatives(hand, if level > 1 { 3 } else { 2 });
     }
     let mut available = [0_u16; 15];
@@ -192,6 +192,9 @@ pub(super) fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<A
     }
     let mut moves = vec![];
     let mut offer = |pattern: &str| {
+        if pattern.contains('=') && !g.settings.factors && g.settings.modules.is_empty() {
+            return;
+        }
         let used = pattern.split('=').next().unwrap().len();
         if field.is_some_and(|f| f.cards.len() != used) {
             return;
@@ -208,7 +211,15 @@ pub(super) fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<A
     }
     if level >= 2 {
         for pattern in [
-            "9=3^2", "Q=2^2*3", "A6=2^4", "A4=2*7", "25=5^2", "KKJ", "KJQJ",
+            "9=3^2",
+            "Q=2^2*3",
+            "A6=2^4",
+            "A4=2*7",
+            "25=5^2",
+            "57=3*A9",
+            "A729=7*K*A9",
+            "KKJ",
+            "KJQJ",
         ] {
             offer(pattern)
         }
@@ -234,7 +245,10 @@ pub(super) fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<A
             offer(pattern)
         }
     }
-    for p in book().iter().take_while(|p| p.level <= level) {
+    // Special roles and ordinary factor declarations remain available
+    // under the semiprime preset. Every proposal still goes through rule().
+    let primes = g.settings.allow.iter().any(|a| a == "prime");
+    for p in book().iter().take_while(|p| primes && p.level <= level) {
         if p.text.len() > hand.len()
             || (p.text.len() > 4 && !g.settings.modules.is_empty())
             || (p.text.len() == 1 && available[rank(&p.text) as usize] == 0)
@@ -288,6 +302,9 @@ pub(super) fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<A
                 }
             }
         }
+    }
+    if g.settings.allow.iter().any(|a| a != "prime") {
+        moves.extend(alternatives(hand, if level > 1 { 3 } else { 2 }));
     }
     moves
 }

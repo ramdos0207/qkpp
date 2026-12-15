@@ -1,12 +1,49 @@
 //! Score known legal moves and look for a route through the remaining cards.
 use super::{repertoire::recall, FINISH};
-use crate::{
-    cards::{chars, rank},
-    Action, Candidate, Game,
-};
+use crate::{cards::rank, Action, Candidate, Game};
 use std::collections::HashMap;
 
-fn evaluate_move(g: &Game, a: Action) -> Option<(i32, Candidate)> {
+// Keep the evaluated effects until scoring is complete. The same number
+// can be a special, an ordinary factor declaration or a custom play.
+struct Effects {
+    clears: bool,
+    after_revolution: bool,
+}
+
+pub(super) fn unanswerable(g: &Game, action: &Action) -> bool {
+    let Action::Play { cards, factors, .. } = action else {
+        return false;
+    };
+    // A module may replace the width comparison. In FIFO or shuffle mode
+    // the right side of an accepted equation is immediately drawable.
+    if cards.len() <= 1 || !g.settings.modules.is_empty() {
+        return false;
+    }
+    let draw = usize::from(
+        g.settings.preset != "classic"
+            && (g.remaining() > 0 || !factors.is_empty() && g.settings.refill != "none"),
+    );
+    g.hands.iter().enumerate().all(|(i, h)| {
+        i == g.turn
+            || g.left.contains(&i)
+            || g.rank.contains(&i)
+            || g.settings.lock_pass && g.passed.contains(&i)
+            || h.len() + draw < cards.len()
+    })
+}
+
+fn playable_alone(g: &Game, r: u8) -> bool {
+    r == 14
+        || g.settings.preset == "classic"
+        || g.settings.allow.iter().any(|kind| match kind.as_str() {
+            "prime" => matches!(r, 2 | 3 | 5 | 7 | 11 | 13),
+            "semiprime" => matches!(r, 4 | 6 | 9 | 10),
+            "composite" => matches!(r, 4 | 6 | 8 | 9 | 10 | 12),
+            _ => false,
+        })
+}
+
+fn evaluate_move(g: &Game, a: Action) -> Option<(i32, Candidate, Effects)> {
     let hand = &g.hands[g.turn];
     let Action::Play { cards, factors, .. } = &a else {
         return None;
@@ -25,15 +62,16 @@ fn evaluate_move(g: &Game, a: Action) -> Option<(i32, Candidate)> {
         .iter()
         .filter(|c| rank(c).is_multiple_of(2) && rank(c) != 14)
         .count() as i32;
-    let cut = verdict.flags & crate::rules::CLEAR != 0;
-    let trump = matches!(
-        chars(cards).as_str(),
-        "KKJ" | "KJQJ" | "KKQKJ" | "KKKKTJ" | "KKKQQJ"
-    );
-    let can_block =
-        g.hands.iter().enumerate().all(|(i, h)| {
-            i == g.turn || h.len() + usize::from(!classic && g.remaining() > 0) < width
-        });
+    let cut = verdict.flags & (crate::rules::CLEAR | 4096) != 0;
+    let ends = verdict.flags & crate::rules::END != 0;
+    let flips = verdict.flags & crate::rules::FLIP != 0;
+    let after_revolution = g.revolution ^ flips;
+    let trump = !classic
+        && !after_revolution
+        && g.settings.base == 10
+        && g.settings.modules.is_empty()
+        && high(verdict.field.value.parse().unwrap_or_default(), width);
+    let can_block = unanswerable(g, &a);
     let mut score = used.len() as i32 * 90 + evens * 13 - faces * 24 - jokers * 70;
     if classic {
         score = used.len() as i32 * 120 - (verdict.field.value.parse::<i32>().unwrap_or(13)) * 3;
@@ -47,21 +85,17 @@ fn evaluate_move(g: &Game, a: Action) -> Option<(i32, Candidate)> {
     if can_block {
         score += 180;
     }
-    if left == 0 {
+    if left == 0 || ends {
         score += FINISH;
     }
-    if left == 1 {
+    if left == 1 && !ends && g.settings.modules.is_empty() {
         let mut spare = hand.iter().collect::<Vec<_>>();
         for c in used {
             if let Some(i) = spare.iter().position(|x| c == *x) {
                 spare.remove(i);
             }
         }
-        if !classic
-            && spare
-                .first()
-                .is_some_and(|c| !matches!(rank(c), 2 | 3 | 5 | 7 | 11 | 13 | 14))
-        {
+        if spare.first().is_some_and(|c| !playable_alone(g, rank(c))) {
             score -= 190;
         } else {
             score += 60;
@@ -69,8 +103,12 @@ fn evaluate_move(g: &Game, a: Action) -> Option<(i32, Candidate)> {
     }
     let reason = if left == 0 {
         "手札をすべて出して上がれます。"
+    } else if ends {
+        "この手で終了条件を満たして勝てます。"
     } else if cut {
-        "場が流れ、続けて好きな枚数で出せます。"
+        "場が流れ、続けて自分の手番になります。"
+    } else if flips {
+        "革命で場の強さが逆になります。"
     } else if can_block {
         "相手が引いても同じ枚数を返せません。"
     } else if !factors.is_empty() {
@@ -89,6 +127,10 @@ fn evaluate_move(g: &Game, a: Action) -> Option<(i32, Candidate)> {
             text: a.notation(),
             action: a,
             reason: reason.into(),
+        },
+        Effects {
+            clears: cut || can_block,
+            after_revolution,
         },
     ))
 }
@@ -126,7 +168,7 @@ fn closing(patterns: &HashMap<u128, String>, mut rest: u128, level: u8) -> Optio
     None
 }
 
-fn strategic(g: &Game, level: u8, candidates: &mut [(i32, Candidate)]) {
+fn strategic(g: &Game, level: u8, candidates: &mut [(i32, Candidate, Effects)]) {
     let hand = &g.hands[g.turn];
     if candidates.is_empty() || hand.len() < 3 || hand.len() > 54 {
         return;
@@ -144,7 +186,7 @@ fn strategic(g: &Game, level: u8, candidates: &mut [(i32, Candidate)]) {
     // deck, regardless of who drew them.
     let unknown_faces = (18 * g.hands.len().div_ceil(4)).saturating_sub(faces);
     if g.field.is_none() {
-        for (_, item) in candidates.iter() {
+        for (_, item, _) in candidates.iter() {
             let Action::Play { cards, .. } = &item.action else {
                 continue;
             };
@@ -173,7 +215,7 @@ fn strategic(g: &Game, level: u8, candidates: &mut [(i32, Candidate)]) {
                 .or_insert_with(|| a.notation());
         }
     }
-    for (score, item) in candidates.iter_mut() {
+    for (score, item, effect) in candidates.iter_mut() {
         let Action::Play { cards, .. } = &item.action else {
             continue;
         };
@@ -192,18 +234,14 @@ fn strategic(g: &Game, level: u8, candidates: &mut [(i32, Candidate)]) {
         {
             *score -= 165;
         }
-        let clears = item.value == "57"
-            || g.hands
-                .iter()
-                .enumerate()
-                .all(|(i, h)| i == g.turn || h.len() + 1 < width);
-        let strength = if g.revolution {
+        let clears = effect.clears;
+        let strength = if effect.after_revolution {
             max.saturating_sub(item.value.len())
         } else {
             item.value.len().saturating_sub(width)
         };
-        let count_win = !g.revolution && level == 5 && strength > unknown_faces;
-        let strong = !g.revolution && high(n, width);
+        let count_win = !effect.after_revolution && level == 5 && strength > unknown_faces;
+        let strong = !effect.after_revolution && high(n, width);
         if level >= 2 && threat {
             *score += strength as i32 * 45;
         }
@@ -233,7 +271,10 @@ fn strategic(g: &Game, level: u8, candidates: &mut [(i32, Candidate)]) {
         // identical width, then use any 57 cuts and a known finishing hand.
         let mut bonus = 0;
         let mut explanation = None;
-        if let Some(group) = trumps.get(width).filter(|_| !clears) {
+        if let Some(group) = trumps
+            .get(width)
+            .filter(|_| !clears && !effect.after_revolution)
+        {
             for (trump, upper, text) in group {
                 if *upper <= n {
                     break;
@@ -340,7 +381,10 @@ pub(super) fn ranked(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
     {
         strategic(g, level, &mut candidates);
     }
-    candidates.sort_by_cached_key(|(s, c)| (std::cmp::Reverse(*s), c.text.clone()));
+    candidates.sort_by_cached_key(|(s, c, _)| (std::cmp::Reverse(*s), c.text.clone()));
     candidates.dedup_by(|a, b| a.1.text == b.1.text);
     candidates
+        .into_iter()
+        .map(|(score, candidate, _)| (score, candidate))
+        .collect()
 }

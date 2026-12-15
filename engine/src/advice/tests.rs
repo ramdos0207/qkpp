@@ -151,3 +151,110 @@ fn a_deliberate_replenishment_is_judged_by_the_normal_rules() {
     assert_eq!(g.hands[1].len(), 24);
     assert!(g.review(2).comment.contains("カマトト"));
 }
+
+fn fixture(preset: &str, hand: &str, opponent: &str, field: &str, rev: bool) -> Game {
+    Game::position(
+        Settings::preset(preset),
+        vec![cards(hand), cards(opponent)],
+        vec![],
+        (!field.is_empty()).then(|| crate::Field {
+            seat: 1,
+            cards: cards(field),
+            jokers: vec![],
+            value: String::new(),
+            stair: false,
+        }),
+        0,
+        rev,
+    )
+    .unwrap()
+}
+
+#[test]
+fn official_specials_and_equations_are_shared_by_play_bot_review_and_solver() {
+    for preset in ["standard", "beginner", "extended", "semiprime"] {
+        for (hand, field, pattern) in [
+            ("57", "", "57"),
+            ("X7", "", "57"),
+            ("A729", "", "A729"),
+            ("823", "", "8=2^3"),
+            ("573A9", "23", "57=3*A9"),
+            ("A7297KA9", "A499", "A729=7*K*A9"),
+            ("X", "X", "X"),
+        ] {
+            let g = fixture(preset, hand, "K", field, false);
+            let action = crate::cards::assemble(&g.hands[0], pattern).unwrap();
+            let mut manual = g.clone();
+            manual.act(0, action.clone()).unwrap();
+            assert_eq!(manual.rank, [0, 1], "{preset} {pattern}");
+            let public = Game::from_public(g.settings.clone(), g.view(Some(0), 0), &[]).unwrap();
+            assert!(public.candidates().contains(&action), "{preset} {pattern}");
+            let shown = g.review(0).candidates;
+            // Some hands have more than six equally short wins.
+            assert!(
+                shown.iter().any(|c| c.action == action)
+                    || shown.len() == 6
+                        && shown.iter().all(|c| c.action.used().len() == hand.len()),
+                "{preset} {pattern}: {shown:?}"
+            );
+            let proof = g.solve().unwrap();
+            assert_eq!(proof.winner, Some(0), "{preset} {pattern}");
+            assert!(
+                proof.winning.contains(&action),
+                "{preset} {pattern} {proof:?}"
+            );
+            let mut played = g.clone();
+            played.act(0, public.bot(5).0).unwrap();
+            assert_eq!(played.rank, [0, 1], "{preset} {pattern}");
+        }
+        let game = fixture(preset, "QK", "7", "", false);
+        let is_prime_mode = preset != "semiprime";
+        assert_eq!(game.candidates().contains(&play("QK")), is_prime_mode);
+        assert_eq!(
+            game.solve().unwrap().winning.contains(&play("QK")),
+            is_prime_mode
+        );
+    }
+}
+
+#[test]
+fn candidate_advice_tracks_actual_effects_and_available_draws() {
+    let game = fixture("standard", "QK44", "237", "", false);
+    let advice = ranked(&game, 5)
+        .into_iter()
+        .find(|(_, c)| c.text == "QK")
+        .unwrap()
+        .1;
+    assert!(advice.reason.contains("切り札"), "{advice:?}");
+    let rev = fixture("standard", "QK44", "237", "", true);
+    let advice = ranked(&rev, 5)
+        .into_iter()
+        .find(|(_, c)| c.text == "QK")
+        .unwrap()
+        .1;
+    assert!(!advice.reason.contains("切り札"), "{advice:?}");
+
+    let g = fixture("standard", "A4274", "3", "", false);
+    let formula = crate::cards::assemble(&g.hands[0], "A4=2*7").unwrap();
+    assert!(!super::strategy::unanswerable(&g, &formula));
+    let mut after = g.clone();
+    after.act(0, formula).unwrap();
+    after.act(1, Action::Draw).unwrap();
+    after.act(1, play("23")).unwrap();
+    assert_eq!(after.rank, [1, 0]);
+
+    let mut g = fixture("standard", "X4", "K", "X", true);
+    g.act(0, Action::Pass).unwrap();
+    assert!(g.review(0).comment.contains("ジョーカー"));
+}
+
+#[test]
+fn the_revolution_card_does_not_reserve_a_larger_counter_after_flipping() {
+    let g = fixture("standard", "A729KJQJ", "A23456789", "", false);
+    let item = ranked(&g, 5)
+        .into_iter()
+        .find(|(_, c)| c.text == "A729")
+        .unwrap()
+        .1;
+    assert!(!item.reason.contains("同じ枚数で返す切り札"), "{item:?}");
+}

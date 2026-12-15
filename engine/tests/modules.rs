@@ -861,3 +861,22 @@ fn named_rules_can_add_and_remove_a_winning_cut() {
         assert_eq!(g.review(1).view.field.is_none(), cut);
     }
 }
+
+#[test]
+fn bot_prefers_an_immediate_custom_win_over_extra_operations() {
+    let s = configuration(
+        r#"
+      (import "qk" "get" (func $get (param i32 i32) (result i32)))
+      (func (export "setup") (result i32) i32.const 64)
+      (func (export "rule") (result i32)
+        i32.const 0 i32.const 0 call $get i32.const 1 i32.eq
+        if (result i32) i32.const 8193 else i32.const 128 end)
+    "#,
+    );
+    let mut g = pos(s);
+    let (action, _) = g.bot(5);
+    assert!(matches!(action, Action::Play { .. }));
+    g.act(0, action).unwrap();
+    assert_eq!(g.rank, [0, 1]);
+    assert_eq!(g.hands[0].len(), 1);
+}
