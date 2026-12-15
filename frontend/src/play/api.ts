@@ -36,6 +36,7 @@ export interface Summary extends Omit<Config, 'settings' | 'first'> {
   seats: number
   label: string
   official: boolean
+  openHands: boolean
   phase: 'waiting' | 'playing'
   joined: boolean
   invited: boolean

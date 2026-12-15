@@ -99,6 +99,11 @@
     </div>
     {#if mine && !room.tournament}<Share {path} share label="招待リンクをコピー" />{/if}
   </div>
+  {#if settings.openHands}
+    <p class="warning" role="status">
+      <b>オープン戦</b>　対局中は全員の手札が対局者と観戦者に公開されます。
+    </p>
+  {/if}
   {#if !mine && spectator}
     <p class="muted">対局が始まると自動的に観戦に切り替わります。</p>
   {:else if !mine}

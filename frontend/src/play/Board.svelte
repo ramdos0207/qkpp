@@ -64,6 +64,7 @@
         {#if room.tournament}<span class="tag">大会</span>{/if}
         {#if config.ranked}<span class="tag">レート戦</span>{/if}
         {#if !room.official}<span class="tag">改変あり</span>{/if}
+        {#if settings.openHands}<span class="tag">手札公開</span>{/if}
         {#if room.round > 1}<small>第{room.round}局</small>{/if}
       </div>
       <small class="muted">{clockLabel(config.clock)}</small>

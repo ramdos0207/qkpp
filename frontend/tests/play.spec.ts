@@ -120,6 +120,29 @@ test('A bot acts after a pass and the hand remains playable', async ({ page }) =
   await leave(page)
 })
 
+test('An explicitly open table announces and shows both hands on stream', async ({ page }) => {
+  const config = await room(page)
+  await config.getByText('ルールの詳細').click()
+  await config.getByLabel(/オープン戦/).check()
+  await button(page, '設定を保存').click()
+  await expect(config).toBeHidden()
+  await expect(page.getByText(/対局中は全員の手札/)).toBeVisible()
+  await button(page, 'botを追加').click()
+  await button(page, '対局開始').click()
+  await expect(page.getByText('手札公開')).toBeVisible()
+  await expect(page.getByRole('group', { name: /の公開手札/ })).toHaveCount(1)
+  const overlay = await page.context().newPage()
+  try {
+    await overlay.setViewportSize({ width: 360, height: 780 })
+    await overlay.goto(page.url().replace('/room/', '/overlay/'))
+    await expect(overlay.getByRole('group', { name: /の公開手札/ })).toHaveCount(2)
+    await noOverflow(overlay)
+  } finally {
+    await overlay.close()
+  }
+  await leave(page)
+})
+
 test('Practice hints are editable, score input stays a preview, and the 57 cut keeps the turn', async ({
   page,
 }) => {

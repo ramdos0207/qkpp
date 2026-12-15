@@ -62,6 +62,7 @@
   $: view = room.view
   $: seat = room.me!
   $: mine = seat === view.turn && !room.paused
+  $: giveTo = view.giveTo == null ? undefined : room.players[view.giveTo]
   $: hand = view.hands[seat]
   $: settings = room.config.settings
   $: classic = settings.preset === 'classic'
@@ -169,6 +170,15 @@
     if (type === 'pass' && $prefs.confirmPass && !confirm('この手番をパスしますか？')) return
     const action: Action = type === 'play' ? made.action : { type }
     if ((await send('action', { index: view.log.length, action })) && type === 'play') clear()
+  }
+  async function transfer(type: 'give' | 'discard') {
+    if (disabled || tokens.length !== 1 || indices.length !== 1) return
+    if (type === 'give' ? !giveTo : !view.canDiscard) return
+    const card = hand[indices[0]]
+    const question = type === 'give' ? giveTo?.name + 'に渡しますか？' : '捨てますか？'
+    if ($prefs.confirmPlay && !confirm(card[0] + 'を' + question)) return
+    const action: Action = { type, cards: [card] }
+    if (await send('action', { index: view.log.length, action })) clear()
   }
   function keydown(e: KeyboardEvent) {
     if (
@@ -343,7 +353,11 @@
       >
         <Card card={hand[i]} size={cardSize} selected={n !== -1} />
         {#if n !== -1}<span class="order num">{n + 1}</span>
-        {:else if mine && view.drew && i === hand.length - 1}<span class="order">引</span>{/if}
+        {:else if mine && view.drew && view.log.at(-1)?.action.type === 'draw' && i === hand.length - 1}<span
+            class="order"
+          >
+            引
+          </span>{/if}
       </button>
     {/each}
   </div>
@@ -367,6 +381,21 @@
       </button>
     </div>
   </div>
+  {#if mine && (giveTo || view.canDiscard)}
+    <div class="row">
+      {#if giveTo}
+        <button disabled={disabled || tokens.length !== 1} on:click={() => transfer('give')}>
+          {giveTo.name}に渡す
+        </button>
+      {/if}
+      {#if view.canDiscard}
+        <button disabled={disabled || tokens.length !== 1} on:click={() => transfer('discard')}>
+          捨てる
+        </button>
+      {/if}
+      <small class="muted">1枚だけ表向きにします。続けて自分の手番です。</small>
+    </div>
+  {/if}
   {#if room.practice && mine}
     <section class="panel stack">
       <div class="spread">

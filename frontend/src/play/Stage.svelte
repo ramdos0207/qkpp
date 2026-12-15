@@ -62,6 +62,13 @@
             </small>
           {/if}
         </div>
+        {#if config.settings.openHands && !inspect && i !== me && view.hands[i].length}
+          <div class="public-hand scroll" role="group" aria-label={p.name + 'の公開手札'}>
+            {#each view.hands[i] as card}
+              <Card {card} size={32} />
+            {/each}
+          </div>
+        {/if}
       </div>
     {/each}
   </div>
@@ -130,7 +137,7 @@
       <div class="last scroll" aria-live="polite">
         {#if latest}
           {players[latest.seat].name}　
-          {#if latest.action.type === 'play'}<b>
+          {#if latest.action.cards?.length}<b>
               {latest.action.cards?.map((c) => c[0]).join('')}
             </b>{/if}
           {eventLabel(latest)}
@@ -188,6 +195,12 @@
     border-left: 4px solid var(--accent);
     padding-left: 8px;
     color: var(--accent);
+  }
+  .public-hand {
+    flex: 1 1 100%;
+    display: flex;
+    gap: 4px;
+    padding-block: 4px;
   }
   .person.out {
     color: var(--muted);

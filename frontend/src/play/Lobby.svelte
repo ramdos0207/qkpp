@@ -144,6 +144,7 @@
             </div>
             <div>
               {row.label}{row.official ? '' : '（改変あり）'}
+              {#if row.openHands}<span class="tag">手札公開</span>{/if}
               <div class="muted"><small>{clockLabel(row.clock)}</small></div>
             </div>
             <b class="num">

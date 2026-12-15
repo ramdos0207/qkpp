@@ -155,6 +155,10 @@ export function eventLabel(m: MoveRecord) {
       return '時間切れ'
     case 'draw':
       return '1枚ドロー'
+    case 'give':
+      return '次の人に渡す'
+    case 'discard':
+      return '捨てる'
     case 'play': {
       if (m.penalty) return '誤宣言・' + m.drawn.length + '枚引く'
       if (m.out) return '上がり'
