@@ -11,6 +11,7 @@
   export let title: string
   export let score: Score
   export let source: Sheet | undefined
+  export let correct: ((line: number) => void) | undefined
   const kinds = ['すべての手', '出した札', '誤宣言', '合成数出し', 'ジョーカー', 'ドロー', '上がり']
   const seats = score.people
   const steps = score.steps
@@ -124,7 +125,11 @@
     <div class="stack focus">
       <div class="spread" aria-live="polite">
         <strong>{index + 1}手目　{seats[step.seat].name}</strong>
-        <small>数譜の{step.line}行目</small>
+        {#if correct}
+          <button class="link" on:click={() => correct?.(step.line)}>
+            数譜の{step.line}行目を直す
+          </button>
+        {:else}<small>数譜の{step.line}行目</small>{/if}
       </div>
       {#if step.action.type === 'play'}
         <Played action={step.action} base={10} classic={false} size={38} />
@@ -148,7 +153,7 @@
     <p role="status">該当する手はありません。対局者か手の種類を変えてください。</p>
   {/if}
   {#if seats.length >= 2 && seats.length <= 16}
-    <SheetReplay {text} {title} {score} {index} {select} {source} />
+    <SheetReplay {text} {title} {score} {index} {select} {source} {correct} />
   {:else}
     <p>
       卓で検討するには2〜16人の配札が必要です。まだ手番が来ていない人は、先頭に「後手:(73)」のように配札を追加してください。

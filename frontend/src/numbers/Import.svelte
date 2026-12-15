@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { call, me, online, revision, route, go, dateText, toast } from '../app'
   import { draft, saveDraft, download, type Sheet as Draft } from './board'
   import SheetReview from './SheetReview.svelte'
   import SheetLibrary from './SheetLibrary.svelte'
+  import SheetGuide from './SheetGuide.svelte'
   import { keepCopy, ownerOf, sameSheet, replaceable } from './sheet-shelf'
   type Sheet = {
     id: string
@@ -27,6 +29,39 @@
   let loaded = ''
   let details: HTMLDetailsElement
   let input: HTMLTextAreaElement
+  let lineInput: HTMLInputElement
+  let line = 0
+  let replacement = ''
+  let before: { original: string; edited: string; line: number } | undefined
+  $: issue = Number(error.match(/^(\d+)行目/)?.[1]) || 0
+  async function correct(n: number) {
+    const row = sheet.text.split('\n')[n - 1]
+    if (row === undefined || busy) return
+    replacement = row
+    line = n
+    await tick()
+    lineInput?.focus()
+    lineInput?.select()
+  }
+  function applyLine() {
+    if (!line || !replacement.trim()) return
+    const rows = sheet.text.split('\n')
+    const original = sheet.text
+    rows[line - 1] = replacement
+    const edited = rows.join('\n')
+    if (original !== edited) {
+      before = { original, edited, line }
+      sheet.text = edited
+      resetPreview()
+    }
+    line = 0
+  }
+  function undoLine() {
+    if (before?.edited !== sheet.text) return
+    sheet.text = before.original
+    before = undefined
+    resetPreview()
+  }
   const decisions: Record<string, string> = {
     approved: '承認済み',
     pending: '承認待ち',
@@ -38,6 +73,8 @@
     owner = ownerOf($me)
     shared = draft('guest')
     sheet = draft(owner)
+    before = undefined
+    line = 0
     names = undefined
     loaded = selected = error = ''
   }
@@ -72,6 +109,8 @@
   function load(next: Draft) {
     if (!replaceable(sheet, next)) return false
     sheet = next
+    before = undefined
+    line = 0
     resetPreview()
     return true
   }
@@ -89,6 +128,8 @@
     )
       return
     sheet = { title: '', text: '', members: {}, offline: sheet.offline }
+    before = undefined
+    line = 0
     resetPreview()
     input.focus()
   }
@@ -135,6 +176,8 @@
       details.open = false
       names = undefined
       sheet = { title: '', text: '', members: {}, offline: false }
+      before = undefined
+      line = 0
     } catch (e) {
       error = (e as Error).message
     } finally {
@@ -167,6 +210,7 @@
   <details class="panel" bind:this={details} open={!$route[2]}>
     <summary>数譜を取り込む</summary>
     <div class="stack body">
+      <SheetGuide />
       <div class="form-grid">
         <label class="field">
           対局名（任意）<input
@@ -195,10 +239,39 @@
           disabled={busy}
           bind:this={input}
           bind:value={sheet.text}
+          on:input={() => {
+            line = 0
+            before = undefined
+            error = ''
+          }}
           placeholder={'先手:(QK)\n後手:(73)\n先手:QK#'}></textarea>
       </label>
+      {#if line}
+        <form class="stack correction" on:submit|preventDefault={applyLine}>
+          <label class="field">
+            {line}行目の内容
+            <input
+              class="number"
+              spellcheck="false"
+              bind:this={lineInput}
+              bind:value={replacement}
+              disabled={busy}
+            />
+          </label>
+          <div class="row">
+            <button type="submit" disabled={busy || !replacement.trim()}>この行を更新</button>
+            <button type="button" on:click={() => (line = 0)}>やめる</button>
+          </div>
+        </form>
+      {:else if before?.edited === sheet.text}
+        <div>
+          <button class="link" disabled={busy} on:click={undoLine}>
+            {before.line}行目の変更を戻す
+          </button>
+        </div>
+      {/if}
       {#if sheet.text.trim()}
-        <SheetReview text={sheet.text} title={sheet.title} source={sheet} />
+        <SheetReview text={sheet.text} title={sheet.title} source={sheet} {correct} />
       {/if}
       <div class="row">
         <label class="check">
@@ -226,7 +299,11 @@
         </p>
       {:else if !names || sheet.text !== loaded}
         <div>
-          <button class="primary" disabled={busy || !sheet.text.trim()} on:click={preview}>
+          <button
+            class="primary"
+            disabled={busy || !!line || !sheet.text.trim()}
+            on:click={preview}
+          >
             内容を確認
           </button>
         </div>
@@ -274,13 +351,16 @@
           <p><a href="#/user">登録またはログイン</a>すると保存できます。</p>
         {:else}
           <div>
-            <button class="primary" disabled={busy} on:click={save}>
+            <button class="primary" disabled={busy || !!line} on:click={save}>
               {sheet.offline ? '承認を依頼' : '記録を保存'}
             </button>
           </div>
         {/if}
       {/if}
       {#if error}<p role="alert" class="error">{error}</p>{/if}
+      {#if issue && !line}<div>
+          <button class="link" on:click={() => correct(issue)}>{issue}行目を編集</button>
+        </div>{/if}
       {#if sheet.text.trim()}
         <details open={!stored || !$online}>
           <summary>この端末に控えを残す</summary>
@@ -354,6 +434,13 @@
 </div>
 
 <style>
+  .correction {
+    gap: 8px;
+  }
+  .correction input {
+    min-width: 0;
+    width: 100%;
+  }
   .body {
     padding-top: 16px;
   }

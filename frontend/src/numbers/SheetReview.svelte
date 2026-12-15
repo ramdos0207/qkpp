@@ -6,14 +6,29 @@
   export let title = ''
   export let names: string[] = []
   export let source: Sheet | undefined = undefined
+  export let correct: ((line: number) => void) | undefined = undefined
+  export let label = '数譜から復習・検討'
   let open = false
   let started = false
 
   function parse(source: string, seats: string[]) {
     try {
-      return { score: readScore(source, seats) }
+      return { score: readScore(source, seats), text: source }
     } catch (e) {
-      return { error: (e as Error).message }
+      const error = (e as Error).message
+      const line = Number(error.match(/^(\d+)行目/)?.[1]) || 0
+      // Never accept just the D(...) part of a malformed declaration.
+      // Re-read complete lines, leaving the source untouched for correction.
+      if (line > 1) {
+        const text = source
+          .split('\n')
+          .slice(0, line - 1)
+          .join('\n')
+        try {
+          return { error, line, score: readScore(text, seats), text }
+        } catch {}
+      }
+      return { error, line }
     }
   }
   // Wait for the reader to open this panel, particularly while a long sheet
@@ -24,15 +39,31 @@
 </script>
 
 <details bind:open>
-  <summary>数譜から復習・検討</summary>
+  <summary>{label}</summary>
   {#if result}
     <div class="body">
+      {#if result.error}
+        <p role="alert" class="error">{result.error}</p>
+        {#if correct && result.line}<button
+            class="link"
+            on:click={() => correct?.(result?.line || 0)}
+          >
+            {result.line}行目を直す
+          </button>{/if}
+        {#if result.score}<p class="warning">
+            この行の前までを抜き出しました。以下の検討・保存には続きが含まれません。
+          </p>{/if}
+      {/if}
       {#if result.score}
         {#key result.score}
-          <SheetStudy score={result.score} {text} {title} {source} />
+          <SheetStudy
+            score={result.score}
+            text={result.text}
+            title={title + (result.error ? ' 抜粋' : '')}
+            source={result.error ? undefined : source}
+            {correct}
+          />
         {/key}
-      {:else}
-        <p role="alert" class="error">{result.error}</p>
       {/if}
     </div>
   {/if}
