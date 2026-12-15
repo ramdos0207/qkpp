@@ -1,5 +1,5 @@
 import { call, go } from '../app'
-import type { Field, Settings, View } from '../rules/types'
+import type { Action, Field, Settings, View } from '../rules/types'
 
 export const levels = ['', '入門', '初級', '中級', '上級', '達人']
 export const accessLabels = { public: '公開', private: '招待制', club: 'クラブ限定' }
@@ -183,8 +183,15 @@ export async function quickBot(level: number) {
 export async function practiceBot(position: Position, level = 3, seat = 0) {
   await open('practice', { position, level, seat })
 }
-export async function branch(id: string, key: string, index: number, level: number, seat: number) {
-  await open('branch', { id, key, index, level, seat })
+export async function branch(
+  id: string,
+  key: string,
+  index: number,
+  level: number,
+  seat: number,
+  line?: Action[],
+) {
+  await open('branch', { id, key, index, level, seat, line })
 }
 export async function create(data: object = {}) {
   await open('create', data)

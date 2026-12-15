@@ -11,8 +11,9 @@
   import { call, numberInfo, online, route, toast, prefs } from '../app'
   import Card from '../Card.svelte'
   import { editPosition } from '../numbers/api'
-  import type { Review } from '../rules/types'
+  import type { Review, Action } from '../rules/types'
   import { branch, levels, type Active } from './api'
+  import Variation from './Variation.svelte'
   import Share from './Share.svelte'
   import Score from './Score.svelte'
   import Stage from './Stage.svelte'
@@ -28,7 +29,17 @@
   export let room: Active
   export let secret: string
 
+  let variation: { first?: Action; hidden: boolean } | undefined
   let history: number[][] = []
+  function tryLine(first?: Action) {
+    if (busy || !pos || index !== cursor || pos.view.finished) return
+    pause()
+    variation = { first, hidden: masked }
+  }
+  function closeVariation() {
+    variation = undefined
+    window.scrollTo(0, 0)
+  }
   let pos: Review | undefined
   let cursor = -1
   let busy = false
@@ -203,6 +214,7 @@
   }
   function keydown(e: KeyboardEvent) {
     if (
+      variation ||
       !$prefs.keys ||
       e.ctrlKey ||
       e.metaKey ||
@@ -223,366 +235,402 @@
 
 <svelte:window on:keydown={keydown} />
 
-<div class="page">
-  <div class="spread">
-    <div>
-      <h1>局後検討</h1>
-      <small class="muted">{room.label} ・ 第{room.round}局</small>
-    </div>
-    <div class="row">
-      <Share
-        {path}
-        share
-        beforeShare={pause}
-        label={challenge ? '出題リンクをコピー' : '局面リンクをコピー'}
-      />
-      <button on:click={() => saveScore(room)}>数譜を保存</button>
-      <a class="button" href={'#/room/' + room.id + (key ? '/' + key : '')}>結果へ</a>
-    </div>
-  </div>
-
-  {#if error}
-    <div class="row">
-      <span class="error">{error}</span><button on:click={() => queue.load()}>再読み込み</button>
-    </div>
-  {:else if !pos}
-    <p class="empty">局面を確認しています。</p>
-  {:else}
-    <div class="layout">
-      <div class="stack">
-        <Stage {inspect} view={pos.view} players={room.players} config={room.config} />
-        <div class="controls" tabindex="-1" bind:this={controls}>
-          <div class="row steps">
-            <button disabled={!index} class="icon" on:click={() => seek(0)} aria-label="最初へ">
-              <ChevronsLeft size={20} />
-            </button>
-            <button
-              disabled={!index}
-              class="icon"
-              on:click={() => seek(index - 1)}
-              aria-label="1手戻る"
-            >
-              <ChevronLeft size={20} />
-            </button>
-            <button
-              class="icon"
-              on:click={() => {
-                auto = !auto
-                if (auto && index === len) seek(0, false)
-                if (!auto) clearTimeout(timer)
-              }}
-              aria-label={auto ? '停止' : '再生'}
-            >
-              {#if auto}<Pause size={20} />{:else}<Play size={20} />{/if}
-            </button>
-            <button
-              disabled={index >= len}
-              class="icon"
-              on:click={() => seek(index + 1)}
-              aria-label="1手進む"
-            >
-              <ChevronRight size={20} />
-            </button>
-            <button
-              disabled={index >= len}
-              class="icon"
-              on:click={() => seek(len)}
-              aria-label="最後へ"
-            >
-              <ChevronsRight size={20} />
-            </button>
-          </div>
-          <div class="row timing">
-            <label class="row num counter">
-              <input
-                type="number"
-                aria-label="手数を指定"
-                value={index}
-                min="0"
-                max={len}
-                on:change={(e) => {
-                  seek(Math.floor(e.currentTarget.valueAsNumber || 0))
-                  e.currentTarget.value = String(index)
-                }}
-              />
-              / {len}手
-            </label>
-            <select bind:value={interval} aria-label="1手の再生時間">
-              <option value={3000}>3秒</option><option value={1500}>1.5秒</option><option
-                value={750}
-              >
-                0.75秒
-              </option>
-            </select>
-          </div>
-        </div>
-        <input
-          type="range"
-          min="0"
-          max={len}
-          value={index}
-          aria-label="局面"
-          on:input={(e) => {
-            seek(+e.currentTarget.value)
-            e.currentTarget.value = String(index)
-          }}
+{#if variation && pos}
+  <Variation
+    {room}
+    start={cursor}
+    position={pos}
+    secret={key}
+    actual={history}
+    first={variation.first}
+    challenge={variation.hidden}
+    close={closeVariation}
+  />
+{:else}
+  <div class="page">
+    <div class="spread">
+      <div>
+        <h1>局後検討</h1>
+        <small class="muted">{room.label} ・ 第{room.round}局</small>
+      </div>
+      <div class="row">
+        <Share
+          {path}
+          share
+          beforeShare={pause}
+          label={challenge ? '出題リンクをコピー' : '局面リンクをコピー'}
         />
-        <label class="check">
+        <button on:click={() => saveScore(room)}>数譜を保存</button>
+        <a class="button" href={'#/room/' + room.id + (key ? '/' + key : '')}>結果へ</a>
+      </div>
+    </div>
+
+    {#if error}
+      <div class="row">
+        <span class="error">{error}</span><button on:click={() => queue.load()}>再読み込み</button>
+      </div>
+    {:else if !pos}
+      <p class="empty">局面を確認しています。</p>
+    {:else}
+      <div class="layout">
+        <div class="stack">
+          <Stage {inspect} view={pos.view} players={room.players} config={room.config} />
+          <div class="controls" tabindex="-1" bind:this={controls}>
+            <div class="row steps">
+              <button disabled={!index} class="icon" on:click={() => seek(0)} aria-label="最初へ">
+                <ChevronsLeft size={20} />
+              </button>
+              <button
+                disabled={!index}
+                class="icon"
+                on:click={() => seek(index - 1)}
+                aria-label="1手戻る"
+              >
+                <ChevronLeft size={20} />
+              </button>
+              <button
+                class="icon"
+                on:click={() => {
+                  auto = !auto
+                  if (auto && index === len) seek(0, false)
+                  if (!auto) clearTimeout(timer)
+                }}
+                aria-label={auto ? '停止' : '再生'}
+              >
+                {#if auto}<Pause size={20} />{:else}<Play size={20} />{/if}
+              </button>
+              <button
+                disabled={index >= len}
+                class="icon"
+                on:click={() => seek(index + 1)}
+                aria-label="1手進む"
+              >
+                <ChevronRight size={20} />
+              </button>
+              <button
+                disabled={index >= len}
+                class="icon"
+                on:click={() => seek(len)}
+                aria-label="最後へ"
+              >
+                <ChevronsRight size={20} />
+              </button>
+            </div>
+            <div class="row timing">
+              <label class="row num counter">
+                <input
+                  type="number"
+                  aria-label="手数を指定"
+                  value={index}
+                  min="0"
+                  max={len}
+                  on:change={(e) => {
+                    seek(Math.floor(e.currentTarget.valueAsNumber || 0))
+                    e.currentTarget.value = String(index)
+                  }}
+                />
+                / {len}手
+              </label>
+              <select bind:value={interval} aria-label="1手の再生時間">
+                <option value={3000}>3秒</option><option value={1500}>1.5秒</option><option
+                  value={750}
+                >
+                  0.75秒
+                </option>
+              </select>
+            </div>
+          </div>
           <input
-            type="checkbox"
-            bind:checked={predict}
-            on:change={() => {
-              pause()
-              revealed = false
-              seat = -1
+            type="range"
+            min="0"
+            max={len}
+            value={index}
+            aria-label="局面"
+            on:input={(e) => {
+              seek(+e.currentTarget.value)
+              e.currentTarget.value = String(index)
             }}
           />
-          次の手を隠して考える
-        </label>
-        {#if challenge}<small class="muted">
-            出題リンクを開くと、この手番の人から見える札だけで考えられます。終局済みのため、答えはいつでも確認できます。
-          </small>{/if}
-        <div class="row mobile">
-          <button class="link" on:click={() => jump(nextPanel)}>
-            {next ? '次の手へ' : '終局・勝率へ'}
-          </button>
-          {#if !pos.view.finished}<button class="link" on:click={() => jump(restart)}>
-              指し直しへ
-            </button>{/if}
-        </div>
-        <ReviewNotes
-          id={room.id}
-          index={cursor}
-          total={len}
-          {masked}
-          {pause}
-          {seek}
-          disabled={busy || index !== cursor}
-        />
-        {#if !predict}
-          <ReviewSearch {room} {index} {flagged} {seek} {pause} />
-        {/if}
-        <div class="spread">
-          <h2>
-            {visibleSeats?.length === 1
-              ? '手番の人の手札'
-              : visibleSeats
-                ? '見えている手札'
-                : '全員の手札'}
-          </h2>
-        </div>
-        {#each pos.view.hands as hand, i}
-          {#if !visibleSeats || visibleSeats.includes(i)}
-            <div>
-              <div class="row">
-                <b>{room.players[i].name}</b><small class="muted">{hand.length}枚</small>
-              </div>
-              <div class="cards">
-                {#each hand as card}<Card {card} size={40} />{/each}
-              </div>
+          <label class="check">
+            <input
+              type="checkbox"
+              bind:checked={predict}
+              on:change={() => {
+                pause()
+                revealed = false
+                seat = -1
+              }}
+            />
+            次の手を隠して考える
+          </label>
+          {#if challenge}<small class="muted">
+              出題リンクを開くと、この手番の人から見える札だけで考えられます。終局済みのため、答えはいつでも確認できます。
+            </small>{/if}
+          {#if !pos.view.finished}
+            <div class="row">
+              <button disabled={busy || cursor !== index || !$online} on:click={() => tryLine()}>
+                {masked ? '札を選んで答える' : '別の手を試す'}
+              </button>
+              <small class="muted">本譜を残して、1手ずつ戻せます。</small>
             </div>
           {/if}
-        {/each}
-        {#if !pos.view.finished}
-          <section class="panel stack" tabindex="-1" bind:this={restart}>
-            <h3>この局面から指し直す</h3>
-            <div class="row restart">
-              {#if !masked}
+          <div class="row mobile">
+            <button class="link" on:click={() => jump(nextPanel)}>
+              {next ? '次の手へ' : '終局・勝率へ'}
+            </button>
+            {#if !pos.view.finished}<button class="link" on:click={() => jump(restart)}>
+                指し直しへ
+              </button>{/if}
+          </div>
+          <ReviewNotes
+            id={room.id}
+            index={cursor}
+            total={len}
+            {masked}
+            {pause}
+            {seek}
+            disabled={busy || index !== cursor}
+          />
+          {#if !predict}
+            <ReviewSearch {room} {index} {flagged} {seek} {pause} />
+          {/if}
+          <div class="spread">
+            <h2>
+              {visibleSeats?.length === 1
+                ? '手番の人の手札'
+                : visibleSeats
+                  ? '見えている手札'
+                  : '全員の手札'}
+            </h2>
+          </div>
+          {#each pos.view.hands as hand, i}
+            {#if !visibleSeats || visibleSeats.includes(i)}
+              <div>
+                <div class="row">
+                  <b>{room.players[i].name}</b><small class="muted">{hand.length}枚</small>
+                </div>
+                <div class="cards">
+                  {#each hand as card}<Card {card} size={40} />{/each}
+                </div>
+              </div>
+            {/if}
+          {/each}
+          {#if !pos.view.finished}
+            <section class="panel stack" tabindex="-1" bind:this={restart}>
+              <h3>この局面から指し直す</h3>
+              <div class="row restart">
+                {#if !masked}
+                  <label class="field">
+                    自分の席
+                    <select bind:value={seat}>
+                      <option value={-1}>
+                        手番の人{room.me === pos.view.turn ? '（自分）' : ''}
+                      </option>
+                      {#each room.players as p, i}
+                        {#if i !== pos.view.turn && !pos.view.left.includes(i) && !pos.view.rank.includes(i)}
+                          <option value={i}>{p.name}{room.me === i ? '（自分）' : ''}</option>
+                        {/if}
+                      {/each}
+                    </select>
+                  </label>
+                {/if}
                 <label class="field">
-                  自分の席
-                  <select bind:value={seat}>
-                    <option value={-1}>
-                      手番の人{room.me === pos.view.turn ? '（自分）' : ''}
-                    </option>
-                    {#each room.players as p, i}
-                      {#if i !== pos.view.turn && !pos.view.left.includes(i) && !pos.view.rank.includes(i)}
-                        <option value={i}>{p.name}{room.me === i ? '（自分）' : ''}</option>
-                      {/if}
+                  相手の強さ
+                  <select bind:value={level}>
+                    {#each levels.slice(1) as name, i}
+                      <option value={i + 1}>{name}</option>
                     {/each}
                   </select>
                 </label>
-              {/if}
-              <label class="field">
-                相手の強さ
-                <select bind:value={level}>
-                  {#each levels.slice(1) as name, i}
-                    <option value={i + 1}>{name}</option>
-                  {/each}
-                </select>
-              </label>
-              <button
-                class="primary"
-                disabled={!$online || busy || starting || cursor !== index}
-                on:click={start}
-              >
-                そのまま指す
-              </button>
-            </div>
-            <small class="muted">
-              {room.players[masked || seat < 0 ? pos.view.turn : seat]
-                .name}の席で、ほかの人をbotに替えて練習します。{room.config.settings.openHands
-                ? '手札の公開範囲は元のルールと同じです。'
-                : '相手の手札と山札は伏せます。'}
-            </small>
-            {#if !masked}
-              <div>
                 <button
-                  class="link"
-                  disabled={busy || starting || cursor !== index}
-                  on:click={edit}
+                  class="primary"
+                  disabled={!$online || busy || starting || cursor !== index}
+                  on:click={start}
                 >
-                  局面エディタで調整する
+                  そのまま指す
                 </button>
               </div>
-            {/if}
-          </section>
-        {/if}
-        {#if !masked}
-          <details>
-            <summary>山札　{pos.deck.length}枚</summary>
-            <div class="cards">
-              {#each pos.deck as card}<Card {card} size={36} />{/each}
-            </div>
-          </details>
-        {/if}
-      </div>
-
-      <aside class="page" aria-busy={busy}>
-        <section class="panel stack" bind:this={nextPanel} tabindex="-1">
-          <div class="spread">
-            <h2>{next ? '次の手' : '終局'}</h2>
-            <button class="link mobile" on:click={() => jump(controls)}>再生位置へ</button>
-          </div>
-          {#if masked}
-            <p>{room.players[pos.view.turn].name}の手番です。どの札を使いますか？</p>
-            <button
-              disabled={busy || cursor !== index}
-              on:click={() => {
-                pause()
-                revealed = true
-              }}
-            >
-              次の手と候補を見る
-            </button>
-          {:else if next}
-            <div>
-              <div class="row">
-                <b>{room.players[next.seat].name}</b>
-                <small class="muted num">{cursor + 1}手目</small>
-              </div>
-              {#if next.action.type === 'play'}
-                <Played action={next.action} {classic} base={room.config.settings.base} />
-              {/if}
-              <div class="scroll num move">{next.text}</div>
-              {#if pos.mistake}<strong class="error">見直したい手</strong>{/if}
-              <small>{eventLabel(next)}</small>
-              {#if pos.comment}<p>{pos.comment}</p>{/if}
-            </div>
-            <h3>この局面の候補</h3>
-            {#key cursor}
-              {#each pos.candidates as candidate, i}
-                <div class="suggestion">
-                  <SuggestedMove
-                    {candidate}
-                    {classic}
-                    base={room.config.settings.base}
-                    {inspect}
-                    {pause}
-                  />
-                  {#if candidate.reason !== pos.candidates[i + 1]?.reason}
-                    <small class="muted">{candidate.reason}</small>
-                  {/if}
-                </div>
-              {:else}
-                <small class="muted">探索範囲内に候補がありません。</small>
-              {/each}
-            {/key}
-          {:else}
-            <strong>
-              {room.view.team
-                ? room.view.rank[0] % 2
-                  ? 'B組'
-                  : 'A組'
-                : room.players[room.view.rank[0]].name}の勝ち
-            </strong>
-          {/if}
-        </section>
-        {#if !predict || index === len}
-          {#if history[index]}
-            <section class="graph">
-              <div class="spread">
-                <h2>推定勝率</h2>
-                <strong class="accent num">{history[index][followed].toFixed(1)}%</strong>
-              </div>
-              <select bind:value={followed} aria-label="勝率を表示する人">
-                {#each room.players as p, i}<option value={i}>{p.name}</option>{/each}
-              </select>
-              <div class="plot">
-                <svg
-                  viewBox="0 0 400 116"
-                  role="img"
-                  aria-label={room.players[followed].name + 'の推定勝率の推移'}
-                >
-                  {#each [0, 50, 100] as line}
-                    <text
-                      x="44"
-                      y={y(line) + 4}
-                      text-anchor="end"
-                      stroke="none"
-                      fill="var(--muted)"
-                      font-size="14"
-                    >
-                      {line}%
-                    </text>
-                    <line x1="52" x2="392" y1={y(line)} y2={y(line)} stroke="var(--line)" />{/each}
-                  <polyline {points} fill="none" stroke="var(--accent)" stroke-linejoin="round" />
-                  <line
-                    x1={x(index)}
-                    x2={x(index)}
-                    y1="8"
-                    y2="108"
-                    stroke="var(--muted)"
-                    stroke-dasharray="4 4"
-                  />
-                  <circle
-                    cx={x(index)}
-                    cy={y(history[index][followed])}
-                    r="6"
-                    fill="var(--accent)"
-                  />
-                </svg>
-                <input
-                  type="range"
-                  min="0"
-                  max={len}
-                  value={index}
-                  aria-label="勝率グラフで局面を選択"
-                  aria-valuetext={index +
-                    '手後、推定勝率' +
-                    history[index][followed].toFixed(1) +
-                    '%'}
-                  on:input={(e) => seek(+e.currentTarget.value)}
-                />
-              </div>
-              {#if change}
-                <small>
-                  上がりを除く出し手で最大の変化
-                  <button class="link" on:click={() => change && seek(change.index)}>
-                    {change.index + 1}手目（{change.delta > 0 ? '+' : ''}{change.delta.toFixed(
-                      1,
-                    )}ポイント）
+              <small class="muted">
+                {room.players[masked || seat < 0 ? pos.view.turn : seat]
+                  .name}の席で、ほかの人をbotに替えて練習します。{room.config.settings.openHands
+                  ? '手札の公開範囲は元のルールと同じです。'
+                  : '相手の手札と山札は伏せます。'}
+              </small>
+              {#if !masked}
+                <div>
+                  <button
+                    class="link"
+                    disabled={busy || starting || cursor !== index}
+                    on:click={edit}
+                  >
+                    局面エディタで調整する
                   </button>
-                </small>
+                </div>
               {/if}
-              <small class="muted">{pos.estimate || '残り枚数と手番から算出した目安です。'}</small>
             </section>
           {/if}
-          <Score {room} {seek} {index} {flagged} />
-        {/if}
-      </aside>
-    </div>
-  {/if}
-</div>
+          {#if !masked}
+            <details>
+              <summary>山札　{pos.deck.length}枚</summary>
+              <div class="cards">
+                {#each pos.deck as card}<Card {card} size={36} />{/each}
+              </div>
+            </details>
+          {/if}
+        </div>
+
+        <aside class="page" aria-busy={busy}>
+          <section class="panel stack" bind:this={nextPanel} tabindex="-1">
+            <div class="spread">
+              <h2>{next ? '次の手' : '終局'}</h2>
+              <button class="link mobile" on:click={() => jump(controls)}>再生位置へ</button>
+            </div>
+            {#if masked}
+              <p>{room.players[pos.view.turn].name}の手番です。どの札を使いますか？</p>
+              <button
+                disabled={busy || cursor !== index}
+                on:click={() => {
+                  pause()
+                  revealed = true
+                }}
+              >
+                次の手と候補を見る
+              </button>
+            {:else if next}
+              <div>
+                <div class="row">
+                  <b>{room.players[next.seat].name}</b>
+                  <small class="muted num">{cursor + 1}手目</small>
+                </div>
+                {#if next.action.type === 'play'}
+                  <Played action={next.action} {classic} base={room.config.settings.base} />
+                {/if}
+                <div class="scroll num move">{next.text}</div>
+                {#if pos.mistake}<strong class="error">見直したい手</strong>{/if}
+                <small>{eventLabel(next)}</small>
+                {#if pos.comment}<p>{pos.comment}</p>{/if}
+              </div>
+              <h3>この局面の候補</h3>
+              {#key cursor}
+                {#each pos.candidates as candidate, i}
+                  <div class="suggestion">
+                    <SuggestedMove
+                      {candidate}
+                      {classic}
+                      base={room.config.settings.base}
+                      {inspect}
+                      {pause}
+                    />
+                    <button
+                      class="link try"
+                      disabled={busy || index !== cursor || !$online}
+                      on:click={() => tryLine(candidate.action)}
+                    >
+                      この手を試す
+                    </button>
+                    {#if candidate.reason !== pos.candidates[i + 1]?.reason}
+                      <small class="muted">{candidate.reason}</small>
+                    {/if}
+                  </div>
+                {:else}
+                  <small class="muted">探索範囲内に候補がありません。</small>
+                {/each}
+              {/key}
+            {:else}
+              <strong>
+                {room.view.team
+                  ? room.view.rank[0] % 2
+                    ? 'B組'
+                    : 'A組'
+                  : room.players[room.view.rank[0]].name}の勝ち
+              </strong>
+            {/if}
+          </section>
+          {#if !predict || index === len}
+            {#if history[index]}
+              <section class="graph">
+                <div class="spread">
+                  <h2>推定勝率</h2>
+                  <strong class="accent num">{history[index][followed].toFixed(1)}%</strong>
+                </div>
+                <select bind:value={followed} aria-label="勝率を表示する人">
+                  {#each room.players as p, i}<option value={i}>{p.name}</option>{/each}
+                </select>
+                <div class="plot">
+                  <svg
+                    viewBox="0 0 400 116"
+                    role="img"
+                    aria-label={room.players[followed].name + 'の推定勝率の推移'}
+                  >
+                    {#each [0, 50, 100] as line}
+                      <text
+                        x="44"
+                        y={y(line) + 4}
+                        text-anchor="end"
+                        stroke="none"
+                        fill="var(--muted)"
+                        font-size="14"
+                      >
+                        {line}%
+                      </text>
+                      <line
+                        x1="52"
+                        x2="392"
+                        y1={y(line)}
+                        y2={y(line)}
+                        stroke="var(--line)"
+                      />{/each}
+                    <polyline {points} fill="none" stroke="var(--accent)" stroke-linejoin="round" />
+                    <line
+                      x1={x(index)}
+                      x2={x(index)}
+                      y1="8"
+                      y2="108"
+                      stroke="var(--muted)"
+                      stroke-dasharray="4 4"
+                    />
+                    <circle
+                      cx={x(index)}
+                      cy={y(history[index][followed])}
+                      r="6"
+                      fill="var(--accent)"
+                    />
+                  </svg>
+                  <input
+                    type="range"
+                    min="0"
+                    max={len}
+                    value={index}
+                    aria-label="勝率グラフで局面を選択"
+                    aria-valuetext={index +
+                      '手後、推定勝率' +
+                      history[index][followed].toFixed(1) +
+                      '%'}
+                    on:input={(e) => seek(+e.currentTarget.value)}
+                  />
+                </div>
+                {#if change}
+                  <small>
+                    上がりを除く出し手で最大の変化
+                    <button class="link" on:click={() => change && seek(change.index)}>
+                      {change.index + 1}手目（{change.delta > 0 ? '+' : ''}{change.delta.toFixed(
+                        1,
+                      )}ポイント）
+                    </button>
+                  </small>
+                {/if}
+                <small class="muted">
+                  {pos.estimate || '残り枚数と手番から算出した目安です。'}
+                </small>
+              </section>
+            {/if}
+            <Score {room} {seek} {index} {flagged} />
+          {/if}
+        </aside>
+      </div>
+    {/if}
+  </div>
+{/if}
 
 <style>
   .layout {
@@ -630,6 +678,10 @@
   }
   .panel {
     gap: 12px;
+  }
+  .try {
+    min-height: 32px;
+    font-size: var(--sm);
   }
   .suggestion + .suggestion {
     margin-top: -4px;
