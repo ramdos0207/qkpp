@@ -154,7 +154,7 @@ pub fn tick(db: &mut Db) -> bool {
     tick_at(db, now())
 }
 
-fn tick_at(db: &mut Db, now: i64) -> bool {
+pub(super) fn tick_at(db: &mut Db, now: i64) -> bool {
     let before = db.play.rooms.len();
     db.play.rooms.retain(|_, room| {
         if room.game.is_some() || room.tournament {

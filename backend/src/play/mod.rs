@@ -480,3 +480,6 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
 }
 
 pub use turns::tick;
+
+#[cfg(test)]
+mod tests;

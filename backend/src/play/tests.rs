@@ -1,0 +1,282 @@
+use super::*;
+use crate::User;
+use turns::tick_at;
+
+fn setup() -> (Db, String) {
+    let mut db = Db::default();
+    for uid in ["alice", "bob", "eve", "guest"] {
+        let user: User = serde_json::from_value(json!({
+            "id":uid,
+            "name":uid,
+            "handle":if uid=="guest" {""} else {uid},
+        }))
+        .unwrap();
+        db.users.insert(uid.into(), user);
+    }
+    let room = write(&mut db, "alice", "play.create", &json!({})).unwrap();
+    (db, room["id"].as_str().unwrap().to_owned())
+}
+
+fn start(db: &mut Db, id: &str, ranked: bool) {
+    let config = json!({"first":0,"ranked":ranked});
+    write(
+        db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":config}),
+    )
+    .unwrap();
+    write(db, "bob", "play.join", &json!({"id":id})).unwrap();
+    write(db, "bob", "play.ready", &json!({"id":id,"ready":true})).unwrap();
+    write(db, "alice", "play.start", &json!({"id":id})).unwrap();
+}
+
+fn play(db: &mut Db, id: &str, uid: &str, index: usize, action: Value) -> Reply {
+    write(
+        db,
+        uid,
+        "play.action",
+        &json!({"id":id,"action":action,"index":index}),
+    )
+}
+
+#[test]
+fn only_ready_members_can_start_and_host_changes_require_consent() {
+    let (mut db, id) = setup();
+    let room = json!({"id":id});
+    assert!(write(&mut db, "alice", "play.start", &room).is_err());
+    write(&mut db, "bob", "play.join", &room).unwrap();
+    write(&mut db, "bob", "play.ready", &json!({"id":id,"ready":true})).unwrap();
+    assert!(write(&mut db, "bob", "play.start", &room).is_err());
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":{"first":1}}),
+    )
+    .unwrap();
+    assert!(write(&mut db, "alice", "play.start", &room).is_err());
+    write(&mut db, "alice", "play.leave", &room).unwrap();
+    let state = read(&db, "bob", "play.room", &room).unwrap();
+    assert_eq!(state["host"], "bob");
+    assert_eq!(state["config"]["first"], 0);
+    write(&mut db, "bob", "play.leave", &room).unwrap();
+    assert!(read(&db, "eve", "play.room", &room).is_err());
+}
+
+#[test]
+fn private_link_required_but_a_member_can_reconnect_without_it() {
+    let (mut db, id) = setup();
+    let room = json!({"id":id});
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":{"access":"private"}}),
+    )
+    .unwrap();
+    assert!(!public(&db, &id));
+    let key = read(&db, "alice", "play.room", &room).unwrap()["key"].clone();
+    assert_ne!(key, Value::Null);
+    let token = json!({"id":id,"key":key});
+    let lobby = read(&db, "guest", "play.lobby", &json!({})).unwrap();
+    assert_eq!(lobby["rooms"], json!([]));
+    assert!(read(&db, "guest", "play.room", &room).is_err());
+    assert!(write(&mut db, "guest", "play.join", &room).is_err());
+    write(&mut db, "guest", "play.join", &token).unwrap();
+    assert_eq!(read(&db, "guest", "play.room", &room).unwrap()["me"], 1);
+    write(
+        &mut db,
+        "guest",
+        "play.chat",
+        &json!({"id":id,"body":"こんにちは"}),
+    )
+    .unwrap();
+    let visitor = read(&db, "eve", "play.room", &token).unwrap();
+    assert!(visitor.get("chat").is_none());
+    assert!(visitor.get("key").is_none());
+    assert_eq!(
+        read(&db, "alice", "play.room", &room).unwrap()["chat"][0]["body"],
+        "こんにちは"
+    );
+}
+
+#[test]
+fn guest_ranked_rejected_and_custom_settings_downgrade_to_casual() {
+    let (mut db, id) = setup();
+    let config = json!({"ranked":true,"capacity":2});
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":config}),
+    )
+    .unwrap();
+    assert!(write(&mut db, "guest", "play.join", &json!({"id":id})).is_err());
+    let custom = json!({"ranked":true,"settings":{"handSize":6},"capacity":2});
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":custom}),
+    )
+    .unwrap();
+    write(&mut db, "guest", "play.join", &json!({"id":id})).unwrap();
+    assert!(write(&mut db, "bob", "play.join", &json!({"id":id})).is_err());
+    let state = read(&db, "guest", "play.room", &json!({"id":id})).unwrap();
+    assert_eq!(state["config"]["ranked"], false);
+    assert_eq!(state["official"], false);
+    assert_eq!(state["players"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn stale_moves_are_rejected_draw_spends_the_same_clock_and_overlay_is_blind() {
+    let (mut db, id) = setup();
+    start(&mut db, &id, false);
+    let before = read(&db, "alice", "play.room", &json!({"id":id})).unwrap();
+    assert!(play(&mut db, &id, "bob", 0, json!({"type":"pass"})).is_err());
+    assert!(play(&mut db, &id, "alice", 0, json!({"type":"timeout"})).is_err());
+    play(&mut db, &id, "alice", 0, json!({"type":"draw"})).unwrap();
+    assert!(play(&mut db, &id, "alice", 0, json!({"type":"pass"})).is_err());
+    assert!(play(&mut db, &id, "alice", 1, json!({"type":"draw"})).is_err());
+    let after = read(&db, "alice", "play.room", &json!({"id":id})).unwrap();
+    assert_eq!(before["timer"], after["timer"]);
+    assert_ne!(after["view"]["log"][0]["text"], "D(?)");
+    let spectator = read(
+        &db,
+        "alice",
+        "play.room",
+        &json!({"id":id,"spectator":true}),
+    )
+    .unwrap();
+    assert_eq!(spectator["view"]["log"][0]["text"], "D(?)");
+    assert!(
+        spectator["view"]["hands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|h| h.as_array().unwrap().iter().all(|c| c == "?"))
+    );
+    assert!(spectator.get("score").is_none());
+    assert!(spectator.get("key").is_none());
+    assert!(read(&db, "alice", "play.review", &json!({"id":id,"index":0})).is_err());
+}
+
+#[test]
+fn ranked_viewers_have_a_delay_and_rematch_preserves_immutable_replay() {
+    let (mut db, id) = setup();
+    start(&mut db, &id, true);
+    let room = json!({"id":id});
+    for (i, uid) in ["alice", "bob", "alice"].iter().enumerate() {
+        play(&mut db, &id, uid, i, json!({"type":"pass"})).unwrap();
+    }
+    let watcher = read(&db, "eve", "play.room", &room).unwrap();
+    assert_eq!(watcher["view"]["log"].as_array().unwrap().len(), 1);
+    assert!(watcher.get("timer").is_none());
+    write(&mut db, "alice", "play.leave", &room).unwrap();
+    let result = read(&db, "eve", "play.room", &room).unwrap();
+    assert_eq!(result["view"]["rank"], json!([1, 0]));
+    assert!(result["result"]["alice"]["delta"].as_i64().unwrap() < 0);
+    assert!(result["result"]["alice"].get("hnp").is_none());
+    let review = read(
+        &db,
+        "eve",
+        "play.review",
+        &json!({"id":id,"index":1,"history":true}),
+    )
+    .unwrap();
+    assert_eq!(review["history"].as_array().unwrap().len(), 5);
+    assert_ne!(review["view"]["hands"][0][0], "?");
+    let rematch = write(&mut db, "bob", "play.rematch", &room).unwrap();
+    assert_ne!(rematch, room);
+    assert_eq!(
+        rematch,
+        write(&mut db, "alice", "play.rematch", &room).unwrap()
+    );
+    let second = read(&db, "bob", "play.room", &rematch).unwrap();
+    assert_eq!(second["round"], 2);
+    assert_eq!(second["players"][1]["wins"], 1);
+    assert_eq!(
+        result["score"],
+        read(&db, "alice", "play.room", &room).unwrap()["score"]
+    );
+}
+
+#[test]
+fn practice_position_plays_through_the_server_with_declared_factors() {
+    let (mut db, _) = setup();
+    let data = json!({
+        "level":2,"seat":1,"position":{
+            "settings":{},"hands":[["Th","8s"],["6s","2h","3c"]],"deck":[],
+            "turn":1,"revolution":false,"field":null
+        }
+    });
+    let room = write(&mut db, "alice", "play.practice", &data).unwrap();
+    let action =
+        json!({"type":"play","cards":["6s"],"factors":[{"cards":["2h"]},{"cards":["3c"]}]});
+    play(&mut db, room["id"].as_str().unwrap(), "alice", 0, action).unwrap();
+    let result = read(&db, "alice", "play.room", &room).unwrap();
+    assert_eq!(result["view"]["rank"], json!([1, 0]));
+    assert!(result["score"].as_str().unwrap().contains("6=2*3#"));
+    assert_eq!(result["result"], json!({}));
+}
+
+#[test]
+fn a_restart_keeps_deadlines_and_two_missed_turns_pause_disconnected_tables() {
+    let (mut db, id) = setup();
+    start(&mut db, &id, false);
+    let at = db.play.rooms[&id].timer.since;
+    let encoded = serde_json::to_vec(&db).unwrap();
+    let mut db: Db = serde_json::from_slice(&encoded).unwrap();
+    for n in 1..=4 {
+        assert!(tick_at(&mut db, at + 60_000 * n));
+    }
+    assert!(!tick_at(&mut db, at + 600_000));
+    let room = &db.play.rooms[&id];
+    assert!(room.paused);
+    assert_eq!(room.timer.misses, [2, 2]);
+    assert!(
+        room.game
+            .as_ref()
+            .unwrap()
+            .log
+            .iter()
+            .all(|m| m.action == Action::Timeout)
+    );
+    write(&mut db, "alice", "play.resume", &json!({"id":id})).unwrap();
+    assert!(!db.play.rooms[&id].paused);
+}
+
+#[test]
+fn template_is_personal_and_waiting_hosts_can_reconnect_during_grace_period() {
+    let (mut db, id) = setup();
+    write(&mut db, "alice", "play.bot", &json!({"id":id,"level":3})).unwrap();
+    write(
+        &mut db,
+        "alice",
+        "play.saveTemplate",
+        &json!({"id":id,"name":"友人戦"}),
+    )
+    .unwrap();
+    assert_eq!(
+        read(&db, "bob", "play.templates", &json!({})).unwrap(),
+        json!([])
+    );
+    let template = read(&db, "alice", "play.templates", &json!({})).unwrap()[0]["id"].clone();
+    assert!(!tick_at(&mut db, 0));
+    db.online.insert("alice".into());
+    assert!(!tick_at(&mut db, 880_000));
+    db.online.clear();
+    assert!(!tick_at(&mut db, 1_100_000));
+    assert!(tick_at(&mut db, 2_000_000));
+    assert!(!db.play.rooms.contains_key(&id));
+    let room = write(
+        &mut db,
+        "alice",
+        "play.create",
+        &json!({"template":template}),
+    )
+    .unwrap();
+    let state = read(&db, "alice", "play.room", &room).unwrap();
+    assert_eq!(state["players"][1]["level"], 3);
+}
