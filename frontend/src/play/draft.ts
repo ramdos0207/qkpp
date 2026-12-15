@@ -265,12 +265,16 @@ export function writePlay(
     })
     .join('')
   if (classic || tokens.length === 1) return play
+  return play + writeDeclarations(tokens, hand, declared)
+}
+
+export function writeDeclarations(tokens: Token[], hand: string[], declared: Declared) {
   const values = tokens
     .filter(numeric)
     .filter((i) => hand[i] === 'X')
     .map((i) => declared[i])
   while (values.length && values.at(-1) === undefined) values.pop()
-  return play + values.map((v) => '|X=' + (v ?? '?')).join('')
+  return values.map((v) => '|X=' + (v ?? '?')).join('')
 }
 
 /** Read a single play in score-sheet notation, without auto-submitting it. */

@@ -14,6 +14,7 @@
     compose,
     readPlay,
     writePlay,
+    writeDeclarations,
     canSeparate,
     draft,
     numeric,
@@ -23,6 +24,7 @@
   } from './draft'
   import Expression from './Expression.svelte'
   import SelectionEditor from './SelectionEditor.svelte'
+  import JokerValues from './JokerValues.svelte'
   import NotationCards from './NotationCards.svelte'
   import TableLine from './TableLine.svelte'
   import type { Selection } from './sequence'
@@ -131,6 +133,22 @@
     written = manualInput.value
     mistake = ''
     manualInput.focus()
+  }
+  function declare(next: Declared) {
+    remember()
+    declared = next
+  }
+  function declareInText(next: Declared) {
+    const current = parsed?.selection
+    if (!current || syncing) return
+    // Changing only the declarations keeps explicit suit marks, spaces and
+    // superscript notation in the typed expression intact.
+    const body = written
+      .split(/[|｜]/, 1)[0]
+      .trimEnd()
+      .replace(/[#＃]$/, '')
+    written = body + writeDeclarations(current.tokens, hand, next)
+    mistake = ''
   }
   function parseNotation() {
     if (syncing || !parsed) return
@@ -550,31 +568,11 @@
     </div>
   </div>
   {#if made.needs.length}
-    <div class="row declarations">
+    <JokerValues {hand} {tokens} {declared} change={declare}>
       {#if made.needs.length > 1}
         <button class="link" on:click={() => openEditor(true)}>Xをまとめて宣言</button>
       {/if}
-      {#each made.needs as idx (idx)}
-        {@const pos = tokens.indexOf(idx)}
-        <label class="row joker">
-          {indices.indexOf(idx) + 1}枚目のX
-          <select
-            value={declared[idx]}
-            on:change={(e) => {
-              remember()
-              declared[idx] = Number(e.currentTarget.value)
-            }}
-          >
-            <option value={undefined} disabled>値を宣言</option>
-            {#each Array(14) as _, val}
-              <option value={val} disabled={val === 0 && (pos === 0 || !numeric(tokens[pos - 1]))}>
-                {val}
-              </option>
-            {/each}
-          </select>
-        </label>
-      {/each}
-    </div>
+    </JokerValues>
   {/if}
   <HandCards
     {hand}
@@ -778,7 +776,20 @@
           replace={(text) => (written = text)}
         />
       {/key}
+      {#if !symbolsOnly && parsed.selection.tokens.length > 1}
+        <JokerValues
+          {hand}
+          tokens={parsed.selection.tokens}
+          declared={parsed.selection.declared}
+          change={declareInText}
+        />
+      {/if}
     {/if}
+    {#if mistake}<p class="error" role="alert">{mistake}</p>{/if}
+    <button class="primary" disabled={syncing}>札を選択</button>
+    <small>
+      手札の選択だけを変更します。{#if room.timer?.deadline}入力中も時計は進みます。{/if}
+    </small>
     <small class="muted">
       {#if numberInput}
         1〜13とXを空白かカンマで区切ります。<span class="num">12 13</span> はQとKの2枚です。
@@ -787,7 +798,9 @@
       {/if}
       {#if allowFactors}合成数出しは <span class="num"> 6=2*3 </span>
         や <span class="num">8=2^3</span>（8=2³）と入力します。{/if}
-      {#if !symbolsOnly}Xの宣言は <span class="num">{numberInput ? 'X 3|X=2' : 'X3|X=2'}</span>
+      {#if !symbolsOnly && hand.includes('X')}Xの値はプレビューで選ぶか、 <span class="num">
+          {numberInput ? 'X 3|X=2' : 'X3|X=2'}
+        </span>
         のように追加できます。未定なら
         <span class="num">|X=?</span> と書けます。{/if}
     </small>
@@ -835,11 +848,6 @@
         </div>
       {/if}
     </details>
-    <small>
-      手札の選択だけを変更します。{#if room.timer?.deadline}入力中も時計は進みます。{/if}
-    </small>
-    {#if mistake}<p class="error" role="alert">{mistake}</p>{/if}
-    <button class="primary" disabled={syncing}>札を選択</button>
   </form>
 </dialog>
 <dialog bind:this={options} aria-label="手札の操作">
@@ -981,7 +989,8 @@
       background: var(--bg);
     }
     .track :global(.card-btn),
-    .track :is(button, select) {
+    .track :global(select),
+    .track button {
       scroll-margin-top: 148px;
     }
   }
@@ -1044,25 +1053,6 @@
     border-left: 0;
     border-radius: 0 var(--radius) var(--radius) 0;
   }
-  .joker {
-    font-size: var(--sm);
-    font-weight: 700;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    flex: 0 1 6.5rem;
-    gap: 4px;
-  }
-  .declarations {
-    max-height: 160px;
-    overflow-y: auto;
-    padding: 4px;
-    margin: -4px;
-  }
-  .joker select {
-    width: 100%;
-    min-width: 0;
-    padding-inline: 4px;
-  }
   .actions,
   .controls {
     display: flex;
@@ -1091,19 +1081,6 @@
     font-weight: 700;
   }
   @media (max-width: 767px) {
-    .declarations {
-      max-height: 152px;
-    }
-    .joker {
-      display: flex;
-      flex-wrap: nowrap;
-      white-space: nowrap;
-      flex: 0 1 calc(50% - 4px);
-    }
-    .joker select {
-      width: auto;
-      flex: 1;
-    }
     .controls {
       flex: 1 1 212px;
     }
