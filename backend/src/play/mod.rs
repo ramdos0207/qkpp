@@ -545,6 +545,7 @@ impl Room {
 
     fn reset_series(&mut self) {
         self.round = 1;
+        self.previous_id = None;
         self.previous.clear();
         for p in &mut self.players {
             p.wins = 0;
@@ -575,6 +576,7 @@ impl Room {
         next.config = self.config.clone();
         next.players = self.players.clone();
         next.round = self.round + 1;
+        next.previous_id = Some(self.id.clone());
         next.previous = self.game.as_ref().unwrap().rank.clone();
         next.validate_players(db)?;
         next.unready();

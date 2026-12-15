@@ -2196,6 +2196,9 @@ components:
           type: array
           description: 前局の順位を現在の席番号で表したもの。
           items: {type: integer, minimum: 0}
+        previousId:
+          type: string
+          description: 連戦の前局ID。両局とも公開、または両局の対局者本人の場合に限る。過去のゲストの匿名性を守る場合や、参加者の変更で連戦が終了した場合は省略。
         round: {type: integer, minimum: 0}
         rematch:
           anyOf:

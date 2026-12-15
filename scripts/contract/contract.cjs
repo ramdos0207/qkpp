@@ -383,7 +383,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.deepEqual(await owner('stats.notes'), [])
   await owner('stats.star', { ...room, active: true })
   await owner('stats.hall', { ...room, active: true })
-  await owner('play.rematch', room)
+  const rematch = await owner('play.rematch', room)
+  assert.equal((await owner('play.room', rematch)).previousId, room.id)
   const solo = await owner('play.solo', { level: 1 })
   await owner('play.leave', solo)
   const position = {

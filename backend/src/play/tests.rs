@@ -618,6 +618,10 @@ fn rematch_link_respects_the_successors_current_audience() {
     let next = write(&mut db, "bob", "play.rematch", &room).unwrap();
     let link = |db: &Db, uid: &str| read(db, uid, "play.room", &room).unwrap()["rematch"].clone();
     assert_eq!(link(&db, "eve"), next["id"]);
+    assert_eq!(
+        read(&db, "eve", "play.room", &next).unwrap()["previousId"],
+        id
+    );
     write(
         &mut db,
         "bob",
@@ -627,6 +631,21 @@ fn rematch_link_respects_the_successors_current_audience() {
     .unwrap();
     assert!(link(&db, "eve").is_null());
     assert_eq!(link(&db, "alice"), next["id"]);
+    let hosted = read(&db, "bob", "play.room", &next).unwrap();
+    assert_eq!(hosted["previousId"], id);
+    let stream = json!({"id":next["id"],"key":hosted["key"],"spectator":true});
+    assert!(
+        read(&db, "eve", "play.room", &stream)
+            .unwrap()
+            .get("previousId")
+            .is_none()
+    );
+    assert!(
+        read(&db, "bob", "play.room", &stream)
+            .unwrap()
+            .get("previousId")
+            .is_none()
+    );
     write(
         &mut db,
         "bob",
@@ -635,6 +654,12 @@ fn rematch_link_respects_the_successors_current_audience() {
     )
     .unwrap();
     assert!(link(&db, "alice").is_null());
+    assert!(
+        read(&db, "bob", "play.room", &next)
+            .unwrap()
+            .get("previousId")
+            .is_none()
+    );
     assert!(write(&mut db, "alice", "play.rematch", &room).is_err());
     assert_eq!(link(&db, "bob"), next["id"]);
     write(&mut db, "bob", "play.leave", &next).unwrap();

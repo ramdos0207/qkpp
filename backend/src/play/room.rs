@@ -124,6 +124,8 @@ pub struct Room {
     #[serde(default)]
     pub paused: bool,
     pub rematch: Option<String>,
+    #[serde(default)]
+    pub previous_id: Option<String>,
     pub previous: Vec<usize>,
     #[serde(skip)]
     pub bot: Option<bot::Job>,
@@ -157,6 +159,7 @@ impl Room {
             round: 1,
             paused: false,
             rematch: None,
+            previous_id: None,
             previous: Vec::new(),
             bot: None,
             empty_since: None,
@@ -457,6 +460,18 @@ impl Room {
             "round": self.round, "rematch": rematch, "delay": delay, "paused": self.paused,
             "view": view,
         });
+        // Never turn a stream link or an invitation to one table into an
+        // invitation to another. Guest aliases must not link to new accounts.
+        if let Some(id) = self.previous_id.as_ref()
+            && let Some(prior) = db.play.rooms.get(id)
+            && prior.rematch.as_deref() == Some(self.id.as_str())
+            && (self.config.access == Access::Public && prior.config.access == Access::Public
+                || me.is_some() && prior.seat(uid).is_some())
+            && self.can_repeat_seats(db)
+            && prior.can_repeat_seats(db)
+        {
+            out["previousId"] = json!(id);
+        }
         if !watch {
             out["key"] = json!(self.key);
             out["chat"] = json!(self.chat.iter().map(|msg| {
