@@ -38,6 +38,20 @@ services:
       target: frontend
     depends_on:
       - backend
+    healthcheck:
+      # Check static files as the unprivileged nginx worker sees them, plus the API.
+      test:
+        - CMD-SHELL
+        - >-
+          wget -qO /dev/null http://127.0.0.1:8080/ &&
+          wget -qO /dev/null http://127.0.0.1:8080/icon.svg &&
+          wget -qO /dev/null http://127.0.0.1:8080/manifest.webmanifest &&
+          wget -qO /dev/null http://127.0.0.1:8080/api/health
+      interval: 20s
+      start_period: 45s
+      start_interval: 2s
+      timeout: 5s
+      retries: 3
     ports:
       - "${QK_LISTEN:-127.0.0.1}:${QK_PORT:-8080}:8080"
     restart: unless-stopped

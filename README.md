@@ -7,11 +7,11 @@
 Docker と Docker Compose が使える環境で、このリポジトリのルートから実行します。
 
 ```sh
-docker compose up -d --build
+docker compose up -d --build --wait
 docker compose ps
 ```
 
-[ホーム](http://127.0.0.1:8080/) を開きます。初回はイメージの取得とビルドに時間がかかります。起動直後に接続できない場合は `docker compose logs backend` で起動状況を確認してください。ポートが使用中なら `QK_PORT=8081 docker compose up -d --build` で変更できます。
+[ホーム](http://127.0.0.1:8080/) を開きます。初回はイメージの取得とビルドに時間がかかります。ホーム、アイコン、アプリのマニフェストとAPIへの疎通を起動時に確認します。起動できない場合は `docker compose logs backend` で起動状況を確認してください。ポートが使用中なら `QK_PORT=8081 docker compose up -d --build` で変更できます。
 
 - **友達と遊ぶ**　「部屋を作る」で待合室を開き、招待リンクを共有します。空席のある公開部屋にはホームから直接入れます。初期設定では同じPCからだけアクセスできます。
 - **ひとりで試す**　ホームでbotの強さを選んで「対局開始」。初めてなら[学習](http://127.0.0.1:8080/#/learn)で札の出し方から練習できます。
