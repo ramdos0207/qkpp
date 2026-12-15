@@ -262,6 +262,7 @@ export interface DrawEffect {
 export interface MoveRecord extends DrawEffect {
   seat: number
   giveTo?: number
+  leadTo?: number // changed leader after this trick, zero-based
   action: Action
   value: string // '' for non-plays
   penalty: boolean

@@ -86,6 +86,7 @@
 
   import { slots } from './slots'
   import Reads from './Reads.svelte'
+  import { leadText } from './lead'
   import { openingText, limitText, maskText, candidates } from './table-options'
   type Section = 'list' | 'preset' | 'code' | 'drafts' | 'builder'
   let section: Section = 'list'
@@ -1702,6 +1703,7 @@
             {/if}
             {#if program.penalty >= 0}<p>誤宣言で引く枚数　{program.penalty}枚</p>{/if}
             {#if program.opening}<p>{openingText(program.opening)}</p>{/if}
+            {#if program.lead}<p>次の場　{leadText(program.lead)}</p>{/if}
             {#each program.limits || [] as r}<p>{limitText(r)}</p>{/each}
             {#if program.mask}<p>{maskText(program.mask)}</p>{/if}
             {#if program.suggestions}<p>候補　{candidates(program.suggestions).join('・')}</p>{/if}
@@ -1847,6 +1849,21 @@
                 返り値は <code>
                   ((seat+1) &lt;&lt; 8) | count
                 </code>。席は0始まり、枚数は1〜4です。0なら前の指定を維持し、-1なら取り消します。自分や存在しない席は指定できません。
+              </p>
+            </details>
+            <details>
+              <summary>次の場を始める人</summary>
+              <p>
+                場を片付ける直前に追加のルールの <code>lead()</code> が返す値で、次に出す人を変えられます。席番号に1を足して返します。0は変更なし、-1は通常の先手に戻します。
+              </p>
+              <p>
+                <code>get(28,0)</code> は通常の先手、<code>get(28,1)</code>
+                は最後に出した人の次の人です。どちらも席番号に1を足した値です。<code>
+                  get(28,2)
+                </code> は出した瞬間の場流しなら1です。
+              </p>
+              <p>
+                例として <code>return get(28,1)</code> と書くと最後に出した人の次の人から始まります。試し対局で実際に場を流すと確認できます。
               </p>
             </details>
             <details>

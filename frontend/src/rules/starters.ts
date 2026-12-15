@@ -161,4 +161,16 @@ export const starters: Starter[] = [
       ['6=2*3', '', 'accept'],
     ],
   },
+  {
+    name: 'パスで流れたら交代',
+    description:
+      '全員が返せずに流れたら、最後に札を出した人の次の人から始めます。57やXを1枚出したときは、そのまま続けて出せます。',
+    seats: 3,
+    settings: settings('standard', {}, ['場流し後の先手を変更']),
+    examples: [
+      ['57', '', 'cut'],
+      ['X', '', 'cut'],
+      ['QK', '23', 'accept'],
+    ],
+  },
 ]

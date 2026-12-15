@@ -17,6 +17,7 @@
   let query = ''
   let terms: string[] | undefined
   $: extra = open && room.view.log.some((move) => move.drawTo != null)
+  $: lead = open && room.view.log.some((move) => move.leadTo != null)
   $: if (open && query && !terms) terms = searchTerms(room)
   $: choices = open
     ? positions(room.view.log, seat, filter, flagged, room.practice, query, terms)
@@ -49,6 +50,7 @@
         <option value="joker">Xを使った手</option>
         {#if hasRule(room.config.settings, 'draw')}<option value="draw">ドロー</option>{/if}
         {#if extra}<option value="extra">追加ドローを発動した手</option>{/if}
+        {#if lead}<option value="lead">次の場の先手が変わった手</option>{/if}
         <option value="pass">パス・時間切れ</option>
         {#if room.config.settings.modules.length || hasRule(room.config.settings, 'give') || hasRule(room.config.settings, 'discard')}
           <option value="transfer">渡す・捨てる</option>
@@ -80,7 +82,7 @@
           <option value={i}>
             {i + 1}手目　{room.players[move.seat].name}　{move.text}{move.drawTo != null
               ? '　' + extraDrawLabel(move)
-              : ''}
+              : ''}{move.leadTo != null ? '　次の場は席' + (move.leadTo + 1) + 'から' : ''}
           </option>
         {/each}
       </select>

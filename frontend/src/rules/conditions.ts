@@ -3,6 +3,7 @@ import { validateParams, type Param, type SystemRule } from './types'
 import { effectCode, type Extra } from './draw-for'
 import { unitsCheck } from './units'
 import { tableCode, type Mask, type Opening, type Limit } from './table-options'
+import { leadCode, type Lead } from './lead'
 
 export const conditionTargets: SystemRule[] = [
   'sameCount',
@@ -168,6 +169,7 @@ export type Branch = { any: boolean; terms: Term[]; then: Decision }
 export type Program = {
   extra?: Extra
   onlyTable?: boolean
+  lead?: Lead
   limits?: Limit[]
   mask?: Mask
   opening?: Opening
@@ -343,6 +345,12 @@ export const patterns = [
     '23',
   ),
   tablePattern('絵札を使う候補を増やす', { suggestions: 'QK KQJ KJQJ JQK J3 AK' }),
+  tablePattern('パスで流れたら次の人から', {
+    lead: { when: 'passed', who: 'next', count: 3, seat: 1, rank: 7, key: '' },
+  }),
+  tablePattern('3枚以上の場が流れたら手札最多の人から', {
+    lead: { when: 'count', who: 'most', count: 3, seat: 1, rank: 7, key: '' },
+  }),
 ]
 
 function tablePattern(name: string, options: Partial<Program>, field = '') {
@@ -576,6 +584,11 @@ function generate(program: Program) {
     )
   const extra = program.extra ? effectCode(program.extra, params, condition) : ''
   const table = tableCode(program, params)
+  if (program.lead) {
+    if (program.replaces)
+      throw new Error('次の場を始める人の指定は、基本ルールの判定後に追加してください。')
+    table.push(leadCode(program.lead, params))
+  }
   if (params.length > 8) throw new Error('待合室で変更できる項目は1つのルールで8個までです。')
   const invalid = validateParams(params)
   if (invalid) throw new Error(invalid)

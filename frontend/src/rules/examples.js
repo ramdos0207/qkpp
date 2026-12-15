@@ -600,4 +600,50 @@ export function drawFor(): i32 {
     ],
     test: '2',
   },
+  {
+    name: '場流し後の先手を変更',
+    source: `export function rule(): i32 { return 0 }
+
+// 場が流れるときだけ呼ばれます。返す値は席番号＋1です。
+export function lead(): i32 {
+  const instant=get(28,2)
+  if ((param(0)==1 && !instant) || (param(0)==2 && instant)) return 0
+  const target=param(1)
+  if (target==0) return get(28,1)
+  if (target==3) return -1
+  const size=get(7,0)
+  const start=get(28,0)-1
+  const dir=get(36,0) ? -1 : 1
+  let best=start
+  for (let k=1;k<size;k++) {
+    const j=(start+size+k*dir)%size
+    const status=get(38,j)
+    if (status!=0 && status!=-1) continue
+    if (target==1 ? get(16,j)<get(16,best) : get(16,j)>get(16,best)) best=j
+  }
+  return best+1
+}`,
+    params: [
+      {
+        key: 'leadWhen',
+        kind: 'choice',
+        description: '先手を変更するタイミング',
+        default: 2,
+        options: ['毎回', '即時の場流しだけ', 'パスなどで流れたときだけ'],
+      },
+      {
+        key: 'leadBy',
+        kind: 'choice',
+        description: '次の場を始める人',
+        default: 0,
+        options: [
+          '最後に出した人の次の人',
+          '手札が一番少ない人',
+          '手札が一番多い人',
+          '通常の先手に戻す',
+        ],
+      },
+    ],
+    test: '57',
+  },
 ]

@@ -2023,6 +2023,7 @@ components:
         seat: {type: integer, minimum: 0}
         action: {$ref: '#/components/schemas/LoggedAction'}
         giveTo: {type: integer, minimum: 0, description: 渡す操作で実際に受け取った席番号。0始まり}
+        leadTo: {type: integer, minimum: 0, description: 場が流れた後に通常と違う席から始める場合の席番号。0始まり}
         drawTo: {type: integer, minimum: 0, description: 受理された出し札の効果で追加ドローをする人の席番号。0始まり}
         drawRequested: {type: integer, minimum: 1, maximum: 4, description: ルールで指定された追加ドロー枚数}
         drawCount: {type: integer, minimum: 1, maximum: 4, description: 実際に引いた枚数。0枚なら省略。引いた札の内容は含めない}

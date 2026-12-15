@@ -178,6 +178,12 @@ export function extraDrawLabel(m: DrawEffect, players?: Names) {
 }
 
 export function eventLabel(m: MoveRecord, players?: Names) {
+  const label = actionLabel(m, players)
+  if (m.leadTo == null) return label
+  return [label, '次の場は' + seatName(m.leadTo, players) + 'から'].filter(Boolean).join('・')
+}
+
+function actionLabel(m: MoveRecord, players?: Names) {
   switch (m.action.type) {
     case 'leave':
       return '途中退出'

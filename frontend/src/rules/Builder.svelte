@@ -2,6 +2,7 @@
   import { ArrowDown, ArrowUp, Copy, Trash2 } from 'lucide-svelte'
   import ExtraDraw from './ExtraDraw.svelte'
   import TableOptions from './TableOptions.svelte'
+  import NextLead from './NextLead.svelte'
   import Condition from './Condition.svelte'
   import Decision from './Decision.svelte'
   import { systemRules } from './types'
@@ -158,6 +159,7 @@
         </small>{/if}
     </div>
   </details>
+  {#if !program.replaces || program.lead}<NextLead bind:program />{/if}
   <TableOptions bind:program />
 </div>
 

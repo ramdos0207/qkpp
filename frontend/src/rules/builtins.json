@@ -412,5 +412,35 @@
     ],
     "hash": "6e712b3c404bb1a867eec3e2589d2ded677bedce3e255053020202532fc562fb",
     "wasm": "AGFzbQEAAAABEANgAAF/YAF/AX9gAn9/AX8CFQICcWsDZ2V0AAICcWsFcGFyYW0AAQMEAwABAAUEAQEAAgcbAwRydWxlAAIHZHJhd0ZvcgAEBm1lbW9yeQIACvcBAwQAQQALQQEBfyAAQQBIBH9BAQVBBkEAEAAgAEYLBEBBAA8LQSYgABAAIgFBf0dBACABGwRAQQAPC0EBEAEgAEEBakEIdHILrQEBBH8DQEEAQQAQACAASgRAQQEgAUEAEAFBAUEBIAAQAEEBa3RxGyEBIABBAWohAAwBCwsgAUUEQEEADwtBAhABQQJGBEBBI0EAEABBAWsQAw8LQSRBABAAQRlBABAAQQp1QQFxc0ECEAFzIQNBB0EAEAAhAkEBIQADQCAAIAJIBEBBBkEAEAAgAiAAayAAIAMbaiACbxADIgEEQCABDwsgAEEBaiEADAELC0EACw=="
+  },
+  {
+    "name": "場流し後の先手を変更",
+    "params": [
+      {
+        "key": "leadWhen",
+        "kind": "choice",
+        "description": "先手を変更するタイミング",
+        "default": 2,
+        "options": [
+          "毎回",
+          "即時の場流しだけ",
+          "パスなどで流れたときだけ"
+        ]
+      },
+      {
+        "key": "leadBy",
+        "kind": "choice",
+        "description": "次の場を始める人",
+        "default": 0,
+        "options": [
+          "最後に出した人の次の人",
+          "手札が一番少ない人",
+          "手札が一番多い人",
+          "通常の先手に戻す"
+        ]
+      }
+    ],
+    "hash": "6803c3ce021ac2e557376774669ee48f6d8df9b8b4d0539e6a9a172756bdf303",
+    "wasm": "AGFzbQEAAAABEANgAAF/YAJ/fwF/YAF/AX8CFQICcWsDZ2V0AAECcWsFcGFyYW0AAgMDAgAABQQBAQACBxgDBHJ1bGUAAgRsZWFkAAMGbWVtb3J5AgAK3gECBABBAAvWAQEIf0EcQQIQACIARUEAEAFBAUZxBH9BAQUgAEEAQQAQAUECRhsLBEBBAA8LQQEQASIERQRAQRxBARAADwsgBEEDRgRAQX8PC0EHQQAQACEGQRxBABAAQQFrIQFBf0EBQSRBABAAGyEDIAEhAEEBIQcDQCAGIAdKBEBBJiABIAZqIAMgB2xqIAZvIgUQACICQX9HQQAgAhtFBEAgBSAAIARBAUYEf0EQIAUQAEEQIAAQAEgFQRAgBRAAQRAgABAASgsbIQALIAdBAWohBwwBCwsgAEEBags="
   }
 ]
