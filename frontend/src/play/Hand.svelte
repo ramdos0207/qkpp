@@ -22,6 +22,7 @@
   export let room: Active
   export let busy: boolean
   export let send: Send
+  export let localHints: (() => Promise<Candidate[]>) | undefined = undefined
 
   let tokens: Token[] = []
   let declared: Declared = {}
@@ -79,7 +80,7 @@
   $: required = view.field?.cards.length
   $: mismatched = !!required && required !== made.count && !settings.modules.length
   $: playable = made.complete && !mismatched
-  $: disabled = !mine || busy || !$online
+  $: disabled = !mine || busy || (!localHints && !$online)
   $: auto =
     $prefs.autoPass &&
     !$prefs.confirmPass &&
@@ -95,7 +96,9 @@
     advising = true
     const index = view.log.length
     try {
-      advice = await call<Candidate[]>('play.hint', { id: room.id, index })
+      advice = await (localHints
+        ? localHints()
+        : call<Candidate[]>('play.hint', { id: room.id, index }))
       advisedAt = index
     } catch (e) {
       toast((e as Error).message, true)
