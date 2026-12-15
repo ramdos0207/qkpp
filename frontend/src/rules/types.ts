@@ -254,7 +254,12 @@ export interface Field {
   value: string // always decimal, X for lone joker
   stair: boolean
 }
-export interface MoveRecord {
+export interface DrawEffect {
+  drawTo?: number // zero-based seat. No card identities are included.
+  drawRequested?: number
+  drawCount?: number // omitted when none were available
+}
+export interface MoveRecord extends DrawEffect {
   seat: number
   giveTo?: number
   action: Action
