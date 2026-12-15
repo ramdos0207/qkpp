@@ -39,6 +39,7 @@ pub struct Settings {
     pub revolution1729: bool,
     pub lock_pass: bool,
     pub first_win: bool,
+    pub open_hands: bool,
     pub modules: Vec<Module>,
     pub params: BTreeMap<String, i32>,
 }
@@ -93,6 +94,7 @@ impl Settings {
             revolution1729: !classic,
             lock_pass: classic,
             first_win: false,
+            open_hands: false,
             modules: vec![],
             params: BTreeMap::new(),
         }
@@ -201,9 +203,7 @@ impl Settings {
             }
             counts[i] += n;
         }
-        if counts[13] == 0 {
-            counts[13] = self.jokers;
-        }
+        counts[13] = rules::decide(self, rules::Policy::Jokers, &[counts[13] as i32]) as usize;
         if counts.iter().sum::<usize>() > 216 {
             return Err(err.into());
         }

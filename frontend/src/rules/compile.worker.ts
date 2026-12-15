@@ -78,7 +78,7 @@ self.onmessage = async ({ data }) => {
       (change & 255 || prior & 255) | (change & 0x3f00) | (change & 16384 ? 0 : prior & 0x3f00)
     facts = { 7: 2, 20: 10, 26: 11 }
     const setup = await run(bytes.buffer, 'setup')
-    if ((setup & ~0x7fffff1f) !== 0 || ((setup >> 8) & 255) > 54)
+    if ((setup & ~0x7fffff7f) !== 0 || ((setup >> 8) & 255) > 54)
       throw new Error('setup の返り値を確認してください。')
     self.postMessage({ wasm: btoa(String.fromCharCode(...bytes)), hash, flags, prior, setup })
   } catch (e) {

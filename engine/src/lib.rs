@@ -24,6 +24,12 @@ pub struct Factor {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Action {
     Draw,
+    Give {
+        cards: Vec<String>,
+    },
+    Discard {
+        cards: Vec<String>,
+    },
     Pass,
     Timeout,
     Leave,
@@ -63,6 +69,10 @@ pub struct MoveRecord {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
+    #[serde(default)]
+    pub give_to: Option<usize>,
+    #[serde(default)]
+    pub can_discard: bool,
     pub team: bool,
     pub no_draw: bool,
     pub reverse: bool,

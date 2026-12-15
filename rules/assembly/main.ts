@@ -62,3 +62,42 @@ export function rule(): i32 {
   if (param(3) && fact(8) == 1729) return OK | REVOLUTION
   return (fact(9) & param(4)) != 0 ? OK : FOUL
 }
+
+// Decisions independent of the physical card store. All arguments are
+// scalar counts/flags or seats. See engine/src/rules.rs for the host ABI.
+function arg(index:i32):i32 { return get(28,index) }
+function groups(n:i32,k:i32):i32 { return n / k + (n % k > 0 ? 1 : 0) }
+
+export function policy():i32 {
+  const classic = param(0)
+  switch (fact(27)) {
+    case 0: // How many complete decks? Adjust an undersized custom deck.
+      return param(6) ? param(6) : max(groups(arg(0),4),groups(arg(2),arg(1)))
+    case 1: // Zero means deal every card.
+      return classic ? 0 : param(5)
+    case 2: // Initial seat. A missing diamond 3 falls back to the room choice.
+      return classic && arg(1)>=0 ? arg(1) : arg(0)
+    case 3: // Exchange strongest and weakest between corresponding places.
+      return classic && arg(0)<arg(1)/2 ? max(0,2-arg(0)) : 0
+    case 4: // Draw availability.
+      return classic || arg(0) || arg(1) || !arg(2) ? 0 : 1
+    case 5: // Penalty: count every card used in the equation.
+      return param(8)<0 ? arg(0) : param(8)
+    case 6: // No refill, FIFO, or shuffle.
+      return classic ? 0 : param(7)
+    case 7: // Clear the table after a special effect or a full lap.
+      return ((arg(0)&(CLEAR|4096))!=0 || arg(1)) ? 1 : 0
+    case 8: // Direction, skip and re-entry after a previous pass.
+      return (param(9) ? 1 : 0) | ((arg(0)&1024) ? 2 : 0) | ((arg(0)&2048) ? 4 : 0)
+    case 9: // Finished, explicitly open, or private hands.
+      return arg(0) ? 2 : (param(11) ? 1 : 0)
+    case 10: // Standard or team ending.
+      if (arg(3) && (arg(1) || arg(4) || (arg(2)&8192))) return 2
+      return arg(0)<=1 || (arg(1) && param(10)) || (arg(2)&8192) ? 1 : 0
+    case 11: // Additional single-card operations (bits 5 and 6 in setup).
+      return arg(0)>1 && !arg(1) ? arg(2)&96 : 0
+    case 12: // Joker count: an explicit X entry overrides the default.
+      return arg(0) ? arg(0) : param(12)
+  }
+  return 0
+}

@@ -179,3 +179,122 @@ fn suppressing_x_clear_allows_a_three_joker_limit() {
     assert!(g.field.is_some());
     assert!(g.act(0, play("X")).is_err());
 }
+
+fn give(c: &str) -> Action {
+    Action::Give {
+        cards: vec![c.into()],
+    }
+}
+
+fn discard(c: &str) -> Action {
+    Action::Discard {
+        cards: vec![c.into()],
+    }
+}
+
+#[test]
+fn optional_operations_are_authorized_at_most_once_and_replayed() {
+    let mut official = pos(Settings::default());
+    assert!(official.act(0, give("4")).is_err());
+    assert!(official.act(0, discard("4")).is_err());
+
+    let mut game = Game::position(
+        setting(32 | 64 | 2),
+        vec![
+            vec!["3".into(), "4".into()],
+            vec!["2".into()],
+            vec!["Q".into()],
+        ],
+        vec!["7".into()],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    assert!(game.view(Some(0), 0).can_discard);
+    assert_eq!(game.view(Some(0), 0).give_to, Some(2));
+    assert!(game.act(0, give("Q")).is_err());
+    assert!(game
+        .act(
+            0,
+            Action::Give {
+                cards: vec!["3".into(), "4".into()]
+            }
+        )
+        .is_err());
+    assert!(game.act(0, Action::Discard { cards: vec![] }).is_err());
+    assert!(game.act(1, give("2")).is_err());
+    assert!(game.log.is_empty());
+
+    game.act(0, Action::Draw).unwrap();
+    game.act(0, give("4")).unwrap();
+    assert_eq!(game.turn, 0);
+    assert_eq!(game.hands[2], vec!["Q", "4"]);
+    assert_eq!(game.hands[0], vec!["3", "7"]);
+    assert!(game.act(0, discard("3")).is_err());
+    assert!(game.act(0, Action::Draw).is_err());
+    assert_eq!(game.view(Some(0), 0).give_to, None);
+    assert!(!game.bot_position().view(None, 0).can_discard);
+    assert!(game.drew);
+    game.act(0, Action::Pass).unwrap();
+    assert_eq!(game.turn, 2);
+    game.act(2, discard("Q")).unwrap();
+    assert_eq!(game.hands[2], vec!["4"]);
+    assert_eq!(game.remaining(), 1);
+    assert_eq!(game.turn, 2);
+    game.act(2, Action::Draw).unwrap();
+    assert_eq!(game.hands[2], vec!["4", "Q"]);
+    let g = game.review(5).view;
+    assert_eq!(g.hands, game.hands);
+    assert_eq!(g.give_to, None);
+    assert!(g.drew);
+    assert!(game
+        .score_sheet(&[])
+        .contains("席1:D(7)G(4)\n席1:%\n席3:S(Q)"));
+    assert_eq!(game.view(None, 0).log[0].text, "D(?)");
+    assert_eq!(game.view(None, 0).log[1].text, "G(4)");
+    game.act(2, Action::Pass).unwrap();
+    assert!(game.act(1, give("2")).is_err());
+}
+
+#[test]
+fn optional_operations_are_available_to_bot_without_forfeiting_an_immediate_win() {
+    let mut g = Game::position(
+        setting(32),
+        vec![vec!["4".into(), "4".into()], vec!["2".into()]],
+        vec![],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    let a = g.bot_position().bot(5).0;
+    assert_eq!(a, give("4"));
+    g.act(0, a).unwrap();
+    assert_eq!(g.bot_position().bot(5).0, Action::Pass);
+    let g = pos(setting(64));
+    assert!(matches!(g.bot_position().bot(5).0, Action::Play { cards, .. } if cards.len()==2));
+}
+
+#[test]
+fn open_hands_requires_explicit_unrated_room_option() {
+    let mut settings = Settings {
+        open_hands: true,
+        ..Settings::default()
+    };
+    assert!(!settings.official());
+    let game = pos(settings.clone());
+    assert_eq!(game.view(None, 0).hands, game.hands);
+    assert_eq!(game.view(Some(1), 0).hands, game.hands);
+    settings.open_hands = false;
+    settings.modules = configuration(
+        r#"
+        (func (export "rule") (result i32) i32.const 1)
+        (func (export "policy") (result i32) i32.const 2)
+    "#,
+    )
+    .modules;
+    let game = pos(settings);
+    assert_eq!(game.view(None, 0).hands, vec![vec!["?", "?"], vec!["?"]]);
+    assert_eq!(game.view(Some(1), 0).hands, vec![vec!["?", "?"], vec!["J"]]);
+}

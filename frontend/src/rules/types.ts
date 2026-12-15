@@ -37,6 +37,7 @@ export interface Settings {
   revolution1729: boolean
   lockPass: boolean
   firstWin: boolean
+  openHands: boolean
   modules: Module[]
   params: Record<string, number>
 }
@@ -58,13 +59,14 @@ export function preset(id: Preset = 'standard'): Settings {
     revolution1729: !classic,
     lockPass: classic,
     firstWin: false,
+    openHands: false,
     modules: [],
     params: {},
   }
 }
 export type Factor = { cards: string[]; exponent: string[] }
 export type Action = {
-  type: 'draw' | 'play' | 'pass' | 'timeout' | 'leave'
+  type: 'draw' | 'play' | 'pass' | 'timeout' | 'leave' | 'give' | 'discard'
   cards?: string[]
   jokers?: number[]
   factors?: Factor[]
@@ -88,6 +90,8 @@ export interface MoveRecord {
   text: string // score sheet fragment, no name
 }
 export interface View {
+  giveTo?: number | null
+  canDiscard?: boolean
   noDraw?: boolean
   team?: boolean
   reverse?: boolean
@@ -168,6 +172,7 @@ export const switches = [
   ['revolution1729', '1729で革命'],
   ['lockPass', 'パスしたら場が流れるまで休み'],
   ['firstWin', '1人上がったら終局'],
+  ['openHands', 'オープン戦（全員の手札を公開）'],
 ] as const
 
 export function validateDraft(cfg: Settings): string {

@@ -131,6 +131,21 @@ export function suggest(): i32 {
     test: 'A3A',
   },
   {
+    name: '1枚渡す・捨てる',
+    source: `export function setup(): i32 {
+  return (param(0) ? 32 : 0) | (param(1) ? 64 : 0)
+}
+
+export function rule(): i32 {
+  return 0
+}`,
+    params: [
+      { key: 'give', kind: 'boolean', description: '次の席に1枚渡せる', default: 1 },
+      { key: 'discard', kind: 'boolean', description: '1枚捨てられる', default: 1 },
+    ],
+    test: '47',
+  },
+  {
     name: '連続ジョーカー制限',
     source: `export function rule(): i32 {
   if (get(12, 0) && get(24, 0) >= param(0)) return 128
@@ -252,6 +267,8 @@ export function describeSetup(code: number): string {
   const seat = '席' + ((code >> 16) + 1)
   if (code & 8) effects.push(seat + 'はジョーカーなし')
   if (code & 16) effects.push(seat + 'が先手')
+  if (code & 32) effects.push('次の席に1枚渡せる')
+  if (code & 64) effects.push('1枚捨てられる')
   if (extra) effects.push(seat + 'に' + extra + '枚追加')
   return effects.join('・')
 }

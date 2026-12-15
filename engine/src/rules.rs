@@ -17,14 +17,12 @@ const FUEL: u64 = 40_000;
 
 pub(crate) const CLEAR: i32 = 256;
 pub(crate) const FLIP: i32 = 512;
-pub(crate) const REVERSE: i32 = 1024;
-pub(crate) const SKIP: i32 = 2048;
-pub(crate) const KEEP: i32 = 4096;
 pub(crate) const END: i32 = 8192;
 
 #[derive(Default)]
 struct Facts {
     slots: [i32; 28],
+    args: [i32; 5],
     cards: Vec<(i32, i32)>,
     params: Vec<i32>,
     values: Vec<i32>,
@@ -39,6 +37,7 @@ impl Facts {
             2 => self.cards.get(index).map_or(0, |c| c.1),
             15 => self.values.get(index).copied().unwrap_or(0),
             16 => self.hand_sizes.get(index).copied().unwrap_or(0),
+            28 => self.args.get(index).copied().unwrap_or(0),
             _ => self.slots.get(slot as usize).copied().unwrap_or(0),
         }
     }
@@ -54,6 +53,7 @@ struct Runner {
     store: Store<Context>,
     function: TypedFunc<(), i32>,
     setup: Option<TypedFunc<(), i32>>,
+    policy: Option<TypedFunc<(), i32>>,
     suggest: Option<TypedFunc<(), i32>>,
 }
 
@@ -126,10 +126,12 @@ impl Runner {
         };
         let setup = optional("setup")?;
         let suggest = optional("suggest")?;
+        let policy = optional("policy")?;
         Ok(Self {
             store,
             function,
             setup,
+            policy,
             suggest,
         })
     }
@@ -156,6 +158,63 @@ thread_local! {
     // still has separate memory, globals, host facts and execution fuel.
     static MODULES: RefCell<std::collections::VecDeque<(String,wasmi::Module)>> =
       const { RefCell::new(std::collections::VecDeque::new()) };
+}
+
+/// Numeric ABI of the immutable official policy export. Only the trusted
+/// bundled module can affect information flow. Public extensions can ask
+/// for extra operations via setup; the host still validates possession.
+#[repr(i32)]
+pub(crate) enum Policy {
+    Decks,
+    HandSize,
+    First,
+    Exchange,
+    Draw,
+    Penalty,
+    Refill,
+    Clear,
+    Turn,
+    Visibility,
+    End,
+    Extra,
+    Jokers,
+}
+
+pub(crate) fn decide(s: &Settings, query: Policy, args: &[i32]) -> i32 {
+    let mut facts = Facts {
+        params: vec![
+            (s.preset == "classic") as i32,
+            s.factors as i32,
+            s.cut57 as i32,
+            s.revolution1729 as i32,
+            mask(s),
+            s.hand_size as i32,
+            s.decks as i32,
+            match s.refill.as_str() {
+                "fifo" => 1,
+                "shuffle" => 2,
+                _ => 0,
+            },
+            s.penalty,
+            s.lock_pass as i32,
+            s.first_win as i32,
+            s.open_hands as i32,
+            s.jokers as i32,
+        ],
+        ..Facts::default()
+    };
+    facts.slots[27] = query as i32;
+    facts.args[..args.len()].copy_from_slice(args);
+    // The official binary is pinned at build time and covered by both the
+    // browser ABI tests and Rust integration tests. All calls are bounded.
+    CORE.with(|core| {
+        let mut runner = core.borrow_mut();
+        let runner = runner.as_mut().expect("bundled QK++ rules");
+        let function = runner.policy.expect("official policy export");
+        runner
+            .execute(function, &mut facts)
+            .expect("official policy execution")
+    })
 }
 
 fn custom(m: &Module) -> Result<Runner, String> {
@@ -189,6 +248,8 @@ pub(crate) fn validate(m: &Module) -> Result<(), String> {
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Setup {
     pub no_draw: bool,
+    #[serde(default)]
+    pub extra_actions: i32,
     pub reverse: bool,
     pub team: bool,
     pub first: Option<usize>,
@@ -221,13 +282,14 @@ pub(crate) fn setup(s: &Settings, players: usize) -> Result<Setup, String> {
         let code = runner.execute(f, &mut facts)?;
         let seat = (code >> 16) as usize;
         let extra = (code >> 8 & 255) as usize;
-        if seat >= players || extra > 54 || code & !0x7fffff1f != 0 {
+        if seat >= players || extra > 54 || code & !0x7fffff7f != 0 {
             return Err(format!(
                 "「{}」の配札が不正です。席番号と追加枚数を確認してください。",
                 m.name
             ));
         }
         opening.no_draw |= code & 1 != 0;
+        opening.extra_actions |= code & 96;
         opening.reverse |= code & 2 != 0;
         opening.team |= code & 4 != 0;
         if code & 8 != 0 {

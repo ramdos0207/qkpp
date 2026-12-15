@@ -171,7 +171,7 @@
       {/if}
       <div class="checks">
         {#each switches as [key, label]}
-          {#if !classic || key === 'lockPass' || key === 'firstWin'}
+          {#if !classic || key === 'lockPass' || key === 'firstWin' || key === 'openHands'}
             <label class="check"><input type="checkbox" bind:checked={config[key]} />{label}</label>
           {/if}
         {/each}

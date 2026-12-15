@@ -108,6 +108,8 @@ impl Action {
     pub fn notation(&self) -> String {
         match self {
             Self::Draw => String::new(),
+            Self::Give { cards } => format!("G({})", chars(cards)),
+            Self::Discard { cards } => format!("S({})", chars(cards)),
             Self::Pass => "%".into(),
             Self::Timeout => "% timeout".into(),
             Self::Leave => "% leave".into(),
