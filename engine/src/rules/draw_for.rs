@@ -57,7 +57,7 @@ pub(super) fn resolve<T: Trace>(
         let mut runner = custom(m)?;
         let f = runner.draw_for.ok_or(BAD)?;
         (facts.params, facts.lists) = game.settings.arguments(m);
-        facts.reads = Reads::new(T::ENABLED);
+        facts.reads = Reads::new(T::ENABLED, m, "drawFor");
         let code = runner.execute(f, facts)?;
         match code {
             0 => {
@@ -73,10 +73,13 @@ pub(super) fn resolve<T: Trace>(
                     || id as usize == game.turn + 1
                     || !(1..=4).contains(&requested)
                 {
-                    return Err(facts.reads.failure(&format!(
-                        "「{}」の drawFor で、自分以外の席と1〜4枚を指定してください。",
-                        m.name
-                    )));
+                    return Err(facts.reads.invalid(
+                        code,
+                        &format!(
+                            "「{}」の drawFor で、自分以外の席と1〜4枚を指定してください。",
+                            m.name
+                        ),
+                    ));
                 }
                 let seat = id as usize - 1;
                 // A previously selected seat may have left or finished

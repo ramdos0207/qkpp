@@ -21,6 +21,8 @@ use reads::Reads;
 const OFFICIAL: &[u8] = include_bytes!("../../rules/official.wasm");
 const BAD: &str = "ルールを実行できません。設定とWasmの形式・処理量を確認してください。";
 const FUEL: u64 = 40_000;
+const PRIME_CALLS: usize = 64;
+const OFFSET_CALLS: usize = 2;
 
 pub(crate) const CLEAR: i32 = 256;
 pub(crate) const FLIP: i32 = 512;
@@ -286,7 +288,7 @@ impl Runner {
             "prime",
             |mut c: Caller<'_, Context>, n: i32| -> Result<i32, wasmi::Error> {
                 c.data_mut().prime_calls += 1;
-                if c.data().prime_calls > 64 {
+                if c.data().prime_calls > PRIME_CALLS {
                     return Err(wasmi::Error::new("prime call limit"));
                 }
                 let value = (n >= 2 && qk_math::prime_u64(n as u64)) as i32;
@@ -300,7 +302,7 @@ impl Runner {
             "primeOffset",
             |mut c: Caller<'_, Context>, delta: i32| -> Result<i32, wasmi::Error> {
                 c.data_mut().offset_calls += 1;
-                if c.data().offset_calls > 2 {
+                if c.data().offset_calls > OFFSET_CALLS {
                     return Err(wasmi::Error::new("primeOffset call limit"));
                 }
                 let facts = &mut c.data_mut().facts;
@@ -379,7 +381,7 @@ impl Runner {
         std::mem::swap(facts, &mut self.store.data_mut().facts);
         let result = function.call(&mut self.store, ());
         std::mem::swap(facts, &mut self.store.data_mut().facts);
-        result.map_err(|_| facts.reads.failure(BAD))
+        result.map_err(|err| facts.reads.trap(&err, self.store.data()))
     }
 }
 
@@ -521,10 +523,13 @@ fn resolve_policy(
     let value = runner.execute(hook, &mut facts)?;
     *reads = facts.reads;
     if !(0..=max).contains(&value) {
-        return Err(reads.failure(&format!(
-            "「{}」の policy() は0〜{}の整数を返してください。",
-            m.name, max
-        )));
+        return Err(reads.invalid(
+            value,
+            &format!(
+                "「{}」の policy() は0〜{}の整数を返してください。",
+                m.name, max
+            ),
+        ));
     }
     Ok(value)
 }
@@ -544,7 +549,8 @@ fn custom(m: &Module) -> Result<Runner, String> {
         } else {
             Runner::prepare(&bytes).map_err(|_| BAD)?
         };
-        let runner = Runner::instantiate(compiled.clone()).map_err(|_| BAD)?;
+        let runner =
+            Runner::instantiate(compiled.clone()).map_err(|_| reads::link_failure(&compiled))?;
         if cache.len() == 32 {
             cache.pop_front();
         }
@@ -973,7 +979,7 @@ fn hand_rules<T: Trace>(
         let m = &s.modules[i];
         facts.slots[25] = flags;
         (facts.params, facts.lists) = s.arguments(m);
-        facts.reads = Reads::new(T::ENABLED);
+        facts.reads = Reads::new(T::ENABLED, m, "rule");
         let change = custom(m)?.run(facts)?;
         let verdict = change & 255;
         // The two shape builders may return a group strength (0..13)
@@ -984,9 +990,10 @@ fn hand_rules<T: Trace>(
             || change & !valid != 0
             || (change >> 16) & 15 > 13
         {
-            return Err(facts
-                .reads
-                .failure(&format!("「{}」の判定値と効果を確認してください。", m.name)));
+            return Err(facts.reads.invalid(
+                change,
+                &format!("「{}」の判定値と効果を確認してください。", m.name),
+            ));
         }
         if verdict != 0 {
             flags = flags & !255 | verdict;
@@ -1134,11 +1141,11 @@ impl Game {
             if runner.draw_for.is_some() {
                 draws.push((i, m));
             }
-            facts.reads = Reads::new(T::ENABLED);
+            facts.reads = Reads::new(T::ENABLED, m, "rule");
             let change = runner.run(&mut facts)?;
             let verdict = change & 255;
             if !matches!(verdict, 0 | 1 | 2 | 128) || !(0..32768).contains(&change) {
-                return Err(facts.reads.failure(BAD));
+                return Err(facts.reads.invalid_rule(change));
             }
             if verdict != 0 {
                 flags = flags & !255 | verdict;
@@ -1188,7 +1195,13 @@ impl Game {
                     .any(|m| m.replaces == Some(SystemRule::Penalty)))
         {
             facts.slots[25] = flags;
-            facts.reads = Reads::new(T::ENABLED);
+            let replaced = s
+                .modules
+                .iter()
+                .position(|m| m.replaces == Some(SystemRule::Penalty));
+            facts.reads = replaced
+                .map(|i| Reads::new(T::ENABLED, &s.modules[i], "policy"))
+                .unwrap_or_default();
             facts.penalty = resolve_policy(
                 s,
                 Policy::Penalty,
@@ -1196,10 +1209,6 @@ impl Game {
                 None,
                 &mut facts.reads,
             )?;
-            let replaced = s
-                .modules
-                .iter()
-                .position(|m| m.replaces == Some(SystemRule::Penalty));
             if T::ENABLED && s.has_rule(SystemRule::Penalty) {
                 trace.step(
                     (Some(SystemRule::Penalty), replaced),
@@ -1217,7 +1226,7 @@ impl Game {
                 let mut runner = custom(m)?;
                 let f = runner.penalty.ok_or(BAD)?;
                 (facts.params, facts.lists) = s.arguments(m);
-                facts.reads = Reads::new(T::ENABLED);
+                facts.reads = Reads::new(T::ENABLED, m, "penalty");
                 let amount = runner.execute(f, &mut facts)?;
                 trace.step(
                     (None, Some(i)),
@@ -1231,10 +1240,13 @@ impl Game {
                     continue;
                 }
                 if !(0..=54).contains(&amount) {
-                    return Err(facts.reads.failure(&format!(
-                        "「{}」のペナルティは0〜54枚か変更なしの-1を指定してください。",
-                        m.name
-                    )));
+                    return Err(facts.reads.invalid(
+                        amount,
+                        &format!(
+                            "「{}」のペナルティは0〜54枚か変更なしの-1を指定してください。",
+                            m.name
+                        ),
+                    ));
                 }
                 facts.penalty = amount;
                 flags = (flags & !PENALTY_MASK) | ((amount + 1) << 21);
@@ -1364,7 +1376,7 @@ pub(crate) fn inspect_turn(
             _ => unreachable!(),
         };
         let current = matches!(query, Policy::Give | Policy::Discard).then_some(&game);
-        let mut reads = Reads::new(trace);
+        let mut reads = Reads::new(trace, module, "policy");
         let value = resolve_policy(&game.settings, query, &args, current, &mut reads)?;
         reads.hook(&mut hooks, "policy", 0);
         Some(value)
@@ -1380,14 +1392,29 @@ pub(crate) fn inspect_turn(
     facts.slots[7] = game.hands.len() as i32;
     facts.slots[20] = game.settings.base as i32;
     facts.slots[26] = game.settings.hand_size as i32;
-    let mut run = |name: &str,
+    let mut run = |name: &'static str,
                    mut facts: Facts,
                    hook: fn(&Runner) -> Option<TypedFunc<(), i32>>|
      -> Result<i32, String> {
         let mut runner = custom(module)?;
         if let Some(f) = hook(&runner) {
-            facts.reads = Reads::new(trace);
+            facts.reads = Reads::new(trace, module, name);
             let value = runner.execute(f, &mut facts)?;
+            let problem = match name {
+                "setup" if value & !0x7fffff7f != 0 || value >> 8 & 255 > 54 => {
+                    Some("setup() の効果や追加枚数を確認してください。追加は54枚までです。")
+                }
+                "forbid" if value & !97 != 0 => {
+                    Some("forbid() では1・32・64を組み合わせてください。禁止しないときは0です。")
+                }
+                "conceal" | "conceal(spectator)" if value < 0 || value & 248 != 0 => {
+                    Some("conceal() の公開範囲と席の指定を確認してください。")
+                }
+                _ => None,
+            };
+            if let Some(msg) = problem {
+                return Err(facts.reads.invalid(value, msg));
+            }
             facts.reads.hook(&mut hooks, name, 0);
             Ok(value)
         } else {
@@ -1395,22 +1422,13 @@ pub(crate) fn inspect_turn(
         }
     };
     let setup = run("setup", facts, |r| r.setup)?;
-    if setup & !0x7fffff7f != 0 || setup >> 8 & 255 > 54 {
-        return Err("setup の返り値を確認してください。".into());
-    }
     let forbidden = run("forbid", public_turn(&game, module), |r| r.forbid)?;
-    if forbidden & !97 != 0 {
-        return Err("forbid の返り値を確認してください。".into());
-    }
     let mut seat_view = public_turn(&game, module);
     seat_view.slots[31] = game.turn as i32;
     let conceal = run("conceal", seat_view, |r| r.conceal)?;
     let mut spectator_view = public_turn(&game, module);
     spectator_view.slots[31] = -1;
     let spectator = run("conceal(spectator)", spectator_view, |r| r.conceal)?;
-    if [conceal, spectator].iter().any(|&n| n < 0 || n & 248 != 0) {
-        return Err("conceal の返り値を確認してください。".into());
-    }
     let mut response = serde_json::json!({
         "flags":flags,"prior":prior,"setup":setup,"forbidden":forbidden,"policy":policy,
         "conceal":conceal,"spectator":spectator,
