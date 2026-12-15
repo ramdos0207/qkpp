@@ -708,10 +708,9 @@
     {/if}
     <div class="spread">
       <div class="row">
-        <button
-          disabled={complete || busy || editing}
-          on:click={() => (frame.running ? freeze() : start())}
-        >
+        <!-- Undo restores a declaration for correction. Keep its seat fixed,
+             but let the scorekeeper resume or pause that player's clock. -->
+        <button disabled={complete || busy} on:click={() => (frame.running ? freeze() : start())}>
           {frame.running ? '一時停止' : '時計を開始'}
         </button>
         <button disabled={complete || busy || editing} on:click={() => next()}>次の手番</button>
