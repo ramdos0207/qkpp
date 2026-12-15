@@ -1,13 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { X } from 'lucide-svelte'
-  import { compute, type Info } from './numbers/compute'
+  import { compute, longInfo, type Info, type LongInfo } from './numbers/compute'
+  import LongRecipes from './numbers/LongRecipes.svelte'
   import { modalNumber, modalOwner, dateText } from './app'
   import { query } from './query'
   import Card from './Card.svelte'
   export let number: string
   let dialog: HTMLDialogElement
-  let info: Info | undefined
+  let info: Info | LongInfo | undefined
+  const long = number.length > 64
   let error = ''
   let offset = 0
   const owner = $modalOwner
@@ -16,6 +18,9 @@
   $: request = query('stats.detail', { number, handle })
   $: detail = $request.data
   $: first = detail?.personal.at(-1)
+  $: achieved = new Set<string>(
+    detail?.personal.filter((e: any) => e.kind === 'play').map((e: any) => e.cards),
+  )
   const labels: Record<string, string> = {
     play: '対局で出した',
     seen: '相手が出した',
@@ -33,8 +38,11 @@
   })
   async function load(start: number) {
     try {
-      info = await compute<Info>({ op: 'info', input: number, offset: start })
+      info = long
+        ? await longInfo(number)
+        : await compute<Info>({ op: 'info', input: number, offset: start })
       offset = start
+      error = ''
     } catch (e) {
       error = (e as Error).message
     }
@@ -50,7 +58,7 @@
       </button>
     </div>
     <div class="row">
-      <h2 class="number" id="numTitle" class:accent={info?.prime}>{number}</h2>
+      <h2 class="number" id="numTitle" class:long class:accent={info?.prime}>{number}</h2>
       {#if info}<strong>
           {info.prime
             ? info.probable
@@ -59,38 +67,42 @@
             : number === '0' || number === '1'
               ? '素数でも合成数でもありません'
               : '合成数'}
-        </strong>{/if}
+        </strong>
+      {:else if !error}<span role="status" class="muted">判定中…</span>{/if}
     </div>
-    {#if error}<p class="error">{error}</p>
-    {:else if info}
+    {#if error}<p class="error">{error}</p>{/if}
+    {#if info}
+      {#if long && info.probable}
+        <small>32種類の底で素数判定を行いました。素数であることの証明はしていません。</small>
+      {/if}
       {#if info.tags.length}<div class="row">
           {#each info.tags as tag}<span class="tag">{tag}</span>{/each}
         </div>{/if}
-      {#if detail?.first}<small>新種発見　{detail.first.name}</small>{/if}
-      {#if first && !showSite}
-        <div class="panel spread">
-          <div>
-            <b>最初の出会い</b>
-            <p>{dateText(first.at)}　{labels[first.kind]} {first.cards}</p>
-            {#if first.opponents?.length}<small class="muted">
-                対戦相手　{first.opponents.join('・')}
-              </small>{/if}
-          </div>
-          {#if first.link?.startsWith('/replay/')}
-            <a href={'#' + first.link} on:click={() => dialog.close()}>局面を見る</a>
-          {/if}
+    {/if}
+    {#if detail?.first}<small>新種発見　{detail.first.name}</small>{/if}
+    {#if first && !showSite}
+      <div class="panel spread">
+        <div>
+          <b>最初の出会い</b>
+          <p>{dateText(first.at)}　{labels[first.kind]} {first.cards}</p>
+          {#if first.opponents?.length}<small class="muted">
+              対戦相手　{first.opponents.join('・')}
+            </small>{/if}
         </div>
-      {/if}
+        {#if first.link?.startsWith('/replay/')}
+          <a href={'#' + first.link} on:click={() => dialog.close()}>局面を見る</a>
+        {/if}
+      </div>
+    {/if}
+    {#if info && typeof info.total === 'string'}
+      <LongRecipes {number} count={info.total} initial={info.recipes} {achieved} />
+    {:else if info && typeof info.total === 'number'}
       <section class="stack">
         <h3>札での作り方　{info.total}通り</h3>
         {#each info.recipes as recipe}
           <div class="row">
             {#each recipe as card}<Card {card} size={36} />{/each}
-            {#if detail?.personal.some((e: any) => e.cards === recipe && e.kind === 'play')}<b
-                class="accent"
-              >
-                達成
-              </b>{/if}
+            {#if achieved.has(recipe)}<b class="accent"> 達成 </b>{/if}
           </div>
         {/each}
         {#if offset || info.total > info.recipes.length}
@@ -131,15 +143,21 @@
         </div>
       {:else}<p class="muted">まだ記録がありません。</p>{/each}
     {/if}
-    <a href={'#/math/lookup/' + number} on:click={() => dialog.close()}>素数判定で詳しく調べる</a>
+    {#if !long}
+      <a href={'#/math/lookup/' + number} on:click={() => dialog.close()}>素数判定で詳しく調べる</a>
+    {/if}
   </div>
 </dialog>
 
 <style>
   dialog {
     width: 560px;
+    overflow-wrap: anywhere;
   }
   h2 {
     font-size: var(--xxl);
+  }
+  h2.long {
+    font-size: var(--lg);
   }
 </style>

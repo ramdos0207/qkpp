@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 const RANKS: &[u8; 14] = b"0A23456789TJQK";
 const MAX_DIGITS: usize = 64;
-const PAGE: u64 = 64;
+const PAGE: usize = 64;
 
 fn normalize(input: &str) -> String {
     input
@@ -60,24 +60,37 @@ fn parse(input: &str) -> Result<BigUint, String> {
         .map_err(|_| "数を読めません。整数を入力してください。".into())
 }
 
-// dp[i] = number of ways to split suffix i.. into real cards, without
-// jokers. Page by unranking so strings of 1s cannot exhaust memory.
 fn recipes(digits: &str, offset: u64) -> (u64, Vec<String>) {
+    let (count, rows) = recipe_page(digits, &offset.into(), PAGE);
+    // At most Fibonacci(65) splits for the 64-digit calculator.
+    (count.to_u64().expect("bounded calculator input"), rows)
+}
+
+// dp[i] = number of ways to split suffix i.. into real cards, without
+// jokers. Rank each path directly so even the last page of a 512-digit
+// entry uses only one count per suffix and skips all intervening pages.
+fn recipe_page(digits: &str, offset: &BigUint, limit: usize) -> (BigUint, Vec<String>) {
     let bytes = digits.as_bytes();
     let len = bytes.len();
     let pair = |i: usize| i + 1 < len && bytes[i] == b'1' && bytes[i + 1] <= b'3';
-    let mut dp = vec![0u64; len + 1];
-    dp[len] = 1;
+    let mut dp = vec![BigUint::zero(); len + 1];
+    dp[len] = BigUint::one();
     for i in (0..len).rev() {
+        let mut count = BigUint::zero();
         if pair(i) {
-            dp[i] = dp[i + 2]
+            count += &dp[i + 2];
         }
         if bytes[i] != b'0' {
-            dp[i] += dp[i + 1]
+            count += &dp[i + 1];
         }
+        dp[i] = count;
     }
     let mut rows = Vec::new();
-    for mut rank in offset..dp[0].min(offset.saturating_add(PAGE)) {
+    for index in 0..limit {
+        let mut rank = offset + index;
+        if rank >= dp[0] {
+            break;
+        }
         let mut i = 0;
         let mut path = String::new();
         while i < len {
@@ -87,14 +100,50 @@ fn recipes(digits: &str, offset: u64) -> (u64, Vec<String>) {
                     i += 2;
                     continue;
                 }
-                rank -= dp[i + 2];
+                rank -= &dp[i + 2];
             }
             path.push(RANKS[(bytes[i] - b'0') as usize] as char);
             i += 1;
         }
         rows.push(path);
     }
-    (dp[0], rows)
+    (dp.swap_remove(0), rows)
+}
+
+/// Local-only display for numbers already recorded in the collection. Skip
+/// neighbors, factorization and additional primality tests for tags. On a
+/// page change only the requested recipes are recomputed.
+#[cfg(any(target_arch = "wasm32", test))]
+fn book(input: &str, start: &Value) -> Result<Value, String> {
+    if !(65..=512).contains(&input.len())
+        || input.starts_with('0')
+        || !input.bytes().all(|c| c.is_ascii_digit())
+    {
+        return Err("図鑑の数を読めません。65〜512桁の整数を指定してください。".into());
+    }
+    let offset = if start.is_null() {
+        BigUint::zero()
+    } else {
+        start
+            .as_str()
+            .filter(|s| s.len() <= 108)
+            .and_then(|s| s.parse::<BigUint>().ok())
+            .ok_or("表示位置を読めません。図鑑を開き直してください。")?
+    };
+    let (total, rows) = recipe_page(input, &offset, 8);
+    if !start.is_null() {
+        return Ok(json!({"recipes":rows}));
+    }
+    let prime = is_prime(&input.parse().unwrap());
+    let tags = if input.bytes().eq(input.bytes().rev()) {
+        vec!["回文"]
+    } else {
+        vec![]
+    };
+    Ok(json!({
+        "number":input,"prime":prime,"probable":prime,"index":null,"tags":tags,
+        "total":total.to_string(),"recipes":rows
+    }))
 }
 
 /// Count primes through n by sieving distinct quotients floor(n/i).
@@ -284,6 +333,8 @@ pub fn evaluate(data: &Value) -> Result<Value, String> {
     let input = normalize(raw);
     let offset = data["offset"].as_u64().unwrap_or(0);
     match op {
+        #[cfg(any(target_arch = "wasm32", test))]
+        "book" => book(&input, &data["offset"]),
         "number" | "info" if input.contains('X') => jokers(&input),
         "number" | "info" => Ok(number(&parse(&input)?, offset, op == "number")),
         "check" => check(&input),
@@ -318,6 +369,35 @@ mod tests {
         let (count, rows) = recipes(&s, 0);
         assert_eq!(rows.len(), 64);
         assert_eq!(recipes(&s, count - 1).1, ["A".repeat(64)]);
+    }
+    #[test]
+    fn book_keeps_exact_counts_and_skips_directly_to_a_long_last_page() {
+        let input = "1".repeat(512);
+        let page = evaluate(&json!({"op":"book","input":input})).unwrap();
+        assert_eq!(page["prime"], false);
+        assert_eq!(page["probable"], false);
+        assert_eq!(page["recipes"][0], "J".repeat(256));
+        assert_eq!(page["recipes"].as_array().unwrap().len(), 8);
+        // Fibonacci(513), well beyond both u64 and the JS exact integer range.
+        let total = "72639767602615659833415769076743441675530755653534070653184546540063470576806357692953027861477736726533858";
+        assert_eq!(page["total"], total);
+        let last = (total.parse::<BigUint>().unwrap() - 2u32).to_string();
+        let page = evaluate(&json!({"op":"book","input":input,"offset":last})).unwrap();
+        assert!(page.get("prime").is_none());
+        assert_eq!(page["recipes"].as_array().unwrap().len(), 2);
+        assert_eq!(page["recipes"][1], "A".repeat(512));
+        let prime = "57896044618658097711785492504343953926634992332820282019728792003956564819949";
+        let info = book(prime, &Value::Null).unwrap();
+        assert_eq!(info["prime"], true);
+        assert_eq!(info["probable"], true);
+        assert_eq!(info["total"], "0");
+        assert!(book(&"3".repeat(65), &Value::Null).is_ok());
+        assert!(book(&"1".repeat(513), &Value::Null).is_err());
+        assert!(book(&"X".repeat(65), &Value::Null).is_err());
+        assert!(book(&input, &json!("-1")).is_err());
+        for op in ["number", "info", "prime"] {
+            assert!(evaluate(&json!({"op":op,"input":prime})).is_err());
+        }
     }
     #[test]
     fn wildcard() {

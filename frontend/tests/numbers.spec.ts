@@ -61,6 +61,47 @@ test('live judging and score entry at 360px', async ({ page }) => {
   await expect(page.locator('main table').getByText('1手', { exact: true })).toBeVisible()
 })
 
+test('long book entries keep exact counts, quick navigation and the encounter tabs at 360px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/#/stats/book')
+  const modal = page.getByRole('dialog')
+  async function open(value: string) {
+    await page.getByLabel('数で絞り込み').fill(value)
+    await button(page, '数のページを開く').click()
+    await expect(modal.getByRole('heading', { name: value, exact: true })).toBeVisible()
+    await expect(modal.getByRole('button', { name: '自分の記録' })).toBeVisible()
+  }
+  const close = () => modal.getByRole('button', { name: '閉じる', exact: true }).click()
+  const lookup = modal.getByRole('link', { name: '素数判定で詳しく調べる' })
+  await open('57896044618658097711785492504343953926634992332820282019728792003956564819949')
+  await expect(modal.getByText('確率的素数', { exact: true })).toBeVisible()
+  await expect(modal.getByText(/ジョーカーを使わずに作れる並びはありません/)).toBeVisible()
+  await expect(lookup).toHaveCount(0)
+  await close()
+  await open('1'.repeat(512))
+  const total =
+    '72639767602615659833415769076743441675530755653534070653184546540063470576806357692953027861477736726533858'
+  await expect(modal.getByText('合成数', { exact: true })).toBeVisible()
+  await expect(modal.getByText('札での作り方　' + total + '通り')).toBeVisible()
+  await expect(modal.getByText('1通り目　256枚')).toBeVisible()
+  await modal.getByRole('button', { name: '最後へ' }).click()
+  await expect(modal.getByText(total + '通り目　512枚')).toBeVisible()
+  await expect(modal.getByRole('button', { name: '次へ', exact: true })).toBeDisabled()
+  await modal.getByRole('button', { name: '次の札' }).click()
+  await expect(modal.getByText('25〜48枚目')).toBeVisible()
+  await modal.getByLabel('並びの番号').fill('9007199254740993')
+  await modal.getByRole('button', { name: '通り目へ' }).click()
+  await expect(modal.getByText(/9007199254740993通り目/)).toBeVisible()
+  await expect(lookup).toHaveCount(0)
+  expect(await modal.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+  await close()
+  await open('1213')
+  await expect(modal.getByText('札での作り方　4通り')).toBeVisible()
+  await expect(lookup).toBeVisible()
+})
+
 test('play a lesson, solve the alternate factorization and inspect the solution', async ({
   page,
 }) => {

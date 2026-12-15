@@ -8,6 +8,9 @@ export interface Info {
   recipes: string[]
   total: number
 }
+export interface LongInfo extends Omit<Info, 'total'> {
+  total: string
+}
 export interface NumberResult extends Info {
   factors: string[] | null
   previous: string | null
@@ -70,6 +73,20 @@ export async function compute<T = NumberResult>(request: Request, server = false
     if (!body.ok) throw new Error(body.error || '判定に失敗しました。入力を確認してください。')
     return body.data
   }
+  return local<T>(request)
+}
+
+// Only the local Wasm worker accepts 65–512 digit book entries. A page
+// change needs the requested rows alone, not a new primality test.
+export function longInfo(input: string) {
+  return local<LongInfo>({ op: 'book', input })
+}
+
+export function longRecipes(input: string, offset: bigint) {
+  return local<Pick<LongInfo, 'recipes'>>({ op: 'book', input, offset: offset.toString() })
+}
+
+async function local<T>(request: object): Promise<T> {
   const instance = calculator()
   const id = ++serial
   const timeout = setTimeout(reset, 20000)
