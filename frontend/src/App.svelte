@@ -24,7 +24,6 @@
     overlay: play,
     replay: play,
     math: numbers,
-    learn: numbers,
     rules: () => import('./rules/Editor.svelte'),
     user: () => import('./User.svelte'),
     clubs: () => import('./Clubs.svelte'),
@@ -57,7 +56,10 @@
     : section
   $: overlay = section === 'overlay'
   $: document.body.classList.toggle('overlay', overlay)
-  $: page = Object.hasOwn(routes, section) ? routes[section]() : undefined
+  // Numbers handles both routes. Re-importing it on a change between them
+  // would mount it twice and consume a pending score sheet on the first mount.
+  $: pageId = section === 'learn' ? 'math' : section
+  $: page = Object.hasOwn(routes, pageId) ? routes[pageId]() : undefined
   $: title = [...nav, ...extras].find(([slug]) => slug === section)?.[1] || '素数大富豪'
   function close() {
     menu = false
