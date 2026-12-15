@@ -1,5 +1,5 @@
 import { ranks } from './notation'
-import { readPractice } from './practice'
+import { practiceToken, readPractice } from './practice'
 export function drillSets(uid: string) {
   const pool = Array.from(ranks.slice(0, -1))
   const two = pool.flatMap((first) => Array.from('A379JK', (last) => first + last))
@@ -113,7 +113,9 @@ export function drillSets(uid: string) {
 export type Review = { right: number; wrong: number; streak: number; due: number }
 
 export function weakCards(sets: ReturnType<typeof drillSets>, history: Record<string, Review>) {
-  return Array.from(new Set(sets.flatMap((s) => s.list))).filter(
+  // One-off selections from the collection are gone when the drill is reopened.
+  const prior = Object.keys(history).filter((t) => t && practiceToken(t) === t)
+  return Array.from(new Set([...sets.flatMap((s) => s.list), ...prior])).filter(
     (c) => history[c]?.wrong > 0 && history[c]?.streak < 3,
   )
 }

@@ -2,6 +2,7 @@
   import { numberInfo, prefs } from '../app'
   import { digits, label, ranks } from '../numbers/notation'
   import { ulam, type Book } from './model'
+  import GoalAdd from './GoalAdd.svelte'
   export let book: Book
   export let subject: string
   // 13 joined to 13 gives 1313. Reuse the spiral's sieve through 37².
@@ -106,6 +107,7 @@
         {/each}
       </select>
     </div>
+    <GoalAdd tokens={remaining.map((r) => r.recipe)} name="2枚素数の未使用の並び" />
     <div class="row">
       {#each remaining as item}
         <button class="num" on:click={() => numberInfo(item.number, subject)}>

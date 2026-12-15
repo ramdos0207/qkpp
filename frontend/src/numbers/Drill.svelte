@@ -12,6 +12,7 @@
   import { arrangeHand, arrangeLink } from './arrange'
 
   import { drillSets, weakCards, type Review } from './drill-cards'
+  import { takeGoal } from '../stats/goals'
 
   const uid = $me.id
   let sets = drillSets(uid)
@@ -24,7 +25,16 @@
     list: [],
     about: 'すべての範囲から間違えた数を出題します。3回連続で正解すると復習から外れます。',
   })
-  let mode = $route[2] === 'personal' ? personal : $route[2] === 'review' ? reviewing : 0
+  const incoming = $route[2] === 'book' ? takeGoal() : undefined
+  const fromBook = sets.length
+  if (incoming) sets.push({ name: incoming.name, list: incoming.list, about: incoming.about })
+  let mode = incoming
+    ? fromBook
+    : $route[2] === 'personal'
+      ? personal
+      : $route[2] === 'review'
+        ? reviewing
+        : 0
   $: weak = weakCards(sets, memory)
   let editorOpen = !sets[personal].list.length
   let input = ''
@@ -166,6 +176,13 @@
       {/if}
     </div>
     <p>{sets[mode].about}</p>
+    {#if mode === fromBook || ($route[2] === 'book' && !incoming)}
+      <small>
+        {incoming
+          ? 'この出題範囲は画面を離れると解除されます。'
+          : '図鑑の出題範囲を選び直してください。'} <a href="#/stats/goals">覚えたい数へ</a>
+      </small>
+    {/if}
     {#if mode === personal}
       <details bind:open={editorOpen}>
         <summary>リストの編集（{sets[personal].list.length}/{practiceLimit}件）</summary>

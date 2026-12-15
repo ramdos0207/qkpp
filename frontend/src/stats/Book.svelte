@@ -5,6 +5,8 @@
   import { numeric, sources, type Book } from './model'
   import Sky from './Sky.svelte'
   import Pairs from './Pairs.svelte'
+  import GoalAdd from './GoalAdd.svelte'
+  import { shortToken } from './goals'
   import { Search } from 'lucide-svelte'
 
   export let sky = false
@@ -13,6 +15,9 @@
   let filter = 'all'
   let search = ''
   let order = 'latest'
+  let size = 0
+  let cards = 0
+  let noHnp = false
   let limit = 36
   $: handle = $route[2] || ''
   $: request = query<Book>('stats.book', { scope, handle: scope === 'all' ? '' : handle })
@@ -20,6 +25,10 @@
   $: own = scope === 'me' && (!handle || handle === $me.handle)
   $: subject = scope === 'all' ? '*' : own ? '' : handle
   $: suffix = handle ? '/' + handle : ''
+  $: if (!own && filter === 'studied') filter = 'all'
+  $: if (book && size && !book.entries.some((e) => e.number.length === size)) size = 0
+  $: if (book && cards && !book.entries.some((e) => e.recipes.some((t) => t.length === cards)))
+    cards = 0
   $: if (
     scope === 'all' &&
     !['all', 'primes', 'composites', 'hnp', 'discoveries', 'play', 'miss'].includes(filter)
@@ -30,6 +39,9 @@
   $: visible = (book?.entries || [])
     .filter((e) => {
       if (!e.number.includes(digits)) return false
+      if (size && e.number.length !== size) return false
+      if (cards && !e.recipes.some((t) => t.length === cards)) return false
+      if (noHnp && e.hnp) return false
       switch (filter) {
         case 'all':
           return true
@@ -43,6 +55,8 @@
           return verdict(e.number, e.prime) === '合成数'
         case 'missed':
           return e.prime && e.kinds.includes('seen') && !e.kinds.includes('play')
+        case 'studied':
+          return e.prime && e.kinds.includes('learn') && !e.kinds.includes('play')
         default:
           return e.kinds.includes(filter)
       }
@@ -56,6 +70,11 @@
             ? b.count - a.count
             : b.last - a.last,
     )
+  $: targets = visible
+    .filter((e) => e.number.length <= 16 && e.number !== '1' && e.number !== '0')
+    .slice(0, 200)
+    .map((e) => shortToken(e.number))
+    .filter(Boolean)
   function find() {
     if (!/^(0|[1-9][0-9]{0,511})$/.test(digits)) {
       toast('0以上の整数を512桁以内で入力してください。', true)
@@ -82,6 +101,7 @@
       {#if pairs || sky}<a class="button" href={'#/stats/book' + suffix}>図鑑</a>{/if}
       {#if !pairs}<a class="button" href={'#/stats/pairs' + suffix}>2枚素数表</a>{/if}
       {#if !sky}<a class="button" href={'#/stats/sky' + suffix}>夜空ビュー</a>{/if}
+      <a class="button" href="#/stats/goals">覚えたい数</a>
     </div>
   </div>
   {#if $request.error}
@@ -155,6 +175,9 @@
           </option>
           <option value="hnp">HNP</option><option value="discoveries">新種発見</option>
           {#if scope !== 'all'}<option value="missed">すれ違った素数</option>{/if}
+          {#if scope === 'me' && own}<option value="studied">
+              学習済み・実戦で未使用の素数
+            </option>{/if}
           {#each Object.entries(sources) as [key, label]}
             {#if scope !== 'all' || ['play', 'miss'].includes(key)}<option value={key}>
                 {label}
@@ -169,7 +192,49 @@
           </option>
         </select>
       </div>
+      <details>
+        <summary>
+          桁数・出した枚数で絞り込み　{visible.length}件{size ? '　' + size + '桁' : ''}{cards
+            ? '　' + cards + '枚'
+            : ''}{noHnp ? '　HNPを除く' : ''}
+        </summary>
+        <div class="row">
+          <label class="field">
+            十進数の桁数
+            <select bind:value={size}>
+              <option value={0}>すべて</option>
+              {#each [...new Set(book.entries.map((e) => e.number.length))].sort((a, b) => a - b) as n}
+                <option value={n}>{n}桁</option>
+              {/each}
+            </select>
+          </label>
+          <label class="field">
+            実戦で出した枚数
+            <select bind:value={cards}>
+              <option value={0}>すべて</option>
+              {#each [...new Set(book.entries.flatMap( (e) => e.recipes.map((t) => t.length) ))].sort((a, b) => a - b) as n}
+                <option value={n}>{n}枚</option>
+              {/each}
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" bind:checked={noHnp} />HNPを除く</label>
+          <button
+            on:click={() => {
+              size = cards = 0
+              noHnp = false
+              search = ''
+              filter = 'all'
+            }}
+          >
+            絞り込みを解除
+          </button>
+        </div>
+      </details>
       {#if visible.length}
+        <GoalAdd tokens={targets} name="図鑑の検索結果" />
+        {#if targets.length && targets.length < visible.length}
+          <small>暗記練習には2以上16桁以内の数を上から200件まで使えます。</small>
+        {/if}
         <div class="grid">
           {#each visible.slice(0, limit) as e (e.number)}
             <button class="item stack" on:click={() => numberInfo(e.number, subject)}>

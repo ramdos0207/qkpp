@@ -4,6 +4,7 @@
   import { presets } from '../rules/types'
   import { strategyLink } from './find'
   import Book from './Book.svelte'
+  import Goals from './Goals.svelte'
   import { certificate } from '../certificate'
   const tabs = [
     ['book', '図鑑'],
@@ -83,14 +84,16 @@
   <nav class="tabs" aria-label="統計">
     {#each tabs as [slug, label]}
       <a
-        class:active={slug === page || (slug === 'book' && page === 'pairs')}
+        class:active={slug === page || (slug === 'book' && ['pairs', 'goals'].includes(page))}
         href={'#/stats/' + slug + (owner && ['book', 'sky'].includes(slug) ? '/' + owner : '')}
       >
         {label}
       </a>
     {/each}
   </nav>
-  {#if ['book', 'sky', 'pairs'].includes(page)}
+  {#if page === 'goals'}
+    {#key $me.id}<Goals />{/key}
+  {:else if ['book', 'sky', 'pairs'].includes(page)}
     <Book sky={page === 'sky'} pairs={page === 'pairs'} />
   {:else if page === 'numbers'}
     <div class="row">
