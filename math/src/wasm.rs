@@ -6,7 +6,7 @@ thread_local! {
     static OUTPUT: RefCell<String> = const {RefCell::new(String::new())};
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn prepare(length: usize) -> *mut u8 {
     INPUT.with(|bytes| {
         let mut bytes = bytes.borrow_mut();
@@ -15,7 +15,7 @@ pub extern "C" fn prepare(length: usize) -> *mut u8 {
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn run() -> usize {
     let output =
         INPUT.with(|bytes| crate::query(std::str::from_utf8(&bytes.borrow()).unwrap_or("")));
@@ -24,7 +24,7 @@ pub extern "C" fn run() -> usize {
     len
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn result() -> *const u8 {
     OUTPUT.with(|text| text.borrow().as_ptr())
 }

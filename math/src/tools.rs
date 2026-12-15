@@ -1,7 +1,7 @@
-use crate::primes::{factor, is_prime, DETERMINISTIC_BOUND};
+use crate::primes::{DETERMINISTIC_BOUND, factor, is_prime};
 use num_bigint::BigUint;
 use num_traits::{One, ToPrimitive, Zero};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const RANKS: &[u8; 14] = b"0A23456789TJQK";
 const MAX_DIGITS: usize = 64;
@@ -39,7 +39,7 @@ fn digits(input: &str) -> Result<String, String> {
             _ => {
                 return Err(
                     "使えない文字があります。数字または A・T・J・Q・K で入力してください。".into(),
-                )
+                );
             }
         }
     }
@@ -287,6 +287,7 @@ pub fn evaluate(data: &Value) -> Result<Value, String> {
         "number" | "info" if input.contains('X') => jokers(&input),
         "number" | "info" => Ok(number(&parse(&input)?, offset, op == "number")),
         "check" => check(&input),
+        "hand" => crate::hand::search(&input, data["count"].as_u64().unwrap_or(2)),
         "prime" => Ok(json!({"prime":is_prime(&parse(&input)?)})),
         _ => Err("計算方法が見つかりません。項目を選び直してください。".into()),
     }
@@ -321,16 +322,20 @@ mod tests {
     #[test]
     fn wildcard() {
         let a = evaluate(&json!({"input":"ｑＸ"})).unwrap();
-        assert!(a["matches"]
-            .as_array()
-            .unwrap()
-            .contains(&json!({"number":"1213","values":[13]})));
+        assert!(
+            a["matches"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"number":"1213","values":[13]}))
+        );
         let b = evaluate(&json!({"input":"XX"})).unwrap();
-        assert!(b["matches"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|v| v["values"][0] != 0));
+        assert!(
+            b["matches"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|v| v["values"][0] != 0)
+        );
         assert!(jokers("XXXX").is_err());
     }
     #[test]

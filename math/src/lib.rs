@@ -1,4 +1,5 @@
 //! Shared, deterministic calculations for QK++ (native and wasm32).
+mod hand;
 mod primes;
 mod tools;
 #[cfg(target_arch = "wasm32")]
