@@ -2292,6 +2292,11 @@ components:
               additionalProperties: {$ref: '#/components/schemas/Rating'}
             - {type: 'null'}
         standard: {type: integer}
+        sky:
+          type: array
+          description: stats.profile で本人にだけ返すホームの夜空用データ。121以下の出会った素数（調べた数を含む）。
+          uniqueItems: true
+          items: {type: integer, minimum: 2, maximum: 121}
     PublicProfile:
       allOf:
         - {$ref: '#/components/schemas/Contact'}

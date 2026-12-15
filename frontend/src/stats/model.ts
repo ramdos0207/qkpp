@@ -66,3 +66,49 @@ export function ulam(side: number) {
   }
   return points
 }
+
+// Find the ring without converting a long decimal to an imprecise Number.
+// Ring k spans (2k-1)^2 + 1 through (2k+1)^2.
+function root(n: bigint) {
+  if (n < 2n) return n
+  let x = 1n << BigInt(Math.ceil(n.toString(2).length / 2))
+  while (true) {
+    const next = (x + n / x) >> 1n
+    if (next >= x) return x
+    x = next
+  }
+}
+export function exactPosition(decimal: string): [bigint, bigint] {
+  const n = BigInt(decimal)
+  const k = (root(n - 1n) + 1n) / 2n
+  const d = (2n * k + 1n) ** 2n - n
+  if (d <= 2n * k) return [k - d, k]
+  if (d <= 4n * k) return [-k, 3n * k - d]
+  if (d <= 6n * k) return [d - 5n * k, -k]
+  return [k, d - 7n * k]
+}
+
+// At the edge of the full sieve, centre the viewport on a collected star
+// instead of throwing away the selection on zoom. For much larger rings,
+// plot just the known encounters, never testing a whole grid of huge numbers.
+export const fullSkySide = 501
+export function skyWindow(side: number, center: string, known: string[]) {
+  if (!center) return ulam(side)
+  const offset = (side - 1) / 2
+  if (Number(center) <= fullSkySide ** 2) {
+    const [x, y] = position(Number(center))
+    const ring = Math.max(Math.abs(x), Math.abs(y))
+    return ulam(side + 2 * ring)
+      .map((p) => ({ n: p.n, x: p.x - ring - x, y: p.y - ring - y }))
+      .filter((p) => p.x >= 0 && p.y >= 0 && p.x < side && p.y < side)
+  }
+  const [cx, cy] = exactPosition(center)
+  const points = []
+  for (const n of known) {
+    const [a, b] = exactPosition(n)
+    const x = Number(a - cx) + offset
+    const y = Number(b - cy) + offset
+    if (x >= 0 && y >= 0 && x < side && y < side) points.push({ x, y, n })
+  }
+  return points
+}

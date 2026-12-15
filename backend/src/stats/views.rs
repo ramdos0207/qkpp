@@ -373,7 +373,21 @@ fn leaders(db: &Db, data: &Value) -> Reply {
 
 pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
     match op {
-        "stats.profile" => Ok(profile(db, uid)),
+        "stats.profile" => {
+            // The home preview includes lookups; keep this projection private.
+            let mut own = profile(db, uid);
+            let mut stars = std::collections::BTreeSet::new();
+            for entry in logs(db, uid)
+                .iter()
+                .filter(|e| e.prime && e.number.len() <= 3)
+            {
+                if let Ok(n @ 2..=121) = entry.number.parse::<u8>() {
+                    stars.insert(n);
+                }
+            }
+            own["sky"] = json!(stars);
+            Ok(own)
+        }
         "stats.detail" => details(db, uid, data),
         "stats.book" => book(db, uid, data),
         "stats.history" => history(db, uid, data),

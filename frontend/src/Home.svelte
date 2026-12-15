@@ -26,7 +26,8 @@
   let daily = ''
   let puzzle: { title: string; solved: boolean } | undefined
   let collected = 0
-  const stars = new Set(ulam(11).map(({ x, y }) => x + 11 * y))
+  const stars = new Map(ulam(11).map(({ x, y, n }) => [x + 11 * y, Number(n)]))
+  let illuminated = new Set<number>()
   const queue = queueRefresh(refresh)
   onDestroy(queue.stop)
   let lastRead = 0
@@ -46,6 +47,7 @@
       lastRead = Date.now()
       lastUser = $me.id
       collected = profile.count
+      illuminated = new Set<number>(profile.sky ?? [])
       daily = catalog.today
       puzzle = catalog.items.find((item: { id: string }) => item.id === daily)
     } catch (e) {
@@ -229,18 +231,21 @@
             <p>対局で出会った素数を記録します。</p>
             <a class="more" href="#/user/register">登録して集める<ChevronRight size={16} /></a>
           {:else}
-            <p>出会った素数</p>
+            <p>対局で集めた素数</p>
             <strong class="num">{collected}</strong> 種類
           {/if}
         </div>
         <a class="stars" href="#/stats/sky" aria-label="夜空ビューを開く">
           <svg width="96" height="96" viewBox="0 0 96 96">
             {#each Array.from({ length: 121 }, (_, i) => i) as i}
-              {@const star = stars.has(i)}
+              {@const n = stars.get(i)}
+              {@const star = n !== undefined && illuminated.has(n)}
               <circle
                 cx={8 + (i % 11) * 8}
                 cy={8 + Math.floor(i / 11) * 8}
-                r={star ? 2.5 : 1}
+                r={star ? 3.5 : n ? 2 : 1}
+                class:prime={n !== undefined}
+                data-prime={n}
                 class:star
               />
             {/each}
@@ -491,6 +496,9 @@
   }
   .stars circle {
     fill: var(--line);
+  }
+  .stars .prime {
+    fill: var(--muted);
   }
   .stars .star {
     fill: var(--accent);

@@ -1,17 +1,20 @@
 <script lang="ts">
   import { numberInfo, prefs } from '../app'
-  import { ulam, numeric, type Entry } from './model'
+  import { fullSkySide, skyWindow, numeric, type Entry } from './model'
   import { Minus, Plus } from 'lucide-svelte'
   export let subject = ''
   export let entries: Entry[]
   let level = 1
   let selected = '47'
   let showing = 'all'
-  const sizes = [11, 31, 51, 101, 151, 251, 501]
+  const sizes = [11, 31, 51, 101, 151, 251, fullSkySide]
+  let center = ''
   let canvas: HTMLCanvasElement
   let width = 0
   $: side = sizes[level]
-  $: points = ulam(side)
+  $: if (center && !lit.has(center) && Number(center) > fullSkySide ** 2) center = ''
+  $: remote = Number(center) > fullSkySide ** 2
+  $: points = skyWindow(side, center, stars)
   $: lit = new Map(entries.filter((e) => e.prime).map((e) => [e.number, e]))
   $: stars = [...lit.keys()].sort(numeric)
   $: group = points.filter(
@@ -58,7 +61,7 @@
         ctx.arc(cx, cy, Math.max(6, radius + 4), 0, Math.PI * 2)
         ctx.stroke()
       }
-      if (w === 11 && step > 22) {
+      if (w === 11 && step > 22 && n.length * 7 + 3 < step) {
         ctx.font = 'bold 12px "IBM Plex Sans"'
         ctx.fillStyle = '#eaf4ef'
         ctx.textAlign = 'center'
@@ -86,13 +89,16 @@
     if (group[next]) selected = group[next].n
   }
   function jump(n: string) {
-    if (Number(n) > sizes.at(-1)! ** 2) {
-      numberInfo(n, subject)
-      return
-    }
+    if (!n) return
     if (showing === 'hnp' && !lit.get(n)?.hnp) showing = 'met'
-    if (Number(n) > side * side) level = sizes.findIndex((w) => w * w >= Number(n))
+    if (showing === 'all' && Number(n) > fullSkySide ** 2) showing = 'met'
     selected = n
+    center = Number(n) > side * side ? n : ''
+  }
+  function zoom() {
+    if (!level) return
+    level--
+    if (group.length && (center || Number(selected) > sizes[level] ** 2)) center = selected
   }
 </script>
 
@@ -128,14 +134,31 @@
         >
           <Minus size={16} />
         </button>
-        <button class="icon" aria-label="拡大" disabled={!level} on:click={() => level--}>
+        <button class="icon" aria-label="拡大" disabled={!level} on:click={zoom}>
           <Plus size={16} />
         </button>
       </div>
-      <small class="num">1 〜 {side * side}</small>
+      {#if center}
+        <button
+          on:click={() => {
+            center = ''
+            level = 1
+            showing = 'all'
+          }}
+        >
+          中心に戻る
+        </button>
+      {:else}<small class="num">1 〜 {side * side}</small>{/if}
     </div>
+    {#if center}
+      <small>
+        選んだ星の周囲 {side} × {side} マス{remote
+          ? '。この範囲では出会った素数だけを表示します。'
+          : ''}
+      </small>
+    {/if}
     <select aria-label="表示する星" bind:value={showing}>
-      <option value="all">すべての素数</option>
+      <option value="all" disabled={remote}>すべての素数</option>
       <option value="met">出会った素数だけ</option>
       <option value="hnp">HNPだけ</option>
     </select>
@@ -210,7 +233,15 @@
     margin-right: 8px;
     border-radius: 50%;
   }
+  .stack,
+  select,
+  .field {
+    min-width: 0;
+    max-width: 100%;
+  }
   b.num {
+    min-width: 0;
+    word-break: break-all;
     font-size: var(--xl);
   }
   @media (max-width: 767px) {
