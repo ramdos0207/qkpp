@@ -5,6 +5,7 @@
     levels,
     accessLabels,
     clockLabel,
+    previousResult,
     type Config,
     type Room,
     type Send,
@@ -18,6 +19,7 @@
   import RuleLink from './RuleLink.svelte'
   import SetupChanges from './SetupChanges.svelte'
   import SwapSeats from './SwapSeats.svelte'
+  import FirstSeat from './FirstSeat.svelte'
   import { openRuleEditor } from '../rules/launch'
   import { hasRule, presetLabel } from '../rules/types'
   import {
@@ -172,6 +174,13 @@
         <small class="accent"><b>待合室</b></small><span class="tag">
           {accessLabels[cfg.access]}
         </span>{#if room.round > 1}<span class="tag">第{room.round}局</span>{/if}
+        {#if room.previousId}
+          <small>
+            <a href={previousResult(room)} target="_blank" rel="noopener">
+              第{room.round - 1}局の結果（別タブ）
+            </a>
+          </small>
+        {/if}
       </div>
       <h1>{cfg.title || host.name + 'の部屋'}</h1>
       {#if !room.official}<RuleLink {room} />{/if}
@@ -231,6 +240,9 @@
           </div>
         {/if}
       </div>
+      {#if owner && room.players.length > 1}
+        {#key room.setupRevision}<FirstSeat {room} {busy} {send} />{/key}
+      {/if}
       {#if owner && room.players.length > 2}
         <SwapSeats {room} {busy} {send} team={plan.team} />
       {/if}

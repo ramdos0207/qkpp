@@ -2,12 +2,13 @@
   import { cardsOnly } from './mode'
   import { Download, FileImage } from 'lucide-svelte'
   import { me, numberInfo, toast } from '../app'
-  import { rematch, type Active, type Send } from './api'
+  import { previousResult, rematch, type Active, type Send } from './api'
   import { saveScore, saveImage } from './download'
   import Chat from './Chat.svelte'
   import { highlights } from './highlights'
   import { replayPath } from './replay'
   import Played from './Played.svelte'
+  import HandFlow from './HandFlow.svelte'
   import Share from './Share.svelte'
   import RuleLink from './RuleLink.svelte'
   export let room: Active
@@ -65,6 +66,9 @@
       <h1>対局結果</h1>
       <div class="row">
         <small class="muted">{room.label} ・ 第{room.round}局 ・ {view.log.length}手</small>
+        {#if room.previousId}
+          <small><a href={previousResult(room)}>第{room.round - 1}局の結果</a></small>
+        {/if}
         <RuleLink {room} compact reuse />
       </div>
     </div>
@@ -122,6 +126,7 @@
           </tbody>
         </table>
       </div>
+      <HandFlow {room} {privateKey} />
       {#if room.me !== null && !classic}
         <section class="panel stack">
           <h2>{room.practice ? '練習で出した数' : '今日の出会い'}</h2>

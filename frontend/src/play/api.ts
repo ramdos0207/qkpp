@@ -108,6 +108,7 @@ export interface Room {
   practice: boolean
   practiceFrom: number
   previous: number[]
+  previousId?: string
   round: number
   rematch: string | null
   delay: number
@@ -118,6 +119,9 @@ export interface Room {
   result?: Record<string, Outcome>
 }
 export type Active = Room & { view: View }
+export function previousResult(room: Room) {
+  return room.previousId ? '#' + (room.me === null ? '/watch/' : '/room/') + room.previousId : ''
+}
 export interface Position {
   settings: Settings
   hands: string[][]
