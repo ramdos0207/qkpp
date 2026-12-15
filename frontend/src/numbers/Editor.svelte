@@ -32,6 +32,7 @@
   import { storedPlan, type Plan } from './position-lab'
   import Solution from './Solution.svelte'
   import { takePosition } from './api'
+  import { sheetPath } from './sheet-navigation'
   import PositionDrafts from './PositionDrafts.svelte'
   import PositionShare from './PositionShare.svelte'
   import {
@@ -74,6 +75,7 @@
   let trialButton: HTMLButtonElement
   let proofButton: HTMLButtonElement
   let launchError = ''
+  let backToSheet = ''
   if ($route[2] === 'replay') {
     try {
       const pending = takePosition(owner)
@@ -94,10 +96,11 @@
             alternative: pending.study.alternative,
           })
         } else if (pending.sheet) {
+          backToSheet = sheetPath()
           info =
             '数譜の検討用の配置です。未記録の山札や再利用する札の順序は必要に応じて調整してください。'
           current.title = '数譜の検討'
-          analyze({ ...storedPlan(pending.sheet), origin: 'sheet' })
+          if (pending.sheet.log.length) analyze({ ...storedPlan(pending.sheet), origin: 'sheet' })
         }
       } else if (!restored) {
         error = 'このタブに元の局面がありません。リプレイから開き直してください。'
@@ -327,6 +330,7 @@
     setup={trial}
     initialLevel={current.level}
     {plan}
+    {backToSheet}
     bind:intended={current.intended}
     {saveRecording}
     close={closeTrial}
@@ -338,6 +342,7 @@
     <div class="spread">
       <h2>局面エディタ</h2>
       <div class="row">
+        {#if backToSheet}<a href={'#' + backToSheet}>元の数譜に戻る</a>{/if}
         <button on:click={() => open()} disabled={busy}>新規</button>
         <button on:click={() => save()} disabled={busy}>下書きに保存</button>
       </div>

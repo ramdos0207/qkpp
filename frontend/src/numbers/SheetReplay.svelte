@@ -2,7 +2,7 @@
   import { onDestroy } from 'svelte'
   import { presets } from '../rules/types'
   import HandFlow from '../play/HandFlow.svelte'
-  import { editPosition, inspectScore } from './api'
+  import { inspectScore } from './api'
   import { download, type Sheet } from './board'
   import { keepCopy } from './sheet-shelf'
   import { PositionLab } from './position-lab'
@@ -16,6 +16,7 @@
     type ScorePreset,
   } from './sheet'
   import { recreate, type Recreated } from './sheet-replay'
+  import type { ReplaySelection } from './sheet-navigation'
 
   export let score: Score
   export let source: Sheet | undefined
@@ -24,18 +25,20 @@
   export let title: string
   export let index: number | undefined
   export let select: (n: number) => void
+  export let resume: ReplaySelection | undefined
+  export let remember: (selection: ReplaySelection) => void
 
-  let hands = defaultHands(score)
-  let deck = score.deck
-  let rule: ScorePreset = 'standard'
+  let hands = resume?.hands ?? defaultHands(score)
+  let deck = resume?.deck ?? score.deck
+  let rule: ScorePreset = resume?.rule ?? 'standard'
   let active: PositionLab | undefined
-  let result: Recreated | undefined
+  let result: Recreated | undefined = resume?.checked
   let progress = 0
   let error = ''
   const limit = Math.min(score.steps.length, 512)
   const choices = Object.entries(presets).filter(([id]) => id !== 'classic')
   const incomplete = score.people.some((p) => !p.hand && !p.out)
-  let expanded = incomplete
+  let expanded = resume?.expanded ?? incomplete
 
   function prepare(inputs: HandInput[], pile: string, rules: ScorePreset) {
     try {
@@ -79,13 +82,14 @@
   }
   function analyze(cursor: number) {
     if (!checked || cursor < 0 || cursor > checked.log.length) return
-    if (checked.log.length) inspectScore(checked.position, { log: checked.log, cursor })
-    else editPosition(checked.position)
+    remember({ hands, deck, rule, expanded, checked })
+    inspectScore(checked.position, { log: checked.log, cursor })
   }
 
   onDestroy(cancel)
   $: setup = prepare(hands, deck, rule)
-  $: checked = result?.position === setup.value ? result : undefined
+  $: checked =
+    result && JSON.stringify(result.position) === JSON.stringify(setup.value) ? result : undefined
   $: count = checked?.log.length ?? 0
   $: next = score.steps[count]
   $: focus = index === undefined ? undefined : score.steps[index]

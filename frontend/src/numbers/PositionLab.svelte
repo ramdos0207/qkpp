@@ -34,6 +34,7 @@
   export let setup: Position
   export let initialLevel: number
   export let plan: Plan | undefined
+  export let backToSheet = ''
   export let saveRecording: (record: Recording, name: string) => void
   export let intended: string
   export let close: () => void
@@ -238,7 +239,10 @@
       <h2 tabindex="-1" bind:this={heading}>局面の検討</h2>
       <span class="tag">{presetLabel(settings)}</span>
     </div>
-    <button on:click={close}><ArrowLeft size={16} />編集に戻る</button>
+    <div class="row">
+      {#if backToSheet}<a href={'#' + backToSheet}>元の数譜に戻る</a>{/if}
+      <button on:click={close}><ArrowLeft size={16} />編集に戻る</button>
+    </div>
   </div>
   {#if plan?.origin === 'study' && plan.saved}
     <p>

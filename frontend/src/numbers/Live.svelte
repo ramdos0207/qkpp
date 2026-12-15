@@ -21,6 +21,7 @@
     type Identity,
   } from '../app'
   import { keepCopy, replaceable } from './sheet-shelf'
+  import { leaveTable } from './sheet-navigation'
   import { compute, type Verification } from './compute'
   import { normalize, verdict, factors } from './notation'
   import {
@@ -59,6 +60,11 @@
     round: number
   }
   const [, , eventId, tableId] = $route
+  const path =
+    '/math/live' +
+    (eventId && tableId
+      ? '/' + encodeURIComponent(eventId) + '/' + encodeURIComponent(tableId)
+      : '')
   const localKey = 'live.' + (eventId || '') + '.' + (tableId || '')
   const saved = cached<{
     setup: Setup
@@ -587,6 +593,7 @@
   function review() {
     freeze()
     if (!replaceable(draft(), sheet)) return
+    leaveTable(path, text)
     saveDraft(sheet)
     go('/math/import')
   }
@@ -935,7 +942,7 @@
     <h2>数譜　{log.length}手</h2>
     <pre class="panel number">{text}</pre>
     {#if complete}
-      <SheetReview {text} {title} names={setup.players.map((p) => p.name)} source={sheet} />
+      <SheetReview {text} {title} names={setup.players.map((p) => p.name)} source={sheet} {path} />
     {/if}
     <div class="row">
       <button disabled={busy} on:click={review}>記録を確認</button>

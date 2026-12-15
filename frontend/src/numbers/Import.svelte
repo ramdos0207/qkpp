@@ -6,6 +6,7 @@
   import SheetLibrary from './SheetLibrary.svelte'
   import SheetGuide from './SheetGuide.svelte'
   import { keepCopy, ownerOf, sameSheet, replaceable } from './sheet-shelf'
+  import { attachRecord, tablePath } from './sheet-navigation'
   type Sheet = {
     id: string
     title: string
@@ -81,6 +82,7 @@
   $: stored = saveDraft(sheet, owner)
   $: if ($online && !$me.guest && $revision > 0) refresh($revision)
   $: active = rows.find((s) => s.id === $route[2])
+  $: back = active ? tablePath(active.text, active.id) : tablePath(sheet.text)
   async function refresh(_n: number) {
     try {
       rows = await call('math.records')
@@ -171,6 +173,7 @@
         name: selected,
         members,
       })
+      if (sheet.offline) attachRecord(loaded, result.id)
       await refresh($revision)
       go('/math/import/' + result.id)
       details.open = false
@@ -199,6 +202,7 @@
 </script>
 
 <div class="stack">
+  {#if back}<div><a href={'#' + back}>記録した卓に戻る</a></div>{/if}
   <SheetLibrary current={sheet} {open} {busy} records={rows} />
   {#if owner !== 'guest' && shared.text.trim() && !sameSheet(shared, sheet)}
     <div>
@@ -271,7 +275,13 @@
         </div>
       {/if}
       {#if sheet.text.trim()}
-        <SheetReview text={sheet.text} title={sheet.title} source={sheet} {correct} />
+        <SheetReview
+          text={sheet.text}
+          title={sheet.title}
+          source={sheet}
+          {correct}
+          path="/math/import"
+        />
       {/if}
       <div class="row">
         <label class="check">
@@ -388,7 +398,11 @@
       <h2>{active.title || '対局の記録'}</h2>
       <small class="muted">{dateText(active.at)}　記録者　{active.recorder}</small>
       <pre class="panel number">{active.text}</pre>
-      {#key active.id}<SheetReview text={active.text} title={active.title} />{/key}
+      {#key active.id}<SheetReview
+          text={active.text}
+          title={active.title}
+          path={'/math/import/' + encodeURIComponent(active.id)}
+        />{/key}
       {#if active.offline}
         <div class="row">
           {#each Object.entries(active.decisions) as [name, status]}

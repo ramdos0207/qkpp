@@ -1,5 +1,7 @@
 <script lang="ts">
   import SheetReview from './SheetReview.svelte'
+  import { selectionAt } from './sheet-navigation'
+  const names = ['先手', '後手']
   const sample = [
     '先手:(4)',
     '後手:(A)',
@@ -9,7 +11,7 @@
     '後手:%',
     '先手:2#',
   ].join('\n')
-  let visible = false
+  let visible = !!selectionAt('/math/import', sample, names)
 </script>
 
 <details bind:open={visible}>
@@ -34,7 +36,13 @@
         先手は2を引いて24と宣言し、ペナルティで3を引きます。手元に残った4・2・3をどう出すか、手順を再現して試せます。
       </p>
       <div class="number sample">{sample}</div>
-      <SheetReview text={sample} title="検討例" label="例の手順を振り返る" />
+      <SheetReview
+        text={sample}
+        {names}
+        title="検討例"
+        label="例の手順を振り返る"
+        path="/math/import"
+      />
     </div>
   {/if}
 </details>

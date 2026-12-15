@@ -6,19 +6,26 @@
   import SheetReplay from './SheetReplay.svelte'
   import type { Score, Step } from './sheet'
   import type { Sheet } from './board'
+  import { onMount } from 'svelte'
+  import type { SheetSelection } from './sheet-navigation'
 
   export let text: string
   export let title: string
   export let score: Score
   export let source: Sheet | undefined
   export let correct: ((line: number) => void) | undefined
+  export let resume: SheetSelection | undefined
+  export let remember: (selection: SheetSelection) => void
   const kinds = ['すべての手', '出した札', '誤宣言', '合成数出し', 'ジョーカー', 'ドロー', '上がり']
   const seats = score.people
   const steps = score.steps
-  let who = -1
-  let kind = 0
-  let cursor = 0
+  let who = resume?.who ?? -1
+  let kind = resume?.kind ?? 0
+  let cursor = resume?.cursor ?? 0
   let picker: HTMLSelectElement
+  onMount(() => {
+    if (resume) picker?.focus()
+  })
 
   function filter(s: Step, group: number) {
     switch (group) {
@@ -141,19 +148,31 @@
           {#if step.value === 'X'}<span>ジョーカーの1枚出し</span>
           {:else}
             {#if step.value.length <= 64}
-              <a href={'#/math/lookup/' + step.value}>素数判定へ</a>
+              <a href={'#/math/lookup/' + step.value} target="_blank" rel="noopener">
+                素数判定を別タブで開く
+              </a>
             {/if}
             <button class="link" on:click={() => numberInfo(step.value)}>図鑑で見る</button>
           {/if}
         </div>
-        {#key index}<PracticeMove move={step} />{/key}
+        {#key index}<PracticeMove move={step} newTab />{/key}
       {:else}<strong>{caption(step)}</strong>{/if}
     </div>
   {:else}
     <p role="status">該当する手はありません。対局者か手の種類を変えてください。</p>
   {/if}
   {#if seats.length >= 2 && seats.length <= 16}
-    <SheetReplay {text} {title} {score} {index} {select} {source} {correct} />
+    <SheetReplay
+      {text}
+      {title}
+      {score}
+      {index}
+      {select}
+      {source}
+      {correct}
+      resume={resume?.replay}
+      remember={(replay) => remember({ who, kind, cursor: index ?? cursor, replay })}
+    />
   {:else}
     <p>
       卓で検討するには2〜16人の配札が必要です。まだ手番が来ていない人は、先頭に「後手:(73)」のように配札を追加してください。

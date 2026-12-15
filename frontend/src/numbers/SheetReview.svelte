@@ -2,14 +2,21 @@
   import { readScore } from './sheet'
   import SheetStudy from './SheetStudy.svelte'
   import type { Sheet } from './board'
+  import { leaveSheet, returnToSheet, type SheetSelection } from './sheet-navigation'
   export let text: string
   export let title = ''
   export let names: string[] = []
   export let source: Sheet | undefined = undefined
   export let correct: ((line: number) => void) | undefined = undefined
   export let label = '数譜から復習・検討'
-  let open = false
+  export let path = ''
+  const arrival = returnToSheet(path, text, names)
+  const original = text
+  let open = !!arrival
   let started = false
+  function remember(selection: SheetSelection) {
+    leaveSheet(path, text, names, selection)
+  }
 
   function parse(source: string, seats: string[]) {
     try {
@@ -61,6 +68,8 @@
             text={result.text}
             title={title + (result.error ? ' 抜粋' : '')}
             source={result.error ? undefined : source}
+            resume={text === original ? arrival : undefined}
+            {remember}
             {correct}
           />
         {/key}
