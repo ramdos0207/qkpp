@@ -2,6 +2,7 @@ import { validateParams, type Param, type SystemRule } from './types'
 
 import { effectCode, type Extra } from './draw-for'
 import { unitsCheck } from './units'
+import { tableCode, type Mask, type Opening, type Limit } from './table-options'
 
 export const conditionTargets: SystemRule[] = [
   'sameCount',
@@ -166,6 +167,11 @@ export type Decision = { verdict: number; effects: number }
 export type Branch = { any: boolean; terms: Term[]; then: Decision }
 export type Program = {
   extra?: Extra
+  onlyTable?: boolean
+  limits?: Limit[]
+  mask?: Mask
+  opening?: Opening
+  suggestions?: string
   replaces?: SystemRule
   branches: Branch[]
   otherwise: Decision
@@ -310,7 +316,40 @@ export const patterns = [
     any: false,
     terms: [{ ...term('after'), value: 2 }],
   }),
+  tablePattern('前局1位はXなしで2枚多く配る', {
+    opening: {
+      target: 1,
+      byRank: true,
+      first: false,
+      noJoker: true,
+      count: 2,
+      targetKey: 'place',
+      countKey: 'extraCards',
+    },
+  }),
+  tablePattern('手札が11枚以上の人はドローなし', {
+    limits: [{ subject: 'hand', op: 'gte', value: 11, key: 'handLimit', mask: 1 }],
+  }),
+  tablePattern('2対2で味方だけに手札を見せる', {
+    setup: 4,
+    mask: { players: 'team', audience: 'none', seat: 1 },
+  }),
+  tablePattern(
+    '札を渡せるのは場が空のときだけ',
+    {
+      setup: 32,
+      limits: [{ subject: 'field', op: 'gte', value: 1, key: '', mask: 32 }],
+    },
+    '23',
+  ),
+  tablePattern('絵札を使う候補を増やす', { suggestions: 'QK KQJ KJQJ JQK J3 AK' }),
 ]
+
+function tablePattern(name: string, options: Partial<Program>, field = '') {
+  const value = example(name, 'QK', branch('accepted', 0), 0, 0, field)
+  value.program = { ...value.program, ...options, onlyTable: true }
+  return value
+}
 
 function extraPattern(name: string, sample: string, extra: Extra) {
   const first = example(name, sample, branch('accepted', 0))
@@ -396,6 +435,8 @@ function decision(d: Decision) {
 }
 
 function generate(program: Program) {
+  if (program.onlyTable && program.replaces)
+    throw new Error('判定を差し替える場合は、出し札の条件を有効にしてください。')
   if (program.replaces !== undefined && !conditionTargets.includes(program.replaces))
     throw new Error('条件で差し替えられるルールを選んでください。')
   if (program.replaces && program.penalty !== -1)
@@ -509,6 +550,23 @@ function generate(program: Program) {
   const rows = program.branches.map((b) => {
     if (!Array.isArray(b.terms) || b.terms.length < 1 || b.terms.length > 4)
       throw new Error('1つの分岐につき条件は1〜4件です。')
+    if (program.onlyTable) {
+      // The disabled inputs are still editable after importing this source.
+      if (
+        b.terms.some(
+          (t) =>
+            !Object.hasOwn(subjects, t.topic) ||
+            !Object.hasOwn(operators, t.op) ||
+            typeof t.key !== 'string' ||
+            typeof t.cards !== 'string' ||
+            !Number.isInteger(t.value),
+        )
+      )
+        throw new Error('出し札の条件を確認してください。')
+      decision(b.then)
+      decision(program.otherwise)
+      return ''
+    }
     const checks = b.terms.map(condition).join(b.any ? ' || ' : ' && ')
     return '  if (' + checks + ') return ' + decision(b.then)
   })
@@ -517,18 +575,21 @@ function generate(program: Program) {
       '追加ドローを使うには、適用する場所を「基本ルールの判定後に追加」にしてください。',
     )
   const extra = program.extra ? effectCode(program.extra, params, condition) : ''
+  const table = tableCode(program, params)
   if (params.length > 8) throw new Error('待合室で変更できる項目は1つのルールで8個までです。')
   const invalid = validateParams(params)
   if (invalid) throw new Error(invalid)
   const code = [
     ...Array.from(used).map((k) => functions[k]),
-    'export function rule(): i32 {\n' +
-      rows.join('\n') +
-      '\n  return ' +
-      decision(program.otherwise) +
-      '\n}',
+    program.onlyTable
+      ? 'export function rule(): i32 { return 0 }'
+      : 'export function rule(): i32 {\n' +
+        rows.join('\n') +
+        '\n  return ' +
+        decision(program.otherwise) +
+        '\n}',
   ]
-  if (program.setup) code.push('export function setup(): i32 { return ' + program.setup + ' }')
+  code.push(...table)
   if (program.penalty >= 0)
     code.push('export function penalty(): i32 { return ' + program.penalty + ' }')
   if (extra) code.push(extra)

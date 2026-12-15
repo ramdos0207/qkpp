@@ -6,7 +6,7 @@
   export let part: Module | undefined = undefined
   export let hook = ''
   const hooks: Record<string, string> = {
-    setup: '配札時',
+    setup: '配札の判定',
     policy: '進行の判定',
     forbid: '操作の制限',
     conceal: '対局者の視点',

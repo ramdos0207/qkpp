@@ -86,6 +86,7 @@
 
   import { slots } from './slots'
   import Reads from './Reads.svelte'
+  import { openingText, limitText, maskText, candidates } from './table-options'
   type Section = 'list' | 'preset' | 'code' | 'drafts' | 'builder'
   let section: Section = 'list'
   let versions: Versions
@@ -327,6 +328,7 @@
     visualExample = i
     program = structuredClone(item.program)
     context = initialContext(program.setup & 4 ? 4 : 2)
+    if (program.limits?.[0]?.subject === 'hand') context.hand = 11
     context.all = item.name === '全出しでは合成数も許可'
     if (program.extra?.who === 'last') {
       context.hand = 4
@@ -1660,18 +1662,22 @@
         <aside class="panel stack">
           {#if section === 'builder'}
             <h2>判定の順序</h2>
-            {#each program.branches as block, i}
+            {#if program.onlyTable}
+              <p>出し札の判定は引き継ぎます。</p>
+            {:else}
+              {#each program.branches as block, i}
+                <div>
+                  <strong>
+                    {i + 1}　{block.terms.map(describeTerm).join(block.any ? ' または ' : ' かつ ')}
+                  </strong>
+                  <p>{describeDecision(block.then)}</p>
+                </div>
+              {/each}
               <div>
-                <strong>
-                  {i + 1}　{block.terms.map(describeTerm).join(block.any ? ' または ' : ' かつ ')}
-                </strong>
-                <p>{describeDecision(block.then)}</p>
+                <strong>それ以外</strong>
+                <p>{describeDecision(program.otherwise)}</p>
               </div>
-            {/each}
-            <div>
-              <strong>それ以外</strong>
-              <p>{describeDecision(program.otherwise)}</p>
-            </div>
+            {/if}
             {#if program.extra}
               <div>
                 <strong>追加ドロー</strong>
@@ -1693,6 +1699,10 @@
               </p>
             {/if}
             {#if program.penalty >= 0}<p>誤宣言で引く枚数　{program.penalty}枚</p>{/if}
+            {#if program.opening}<p>{openingText(program.opening)}</p>{/if}
+            {#each program.limits || [] as r}<p>{limitText(r)}</p>{/each}
+            {#if program.mask}<p>{maskText(program.mask)}</p>{/if}
+            {#if program.suggestions}<p>候補　{candidates(program.suggestions).join('・')}</p>{/if}
             <hr />
             <p>「条件を試す」で判定後に、公開せずに編集中のプリセットへ追加できます。</p>
             <p class="muted">
