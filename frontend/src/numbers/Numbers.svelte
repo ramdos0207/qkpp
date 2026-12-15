@@ -9,6 +9,7 @@
   import Drill from './Drill.svelte'
   import Recall from './Recall.svelte'
   import Tutorial from './Tutorial.svelte'
+  import Workshop from './Workshop.svelte'
   import Race from './Race.svelte'
   import Puzzle from './Puzzle.svelte'
   import Puzzles from './Puzzles.svelte'
@@ -16,7 +17,7 @@
   $: page = $route[1] || ''
   $: playing =
     (page === 'editor' && analyzing) ||
-    ['tutorial', 'daily', 'time', 'recall', 'drill'].includes(page) ||
+    ['tutorial', 'compose', 'daily', 'time', 'recall', 'drill'].includes(page) ||
     (['puzzles', 'review'].includes(page) && !!$route[2])
 </script>
 
@@ -25,7 +26,9 @@
     <h1 class:sr-only={playing}>学習</h1>
     <nav class="tabs" aria-label="学習">
       <a class:active={!page} href="#/learn">今日</a>
-      <a class:active={page === 'tutorial'} href="#/learn/tutorial">はじめる</a>
+      <a class:active={page === 'tutorial' || page === 'compose'} href="#/learn/tutorial">
+        はじめる
+      </a>
       <a class:active={page === 'puzzles' || page === 'review'} href="#/learn/puzzles">解く</a>
       <a class:active={page === 'editor'} href="#/learn/editor">作る</a>
       <a
@@ -37,6 +40,7 @@
     </nav>
     {#key $route.join('/')}
       {#if page === 'tutorial'}<Tutorial />
+      {:else if page === 'compose'}<Workshop />
       {:else if page === 'editor'}<Editor bind:analyzing />
       {:else if page === 'drill'}<Drill />
       {:else if page === 'recall'}<Recall />
