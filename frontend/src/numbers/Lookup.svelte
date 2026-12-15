@@ -1,4 +1,8 @@
 <script lang="ts">
+  import GoalAdd from '../stats/GoalAdd.svelte'
+  import { shortToken } from '../stats/goals'
+  import { practiceToken } from './practice'
+  import HandResults from './HandResults.svelte'
   import PracticeAdd from './PracticeAdd.svelte'
   import Card from '../Card.svelte'
   import { cached, dateText, numberInfo, remember, sound, me, toast, route } from '../app'
@@ -40,7 +44,7 @@
   let wildcard: Wildcards | undefined
   let check: Verification | undefined
   let hand: Hand | undefined
-  let filter = 'all'
+  let resultCount = 2
   let expanded = 32
   let page = 0
   let busy = false
@@ -56,11 +60,6 @@
     const query = $route[2].slice(0, 128)
     switchTo(query.includes('=') ? 'check' : 'number', query)
   }
-  $: shown =
-    hand?.moves.filter(
-      (move) => filter === 'all' || (filter === 'prime' ? move.prime : !move.prime),
-    ) ?? []
-
   function switchTo(next: Mode, sample = '', size = 2) {
     ++responseId
     mode = next
@@ -80,7 +79,7 @@
     error = ''
     page = 0
     expanded = 32
-    filter = 'all'
+    resultCount = count
     answer = wildcard = check = hand = undefined
     if (!current) {
       error = choices[mode].label + 'が空です。入力してください。'
@@ -110,9 +109,10 @@
         mark(data.number, 'lookup', data.prime ? [] : (data.factors ?? []))
       }
       history = [
-        { mode, input: current, label, count, time: Date.now() },
+        { mode, input: current, label, count: resultCount, time: Date.now() },
         ...history.filter(
-          (r) => r.input !== current || r.mode !== mode || (mode === 'hand' && r.count !== count),
+          (r) =>
+            r.input !== current || r.mode !== mode || (mode === 'hand' && r.count !== resultCount),
         ),
       ].slice(0, 100)
       remember(recordKey, history)
@@ -262,6 +262,11 @@
               </div>
             {/each}
           </div>
+          <GoalAdd
+            name="札での作り方"
+            tokens={answer.recipes.map(practiceToken).filter(Boolean)}
+            choices
+          />
           {#if answer.total > 64}
             <div class="row">
               <button disabled={page === 0} on:click={() => loadPage(page - 1)}>前へ</button>
@@ -280,6 +285,17 @@
       <h2>素数になる宣言 <span class="muted">{wildcard.matches.length}通り</span></h2>
       <p class="number">{current}</p>
       {#if wildcard.matches.length}
+        <GoalAdd
+          name="Xを含む素数"
+          tokens={[
+            ...new Set(
+              wildcard.matches
+                .slice(0, Math.min(expanded, 200))
+                .map((m) => shortToken(m.number))
+                .filter(Boolean),
+            ),
+          ]}
+        />
         <table>
           <thead><tr><th>X の値（左から）</th><th>素数</th></tr></thead><tbody>
             {#each wildcard.matches.slice(0, expanded) as match}
@@ -316,49 +332,13 @@
         <div><button on:click={() => check && openNumber(check.number)}>左辺を調べる</button></div>
       </div>
     {:else if hand}
-      <h2>出せる数 <span class="muted">{shown.length}件</span></h2>
-      <p class="number">調べた手札　{current}</p>
-      <nav class="tabs" aria-label="出せる数の種類">
-        {#each [['all', 'すべて'], ['prime', '素数'], ['other', '合成数・特殊役']] as [key, title]}
-          <button
-            class:active={filter === key}
-            on:click={() => {
-              filter = key
-              expanded = 32
-            }}
-          >
-            {title}
-          </button>
-        {/each}
-      </nav>
-      {#if hand.partial}<p class="warning">
-          探索の上限に達しました。大きい札から見つかった候補を表示しています。
-        </p>{/if}
-      {#if hand.joker}<p>ジョーカー1枚でも出せます。出すとすぐに場が流れます。</p>{/if}
-      {#if shown.length}
-        <small class="muted">数ごとに1通りの例を表示します。</small>
-        <table>
-          <thead><tr><th>数</th><th>出し方</th></tr></thead><tbody>
-            {#each shown.slice(0, expanded) as move}
-              <tr>
-                <td>
-                  <button class="link number" on:click={() => openNumber(move.number)}>
-                    {move.number}
-                  </button>
-                </td>
-                <td class="number">
-                  {formula(move.text)}
-                  {#if move.special}<span class="tag">特殊役</span>{/if}
-                  {#if move.values.length}<small>（X = {move.values.join('、')}）</small>{/if}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-        {#if expanded < shown.length}<button on:click={() => (expanded += 32)}>
-            続きを表示
-          </button>{/if}
-      {:else}<p>候補が見つかりません。枚数や手札を変えてください。</p>{/if}
+      <HandResults
+        {hand}
+        {current}
+        count={resultCount}
+        {openNumber}
+        search={(cards, n) => switchTo('hand', cards, n)}
+      />
     {:else if !busy}
       <div class="stack examples">
         <h2>入力例</h2>
