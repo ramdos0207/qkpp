@@ -88,6 +88,31 @@ pub(crate) fn replay_context(db: &Db, uid: &str, id: &str, index: usize) -> Opti
     }))
 }
 
+/// Persist only actions the author could have tried in this replay. In
+/// particular, a bookmark must still work without a private invitation key.
+pub(crate) fn checked_line(
+    db: &Db,
+    uid: &str,
+    id: &str,
+    index: usize,
+    data: &Value,
+) -> Result<Vec<Action>, String> {
+    let game = db
+        .play
+        .rooms
+        .get(id)
+        .filter(|r| r.done() && r.visible(db, uid, ""))
+        .and_then(|r| r.game.as_ref())
+        .ok_or("この対局の手順は保存できません。")?;
+    let tested = variation(game, index, data)?.ok_or("手順を1手以上選んでください。")?;
+    Ok(tested
+        .log
+        .into_iter()
+        .skip(index)
+        .map(|m| m.action)
+        .collect())
+}
+
 pub fn public(db: &Db, room: &str) -> bool {
     db.play
         .rooms

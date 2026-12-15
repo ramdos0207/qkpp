@@ -433,6 +433,7 @@
               </button>{/if}
           </div>
           <ReviewNotes
+            restore={(line) => tryLine(undefined, line)}
             id={room.id}
             index={cursor}
             total={len}

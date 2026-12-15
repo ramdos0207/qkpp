@@ -1,4 +1,6 @@
 <script lang="ts">
+  import LineMarks from './LineMarks.svelte'
+  import type { Action } from '../rules/types'
   import { tick } from 'svelte'
   import { Bookmark } from 'lucide-svelte'
   import { me, online, toast } from '../app'
@@ -11,6 +13,7 @@
   export let masked: boolean
   export let disabled: boolean
   export let pause: () => void
+  export let restore: (line: Action[]) => void
   export let seek: (index: number) => void
   const rows = query<Note[]>('stats.notes', { id })
   let editor: HTMLDialogElement
@@ -99,6 +102,9 @@
   {#if !masked && current?.memo}
     <p class="memo">{current.memo}</p>
   {/if}
+  {#if !masked && current?.lines?.length}
+    <LineMarks {id} {index} note={current} {disabled} {restore} />
+  {/if}
   {#if current && $me.guest}
     <small class="muted">
       ゲストのしおりは本日限りです。<a href="#/user/register">登録して引き継ぐ</a>
@@ -148,7 +154,12 @@
               class="danger"
               disabled={saving || !$online}
               on:click={() => {
-                if (original && (!original.memo || confirm('メモとしおりを削除しますか？')))
+                if (
+                  original &&
+                  (original.lineCount
+                    ? confirm('しおりとメモ、保存した手順を削除しますか？')
+                    : !original.memo || confirm('メモとしおりを削除しますか？'))
+                )
                   void save(original, 'delete')
               }}
             >

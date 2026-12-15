@@ -4,7 +4,9 @@
   import { call, online, toast, numberInfo } from '../app'
   import type { Action, Review } from '../rules/types'
   import { branch, levels, type Active, type Send } from './api'
-  import { notePosition } from './notes'
+  import { query } from '../query'
+  import LineMarks from './LineMarks.svelte'
+  import { notePosition, type Note } from './notes'
   import { continuation, shift, variationLimit, type Line } from './variation'
   import { eventLabel } from './draft'
   import { saveFile } from './download'
@@ -24,6 +26,8 @@
   export let challenge: boolean
   export let close: () => void
 
+  const notes = query<Note[]>('stats.notes', { id: room.id })
+  $: saved = $notes.data?.find((n) => n.index === start)
   const classic = cardsOnly(room.config.settings)
   const base = room.config.settings.base
   const begin = position.view.turn
@@ -288,6 +292,18 @@
               手順を保存
             </button>{/if}
         </div>
+        {#if $notes.data}
+          <LineMarks
+            id={room.id}
+            index={start}
+            note={saved}
+            line={current.actions}
+            disabled={frozen}
+            restore={(line) => step(line)}
+          />
+        {:else if $notes.error}
+          <small class="error">{$notes.error}</small>
+        {/if}
         {#if snapshots.length}
           <section class="stack lines">
             <h3>控えた手順</h3>

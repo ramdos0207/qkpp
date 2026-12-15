@@ -9,11 +9,13 @@
   let text = ''
   let limit = 24
   let fold = false
+  let savedLines = false
   let busy = false
   const words = (s: string) => s.normalize('NFKC').toLowerCase().trim()
   $: notes = $request.data ?? []
   $: terms = words(text).split(/\s+/)
   $: results = notes.filter((n) => {
+    if (savedLines && !n.lineCount) return false
     if (state && n.state !== state) return false
     const haystack = words([n.memo, n.game?.label, ...(n.game?.names ?? [])].join(' '))
     return terms.every((word) => haystack.includes(word))
@@ -27,7 +29,13 @@
     if (busy) return
     if (
       state === 'delete' &&
-      !confirm(n.memo ? 'しおりとメモを削除しますか？' : 'しおりを外しますか？')
+      !confirm(
+        n.lineCount
+          ? 'しおりとメモ、保存した手順を削除しますか？'
+          : n.memo
+            ? 'しおりとメモを削除しますか？'
+            : 'しおりを外しますか？',
+      )
     )
       return
     busy = true
@@ -75,6 +83,7 @@
             <option {value}>{label}（{notes.filter((n) => n.state === value).length}）</option>
           {/each}
         </select>
+        <label class="check"><input type="checkbox" bind:checked={savedLines} />手順あり</label>
         <label class="check"><input type="checkbox" bind:checked={fold} />メモを伏せる</label>
       </div>
       <div>
@@ -91,6 +100,7 @@
                     {notePosition(note.index, game.total)}{game.player ? ' ・ ' + game.player : ''}
                   </b>
                 {/if}
+                {#if note.lineCount}<span class="tag">手順 {note.lineCount}件</span>{/if}
                 <small class="muted">更新 {dateText(note.at)}</small>
               </div>
               {#if game}
@@ -141,6 +151,7 @@
             該当するしおりはありません。<button
               class="link"
               on:click={() => {
+                savedLines = false
                 state = ''
                 text = ''
               }}
