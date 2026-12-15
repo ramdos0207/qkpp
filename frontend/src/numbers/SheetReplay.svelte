@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import { presets } from '../rules/types'
+  import HandFlow from '../play/HandFlow.svelte'
   import { editPosition, inspectScore } from './api'
   import { download, type Sheet } from './board'
   import { keepCopy } from './sheet-shelf'
@@ -204,6 +205,21 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if checked}
     <strong role="status">{count} / {score.steps.length}手を再現しました。</strong>
+    {#if count}
+      {#key checked.log}
+        <HandFlow
+          local={{
+            log: checked.log,
+            remaining: checked.remaining,
+            names: score.people.map((p) => p.name),
+            settings: checked.position.settings,
+            initialRevolution: checked.position.revolution,
+            firstSeat: checked.position.turn,
+            jump: analyze,
+          }}
+        />
+      {/key}
+    {/if}
     {#if checked.stopped && next}
       <p class="warning">
         {next.line}行目　{score.people[next.seat].name}　{next.text}<br />{checked.stopped}

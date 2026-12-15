@@ -2,6 +2,7 @@
   import { ChevronLeft, ChevronRight } from 'lucide-svelte'
   import Card from '../Card.svelte'
   import type { Active } from './api'
+  import type { MoveRecord, Settings } from '../rules/types'
   import { eventLabel } from './draft'
   import { handFlow, handLine, type Category } from './flow'
   import { replayPath } from './replay'
@@ -9,18 +10,41 @@
   import Played from './Played.svelte'
   import PracticeMove from '../numbers/PracticeMove.svelte'
 
-  export let room: Active
-  export let privateKey: string
-  const log = room.view.log
-  const start = room.practiceFrom || 0
+  // A checked offline line needs no server room, player IDs, or replay URL.
+  // Only the counts at the end of the line are needed to draw its history.
+  type LocalLine = {
+    log: MoveRecord[]
+    remaining: number[]
+    names: string[]
+    settings: Settings
+    initialRevolution: boolean
+    firstSeat: number
+    jump: (index: number) => void
+  }
+  export let room: Active | undefined = undefined
+  export let privateKey = ''
+  export let local: LocalLine | undefined = undefined
+  export let busy = false
+  function fromRoom(active?: Active) {
+    if (!active) throw new Error('手札の推移を表示するには対局の手順が必要です。')
+    return {
+      log: active.view.log,
+      names: active.players.map((p) => p.name),
+      remaining: active.view.hands.map((h) => h.length),
+      settings: active.config.settings,
+    }
+  }
+  const { log, names, remaining, settings } = local ?? fromRoom(room)
+  const players = names.map((name) => ({ name }))
+  const start = room?.practiceFrom || 0
   const end = log.length
   let open = false
-  let seat = room.me ?? room.view.rank[0] ?? 0
+  let seat = local?.firstSeat ?? room?.me ?? room?.view.rank[0] ?? 0
   let category: Category | undefined
   let step = 0
   let position = end
   $: flow = open
-    ? handFlow(log, start, seat, room.view.hands[seat].length, room.practice)
+    ? handFlow(log, start, seat, remaining[seat], room?.practice ?? true, local?.initialRevolution)
     : undefined
   $: line = flow ? handLine(flow.counts, flow.peak) : ''
   $: selected = flow?.choices.find((choice) => choice.category === category)
@@ -61,8 +85,8 @@
               seek(position)
             }}
           >
-            {#each room.players as p, i}
-              <option value={i}>{p.name}{room.me === i ? '（自分）' : ''}</option>
+            {#each players as p, i}
+              <option value={i}>{p.name}{room?.me === i ? '（自分）' : ''}</option>
             {/each}
           </select>
           <strong class="num">出した札 {flow.played}枚</strong>
@@ -101,7 +125,7 @@
                 viewBox="0 0 1000 100"
                 preserveAspectRatio="none"
                 role="img"
-                aria-label={room.players[seat].name + 'の手札枚数の推移'}
+                aria-label={players[seat].name + 'の手札枚数の推移'}
               >
                 <path d="M0 4H1000 M0 96H1000" stroke="var(--line)" />
                 <path d={line} stroke="var(--accent)" />
@@ -150,7 +174,7 @@
             <b>{position === start ? '開始時' : position + '手目'}</b>
             {#if now !== undefined}
               <span class="num">
-                {room.players[seat].name}　{prior !== undefined && prior !== now
+                {players[seat].name}　{prior !== undefined && prior !== now
                   ? prior + '枚 → '
                   : ''}<b>{now}枚</b>
               </span>
@@ -158,29 +182,36 @@
           </div>
           {#if move}
             <div class="row">
-              <span>{room.players[move.seat].name}</span>
-              <span class:error={move.penalty}>{eventLabel(move, room.players)}</span>
+              <span>{players[move.seat].name}</span>
+              <span class:error={move.penalty}>{eventLabel(move, players)}</span>
             </div>
             {#if move.action.type === 'play'}
-              <Played
-                action={move.action}
-                classic={cardsOnly(room.config.settings)}
-                base={room.config.settings.base}
-              />
+              <Played action={move.action} classic={cardsOnly(settings)} base={settings.base} />
             {:else if move.action.cards?.length || move.drawn.length}
               <div class="cards scroll">
                 {#each move.action.cards || move.drawn as card}<Card {card} size={36} />{/each}
               </div>
             {/if}
           {/if}
-          <a href={'#' + replayPath(room.id, Math.max(position - 1, start), false, privateKey)}>
-            {move ? 'この手の直前から検討' : '開始時の局面を検討'}
-          </a>
+          {#if local}
+            <div class="row">
+              <button disabled={busy} on:click={() => local?.jump(Math.max(position - 1, start))}>
+                {move ? 'この手の直前から検討' : '開始時の局面を検討'}
+              </button>
+              {#if move}<button disabled={busy} on:click={() => local?.jump(position)}>
+                  この手の直後から検討
+                </button>{/if}
+            </div>
+          {:else if room}
+            <a href={'#' + replayPath(room.id, Math.max(position - 1, start), false, privateKey)}>
+              {move ? 'この手の直前から検討' : '開始時の局面を検討'}
+            </a>
+          {/if}
           {#if move?.action.type === 'play'}
             <PracticeMove
               {move}
-              settings={room.config.settings}
-              reverse={log[position - 2]?.revolution ?? false}
+              {settings}
+              reverse={log[position - 2]?.revolution ?? local?.initialRevolution ?? false}
               newTab
             />
           {/if}

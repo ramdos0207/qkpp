@@ -35,6 +35,7 @@ export function handFlow(
   seat: number,
   remaining: number,
   practice: boolean,
+  initialRevolution?: boolean,
 ) {
   const buckets = (Object.keys(groups) as Category[]).map(
     (category) => ({ category, label: groups[category], indices: [] }) as Bucket,
@@ -88,7 +89,11 @@ export function handFlow(
           }
           if (m.action.factors?.length) mark('factors')
           if (m.clear) mark('clear')
-          if (changesOrder(log, index, practice)) mark('revolution')
+          const flipped =
+            index === 0 && initialRevolution !== undefined
+              ? initialRevolution !== m.revolution
+              : changesOrder(log, index, practice)
+          if (flipped) mark('revolution')
         }
       } else if (type !== 'leave') {
         if (type === 'give' || type === 'discard') current++

@@ -64,6 +64,10 @@ function sameResult(actual: MoveRecord[], expected: MoveRecord[]) {
     return (
       a.value === b.value &&
       a.penalty === b.penalty &&
+      (b.giveTo == null || a.giveTo === b.giveTo) &&
+      a.drawTo === b.drawTo &&
+      (a.drawCount ?? 0) === (b.drawCount ?? 0) &&
+      (a.drawRequested ?? 0) === (b.drawRequested ?? 0) &&
       a.clear === b.clear &&
       a.revolution === b.revolution &&
       a.out === b.out &&
@@ -161,6 +165,7 @@ export class PositionLab {
     options?: { recordedEvents?: boolean; progress?: (n: number) => void },
   ) {
     let { view } = await this.start(position)
+    const counts = [view.hands.map((h) => h.length)]
     let stopped = ''
     for (const [index, record] of log.entries()) {
       const { action, seat } = record
@@ -172,6 +177,7 @@ export class PositionLab {
       try {
         const next = await this.ask<{ view: View }>('action', { index, action })
         view = next.view
+        counts.push(view.hands.map((h) => h.length))
         options?.progress?.(index + 1)
       } catch (e) {
         if (!this.worker) throw e
@@ -182,7 +188,7 @@ export class PositionLab {
     // The live view masks opponents' private draws. Only use the separate
     // analysis view, reconstructed from the local worker's completed prefix.
     const checked = view.log.length ? (await this.ask<Review>('analyze')).view.log : []
-    return { checked, stopped }
+    return { checked, stopped, counts }
   }
 
   async replay(proof: Plan, progress: (n: number) => void) {

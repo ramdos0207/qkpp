@@ -4,6 +4,7 @@
   import { numberInfo, toast } from '../app'
   import Card from '../Card.svelte'
   import Hand from '../play/Hand.svelte'
+  import HandFlow from '../play/HandFlow.svelte'
   import Surface from '../play/Surface.svelte'
   import RuleDetails from '../play/RuleDetails.svelte'
   import Played from '../play/Played.svelte'
@@ -469,6 +470,21 @@
           </div>
           {#if maximum}
             {#key end.log}
+              <HandFlow
+                {busy}
+                local={{
+                  log: end.log,
+                  remaining: end.hands,
+                  names: setup.hands.map((_, i) => zoneName(i)),
+                  settings,
+                  initialRevolution: setup.revolution,
+                  firstSeat: setup.turn,
+                  jump: (n) => {
+                    void seek(n)
+                    heading.focus()
+                  },
+                }}
+              />
               <PositionSuite
                 {setup}
                 {busy}

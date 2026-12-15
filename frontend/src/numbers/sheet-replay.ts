@@ -6,6 +6,7 @@ import type { PositionLab } from './position-lab'
 export type Recreated = {
   position: Position
   log: MoveRecord[]
+  remaining: number[]
   stopped: string
 }
 
@@ -38,15 +39,15 @@ export async function recreate(
   score: Score,
   progress: (n: number) => void,
 ): Promise<Recreated> {
-  const { checked, stopped } = await lab.compare(position, score.steps.slice(0, 512), {
+  const { checked, stopped, counts } = await lab.compare(position, score.steps.slice(0, 512), {
     recordedEvents: true,
     progress,
   })
   for (const [i, actual] of checked.entries()) {
     const reason = mismatch(score.steps[i], actual)
-    if (reason) return { position, log: checked.slice(0, i), stopped: reason }
+    if (reason) return { position, log: checked.slice(0, i), remaining: counts[i], stopped: reason }
   }
   const limit =
     checked.length < score.steps.length ? '端末で再現できるのはドローを含めて512手までです。' : ''
-  return { position, log: checked, stopped: stopped || limit }
+  return { position, log: checked, remaining: counts[checked.length], stopped: stopped || limit }
 }
