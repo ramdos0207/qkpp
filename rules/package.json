@@ -1,0 +1,10 @@
+{
+  "name": "qk-rules",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "asc assembly/main.ts -Oz --runtime stub --noAssert --maximumMemory 2 -o official.wasm",
+    "test": "node --test"
+  },
+  "devDependencies": {"assemblyscript":"0.28.9"}
+}
