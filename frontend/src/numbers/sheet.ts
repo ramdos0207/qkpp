@@ -41,6 +41,7 @@ function append(score: Score, source: Source, body: string) {
   if (!body) throw new Error('手の内容がありません。名前の後に出した札かパスを指定してください。')
   if (body.startsWith('(') && body.endsWith(')')) {
     if (steps.length) throw new Error('配札の行は最初の手より前に移してください。')
+    if (body === '()') return // Seat only. No initial deal was recorded.
     if (person.hand) throw new Error('同じ名前の配札があります。席の名前を区別してください。')
     person.hand = cards(body.slice(1, -1)).join('')
     return

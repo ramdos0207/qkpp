@@ -16,6 +16,14 @@ export type Trick = { field?: Field; passed: number; revolution: boolean; cleare
 type Recorded = { draw: string; turn: Step }
 const parsed = new WeakMap<Entry, Recorded>()
 
+// An opening win can end the game before the other player has a turn.
+// Preserve seats for approval and reconstruction without inventing a pass.
+export function scoreText(log: Entry[], players: { name: string }[], complete: boolean) {
+  const moves = log.map((e) => e.line).join('\n')
+  if (!complete || new Set(log.map((e) => e.seat)).size === players.length) return moves
+  return [...players.map((p) => p.name.trim() + ':()'), moves].join('\n')
+}
+
 export function decode(entry: Entry): Recorded {
   const known = parsed.get(entry)
   if (known) return known

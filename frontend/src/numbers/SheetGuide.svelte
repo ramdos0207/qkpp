@@ -22,6 +22,7 @@
       <table>
         <tbody>
           <tr><td>配札</td><td class="number">先手:(QKA72)</td></tr>
+          <tr><td>席だけ記録</td><td class="number">後手:()</td></tr>
           <tr><td>引いて出す</td><td class="number">先手:D(5)257</td></tr>
           <tr><td>誤宣言で引く</td><td class="number">後手:9T7,P(422)</td></tr>
           <tr><td>XをQにする</td><td class="number">先手:XK|X=Q</td></tr>

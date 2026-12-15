@@ -2,7 +2,7 @@
   import LiveClock from './LiveClock.svelte'
   import { vibrate } from '../play/alerts'
   import LiveRanks from './LiveRanks.svelte'
-  import { comparison, redraft, track, type Entry } from './live-trick'
+  import { comparison, redraft, scoreText, track, type Entry } from './live-trick'
   import SheetReview from './SheetReview.svelte'
   import OfflineReady from '../OfflineReady.svelte'
   import { onMount } from 'svelte'
@@ -135,7 +135,7 @@
   $: edit = recording ? { record, source, values, mistake, award, draw, penalties } : undefined
   $: snapshot = { setup, frame, log, title, recording, edit }
   $: savedOk = remember(localKey, snapshot)
-  $: text = log.map((e) => e.line).join('\n')
+  $: text = scoreText(log, setup.players, complete)
   $: trick = track(log, setup.players.length)
   $: caution = comparison(trick, record, frame.reading.number)
   $: used = record.split('|')[0].replace(/[=*^]/g, '').length
@@ -940,6 +940,9 @@
   <OfflineReady />
   {#if log.length}
     <h2>数譜　{log.length}手</h2>
+    {#if complete && text.includes(':()')}
+      <small>手番がなかった人も含め、先頭に全員の席を「名前:()」の形で記録しました。</small>
+    {/if}
     <pre class="panel number">{text}</pre>
     {#if complete}
       <SheetReview {text} {title} names={setup.players.map((p) => p.name)} source={sheet} {path} />
