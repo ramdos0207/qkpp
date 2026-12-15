@@ -7,6 +7,7 @@
     type Preferences,
     type Me,
     normalize,
+    validShortcut,
     call,
     toast,
     remember,
@@ -26,6 +27,7 @@
     ['sound', '音'],
     ['notices', '通知'],
     ['a11y', 'アクセシビリティ'],
+    ['backup', '書き出し・読み込み'],
   ] as const
   let panel: string = options[0][0]
   const keys = [
@@ -34,6 +36,7 @@
     ['drawKey', '引く'],
   ] as const
   const checks = [
+    ['dragSort', 'ドラッグで手札を並べ替える'],
     ['confirmPlay', '出す前に確認する'],
     ['confirmPass', 'パスの前に確認する'],
     ['autoPass', '手札が場の枚数に足りない場合に自動パス'],
@@ -86,10 +89,11 @@
   function shortcut(e: KeyboardEvent, k: (typeof keys)[number][0]) {
     if (e.key === 'Tab' || e.key === 'Shift') return
     e.preventDefault()
-    if (!e.isComposing && (e.key === 'Enter' || /^[a-z]$/i.test(e.key))) {
+    if (!e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey && validShortcut(e.key)) {
       form[k] = e.key === 'Enter' ? e.key : e.key.toLowerCase()
       error = ''
-    } else error = 'ショートカットは英字または Enter を指定してください。'
+    } else
+      error = '札と同じキーは使えません。A・T・J・Q・K・X以外の英字か Enter を指定してください。'
   }
   async function desktop() {
     if (!form.desktop) return
@@ -98,7 +102,46 @@
       toast('通知を許可できませんでした。ブラウザの通知設定を確認してください。', true)
     }
   }
+  function exportFile() {
+    const data = JSON.stringify({ app: 'QK++', version: 1, settings: normalize(form) }, null, 2)
+    const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.download = 'qkpp-settings.json'
+    link.href = url
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000)
+  }
+  async function importFile(input: HTMLInputElement) {
+    const file = input.files?.[0]
+    if (!file) return
+    input.value = ''
+    error = ''
+    try {
+      if (file.size > 16384) throw Error()
+      const data = JSON.parse(await file.text())
+      if (
+        data.app !== 'QK++' ||
+        data.version !== 1 ||
+        !data.settings ||
+        typeof data.settings !== 'object' ||
+        Array.isArray(data.settings)
+      )
+        throw Error()
+      const imported = normalize(data.settings)
+      // Permission to display desktop notifications is granted per device.
+      imported.desktop = form.desktop && imported.desktop
+      form = imported
+      toast('設定を読み込みました。内容を確認して保存してください。')
+    } catch {
+      error = '読み込めませんでした。QK++で書き出した設定ファイルを選んでください。'
+    }
+  }
   async function save() {
+    if (form.quiet && (!form.quietStart || !form.quietEnd)) {
+      panel = 'notices'
+      error = '通知の休止時間を指定してください。'
+      return
+    }
     if (form.keys && new Set(keys.map(([key]) => form[key])).size !== keys.length) {
       panel = 'controls'
       error = 'キーが重複しています。操作ごとに別のキーを選んでください。'
@@ -208,6 +251,17 @@
         <label class="check">
           <input type="checkbox" bind:checked={form.liveClock} />対局中に持ち時間を表示する
         </label>
+        <label class="check">
+          <input type="checkbox" bind:checked={form.hideChat} />チャットを閉じた状態で卓を開く
+        </label>
+        <label class="spread">
+          <b>局後検討の再生間隔</b>
+          <select bind:value={form.replayMs}>
+            <option value={750}>0.75秒</option>
+            <option value={1500}>1.5秒</option>
+            <option value={3000}>3秒</option>
+          </select>
+        </label>
         <hr />
         {#each colors as [key, label]}
           <div class="spread">
@@ -246,11 +300,41 @@
             札の音
           </button><button on:click={() => sound('win')}>勝利の音</button>
         </div>
+        <label class="check">
+          <input type="checkbox" bind:checked={form.cardSounds} />札を選ぶ音・出す音を鳴らす
+        </label>
+        <div class="spread">
+          <label class="row">
+            <b>残り時間の警告</b>
+            <select bind:value={form.countdown}>
+              <option value={0}>なし</option><option value={5}>5秒前</option>
+              <option value={10}>10秒前</option><option value={30}>30秒前</option>
+            </select>
+          </label>
+          <button on:click={() => sound('clock')}>警告音を試す</button>
+        </div>
+        <label class="check">
+          <input
+            type="checkbox"
+            bind:checked={form.vibrate}
+          />誤宣言と残り時間の警告で振動する（対応端末のみ）
+        </label>
+        <hr />
         <label class="field">
           BGM　{form.music}%<input type="range" min="0" max="100" bind:value={form.music} />
         </label>
+        <label class="spread">
+          <b>曲</b>
+          <select bind:value={form.musicTheme}>
+            <option value="study">自習室</option><option value="table">対局室</option>
+            <option value="evening">夜空</option>
+          </select>
+        </label>
+        <label class="check">
+          <input type="checkbox" bind:checked={form.musicInPlay} />卓でのみBGMを流す
+        </label>
         <small class="muted">
-          音量を0にすると消音します。BGMはページを開いている間に流れます。
+          音量を0にすると消音します。BGMは画面を表示している間に流れます。
         </small>
       {:else if panel === 'notices'}
         <fieldset class="stack">
@@ -270,6 +354,40 @@
         <small class="muted">
           別のタブを見ているときにお知らせします。ブラウザごとに通知の許可が必要です。
         </small>
+        <fieldset class="stack">
+          <legend>おやすみ時間</legend>
+          <label class="check">
+            <input type="checkbox" bind:checked={form.quiet} />通知の表示・音・振動を休止する
+          </label>
+          {#if form.quiet}
+            <div class="row">
+              <label class="field">開始<input type="time" bind:value={form.quietStart} /></label>
+              <label class="field">終了<input type="time" bind:value={form.quietEnd} /></label>
+            </div>
+            <small class="muted">
+              端末の時刻で判定します。開始と終了が同じなら終日休止します。通知一覧には記録が残ります。
+            </small>
+          {/if}
+        </fieldset>
+      {:else if panel === 'backup'}
+        <section class="stack">
+          <h2>環境設定の書き出し</h2>
+          <p>編集中の設定をJSONファイルで保存します。アカウント情報や対局記録は含みません。</p>
+          <div><button on:click={exportFile}>ファイルに書き出す</button></div>
+        </section>
+        <hr />
+        <section class="stack">
+          <h2>ファイルから読み込む</h2>
+          <label class="field">
+            設定ファイル
+            <input
+              type="file"
+              accept=".json,application/json"
+              on:change={(event) => importFile(event.currentTarget)}
+            />
+          </label>
+          <p>読み込んだ内容は「設定を保存」を押すと確定します。</p>
+        </section>
       {:else}
         <label class="field">
           文字の大きさ　{form.textSize}%<input
@@ -282,6 +400,12 @@
         </label>
         <label class="check">
           <input type="checkbox" bind:checked={form.fourColor} />スートを4色にする
+        </label>
+        <label class="check">
+          <input
+            type="checkbox"
+            bind:checked={form.highContrast}
+          />文字と枠線のコントラストを高くする
         </label>
         <label class="check">
           <input type="checkbox" bind:checked={form.motion} />アニメーションを使う
@@ -336,8 +460,21 @@
     gap: 48px;
     align-items: start;
   }
+  .layout > .page,
+  fieldset {
+    min-width: 0;
+  }
+  input[type='file'] {
+    width: 100%;
+    min-width: 0;
+  }
   select {
     width: auto;
+    max-width: 100%;
+  }
+  aside {
+    position: sticky;
+    top: 16px;
   }
   .keylist {
     display: grid;
@@ -364,6 +501,9 @@
     background: var(--tertiary);
   }
   @media (max-width: 767px) {
+    aside {
+      position: static;
+    }
     .layout {
       grid-template-columns: minmax(0, 1fr);
       gap: 24px;

@@ -498,3 +498,16 @@ html:has(dialog[open]) {
   transition-duration: 0s !important;
   scroll-behavior: auto !important;
 }
+
+:root[data-contrast='high'] {
+  --text: #000;
+  --muted: #303830;
+  --outline: #27332a;
+  --line: #657067;
+}
+:root[data-contrast='high'][data-theme='dark'] {
+  --text: #fff;
+  --muted: #ecf3ed;
+  --outline: #fff;
+  --line: #b9c6be;
+}

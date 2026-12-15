@@ -1,3 +1,5 @@
+import { defaults, ink, normalize, quietNow, readable, type Preferences } from './preferences'
+export * from './preferences'
 import { get, writable } from 'svelte/store'
 
 export type Identity = { id: string; name: string; handle: string; icon: string }
@@ -13,64 +15,6 @@ export type Me = Identity & {
   unread: number
   prefs?: Partial<Preferences>
   lastNotice?: { id: string; kind: string; message: string; path: string }
-}
-export type Preferences = {
-  notation: 'letters' | 'numbers'
-  sort: 'asc' | 'desc' | 'suit' | 'manual'
-  decimal: boolean
-  fourColor: boolean
-  keys: boolean
-  playKey: string
-  passKey: string
-  drawKey: string
-  confirmPlay: boolean
-  confirmPass: boolean
-  autoPass: boolean
-  theme: 'system' | 'light' | 'dark'
-  accent: string
-  tertiary: string
-  textSize: number
-  volume: number
-  music: number
-  turn: boolean
-  async: boolean
-  invite: boolean
-  event: boolean
-  follow: boolean
-  desktop: boolean
-  motion: boolean
-  smartHints: boolean
-  liveClock: boolean
-  cardSize: number
-}
-export const defaults: Preferences = {
-  notation: 'letters',
-  sort: 'asc',
-  decimal: true,
-  fourColor: false,
-  keys: true,
-  playKey: 'Enter',
-  passKey: 'p',
-  drawKey: 'd',
-  confirmPlay: false,
-  confirmPass: false,
-  autoPass: false,
-  theme: 'light',
-  accent: '#047d2a',
-  tertiary: '#ff7f27',
-  textSize: 100,
-  volume: 25,
-  music: 0,
-  turn: true,
-  async: true,
-  invite: true,
-  event: true,
-  follow: true,
-  desktop: false,
-  motion: true,
-  smartHints: true,
-  liveClock: true,
-  cardSize: 100,
 }
 const guest: Me = {
   id: '',
@@ -135,50 +79,13 @@ export function remember(key: string, data: unknown) {
     /* Private browsing */
   }
 }
-export function normalize(data: Partial<Preferences>) {
-  const p = { ...defaults }
-  for (const key of Object.keys(p) as (keyof Preferences)[]) {
-    const value = data?.[key]
-    if (typeof value === typeof defaults[key]) Object.assign(p, { [key]: value })
-  }
-  for (const k of ['accent', 'tertiary'] as const)
-    if (!/^#[a-f0-9]{6}$/i.test(p[k])) p[k] = defaults[k]
-  for (const k of ['volume', 'music'] as const) p[k] = Math.min(100, Math.max(0, p[k]))
-  for (const k of ['textSize', 'cardSize'] as const) p[k] = Math.min(150, Math.max(80, p[k]))
-  return p
-}
 export const prefs = writable<Preferences>(normalize(cached('prefs', {})))
-export function luminance(color: string) {
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = parseInt(color.slice(i, i + 2), 16) / 255
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
-  })
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-export const ink = (color: string) => (luminance(color) > 0.1791287847 ? '#000000' : '#ffffff')
-export function readable(color: string, background: string) {
-  const bg = luminance(background)
-  const target = bg > 0.18 ? 0 : 255
-  for (let n = 0; n <= 100; n++) {
-    const adjusted =
-      '#' +
-      [1, 3, 5]
-        .map((i) =>
-          Math.round((parseInt(color.slice(i, i + 2), 16) * (100 - n) + target * n) / 100)
-            .toString(16)
-            .padStart(2, '0'),
-        )
-        .join('')
-    const l = luminance(adjusted)
-    if ((Math.max(l, bg) + 0.05) / (Math.min(l, bg) + 0.05) >= 4.5) return adjusted
-  }
-  return ink(background)
-}
 const media = window.matchMedia('(prefers-color-scheme: dark)')
 function apply(p: Preferences) {
   const dark = p.theme === 'dark' || (p.theme === 'system' && media.matches)
   const root = document.documentElement
   root.dataset.theme = dark ? 'dark' : 'light'
+  root.dataset.contrast = p.highContrast ? 'high' : 'normal'
   root.dataset.motion = p.motion ? 'on' : 'off'
   root.style.fontSize = p.textSize + '%'
   const fill = dark && p.accent === defaults.accent ? '#59ce80' : p.accent
@@ -215,26 +122,46 @@ function note(hz: number, duration: number, volume: number, offset = 0) {
   oscillator.start(start)
   oscillator.stop(start + duration + 0.01)
 }
-export function sound(kind: 'turn' | 'card' | 'win' | 'error' | 'tap') {
-  const volume = get(prefs).volume
+export function sound(kind: 'turn' | 'card' | 'win' | 'error' | 'tap' | 'clock') {
+  const p = get(prefs)
+  if (quietNow(p) || (!p.cardSounds && (kind === 'card' || kind === 'tap'))) return
+  const volume = p.volume
   const tones = {
     turn: [523, 784],
     card: [330],
     win: [523, 659, 784, 1047],
     error: [196, 147],
     tap: [440],
+    clock: [880, 660, 880],
   }[kind]
   tones.forEach((n, i) => note(n, tones.length > 1 ? 0.5 : 0.11, volume, i * 0.105))
 }
 let beat = 0
 for (const event of ['pointerdown', 'keydown'])
   document.addEventListener(event, initAudio, { once: true })
+const songs = {
+  study: {
+    notes: [392, 494, 587, 740, 659, 587, 494, 440, 330, 392, 494, 587, 554, 440, 330, 294],
+    bass: [98, 110, 82, 73],
+  },
+  table: {
+    notes: [440, 554, 659, 0, 494, 587, 740, 659, 554, 440, 0, 330, 370, 415, 494, 0],
+    bass: [110, 123, 138, 103],
+  },
+  evening: {
+    notes: [311, 0, 466, 523, 587, 0, 466, 0, 392, 349, 311, 0, 262, 294, 349, 0],
+    bass: [78, 116, 98, 87],
+  },
+}
 setInterval(() => {
-  const volume = get(prefs).music
-  if (!volume || document.hidden) return
-  const melody = [392, 494, 587, 740, 659, 587, 494, 440, 330, 392, 494, 587, 554, 440, 330, 294]
-  note(melody[beat % 16], 1.7, volume * 0.34)
-  if (beat % 4 === 0) note([98, 110, 82, 73][(beat / 4) % 4], 3.2, volume * 0.5)
+  const p = get(prefs)
+  const volume = p.music
+  if (!volume || document.hidden || quietNow(p)) return
+  if (p.musicInPlay && !['room', 'watch', 'replay'].includes(get(route)[0])) return
+  const song = songs[p.musicTheme]
+  const pitch = song.notes[beat % 16]
+  if (pitch) note(pitch, 1.7, volume * 0.34)
+  if (beat % 4 === 0) note(song.bass[(beat / 4) % 4], 3.2, volume * 0.5)
   beat++
 }, 640)
 
@@ -278,7 +205,12 @@ function updateMe(user: Me, initial = false) {
   const n = user.lastNotice
   if (n) {
     const p = get(prefs)
-    if (!initial && n.id !== lastNotice && p[n.kind as keyof Preferences] !== false) {
+    if (
+      !initial &&
+      n.id !== lastNotice &&
+      !quietNow(p) &&
+      p[n.kind as keyof Preferences] !== false
+    ) {
       toast(n.message, false, n.path)
       if (
         document.hidden &&
