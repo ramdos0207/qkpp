@@ -12,8 +12,10 @@
   export let busy: boolean
   export let save: (config: Config, setupRevision: number) => Promise<void>
   export let close: () => void
+  export let incoming: Settings | undefined = undefined
 
   let draft: Config = structuredClone(room.config)
+  if (incoming) draft.settings = structuredClone(incoming)
   let original = room.config
   let seats = room.players
   let formVersion = 0
@@ -21,7 +23,9 @@
   let modal: HTMLDialogElement
   let saving = false
   let failure = ''
-  let notice = ''
+  let notice = incoming
+    ? 'ルール作成画面から読み込みました。設定を保存すると、この部屋の参加者・観戦者がルールを確認できるようになります。'
+    : ''
   let trial: { settings: Settings; seats: number } | undefined
   let testButton: HTMLButtonElement
   let lastScroll = 0

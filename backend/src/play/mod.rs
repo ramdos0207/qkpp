@@ -246,7 +246,14 @@ fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply
         room.players.swap(0, seat);
         room.begin(db, game, now);
     } else {
-        room.add_bots([level])?;
+        if let Some(settings) = data.get("settings") {
+            room.config.settings = parse(settings)?;
+        }
+        let seats: usize = data.get("seats").map(parse).transpose()?.unwrap_or(2);
+        if !(2..=16).contains(&seats) {
+            return Err("bot対局は自分を含めて2〜16人で始められます。".into());
+        }
+        room.add_bots(std::iter::repeat_n(level, seats - 1))?;
         room.config.first = Some(0);
         room.start(db, now)?;
     }
@@ -372,15 +379,35 @@ fn save_template(db: &mut Db, uid: &str, room: &Room, data: &Value) -> Reply {
 fn new_room(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
     let mut room = Room::new(uid, now);
     let template = string(data, "template");
+    let invite = string(data, "invite");
+    // Accept the rule editor's settings in a single transaction. Never open
+    // a default public room and wait for a second request to protect it.
+    if let Some(settings) = data.get("settings") {
+        if !template.is_empty() || !invite.is_empty() {
+            return Err(
+                "作成したルールとテンプレート・通信対局の招待を同時に指定できません。".into(),
+            );
+        }
+        room.config.settings = parse(settings)?;
+        room.config.access = Access::Private;
+    }
     if !template.is_empty() {
         apply_template(db, uid, template, &mut room)?;
     }
+    if let Some(title) = data.get("title") {
+        room.config.title = parse::<String>(title)?.trim().to_owned();
+    }
+    if let Some(access) = data.get("access") {
+        room.config.access = parse(access)?;
+    }
     let club = string(data, "club");
     if !club.is_empty() {
+        if data.get("access").is_some() && room.config.access != Access::Club {
+            return Err("クラブを指定する場合は公開範囲をクラブ限定にしてください。".into());
+        }
         room.config.access = Access::Club;
         room.config.club = club.into();
     }
-    let invite = string(data, "invite");
     if !invite.is_empty() {
         room.config.access = Access::Private;
         room.config.clock.mode = Mode::Correspondence;

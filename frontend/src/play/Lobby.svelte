@@ -3,6 +3,8 @@
   import { onDestroy } from 'svelte'
   import { call, online, me, revision, toast } from '../app'
   import { queueRefresh } from './refresh'
+  import { takePlay } from './launch'
+  import ImportPlay from './ImportPlay.svelte'
   import {
     accessLabels,
     clockLabel,
@@ -17,6 +19,8 @@
   } from './api'
 
   let state: Lobby = { online: 0, rooms: [] }
+  let imported = takePlay()
+  $: if (imported && imported.owner !== $me.id) imported = undefined
   let templates: Template[] = []
   let loaded = false
   let busy = false
@@ -107,9 +111,13 @@
       <h1>対局ロビー</h1>
       {#if loaded}<span class="tag">オンライン {state.online}人</span>{/if}
     </div>
-    <button class="primary" disabled={busy || !$online} on:click={() => run(() => create())}>
-      <Plus size={20} />部屋を作る
-    </button>
+    {#if !imported}<button
+        class="primary"
+        disabled={busy || !$online}
+        on:click={() => run(() => create())}
+      >
+        <Plus size={20} />部屋を作る
+      </button>{/if}
   </div>
   <nav class="row" aria-label="プレイ">
     <a href="#/events">大会</a>
@@ -117,6 +125,15 @@
     <a href="#/rules">名前付きルール</a>
     <a href="#/learn">学習</a>
   </nav>
+  {#if imported}
+    <ImportPlay
+      value={imported}
+      rooms={waiting}
+      {busy}
+      {run}
+      close={() => (imported = undefined)}
+    />
+  {/if}
   <div class="stack">
     <div class="tabs">
       <button class:active={filter === 'waiting'} on:click={() => (filter = 'waiting')}>

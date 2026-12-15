@@ -41,6 +41,7 @@ type Restriction = keyof typeof limits
 export interface Summary extends Omit<Config, 'settings' | 'first'> {
   id: string
   host: string
+  isHost?: boolean
   seats: number
   label: string
   official: boolean
@@ -179,6 +180,9 @@ async function open(op: string, data: object) {
 }
 export async function quickBot(level: number) {
   await open('solo', { level })
+}
+export async function solo(settings: Settings, level: number, seats: number) {
+  await open('solo', { settings, level, seats })
 }
 export async function practiceBot(position: Position, level = 3, seat = 0) {
   await open('practice', { position, level, seat })

@@ -20,6 +20,7 @@
   import { hasRule } from '../rules/types'
   import { moduleName, openHandsNotice, ruleNames, seating } from './setup'
   import { penaltyText } from './mode'
+  import { takePlay } from './launch'
 
   export let room: Room
   export let spectator = false
@@ -27,7 +28,8 @@
   export let send: Send
   export let reload: () => Promise<void>
   export let busy: boolean
-  let configuring = false
+  let imported = takePlay(room.id)
+  let configuring = !!imported
   let level = 2
   let title = ''
   let templates: Template[] = []
@@ -423,7 +425,16 @@
   </div>
 </div>
 {#if configuring && owner}
-  <Configure {room} {save} {busy} close={() => (configuring = false)} />
+  <Configure
+    {room}
+    {save}
+    {busy}
+    incoming={imported?.settings}
+    close={() => {
+      configuring = false
+      imported = undefined
+    }}
+  />
 {/if}
 
 <style>

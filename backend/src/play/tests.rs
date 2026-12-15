@@ -41,6 +41,67 @@ fn play(db: &mut Db, id: &str, uid: &str, index: usize, action: Value) -> Reply 
 }
 
 #[test]
+fn editor_settings_open_a_private_room_or_a_complete_bot_game_in_one_step() {
+    let (mut db, _) = setup();
+    let settings = json!({"handSize": 5, "base": 8});
+    let opened = write(
+        &mut db,
+        "alice",
+        "play.create",
+        &json!({"settings":settings}),
+    )
+    .unwrap();
+    let id = opened["id"].as_str().unwrap();
+    let room = &db.play.rooms[id];
+    assert!(room.config.access == Access::Private && room.config.title.is_empty());
+    assert_eq!(room.config.settings.base, 8);
+    assert!(read(&db, "eve", "play.room", &opened).is_err());
+    let rows = read(&db, "alice", "play.lobby", &json!({})).unwrap();
+    assert!(
+        rows["rooms"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == id && r["isHost"] == true)
+    );
+
+    let count = db.play.rooms.len();
+    for seats in [0, 1, 17] {
+        let bad = json!({"settings":settings,"seats":seats,"level":2});
+        assert!(write(&mut db, "alice", "play.solo", &bad).is_err());
+    }
+    assert!(
+        write(
+            &mut db,
+            "alice",
+            "play.create",
+            &json!({"settings":{"handSize":0}})
+        )
+        .is_err()
+    );
+    assert_eq!(db.play.rooms.len(), count);
+    let game = write(
+        &mut db,
+        "alice",
+        "play.solo",
+        &json!({"settings":settings,"seats":4,"level":2}),
+    )
+    .unwrap();
+    let room = &db.play.rooms[game["id"].as_str().unwrap()];
+    assert!(room.config.access == Access::Private && !room.config.ranked && !room.practice);
+    assert_eq!(room.players.len(), 4);
+    assert!(room.players[1..].iter().all(|p| p.level == 2));
+    assert!(
+        room.game
+            .as_ref()
+            .unwrap()
+            .hands
+            .iter()
+            .all(|hand| hand.len() == 5)
+    );
+}
+
+#[test]
 fn waiting_room_departure_cannot_forfeit_a_just_started_rated_game() {
     let (mut db, id) = setup();
     let waiting = json!({"id": id, "expectedPhase": "waiting"});

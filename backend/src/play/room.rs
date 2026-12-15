@@ -361,6 +361,7 @@ impl Room {
         json!({
             "id": self.id,
             "host": host,
+            "isHost": self.host == uid,
             "title": cfg.title,
             "seats": self.players.len(),
             "capacity": cfg.capacity,
