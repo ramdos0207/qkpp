@@ -20,7 +20,7 @@
   }
   type Record = { mode: Mode; input: string; count: number; time: number; label: string }
   const choices = {
-    number: { title: '素数判定', label: '数字または札', samples: ['QK', '1729', '6X7', '1001'] },
+    number: { title: '素数判定', label: '数字または札', samples: ['QK', 'A729', '6X7', 'QT7'] },
     check: {
       title: '合成数出しの検算',
       label: '数と素因数分解の式',
@@ -106,8 +106,7 @@
       } else {
         answer = data
         label = verdict(data.number, data.prime)
-        mark(data.number)
-        if (!data.prime) for (const n of new Set(data.factors ?? [])) mark(n, 'factor')
+        mark(data.number, 'lookup', data.prime ? [] : (data.factors ?? []))
       }
       history = [
         { mode, input: current, label, count, time: Date.now() },
@@ -119,7 +118,8 @@
       sound('tap')
       requestAnimationFrame(() => {
         const rect = resultArea?.getBoundingClientRect()
-        if (rect && rect.top > innerHeight - 160) resultArea.scrollIntoView({ block: 'start' })
+        if (rect && (rect.top > innerHeight - 240 || rect.bottom < 0 || rect.top < -64))
+          resultArea.scrollIntoView({ block: 'start' })
       })
     } catch (e) {
       if (request === responseId)

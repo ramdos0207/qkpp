@@ -7,8 +7,12 @@ export function editPosition(position: Position) {
   go('/learn/editor/replay')
 }
 
-export function mark(number: string, kind: 'lookup' | 'factor' | 'learn' = 'lookup', cards = '') {
-  if (get(online) && get(me).id) {
-    void call('math.mark', { number, kind, cards }).catch(() => {})
+export function mark(
+  number: string,
+  kind: 'lookup' | 'factor' | 'learn' = 'lookup',
+  factors: string[] = [],
+) {
+  if (get(online) && get(me).id && number !== '0' && number !== '1') {
+    void call('math.mark', { number, kind, factors: [...new Set(factors)] }).catch(() => {})
   }
 }

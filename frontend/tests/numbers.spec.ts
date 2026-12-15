@@ -139,3 +139,103 @@ test('reviews a memory card and runs an interactive 1001 check', async ({ page }
   await button(page, '答えを確認').click()
   await expect(page.getByText('合成数', { exact: true })).toBeVisible()
 })
+
+test('broadcasts only the verdict and clocks to a second browser', async ({ page, browser }) => {
+  const mirror = await browser.newPage()
+  try {
+    await page.goto('/#/math/live')
+    await page.getByText('画面をミラーリング', { exact: true }).click()
+    await button(page, 'リンクを作る').click()
+    const link = page.locator('main a[href*="/math/mirror/"]')
+    await expect(link).toBeVisible()
+    await mirror.goto((await link.getAttribute('href'))!)
+    await expect(mirror.getByText('判定待ち')).toBeVisible()
+    await page.getByLabel('宣言された数または式').fill('QK')
+    await button(page, '判定する').click()
+    await expect(mirror.getByText('1213', { exact: true })).toBeVisible()
+    await expect(mirror.getByRole('heading', { name: '素数', exact: true })).toBeVisible()
+    await expect(mirror.getByText('先手', { exact: true })).toHaveCount(0)
+    await button(page, '共有を停止').click()
+    await expect(mirror.getByRole('alert')).toContainText('ミラーが見つかりません')
+  } finally {
+    await mirror.close()
+  }
+})
+
+test('registered participants approve the record themselves and can publish verified puzzles', async ({
+  page,
+  browser,
+}) => {
+  const other = await browser.newPage()
+  const session = Math.random().toString(36).slice(-8)
+  try {
+    for (const [p, name] of [
+      [page, 'record'],
+      [other, 'guest'],
+    ] as const) {
+      const handle = name + session
+      await p.goto('/#/user/register')
+      await p.getByLabel('表示名', { exact: true }).fill(handle)
+      await p.getByLabel('ユーザーID', { exact: true }).fill(handle)
+      await p.getByLabel('メールアドレス', { exact: true }).fill(handle + '@example.invalid')
+      await p.getByLabel('パスワード', { exact: true }).fill(crypto.randomUUID())
+      await button(p, '登録する').click()
+      await expect(p).toHaveURL(/#\/user$/)
+      await expect(p.locator('header')).toContainText(handle)
+    }
+    await page.goto('/#/math/import')
+    await page.locator('main textarea').fill('東:QK\n西:%')
+    await page.getByLabel('記録係つきの対面').check()
+    await button(page, '内容を確認').click()
+    await page.getByLabel('東 のID').fill('guest' + session)
+    await button(page, '承認を依頼').click()
+    await expect(page).toHaveURL(/#\/math\/import\/[a-z0-9]+/)
+    await expect(page.locator('main pre')).toContainText('東:QK')
+    await expect(button(page, '東 として承認')).toHaveCount(0)
+    await other.goto(page.url())
+    await button(other, '東 として承認').click()
+    await expect(other.locator('main')).toContainText('承認済み')
+    await expect(page.locator('main')).toContainText('承認済み')
+    await page.goto('/#/learn/editor')
+    await page.getByLabel('題名').fill('公開テスト' + session)
+    await page.getByLabel('想定手順・解説').fill('57を使ってください。')
+    await button(page, '必勝手順を検証').click()
+    await button(page, '作者名付きで公開').click()
+    await expect(page).toHaveURL(/#\/learn\/puzzles\/[a-z0-9]+/)
+    await other.goto(page.url())
+    await expect(other.getByText('公開テスト' + session)).toBeVisible()
+    await expect(other.getByText('57を使ってください。')).toHaveCount(0)
+    await button(other, '解答を見る').click()
+    await button(other, '解答を見る').click()
+    await expect(other.getByText('57を使ってください。')).toBeVisible()
+    await button(other, '評価する').click()
+    await expect(button(other, '評価済み')).toBeVisible()
+  } finally {
+    await other.close()
+  }
+})
+
+test('local judging and score entry work without connectivity', async ({ context, page }) => {
+  await page.goto('/#/math/live')
+  await page.getByLabel('宣言された数または式').fill('QK')
+  await button(page, '判定する').click()
+  await expect(page.getByText('1213', { exact: true })).toBeVisible()
+  const installed = await page.evaluate(async () => {
+    if (!(await navigator.serviceWorker?.getRegistration())) return false
+    await navigator.serviceWorker.ready
+    return true
+  })
+  if (process.env.QK_EXPECT_PWA) expect(installed).toBe(true)
+  try {
+    await context.setOffline(true)
+    if (installed) await page.reload()
+    await button(page, '記録係').click()
+    await page.getByLabel('宣言された数または式').fill('6=2*3')
+    await button(page, '判定する').click()
+    await expect(page.getByText('正しい合成数出し')).toBeVisible()
+    await button(page, '記録する').click()
+    await expect(page.locator('main pre')).toContainText('先手:6=2*3')
+  } finally {
+    await context.setOffline(false)
+  }
+})

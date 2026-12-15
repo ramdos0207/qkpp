@@ -48,6 +48,31 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
                 return Err("数が不正です。2以上の整数を指定してください。".into());
             }
             let path = if kind == "learn" { "/learn" } else { "/math" };
+            if let Some(list) = data["factors"].as_array().filter(|items| !items.is_empty()) {
+                // One encounter per distinct prime divisor, written in the
+                // same transaction as the lookup that produced the factors.
+                let value: num_bigint::BigUint = n.parse().unwrap();
+                let mut seen = std::collections::HashSet::new();
+                for item in list.iter().take(64) {
+                    let Some(raw) = item.as_str().filter(|s| {
+                        s.len() <= n.len()
+                            && !s.starts_with('0')
+                            && s.bytes().all(|b| b.is_ascii_digit())
+                    }) else {
+                        continue;
+                    };
+                    let Ok(p) = raw.parse::<num_bigint::BigUint>() else {
+                        continue;
+                    };
+                    if seen.insert(raw)
+                        && p < value
+                        && qk_math::is_prime(&p)
+                        && &value % &p == num_bigint::BigUint::default()
+                    {
+                        encounter(db, uid, "factor", raw, "", path);
+                    }
+                }
+            }
             encounter(db, uid, kind, n, "", path);
             Ok(json!({}))
         }

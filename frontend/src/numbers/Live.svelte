@@ -3,7 +3,7 @@
   import { Maximize, Minimize } from 'lucide-svelte'
   import { cached, remember, online, call, route, go, toast, sound, type Identity } from '../app'
   import { compute, type Verification } from './compute'
-  import { normalize, formula, verdict, factors } from './notation'
+  import { normalize, verdict, factors } from './notation'
   import {
     type Seat,
     type Frame,
@@ -32,7 +32,12 @@
     title: string
     recording: boolean
   } | null>(localKey, null)
-  let setup: Setup = saved?.setup ?? { players: initials, minutes: 1, increment: 0, mode: 'turn' }
+  let setup: Setup = saved?.setup ?? {
+    players: structuredClone(initials),
+    minutes: 1,
+    increment: 0,
+    mode: 'turn',
+  }
   let frame: Frame = saved?.frame ?? {
     values: setup.players.map(() => setup.minutes * 60000),
     seat: 0,
@@ -51,6 +56,7 @@
   let input = ''
   let jokerValues: number[] = []
   let record = ''
+  let resumeOnRecord = false
   let mistake = false
   let award = false
   let draw = ''
@@ -136,6 +142,7 @@
     elapsed = 0
   }
   function start() {
+    resumeOnRecord = false
     if (frame.running) return
     if (frame.values[frame.seat] <= 0) {
       error = '持ち時間が残っていません。手番を進めるか時計をリセットしてください。'
@@ -146,6 +153,7 @@
     frame.running = true
   }
   function resetClock() {
+    resumeOnRecord = false
     if (!setup.minutes || setup.minutes <= 0) setup.minutes = 1
     setup.increment = Math.max(0, setup.increment || 0)
     elapsed = 0
@@ -157,7 +165,8 @@
     }
   }
   function next(seat = (frame.seat + 1) % setup.players.length) {
-    const active = frame.running
+    const active = frame.running || resumeOnRecord
+    resumeOnRecord = false
     freeze()
     const index = frame.seat
     if (setup.mode === 'turn') frame.values[index] = setup.minutes * 60000
@@ -186,7 +195,8 @@
     busy = true
     error = ''
     record = ''
-    const wasRunning = frame.running
+    const wasRunning = frame.running || resumeOnRecord
+    resumeOnRecord = false
     freeze()
     try {
       const { expression, record: line } = declared(raw, jokerValues)
@@ -238,15 +248,17 @@
           line,
           invalid,
         )
-        mark(data.number)
+        mark(data.number, 'lookup', data.prime ? [] : (data.factors ?? []))
       }
       input = ''
-      if (!recording && wasRunning) next()
+      resumeOnRecord = recording && wasRunning
+      if (!recording && wasRunning)
+        next(frame.reading.number === '57' && !mistake ? frame.seat : undefined)
     } catch (e) {
       error = (e as Error).message
     } finally {
       busy = false
-      if (wasRunning && !recording) start()
+      if (wasRunning && !resumeOnRecord) start()
     }
   }
   function append(pass = false) {
@@ -280,11 +292,17 @@
         tail.map((x) => '|' + x).join('') +
         (award && !mistake ? '#' : '')
     log = [...log, { line, seat: frame.seat, values: [...frame.values] }]
+    const cut = !pass && frame.reading.number === '57' && !mistake && !award
+    const last = award && !mistake && !pass && setup.players.length === 2
     record = draw = penalties = ''
     mistake = award = false
-    next()
+    if (last) {
+      resumeOnRecord = false
+      freeze()
+    } else next(cut ? frame.seat : undefined)
   }
   function undo() {
+    resumeOnRecord = false
     const entry = log.at(-1)
     if (!entry) return
     freeze()
@@ -555,7 +573,7 @@
   .seat strong {
     font-size: var(--xl);
   }
-  .active {
+  .seat.active {
     background: var(--accent-fill);
     color: var(--on-accent);
     border-color: var(--accent-fill);
