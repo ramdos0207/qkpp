@@ -8,7 +8,7 @@
     Play,
   } from 'lucide-svelte'
   import { onDestroy } from 'svelte'
-  import { call, online, route, toast } from '../app'
+  import { call, online, route, toast, prefs } from '../app'
   import Card from '../Card.svelte'
   import { editPosition } from '../numbers/api'
   import type { Review } from '../rules/types'
@@ -37,10 +37,10 @@
   const len = room.view.log.length
   const classic = room.config.settings.preset === 'classic'
   $: key = room.config.access === 'private' ? room.key || secret : ''
-  $: index = Math.min(len, Math.max(0, Math.floor(Number($route[2]) || 0)))
+  let index = Math.min(len, Math.max(0, Math.floor(Number($route[2]) || 0)))
   $: path = '/replay/' + room.id + '/' + index + (key ? '/' + key : '')
   $: next = room.view.log[index]
-  $: if ($online && cursor !== index) void load(index)
+  $: if ($online) void load(index)
   $: points = history.map((rates, i) => x(i) + ',' + y(rates[followed])).join(' ')
   $: if (auto && !busy && cursor === index) schedule(index, interval)
   onDestroy(() => clearTimeout(timer))
@@ -57,7 +57,7 @@
       auto = false
       clearTimeout(timer)
     }
-    void load(Math.max(0, Math.min(len, i)))
+    index = Math.max(0, Math.min(len, i))
   }
   async function load(i: number) {
     const request = ++seq
@@ -80,16 +80,6 @@
       if (request !== seq) return
       pos = data
       cursor = i
-      // Keep links on the chosen move without filling browser history or
-      // scrolling the review page back to the top on every keystroke.
-      if (index !== i) {
-        window.history.replaceState(
-          null,
-          '',
-          '#/replay/' + room.id + '/' + i + (key ? '/' + key : ''),
-        )
-        route.set(['replay', room.id, String(i), key])
-      }
     } catch (e) {
       if (request === seq) {
         error = (e as Error).message
@@ -100,7 +90,7 @@
     }
   }
   function x(i: number) {
-    return 8 + (384 * i) / Math.max(1, len)
+    return 52 + (340 * i) / Math.max(1, len)
   }
   function y(percent: number) {
     return 108 - percent
@@ -130,6 +120,7 @@
   }
   function keydown(e: KeyboardEvent) {
     if (
+      !$prefs.keys ||
       e.ctrlKey ||
       e.metaKey ||
       e.altKey ||
@@ -264,7 +255,7 @@
               <small>{eventLabel(next)}</small>
             </div>
             <h3>この局面の候補</h3>
-            {#each pos.candidates as candidate}
+            {#each pos.candidates as candidate, i}
               <div class="suggestion">
                 <div class="scroll num">
                   <b>{candidate.text}</b>
@@ -272,13 +263,21 @@
                     <small>（{renderBase(candidate.value, room.config.settings.base)}）</small>
                   {/if}
                 </div>
-                <small class="muted">{candidate.reason}</small>
+                {#if candidate.reason !== pos.candidates[i + 1]?.reason}
+                  <small class="muted">{candidate.reason}</small>
+                {/if}
               </div>
             {:else}
               <small class="muted">探索範囲内に候補がありません。</small>
             {/each}
           {:else}
-            <strong>{room.players[room.view.rank[0]].name}の勝ち</strong>
+            <strong>
+              {room.view.team
+                ? room.view.rank[0] % 2
+                  ? 'B組'
+                  : 'A組'
+                : room.players[room.view.rank[0]].name}の勝ち
+            </strong>
           {/if}
         </section>
         {#if history[index]}
@@ -295,13 +294,18 @@
               role="img"
               aria-label={room.players[followed].name + 'の推定勝率の推移'}
             >
-              {#each [0, 50, 100] as line}<line
-                  x1="8"
-                  x2="392"
-                  y1={y(line)}
-                  y2={y(line)}
-                  stroke="var(--line)"
-                />{/each}
+              {#each [0, 50, 100] as line}
+                <text
+                  x="44"
+                  y={y(line) + 4}
+                  text-anchor="end"
+                  stroke="none"
+                  fill="var(--muted)"
+                  font-size="14"
+                >
+                  {line}%
+                </text>
+                <line x1="52" x2="392" y1={y(line)} y2={y(line)} stroke="var(--line)" />{/each}
               <polyline {points} fill="none" stroke="var(--accent)" stroke-linejoin="round" />
               <line
                 x1={x(index)}
@@ -355,7 +359,10 @@
   .panel {
     gap: 12px;
   }
-  .suggestion small {
+  .suggestion + .suggestion {
+    margin-top: -4px;
+  }
+  .suggestion > small {
     display: block;
   }
   .graph {

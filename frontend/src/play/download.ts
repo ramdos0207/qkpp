@@ -45,15 +45,29 @@ export async function saveImage(room: Active) {
     32,
     'muted',
   )
-  const winner = room.players[room.view.rank[0]]
-  text('1位', 56, 308, 48, 'accent')
-  text(winner.name, 200, 308, 64, 'text', 940)
-  for (const [i, seat] of room.view.rank.slice(1, 4).entries()) {
-    text(i + 2 + '位', 56, 386 + 64 * i, 32, 'muted')
-    text(room.players[seat].name, 200, 386 + 64 * i, 40, 'text', 940)
+  if (room.view.team) {
+    for (const [i, seat] of room.view.rank.entries()) {
+      const y = 288 + i * 84
+      text(
+        (i < 2 ? '1位' : '2位') + '　' + (seat % 2 ? 'B' : 'A') + '組',
+        56,
+        y,
+        32,
+        i < 2 ? 'accent' : 'muted',
+      )
+      text(room.players[seat].name, 320, y, 44, 'text', 820)
+    }
+  } else {
+    const winner = room.players[room.view.rank[0]]
+    text('1位', 56, 308, 48, 'accent')
+    text(winner.name, 200, 308, 64, 'text', 940)
+    for (const [i, seat] of room.view.rank.slice(1, 4).entries()) {
+      text(i + 2 + '位', 56, 386 + 64 * i, 32, 'muted')
+      text(room.players[seat].name, 200, 386 + 64 * i, 40, 'text', 940)
+    }
+    if (room.players.length > 4)
+      text('ほか' + (room.players.length - 4) + '人', 200, 580, 32, 'muted')
   }
-  if (room.players.length > 4)
-    text('ほか' + (room.players.length - 4) + '人', 200, 580, 32, 'muted')
   const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
   if (!png) throw new Error('画像を保存できません。ブラウザの保存設定を確認してください。')
   saveFile(png, 'qk-' + room.id + '.png')

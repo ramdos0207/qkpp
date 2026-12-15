@@ -134,6 +134,7 @@ fn stale_moves_are_rejected_draw_spends_the_same_clock_and_overlay_is_blind() {
     let (mut db, id) = setup();
     start(&mut db, &id, false);
     let before = read(&db, "alice", "play.room", &json!({"id":id})).unwrap();
+    assert!(read(&db, "alice", "play.hint", &json!({"id":id,"index":0})).is_err());
     assert!(play(&mut db, &id, "bob", 0, json!({"type":"pass"})).is_err());
     assert!(play(&mut db, &id, "alice", 0, json!({"type":"timeout"})).is_err());
     play(&mut db, &id, "alice", 0, json!({"type":"draw"})).unwrap();
@@ -212,6 +213,15 @@ fn practice_position_plays_through_the_server_with_declared_factors() {
         }
     });
     let room = write(&mut db, "alice", "play.practice", &data).unwrap();
+    let hint = read(
+        &db,
+        "alice",
+        "play.hint",
+        &json!({"id":room["id"],"index":0}),
+    )
+    .unwrap();
+    assert!(hint.is_array());
+    assert!(hint.get("deck").is_none());
     let action =
         json!({"type":"play","cards":["6s"],"factors":[{"cards":["2h"]},{"cards":["3c"]}]});
     play(&mut db, room["id"].as_str().unwrap(), "alice", 0, action).unwrap();

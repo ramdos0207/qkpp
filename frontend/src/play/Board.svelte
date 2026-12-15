@@ -25,6 +25,8 @@
   $: key = room.config.access === 'private' ? '/' + (room.key || secret) : ''
   $: config = room.config
   $: latest = room.view.log.at(-1)
+  $: solo = room.players.filter((p) => !p.level).length === 1
+  $: settings = config.settings
 
   async function resign() {
     if (confirm('途中退出すると負けになります。退出しますか？')) await send('leave')
@@ -83,7 +85,37 @@
       </div>
       <aside class="stack">
         <Score {room} />
-        {#if room.chat}<Chat {send} {busy} messages={room.chat} />{/if}
+        {#if room.chat && !solo}
+          <Chat {room} {send} {busy} messages={room.chat} />
+        {:else}
+          <section class="rules">
+            <h2>この卓のルール</h2>
+            {#if settings.preset === 'classic'}
+              <p>同じ数字の組か、同じスートで3枚以上続く階段を出します。</p>
+              <p>8切り・3スペ返し・階段革命があります。</p>
+            {:else}
+              <p>
+                場と同じ枚数で{room.view.revolution
+                  ? '小さい'
+                  : '大きい'}数を出します。{settings.base !== 10
+                  ? settings.base + '進数で数を作ります。'
+                  : ''}
+              </p>
+              {#if settings.cut57}<p><b class="num">57</b>　場を流し、続けて出せます。</p>{/if}
+              {#if settings.revolution1729}<p>
+                  <b class="num">1729</b>　強さの順が逆になります。
+                </p>{/if}
+              {#if settings.factors}<p>
+                  <b>合成数出し</b>　残りの札で素因数分解の式を作ると、式の札も出せます。
+                </p>{/if}
+              {#if settings.penalty !== 0}<p class="muted">
+                  誤宣言したら、{settings.penalty < 0
+                    ? '出した枚数'
+                    : settings.penalty + '枚'}だけ引きます。
+                </p>{/if}
+            {/if}
+          </section>
+        {/if}
         <details>
           <summary>観戦・配信リンク</summary>
           <div class="links stack">
@@ -115,6 +147,16 @@
   aside {
     gap: 24px;
     font-size: var(--sm);
+  }
+  .rules {
+    display: grid;
+    gap: 8px;
+    padding: 16px;
+    background: var(--surface);
+    border-radius: var(--large-radius);
+  }
+  .rules h2 {
+    font-size: var(--md);
   }
   .links {
     margin-top: 12px;

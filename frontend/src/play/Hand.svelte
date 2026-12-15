@@ -1,11 +1,20 @@
 <script lang="ts">
-  import { CornerUpLeft, Settings, X } from 'lucide-svelte'
+  import { CornerUpLeft, CircleHelp, X } from 'lucide-svelte'
   import { onMount } from 'svelte'
   import Card from '../Card.svelte'
-  import { online, prefs, sound, toast } from '../app'
-  import type { Action } from '../rules/types'
+  import { call, online, prefs, sound, toast } from '../app'
+  import type { Action, Candidate } from '../rules/types'
   import type { Active, Send } from './api'
-  import { canSeparate, draft, numeric, sorted, without, type Declared, type Token } from './draft'
+  import {
+    compose,
+    canSeparate,
+    draft,
+    numeric,
+    sorted,
+    without,
+    type Declared,
+    type Token,
+  } from './draft'
   import Expression from './Expression.svelte'
 
   export let room: Active
@@ -20,8 +29,10 @@
   let sorting = false
   let width = 640
   let lastHand: string[] = []
-  let help = false
   let autoAt = -1
+  let advising = false
+  let advice: Candidate[] = []
+  let advisedAt = -1
   let options: HTMLDialogElement
   let buttons: HTMLButtonElement[] = []
   $: view = room.view
@@ -30,7 +41,7 @@
   $: hand = view.hands[seat]
   $: settings = room.config.settings
   $: classic = settings.preset === 'classic'
-  $: canDraw = !classic && !view.drew && view.remaining > 0
+  $: canDraw = !classic && !view.noDraw && !view.drew && view.remaining > 0
   $: sortedHand = sorted(hand, sort, order, classic)
   $: cardSize = Math.round(
     (Math.max(44, Math.min(60, (width + 8) / Math.min(11, hand.length) - 8)) * $prefs.cardSize) /
@@ -54,6 +65,28 @@
     !settings.modules.length
   $: if (auto && autoAt !== view.log.length) void autoPass(view.log.length)
 
+  async function hints() {
+    if (disabled || advising || !room.practice) return
+    advising = true
+    const index = view.log.length
+    try {
+      advice = await call<Candidate[]>('play.hint', { id: room.id, index })
+      advisedAt = index
+    } catch (e) {
+      toast((e as Error).message, true)
+    } finally {
+      advising = false
+    }
+  }
+  function choose(action: Action) {
+    try {
+      const selection = compose(hand, action)
+      tokens = selection.tokens
+      declared = selection.declared
+    } catch (e) {
+      toast((e as Error).message, true)
+    }
+  }
   function checkHand(next: string[]) {
     if (!lastHand.every((c, i) => next[i] === c)) {
       clear()
@@ -253,7 +286,7 @@
         class="icon"
         on:click={() => options.showModal()}
       >
-        <Settings size={16} />
+        <CircleHelp size={16} />
       </button>
     </div>
   </div>
@@ -276,7 +309,8 @@
         on:click={() => select(i)}
       >
         <Card card={hand[i]} size={cardSize} selected={n !== -1} />
-        {#if n !== -1}<span class="order num">{n + 1}</span>{/if}
+        {#if n !== -1}<span class="order num">{n + 1}</span>
+        {:else if mine && view.drew && i === hand.length - 1}<span class="order">引</span>{/if}
       </button>
     {/each}
   </div>
@@ -292,7 +326,7 @@
     {/if}
     <div class="controls">
       {#if !classic}<button on:click={() => act('draw')} disabled={disabled || !canDraw}>
-          {view.drew && mine ? 'ドロー済み' : '引く'}
+          {view.noDraw ? 'ドロー不可' : view.drew && mine ? 'ドロー済み' : '引く'}
         </button>{/if}
       <button on:click={() => act('pass')} {disabled}>パス</button>
       <button class="primary" on:click={() => act('play')} disabled={disabled || !playable}>
@@ -300,6 +334,34 @@
       </button>
     </div>
   </div>
+  {#if room.practice && mine}
+    <section class="panel stack">
+      <div class="spread">
+        <h3>練習のヒント</h3>
+        {#if advisedAt !== view.log.length}
+          <button on:click={hints} disabled={advising || disabled}>候補を見る</button>
+        {:else}
+          <button on:click={() => (advisedAt = -1)}>閉じる</button>
+        {/if}
+      </div>
+      {#if advisedAt === view.log.length}
+        <small class="muted">候補を押すと手札からその組み合わせを選択します。</small>
+        {#each advice as candidate}
+          <div class="row">
+            <button on:click={() => choose(candidate.action)} class="num scroll">
+              {candidate.text}
+            </button><small>{candidate.reason}</small>
+          </div>
+        {:else}
+          <p>
+            この局面では候補が見つかりませんでした。{canDraw
+              ? '1枚引くか、パスしてください。'
+              : 'パスして次の機会を待ちましょう。'}
+          </p>
+        {/each}
+      {/if}
+    </section>
+  {/if}
 </section>
 
 <dialog bind:this={options} aria-label="手札の操作">
@@ -335,8 +397,7 @@
         <dd>札にフォーカスしてAlt＋左右キー</dd>
       </dl>
     {/if}
-    <button on:click={() => (help = !help)}>{help ? '設定を閉じる' : '操作設定を表示'}</button>
-    {#if help}<a href="#/settings">環境設定でキーや確認方法を変更</a>{/if}
+    <a href="#/settings" target="_blank" rel="noopener">環境設定でキーや確認方法を変更</a>
   </div>
 </dialog>
 
@@ -353,7 +414,7 @@
     gap: 8px;
     min-width: 0;
     padding: 8px 12px;
-    min-height: 76px;
+    min-height: 64px;
     background: var(--surface);
     border-radius: var(--radius);
   }
@@ -452,7 +513,16 @@
       justify-content: center;
     }
     .controls {
-      width: 100%;
+      flex: 1 1 212px;
+    }
+    .controls button {
+      padding-inline: 8px;
+    }
+    .actions button {
+      font-size: var(--sm);
+    }
+    .composer {
+      gap: 8px;
     }
     .controls button {
       min-width: 0;

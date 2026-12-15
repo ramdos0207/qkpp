@@ -3,10 +3,12 @@
   import { call, me, toast } from '../app'
   import { levels, accessLabels, clockLabel, type Config, type Room, type Send } from './api'
   import Chat from './Chat.svelte'
+  import Avatar from '../Avatar.svelte'
   import Configure from './Configure.svelte'
   import Share from './Share.svelte'
 
   export let room: Room
+  export let spectator = false
   export let send: Send
   export let busy: boolean
   let configuring = false
@@ -14,6 +16,7 @@
   let title = ''
   let friend = ''
   let guestName = $me.name
+  let renaming = false
   $: host = room.players.find((p) => p.uid === room.host)!
   $: mine = room.me === null ? null : room.players[room.me]
   $: owner = mine?.uid === room.host && !room.tournament
@@ -31,6 +34,15 @@
     if (await send('saveTemplate', { name: title })) {
       title = ''
       toast('ロビーから同じ設定で部屋を作れます。')
+    }
+  }
+  async function rename() {
+    if (!$me.guest) return
+    try {
+      await call('guest.name', { name: guestName })
+      renaming = false
+    } catch (e) {
+      toast((e as Error).message, true)
     }
   }
   async function join() {
@@ -58,7 +70,9 @@
     </div>
     {#if mine && !room.tournament}<Share {path} share label="招待リンクをコピー" />{/if}
   </div>
-  {#if !mine}
+  {#if !mine && spectator}
+    <p class="muted">対局が始まると自動的に観戦に切り替わります。</p>
+  {:else if !mine}
     <form class="panel spread" on:submit|preventDefault={join}>
       {#if full}
         <p>現在は満席です。開始後にこの画面で観戦できます。</p>
@@ -94,12 +108,21 @@
         {#each room.players as p, i (p.uid)}
           <li>
             <span class="muted num">{i + 1}</span>
-            <div>
+            <div class="row">
+              {#if !p.level && !p.guest}<Avatar user={p} size={32} />{/if}
               <b>{p.name}</b>
               {#if p.uid === mine?.uid}<small>（自分）</small>{/if}
               {#if !room.tournament && p.uid === host.uid}<span class="tag">ホスト</span>{/if}
-              {#if p.guest}<span class="tag">ゲスト</span>{/if}
-              {#if p.level}<span class="tag">bot</span>{/if}
+              {#if p.guest && p.name !== 'ゲスト'}<span class="tag">ゲスト</span>{/if}
+              {#if p.uid === mine?.uid && p.guest}<button
+                  class="link"
+                  on:click={() => {
+                    guestName = $me.name
+                    renaming = !renaming
+                  }}
+                >
+                  名前を変更
+                </button>{/if}
               {#if cfg.first === i && settings.preset !== 'classic'}<span class="tag">
                   先手
                 </span>{/if}
@@ -141,6 +164,13 @@
           </li>
         {/each}
       </ol>
+      {#if renaming}
+        <form class="row invite" on:submit|preventDefault={rename}>
+          <input aria-label="新しいゲスト名" bind:value={guestName} maxlength="24" required />
+          <button disabled={busy}>保存</button>
+          <button type="button" on:click={() => (renaming = false)}>取消</button>
+        </form>
+      {/if}
       {#if mine}
         <div class="spread">
           {#if owner}
@@ -291,7 +321,7 @@
       </div>
     </section>
     {#if room.chat}
-      <div class="stack"><Chat {send} {busy} messages={room.chat} /></div>
+      <div class="stack"><Chat {room} {send} {busy} messages={room.chat} /></div>
     {/if}
   </div>
   <div class="spread">

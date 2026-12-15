@@ -141,7 +141,7 @@ export function clockText(ms: number) {
 export function status(view: View, index: number) {
   const place = view.rank.indexOf(index)
   if (view.left.includes(index)) return '退出'
-  if (place >= 0) return place + 1 + '位'
+  if (place >= 0) return (view.team ? Math.floor(place / 2) : place) + 1 + '位'
   if (view.turn === index) return '手番'
   if (view.passed.includes(index)) return 'パス'
   return ''
@@ -164,4 +164,30 @@ export function eventLabel(m: MoveRecord) {
       return ''
     }
   }
+}
+
+// Turn a candidate back into a user-editable selection. Never submit it
+// directly: the user can change any declaration before committing a play.
+export function compose(hand: string[], action: Action) {
+  const tokens: Token[] = []
+  const declared: Declared = {}
+  let x = 0
+  function add(cards: string[]) {
+    for (const card of cards) {
+      const index = hand.findIndex((c, i) => c === card && !tokens.includes(i))
+      if (index < 0) throw new Error('手札が変わりました。候補を調べ直してください。')
+      tokens.push(index)
+      if (card === 'X' && action.jokers?.length) declared[index] = action.jokers[x++]
+    }
+  }
+  add(action.cards ?? [])
+  for (const [i, factor] of (action.factors ?? []).entries()) {
+    tokens.push(i === 0 ? '=' : '*')
+    add(factor.cards)
+    if (factor.exponent.length) {
+      tokens.push('^')
+      add(factor.exponent)
+    }
+  }
+  return { tokens, declared }
 }

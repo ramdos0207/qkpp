@@ -1,5 +1,6 @@
 <script lang="ts">
   import Card from '../Card.svelte'
+  import Avatar from '../Avatar.svelte'
   import { prefs } from '../app'
   import type { View } from '../rules/types'
   import type { Config, Player, Timer } from './api'
@@ -23,7 +24,10 @@
   $: player = players[view.turn]
   $: left = timer?.deadline ? timer.deadline - now : null
   $: size = Math.round(
-    Math.min(60, Math.max(32, (width - 16) / Math.max(1, field?.cards.length ?? 1) - 8)),
+    Math.min(
+      width < 400 ? 44 : 52,
+      Math.max(32, (width - 16) / Math.max(1, field?.cards.length ?? 1) - 8),
+    ),
   )
   $: shown = field ? renderBase(field.value, base) : ''
   $: lead = classic
@@ -43,9 +47,10 @@
         class:out={view.left.includes(i) || view.rank.includes(i)}
       >
         <div class="name">
-          <b>{p.name}</b>
-          {#if me === i}<small>自分</small>{/if}
-          {#if role}<small class="status">{role}</small>{/if}
+          {#if !p.level && !p.guest}<span class="portrait"><Avatar user={p} size={28} /></span>{/if}
+          {#if view.team}<span class="status">{i % 2 ? 'B' : 'A'}組</span>{/if}
+          <b>{me === i ? 'あなた' : p.name}</b>
+          {#if role && role !== '手番'}<small class="status">{role}</small>{/if}
         </div>
         <div class="row">
           <strong class="num">{view.hands[i].length}枚</strong>
@@ -68,13 +73,13 @@
         {:else}
           <strong class:own={mine}>{mine ? 'あなた' : player.name}の手番</strong>
           {#if delayed}<small>2手遅れ</small>{/if}
+          {#if view.reverse}<small>逆回り</small>{/if}
+          {#if view.noDraw && !classic}<small>ドローなし</small>{/if}
           {#if view.revolution}<strong class="flip">革命中</strong>{/if}
         {/if}
       </div>
       {#if left !== null && !paused && !view.finished && $prefs.liveClock}
         <b class="time num" class:urgent={left <= 10000} role="timer">{clockText(left)}</b>
-      {:else if !classic}
-        <span class="num">山札 {view.remaining}枚</span>
       {/if}
     </div>
     <div class="field" bind:clientWidth={width}>
@@ -96,7 +101,9 @@
           {:else}{field.cards.length}枚で、これより{view.revolution ? '小さい' : '大きい'}数{/if}
         </small>
       {:else if view.finished}
-        <strong>{players[view.rank[0]]?.name}の勝ち</strong>
+        <strong>
+          {view.team ? (view.rank[0] % 2 ? 'B組' : 'A組') : players[view.rank[0]]?.name}の勝ち
+        </strong>
       {:else}
         <b class="empty-title">場は空です</b>
         <small>{lead}</small>
@@ -114,8 +121,13 @@
           配札完了
         {/if}
       </div>
-      {#if left !== null && !paused && !view.finished && $prefs.liveClock && !classic}
-        <small class="num">山札 {view.remaining}枚</small>
+      {#if !classic}
+        <small class="num deck">
+          {#if view.remaining}<span class="backs" aria-hidden="true">
+              <Card card="?" size={20} />
+            </span>{/if}
+          山札 {view.remaining}枚
+        </small>
       {/if}
     </div>
   </div>
@@ -149,6 +161,8 @@
   }
   .person.active {
     background: var(--subtle);
+    border-left: 4px solid var(--accent);
+    padding-left: 8px;
     color: var(--accent);
   }
   .person.out {
@@ -173,10 +187,10 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
     gap: 8px;
-    min-height: 264px;
+    min-height: 236px;
     background: var(--accent-fill);
     color: var(--on-accent);
-    padding: 16px 24px;
+    padding: 12px 24px;
     border-radius: var(--large-radius);
   }
   .heading {
@@ -213,7 +227,7 @@
     justify-content: center;
     align-items: center;
     gap: 4px;
-    min-height: 156px;
+    min-height: 140px;
     text-align: center;
   }
   .cards {
@@ -240,6 +254,37 @@
     justify-content: space-between;
     gap: 8px;
   }
+  .deck {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .backs {
+    display: inline-block;
+    position: relative;
+    isolation: isolate;
+  }
+  .backs::before,
+  .backs::after {
+    content: '';
+    display: block;
+    width: 20px;
+    aspect-ratio: 63/88;
+    position: absolute;
+    bottom: 0;
+    left: -4px;
+    border-radius: 5px;
+    background: var(--accent-fill);
+    border: 2px solid var(--on-accent);
+    z-index: -1;
+  }
+  .backs::before {
+    left: -8px;
+    z-index: -2;
+  }
+  .backs :global(.card.back) {
+    border-color: var(--on-accent);
+  }
   .last {
     white-space: nowrap;
     font-size: var(--sm);
@@ -252,16 +297,21 @@
     }
     .felt {
       padding: 12px;
-      min-height: 224px;
+      min-height: 196px;
+      gap: 4px;
     }
     .field {
-      min-height: 124px;
+      min-height: 100px;
     }
     .value {
       font-size: var(--xl);
     }
+    .portrait {
+      display: none;
+    }
     .person {
       padding: 8px;
+      gap: 4px;
     }
     .cards {
       gap: 4px;

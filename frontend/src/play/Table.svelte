@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { call, go, online, revision, toast, sound } from '../app'
+  import { call, go, online, prefs, revision, toast, sound } from '../app'
   import type { Room, Active } from './api'
   import Waiting from './Waiting.svelte'
   import Board from './Board.svelte'
@@ -28,16 +28,33 @@
       clockOffset = next.now - (start + Date.now()) / 2
       failure = ''
       if (!spectator && next.view && next.me != null && !next.view.finished) {
-        if (next.view.turn === next.me && room?.view?.turn !== next.me) sound('turn')
-        else if (room?.view && room.view.log.length < next.view.log.length) sound('card')
+        if (next.view.turn === next.me && room?.view?.turn !== next.me) {
+          if ($prefs.turn) sound('turn')
+          if (
+            $prefs.turn &&
+            $prefs.desktop &&
+            document.hidden &&
+            next.config.clock.mode !== 'correspondence' &&
+            'Notification' in window &&
+            Notification.permission === 'granted'
+          ) {
+            try {
+              const n = new Notification('QK++', { body: 'あなたの手番です。', tag: 'turn-' + id })
+              n.onclick = () => window.focus()
+            } catch {
+              /* Some browsers require notification delivery through a worker. */
+            }
+          }
+        } else if (room?.view && room.view.log.length < next.view.log.length) sound('card')
       }
       if (
         room?.phase === 'playing' &&
         next.me != null &&
-        next.view?.rank[0] === next.me &&
-        next.view.finished
+        next.view?.finished &&
+        next.view.rank.slice(0, next.view.team ? 2 : 1).includes(next.me)
       )
         sound('win')
+      if (room && room.phase !== next.phase) window.scrollTo(0, 0)
       room = next
       if (next.paused && next.me != null && !busy) await send('resume')
     } catch (e) {
@@ -75,7 +92,7 @@
 {:else if !room}
   <p class="empty">部屋を確認しています。</p>
 {:else if !active}
-  {#if overlay}<p class="tag">開始待ち</p>{:else}<Waiting {room} {send} {busy} />{/if}
+  {#if overlay}<p class="tag">開始待ち</p>{:else}<Waiting {room} {send} {busy} {spectator} />{/if}
 {:else if active.phase === 'playing' || overlay}
   <Board room={active} {busy} {send} {clockOffset} {overlay} {secret} />
 {:else if mode === 'replay'}

@@ -1,9 +1,33 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { SendHorizontal } from 'lucide-svelte'
-  import type { Message, Send } from './api'
+  import { call, cached, me, remember, toast } from '../app'
+  import type { Message, Send, Room } from './api'
 
+  export let room: Room
   export let send: Send
+  const key = 'chat.' + room.id + '.' + $me.id
+  let muted = cached(key, false)
+  let report = false
+  let reason = ''
+  let target = ''
+  let reporting = false
+  $: others = room.players.filter((p) => !p.level && p.uid !== $me.id)
+  async function submitReport() {
+    if (!target || !reason.trim() || reporting) return
+    reporting = true
+    try {
+      await call('reports.add', { id: target, room: room.id, reason })
+      toast('運営に通報しました。')
+      reason = ''
+      target = ''
+      report = false
+    } catch (e) {
+      toast((e as Error).message, true)
+    } finally {
+      reporting = false
+    }
+  }
   export let messages: Message[]
   export let busy: boolean
   let body = ''
@@ -37,29 +61,59 @@
 <div class="chat">
   <div class="spread">
     <h2>チャット</h2>
-    {#if unread}<button class="link" on:click={down}>新着を表示</button>{/if}
-  </div>
-  <div class="messages" bind:this={log} role="log" aria-label="チャットの履歴">
-    {#each messages as m}
-      <p><strong>{m.name}</strong> {m.body}</p>
-    {:else}
-      <p class="muted">メッセージは参加者にだけ届きます。</p>
-    {/each}
-  </div>
-  <form on:submit|preventDefault={submit}>
-    <input aria-label="メッセージ" bind:value={body} placeholder="メッセージ" maxlength="280" />
-    <button class="icon" aria-label="送信" title="送信" disabled={!body.trim() || busy}>
-      <SendHorizontal size={20} />
+    {#if !muted && unread}<button class="link" on:click={down}>新着を表示</button>{/if}
+    <button
+      class="link"
+      on:click={() => {
+        muted = !muted
+        remember(key, muted)
+        previous = 0
+      }}
+    >
+      {muted ? '表示' : '非表示'}
     </button>
-  </form>
-  <details>
-    <summary>スタンプ</summary>
-    <div class="row">
-      {#each stamps as stamp}
-        <button disabled={busy} on:click={() => send('chat', { body: stamp })}>{stamp}</button>
+  </div>
+  {#if !muted}
+    <div class="messages" bind:this={log} role="log" aria-label="チャットの履歴">
+      {#each messages as m}
+        <p><strong>{m.name}</strong> {m.body}</p>
+      {:else}
+        <p class="muted">メッセージは参加者にだけ届きます。</p>
       {/each}
     </div>
-  </details>
+    <form on:submit|preventDefault={submit}>
+      <input aria-label="メッセージ" bind:value={body} placeholder="メッセージ" maxlength="280" />
+      <button class="icon" aria-label="送信" title="送信" disabled={!body.trim() || busy}>
+        <SendHorizontal size={20} />
+      </button>
+    </form>
+    <details>
+      <summary>スタンプ</summary>
+      <div class="row">
+        {#each stamps as stamp}
+          <button disabled={busy} on:click={() => send('chat', { body: stamp })}>{stamp}</button>
+        {/each}
+      </div>
+    </details>
+  {/if}
+  {#if !$me.guest && others.length}
+    <details bind:open={report}>
+      <summary>対局者を通報</summary>
+      <form class="report" on:submit|preventDefault={submitReport}>
+        <select bind:value={target} aria-label="通報する人" required>
+          <option value="" disabled>プレイヤーを選択</option>
+          {#each others as p}<option value={p.uid}>{p.name}</option>{/each}
+        </select>
+        <textarea
+          aria-label="通報理由"
+          bind:value={reason}
+          maxlength="500"
+          required
+          placeholder="状況を説明してください"></textarea>
+        <button class="danger" disabled={!target || !reason.trim() || reporting}>運営に通報</button>
+      </form>
+    </details>
+  {/if}
 </div>
 
 <style>
@@ -87,6 +141,10 @@
   form {
     display: flex;
     gap: 8px;
+  }
+  .report {
+    flex-direction: column;
+    padding-block: 8px;
   }
   summary {
     padding-block: 4px;

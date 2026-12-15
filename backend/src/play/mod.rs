@@ -88,6 +88,25 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             out["now"] = json!(now());
             Ok(out)
         }
+        "play.hint" => {
+            let room = find(db, uid, data)?;
+            let index: usize = parse(&data["index"])?;
+            let game = room
+                .game
+                .as_ref()
+                .filter(|game| {
+                    room.practice
+                        && !game.finished()
+                        && room.seat(uid) == Some(game.turn)
+                        && game.log.len() == index
+                })
+                .ok_or(
+                    "指し直しの自分の手番でだけ、候補を調べられます。手番を確認してください。",
+                )?;
+            // Even in a practice game do not send the rest of Review: it
+            // contains the exact draw order and all the bots' hands.
+            Ok(json!(game.review(index).candidates))
+        }
         "play.review" => {
             let room = find(db, uid, data)?;
             if !room.done() {

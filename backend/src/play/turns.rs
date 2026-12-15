@@ -53,7 +53,7 @@ impl Room {
 
     fn conclude(&mut self, db: &mut Db) {
         let game = self.game.as_ref().unwrap();
-        if let Some(&winner) = game.rank.first() {
+        for &winner in game.rank.iter().take(if game.team() { 2 } else { 1 }) {
             self.players[winner].wins += 1;
         }
         if self.practice {

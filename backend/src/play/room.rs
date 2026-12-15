@@ -77,10 +77,10 @@ impl Player {
         self.level == 0 && db.users.get(&self.uid).is_none_or(|u| u.handle.is_empty())
     }
 
-    pub fn public(&self, db: &Db) -> Value {
+    pub fn public(&self, db: &Db, name: &str) -> Value {
         let mut value = json!(self);
         let user = db.users.get(&self.uid);
-        value["name"] = json!(self.name(db));
+        value["name"] = json!(name);
         value["guest"] = json!(self.guest(db));
         value["icon"] = json!(user.map_or("", |u| u.icon.as_str()));
         value["handle"] = json!(user.map_or("", |u| u.handle.as_str()));
@@ -308,7 +308,13 @@ impl Room {
             0
         };
         let view = self.game.as_ref().map(|game| game.view(me, delay));
-        let players: Vec<Value> = self.players.iter().map(|p| p.public(db)).collect();
+        let names = self.names(db);
+        let players: Vec<Value> = self
+            .players
+            .iter()
+            .zip(&names)
+            .map(|(p, name)| p.public(db, name))
+            .collect();
         let mut out = json!({
             "id": self.id, "me": me, "host": self.host,
             "players": players, "config": self.config, "phase": self.phase(),
@@ -322,7 +328,7 @@ impl Room {
             out["chat"] = json!(self.chat.iter().map(|msg| {
                 json!({
                     "uid": msg.uid, "body": msg.body, "at": msg.at,
-                    "name": db.users.get(&msg.uid).map_or("退会したユーザー", |u| u.name.as_str()),
+                    "name": self.seat(&msg.uid).map(|i|names[i].as_str()).unwrap_or_else(|| db.users.get(&msg.uid).map_or("退会したユーザー", |u| u.name.as_str())),
                 })
             }).collect::<Vec<_>>());
         }
@@ -330,7 +336,7 @@ impl Room {
             out["timer"] = json!(self.timer);
         }
         if self.done() {
-            out["score"] = json!(self.game.as_ref().unwrap().score_sheet(&self.names(db)));
+            out["score"] = json!(self.game.as_ref().unwrap().score_sheet(&names));
             // The list of new encounters belongs to the player. Only rating
             // deltas, already public for ranked games, are shared with others.
             let mut result = json!({});

@@ -60,9 +60,10 @@
           {#each view.rank as seat, i}
             {@const player = room.players[seat]}
             {@const delta = room.result?.[player.uid]?.delta}
-            <tr class:winner={i === 0}>
-              <td class="num"><strong>{i + 1}位</strong></td>
+            <tr class:winner={view.team ? i < 2 : i === 0}>
+              <td class="num"><strong>{(view.team ? Math.floor(i / 2) : i) + 1}位</strong></td>
               <td>
+                {#if view.team}<span class="tag">{seat % 2 ? 'B' : 'A'}組</span>{/if}
                 {#if player.handle}<a href={'#/user/' + player.handle}>
                     {player.name}
                   </a>{:else}{player.name}{/if}
@@ -137,8 +138,8 @@
         </details>
       </section>
     </div>
-    {#if room.chat}
-      <aside class="stack"><Chat {send} {busy} messages={room.chat} /></aside>
+    {#if room.chat && room.players.filter((p) => !p.level).length > 1}
+      <aside class="stack"><Chat {room} {send} {busy} messages={room.chat} /></aside>
     {/if}
   </div>
   <div class="spread"><a href="#/play">ロビーに戻る</a><a href="#/history">対局履歴</a></div>
