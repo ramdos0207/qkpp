@@ -1,6 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte'
-  import { eventLabel } from './draft'
+  import Card from '../Card.svelte'
+  import Played from './Played.svelte'
+  import { changesOrder, eventLabel } from './draft'
   import type { MoveRecord } from '../rules/types'
   import type { Active } from './api'
   export let labelFor: (m: MoveRecord) => string = eventLabel
@@ -12,43 +14,78 @@
   let scroll: HTMLDivElement
   let count = -1
   let focused = -1
+  let expanded = -1
+  let unread = 0
+  let above = false
   $: rows = room.view.log
   $: if (scroll && count !== rows.length && !seek) void follow(rows.length)
   $: if (scroll && seek && index >= 0 && index !== focused) void focus(index)
+  function atEnd() {
+    return scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 12
+  }
+  function scrolled() {
+    if (seek || !scroll) return
+    above = !atEnd()
+    if (!above) unread = 0
+  }
+  function latest() {
+    if (!scroll) return
+    scroll.scrollTo({ top: scroll.scrollHeight })
+    unread = 0
+    above = false
+  }
   async function follow(n: number) {
-    const near = count < 0 || scroll.scrollTop + scroll.clientHeight > scroll.scrollHeight - 64
+    const reset = count < 0 || n < count
+    const near = reset || atEnd()
+    if (reset) expanded = -1
+    else if (!near) unread += n - count
     count = n
     await tick()
-    const log = scroll
-    if (near && log) log.scrollTop = log.scrollHeight
+    if (count !== n || !scroll) return
+    if (near) latest()
+    else scrolled()
   }
   async function focus(i: number) {
     focused = i
     await tick()
+    if (i === index) show(Math.max(0, i - 1))
+  }
+  async function expand(i: number) {
+    expanded = expanded === i ? -1 : i
+    await tick()
+    show(i)
+    scrolled()
+  }
+  function show(i: number) {
     // Mutating the bound element directly would schedule this reactive block
     // again. At the end, rounded offsets can exceed scrollHeight by one pixel.
     const log = scroll
-    const current = log?.children[Math.max(0, i - 1)] as HTMLElement
-    if (!current || i !== index) return
+    const current = log?.children[i] as HTMLElement
+    if (!current) return
     const top = current.offsetTop
     if (top < log.scrollTop || top + current.offsetHeight > log.scrollTop + log.clientHeight)
-      log.scrollTop = Math.max(0, top - log.clientHeight / 2)
+      log.scrollTop = Math.max(0, top - Math.max(0, (log.clientHeight - current.offsetHeight) / 2))
   }
 </script>
 
 <section class="stack">
   <div class="spread">
     <h2>{title}</h2>
+    {#if !seek && above}
+      <button class="link" on:click={latest}>{unread ? '新着' + unread + '手' : '最新へ'}</button>
+    {/if}
     <small class="muted num">{rows.length}手</small>
   </div>
   <div
     class="log"
     bind:this={scroll}
+    on:scroll={scrolled}
     role="log"
-    aria-label={title === '数譜' ? '対局中の数譜' : title}
+    aria-label={title === '数譜' ? (seek ? '局後検討の数譜' : '対局中の数譜') : title}
   >
     {#each rows as m, i}
       {@const label = labelFor(m)}
+      {@const knownDraw = m.drawn.length > 0 && m.drawn.every((c) => c !== '?')}
       <div class="entry" class:selected={i + 1 === index}>
         {#if room.practiceFrom && room.practiceFrom === i}
           <small class="accent"><b>ここから指し直し</b></small>
@@ -57,6 +94,20 @@
           <span class="muted num">{i + 1}</span>
           <b>{room.players[m.seat].name}</b>
           {#if label}<small class:error={m.penalty} class:muted={!m.penalty}>{label}</small>{/if}
+          {#if changesOrder(rows, i, room.practice)}<small class="accent">
+              {m.revolution ? '革命' : '革命返し'}
+            </small>{/if}
+          {#if m.clear && m.action.type !== 'play'}<small class="muted">場流し</small>{/if}
+          {#if m.action.cards?.length || knownDraw}
+            <button
+              class="link detail"
+              aria-expanded={expanded === i}
+              aria-label={i + 1 + '手目の札を' + (expanded === i ? '閉じる' : '見る')}
+              on:click={() => expand(i)}
+            >
+              {expanded === i ? '閉じる' : '札を見る'}
+            </button>
+          {/if}
         </div>
         {#if seek}
           <button
@@ -71,6 +122,26 @@
           {/if}
         {:else}
           <p class="num scroll">{m.text}</p>
+        {/if}
+        {#if expanded === i}
+          {#if m.action.type === 'play'}
+            <Played
+              action={m.action}
+              classic={room.config.settings.preset === 'classic'}
+              base={room.config.settings.base}
+              size={32}
+            />
+          {:else if m.action.cards?.length}
+            <div class="cards scroll">
+              {#each m.action.cards as card}<Card {card} size={32} />{/each}
+            </div>
+          {/if}
+          {#if knownDraw}
+            <small class="muted">引いた札</small>
+            <div class="cards scroll">
+              {#each m.drawn as card}<Card {card} size={32} />{/each}
+            </div>
+          {/if}
         {/if}
       </div>
     {:else}
@@ -119,9 +190,19 @@
     display: block;
     text-align: left;
   }
-  .entry button {
+  .entry button:not(.detail) {
     width: 100%;
     padding: 4px 0;
     line-height: 1.7;
+  }
+  .entry .detail {
+    margin-left: auto;
+    min-height: 28px;
+    font-size: var(--xs);
+  }
+  .cards {
+    display: flex;
+    gap: 4px;
+    padding-block: 4px;
   }
 </style>

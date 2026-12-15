@@ -153,6 +153,13 @@ export function status(view: View, index: number) {
   if (view.passed.includes(index)) return 'パス'
   return ''
 }
+// A practice position may start with revolution already active. Its log
+// alone cannot tell us that the first play switched the order.
+export function changesOrder(log: MoveRecord[], index: number, practice = false) {
+  const move = log[index]
+  if (!move || move.penalty || move.action.type !== 'play') return false
+  return index === 0 ? !practice && move.revolution : move.revolution !== log[index - 1].revolution
+}
 export function eventLabel(m: MoveRecord) {
   switch (m.action.type) {
     case 'leave':

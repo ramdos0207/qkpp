@@ -1,10 +1,46 @@
 import type { MoveRecord } from '../rules/types'
+import type { Active } from './api'
+import { changesOrder } from './draft'
+import { played } from './highlights'
 
 export function replayPath(id: string, index: number, hidden = false, key = '') {
   return '/replay/' + id + '/' + index + (hidden ? '/hand' : '') + (key ? '/' + key : '')
 }
 
-export type MoveFilter = 'all' | 'play' | 'flag' | 'effect' | 'out'
+export type MoveFilter =
+  | 'all'
+  | 'play'
+  | 'flag'
+  | 'effect'
+  | 'out'
+  | 'factor'
+  | 'joker'
+  | 'penalty'
+  | 'draw'
+  | 'pass'
+  | 'transfer'
+
+function normalized(text: string) {
+  return text
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, '^$&')
+    .normalize('NFKC')
+    .toUpperCase()
+    .replace(/\s/g, '')
+    .replaceAll('×', '*')
+}
+
+/** A finished game never changes. Index the actual declaration, the displayed
+ * expression (including X values), and its decimal value once per replay. */
+export function searchTerms(room: Active) {
+  const { base, preset } = room.config.settings
+  return room.view.log.map((m) => {
+    const parts = [m.text]
+    if (m.action.type === 'play' && preset !== 'classic') {
+      parts.push(m.value, played(m.action, false, base).text)
+    }
+    return normalized(parts.join('\n|\n'))
+  })
+}
 
 /** Move N happened at position N-1. Seeking to a move should show what the
  * player had to work with, not the position after the decision. */
@@ -13,14 +49,29 @@ export function positions(
   seat: number,
   filter: MoveFilter,
   flagged: Set<number>,
+  practice = false,
+  query = '',
+  terms: string[] = [],
 ) {
   const result: number[] = []
+  const needle = normalized(query)
   for (let i = 0; i < log.length; i++) {
     const m = log[i]
     if (seat >= 0 && m.seat !== seat) continue
+    if (needle && !(terms[i] ?? normalized(m.text)).includes(needle)) continue
     if (filter === 'play' && m.action.type !== 'play') continue
+    if (filter === 'factor' && !m.action.factors?.length) continue
+    if (
+      filter === 'joker' &&
+      !(m.action.type === 'play' && (m.action.cards?.includes('X') || m.action.jokers?.length))
+    )
+      continue
+    if (filter === 'draw' && m.action.type !== 'draw') continue
+    if (filter === 'pass' && !['pass', 'timeout'].includes(m.action.type)) continue
+    if (filter === 'transfer' && !['give', 'discard'].includes(m.action.type)) continue
+    if (filter === 'penalty' && !m.penalty) continue
     if (filter === 'flag' && !flagged.has(i)) continue
-    if (filter === 'effect' && !m.clear && !(i && m.revolution !== log[i - 1].revolution)) continue
+    if (filter === 'effect' && !m.clear && !changesOrder(log, i, practice)) continue
     if (filter === 'out' && !m.out) continue
     result.push(i)
   }

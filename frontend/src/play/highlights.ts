@@ -1,6 +1,6 @@
 import type { Action, MoveRecord } from '../rules/types'
 import type { Active, Player } from './api'
-import { compose, draft } from './draft'
+import { changesOrder, compose, draft } from './draft'
 
 // Flatten a played action in declaration order. Factor and exponent cards
 // count towards the size of a play, but not towards the number on the table.
@@ -46,7 +46,7 @@ export function highlights(room: Active): Highlight[] {
     }
     if (move.out && move.seat === rank[0]) finish = { ...entry, label: '勝者の上がり' }
     if (!largest || count > largest.count) largest = { ...entry, label: '最多枚数の手' }
-    if (index && move.revolution !== log[index - 1].revolution) {
+    if (changesOrder(log, index, room.practice)) {
       effect = { ...entry, label: move.revolution ? '革命' : '革命返し' }
     } else if (move.clear && !effect) effect = { ...entry, label: '場流し' }
   }
