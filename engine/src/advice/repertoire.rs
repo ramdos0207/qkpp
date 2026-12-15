@@ -205,7 +205,7 @@ pub(super) fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<A
 pub(super) fn endings(g: &Game, level: u8) -> Vec<Action> {
     let n = g.hands[g.turn].len();
     let mut moves = recall_matching(g, level, None, true);
-    if !g.settings.official() {
+    if !super::variants::follows_preset(&g.settings) {
         super::variants::extend_endings(g, &mut moves);
     }
     let simple = level == 1

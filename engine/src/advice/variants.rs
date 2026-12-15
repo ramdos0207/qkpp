@@ -16,6 +16,50 @@ use std::collections::HashSet;
 // deterministic limit rather than a timer so browser replays are repeatable.
 const GUEST_LIMIT: usize = 28;
 
+// Explicit rule lists always make a table unrated. An unchanged collection
+// of official parts can still use the same repertoire, tactics and review.
+// This check never determines eligibility for a ranked game.
+pub(super) fn follows_preset(s: &Settings) -> bool {
+    if !s.modules.is_empty() {
+        return false;
+    }
+    if s.system_rules.is_none() {
+        return s.official();
+    }
+    let preset = Settings::preset(&s.preset);
+    if s.applicable_mask() != preset.applicable_mask() {
+        return false;
+    }
+    let mut implicit = s.clone();
+    implicit.system_rules = None;
+    // In an explicit list the mask above takes precedence over the
+    // old UI switches, even for archived settings with stale switches.
+    implicit.factors = preset.factors;
+    implicit.cut57 = preset.cut57;
+    implicit.revolution1729 = preset.revolution1729;
+    implicit.lock_pass = preset.lock_pass;
+    implicit == preset
+}
+
+pub(super) fn prime_playbook(s: &Settings) -> bool {
+    use SystemRule::*;
+    s.modules.is_empty()
+        && !s.is_classic()
+        && s.base == 10
+        && s.allow == ["prime"]
+        && [
+            SameCount,
+            JokerCut,
+            NumberOrder,
+            NumberKind,
+            Factors,
+            Cut57,
+            Revolution1729,
+        ]
+        .into_iter()
+        .all(|id| s.has_rule(id))
+}
+
 fn width(action: &Action) -> usize {
     match action {
         Action::Play { cards, .. } => cards.len(),

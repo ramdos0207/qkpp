@@ -190,7 +190,12 @@ fn closing(patterns: &HashMap<u128, String>, mut rest: u128, level: u8) -> Optio
     None
 }
 
-fn strategic(g: &Game, level: u8, candidates: &mut [(i32, Candidate, Effects)]) {
+fn strategic(
+    g: &Game,
+    level: u8,
+    ordinary_deck: bool,
+    candidates: &mut [(i32, Candidate, Effects)],
+) {
     let hand = &g.hands[g.turn];
     if candidates.is_empty() || hand.len() < 3 || hand.len() > 54 {
         return;
@@ -206,7 +211,13 @@ fn strategic(g: &Game, level: u8, candidates: &mut [(i32, Candidate, Effects)]) 
     let faces = hand.iter().filter(|c| rank(c) > 9).count();
     // At most 18 face cards (including wildcards) exist per ordinary
     // deck, regardless of who drew them.
-    let unknown_faces = (18 * g.hands.len().div_ceil(4)).saturating_sub(faces);
+    let unknown_faces = if ordinary_deck {
+        (18 * g.hands.len().div_ceil(4)).saturating_sub(faces)
+    } else {
+        // Custom decks may contain arbitrary numbers of face cards.
+        // Keep the plan but never claim a rank-count guarantee.
+        usize::MAX
+    };
     if g.field.is_none() {
         for (_, item, _) in candidates.iter() {
             let Action::Play { cards, .. } = &item.action else {
@@ -401,7 +412,7 @@ fn rank_options(g: &Game, level: u8, live: bool) -> Vec<(i32, Candidate)> {
         level
     };
     let custom = !g.settings.modules.is_empty();
-    let official = g.settings.official();
+    let official = super::variants::follows_preset(&g.settings);
     // Custom comparators can reverse or replace both number and size order.
     let mut list = recall(
         g,
@@ -446,13 +457,8 @@ fn rank_options(g: &Game, level: u8, live: bool) -> Vec<(i32, Candidate)> {
         .into_iter()
         .filter_map(|a| evaluate_move(g, a, official))
         .collect::<Vec<_>>();
-    if official
-        && matches!(
-            g.settings.preset.as_str(),
-            "standard" | "beginner" | "extended"
-        )
-    {
-        strategic(g, level, &mut candidates);
+    if super::variants::prime_playbook(&g.settings) {
+        strategic(g, level, official, &mut candidates);
     }
     candidates.sort_by_cached_key(|(s, c, _)| (std::cmp::Reverse(*s), c.text.clone()));
     if custom {

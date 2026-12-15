@@ -16,7 +16,7 @@ const MAX_LINE: usize = 32;
 
 pub(super) fn candidates(g: &Game, level: u8) -> Vec<Candidate> {
     let mut ranked = known(g, level);
-    let official = g.settings.official();
+    let official = super::variants::follows_preset(&g.settings);
     let hand = g.hands[g.turn].len();
     if !official && ranked.len() > MAX_CHOICES {
         // Custom rules may inspect suits or finish the game even with
@@ -205,7 +205,7 @@ pub(super) fn feedback(g: &Game, m: &MoveRecord, candidates: &[Candidate]) -> (b
         );
     }
     let hand = g.hands[g.turn].len();
-    let official = g.settings.official();
+    let official = super::variants::follows_preset(&g.settings);
     if let Some(c) = candidates.iter().find(|c| c.action.used().len() == hand) {
         // A cut can itself start a winning line. Custom rules can also end
         // a game without emptying a hand. Do not call those choices errors.

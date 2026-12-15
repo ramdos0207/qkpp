@@ -163,7 +163,7 @@ pub(super) fn penalty(g: &Game, m: &MoveRecord, no_known_play: bool) -> (bool, S
         return Default::default();
     };
     let drawn = m.drawn.len();
-    if !g.settings.official() || g.settings.is_classic() {
+    if !super::super::variants::follows_preset(&g.settings) || g.settings.is_classic() {
         return (
             false,
             format!("この卓では誤宣言になりました。追加で引いた札は{drawn}枚です。"),

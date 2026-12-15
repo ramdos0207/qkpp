@@ -10,7 +10,7 @@ pub(super) fn speculative(g: &Game, level: u8, rng: &mut impl Rng) -> Option<Act
     if level < 4
         || g.field.is_some()
         || !(7..=14).contains(&hand.len())
-        || !g.settings.official()
+        || !super::variants::follows_preset(&g.settings)
         || !matches!(g.settings.preset.as_str(), "standard" | "extended")
         || g.log.iter().any(|r| r.seat == g.turn && r.penalty)
     {
@@ -58,7 +58,7 @@ pub(super) fn challenge(g: &Game, level: u8, rng: &mut impl Rng) -> Option<Actio
         || !(5..=17).contains(&width)
         || width > hand.len()
         || g.finished()
-        || !g.settings.official()
+        || !super::variants::follows_preset(&g.settings)
         || !matches!(g.settings.preset.as_str(), "standard" | "extended")
         || g.log
             .iter()
@@ -126,7 +126,7 @@ pub(super) fn replenish(g: &Game, level: u8, best: i32) -> Option<Action> {
         || !(3..=4).contains(&width)
         || f.value.len() >= width * 2
         || !matches!(g.settings.preset.as_str(), "standard" | "extended")
-        || !g.settings.official()
+        || !super::variants::follows_preset(&g.settings)
         || g.hands.len() != 2
         || g.hands[f.seat].len() < 6
         || hand.iter().filter(|c| rank(c) > 9).count() > 3
@@ -186,7 +186,7 @@ pub(super) fn recycled(g: &Game) -> Option<String> {
 pub(super) fn recover(g: &Game, current: i32) -> bool {
     if current >= FINISH
         || !matches!(g.settings.preset.as_str(), "standard" | "extended")
-        || !g.settings.official()
+        || !super::variants::follows_preset(&g.settings)
     {
         return false;
     }

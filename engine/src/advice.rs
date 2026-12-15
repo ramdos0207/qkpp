@@ -97,7 +97,7 @@ impl Game {
             && n == 11
             && self.field.is_none()
             && options.first().is_none_or(|o| o.0 < threshold)
-            && self.settings.official()
+            && variants::follows_preset(&self.settings)
             && matches!(self.settings.preset.as_str(), "standard" | "extended")
             && !self
                 .log
@@ -108,7 +108,7 @@ impl Game {
                 && can_draw
                 && self.field.is_some()
                 && n == 11
-                && self.settings.official()
+                && variants::follows_preset(&self.settings)
                 && matches!(self.settings.preset.as_str(), "standard" | "extended")
                 && options.first().is_none_or(|o| o.0 < 1050));
         let all = if !prepare
