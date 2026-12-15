@@ -12,3 +12,6 @@
 /frontend/public/qk_math.wasm
 /playwright-report/
 /test-results/
+
+**/test-results/
+**/playwright-report/

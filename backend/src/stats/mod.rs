@@ -28,10 +28,20 @@ struct Match {
     label: String,
     ranked: bool,
     official: bool,
+    #[serde(default)]
+    team: bool,
     deltas: HashMap<String, i64>,
     points: HashMap<String, i64>,
     hands: Vec<Hand>,
     left: Vec<String>,
+}
+impl Match {
+    fn won(&self, uid: &str) -> bool {
+        self.players
+            .iter()
+            .take(if self.team { 2 } else { 1 })
+            .any(|p| p == uid)
+    }
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Hand {
@@ -186,7 +196,7 @@ fn award(db: &mut Db, uid: &str) -> Vec<String> {
             .is_ok_and(|v| primes.contains(&(v + 2u8).to_string()))
     });
     for game in games(db, uid) {
-        let win = game.players[0] == uid;
+        let win = game.won(uid);
         eligible[5] |= win;
         for h in &game.hands {
             if h.uid != uid || h.penalty {
@@ -216,7 +226,7 @@ fn award(db: &mut Db, uid: &str) -> Vec<String> {
 
 pub fn profile(db: &Db, uid: &str) -> Value {
     let games: Vec<_> = games(db, uid).collect();
-    let wins = games.iter().filter(|g| g.players[0] == uid).count();
+    let wins = games.iter().filter(|g| g.won(uid)).count();
     let logs = logs(db, uid);
     let ratings = db.stats.ratings.get(uid);
     let total = ratings
@@ -340,6 +350,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
         label: game.settings.preset_label(),
         ranked,
         official: game.settings.official(),
+        team: game.team(),
         deltas: deltas.clone(),
         points,
         hands,

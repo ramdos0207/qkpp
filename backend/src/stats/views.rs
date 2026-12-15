@@ -186,7 +186,7 @@ fn history(db: &Db, uid: &str, data: &Value) -> Reply {
             .map(|u| identity(db, u))
             .collect::<Vec<_>>();
         result.push(json!({"id":g.id,"at":g.at,"rank":g.players.iter().position(|u|u==owner).map(|v|v+1),
-            "players":names,"label":g.label,"preset":g.preset,"ranked":g.ranked,"official":g.official,
+            "team":g.team,"won":g.won(owner),"players":names,"label":g.label,"preset":g.preset,"ranked":g.ranked,"official":g.official,
             "delta":g.deltas.get(owner),"rating":g.points.get(owner),"public":public,"hall":hall,"votes":votes,
             "stars":starred,"moves":g.hands.len(),"left":g.left.iter().any(|u|u==owner)}));
     }
@@ -207,7 +207,7 @@ fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
             continue;
         }
         count += 1;
-        wins += usize::from(g.players[0] == uid);
+        wins += usize::from(g.won(uid));
         let mut counted = HashSet::new();
         for h in &g.hands {
             if !all && h.uid != uid || h.uid.starts_with("bot:") {
@@ -229,7 +229,7 @@ fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
             }
             if counted.insert((&h.uid, h.cards.len())) {
                 entry.0 += 1;
-                entry.1 += usize::from(h.uid == g.players[0])
+                entry.1 += usize::from(g.won(&h.uid))
             }
         }
     }
