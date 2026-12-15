@@ -1,4 +1,4 @@
-import builtins from '../rules/builtins.json'
+import builtins from '../rules/builtins.json' with { type: 'json' }
 import { allowedKinds, cardsOnly, penaltyText, replaced, ruleLabel } from './mode'
 import {
   activeRules,
@@ -142,7 +142,7 @@ export function ruleDescription(mod: Module) {
     case '前の場の札を封じる':
       return '新しい場の最初の手では、前の場で最後に出た札と同じ数字を使えません。'
     case '次の人が2枚引く':
-      return '指定の札が出ると、対象の人が山札から追加で引きます。山札が足りないときは引ける分だけです。'
+      return '指定の札が出ると、対象の人が山札から追加で引きます。パス中の人も対象です。同時に逆回りになるときは新しい向きで数え、山札が足りないときは残りの枚数だけ引きます。'
     default:
       return ''
   }

@@ -136,7 +136,14 @@
   $: made = draft(tokens, hand, declared, settings.base, symbolsOnly)
   $: guidance =
     !exercise && mine && made.complete
-      ? selectionHint(settings, view, made.action.cards ?? [], made.text)
+      ? selectionHint(
+          settings,
+          view,
+          made.action.cards ?? [],
+          made.text,
+          indices.length,
+          $prefs.notation === 'numbers',
+        )
       : ''
   $: preview = made.text
   $: if (summary && preview) void revealEnd(preview)

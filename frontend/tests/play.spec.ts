@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { beatsField, draft, eventLabel, readPlay, remapOrder, writePlay } from '../src/play/draft'
-import type { MoveRecord } from '../src/rules/types'
+import { preset, type Module, type MoveRecord, type View } from '../src/rules/types'
+import builtins from '../src/rules/builtins.json' with { type: 'json' }
+import { fieldHint, selectionHint } from '../src/play/conditions'
 import { handFlow } from '../src/play/flow'
 import { positions } from '../src/play/replay'
 import { queueRefresh } from '../src/play/refresh'
@@ -35,6 +37,63 @@ test('Extra draws keep the original move, credit seat zero and count only dealt 
   expect(handFlow(log, 0, 0, 6, false).counts).toEqual([5, 5, 6, 6])
   expect(handFlow(log, 1, 0, 6, true).extra).toBe(1)
   expect(handFlow(log, 0, 1, 2, false).counts).toEqual([5, 4, 3, 2])
+})
+
+test('Temporary table limits track accepted plays, pass clears and a finishing equation', () => {
+  const cfg = preset()
+  function rule(name: string) {
+    cfg.modules = [(builtins as Module[]).find((m) => m.name === name)!]
+  }
+  const play: MoveRecord = {
+    seat: 1,
+    action: { type: 'play', cards: ['Jh'] },
+    value: '11',
+    text: 'J',
+    clear: false,
+    penalty: false,
+    out: false,
+    revolution: false,
+    drawn: [],
+  }
+  const pass: MoveRecord = { ...play, seat: 0, action: { type: 'pass' }, text: 'P' }
+  const view: View = {
+    turn: 0,
+    rank: [],
+    left: [],
+    passed: [],
+    hands: [['Jh', '2c', '3h'], ['?']],
+    field: { seat: 1, cards: ['Jh'], jokers: [], value: '11', stair: false },
+    revolution: false,
+    drew: false,
+    remaining: 1,
+    finished: false,
+    log: [
+      { ...play, action: { type: 'play', cards: ['7h'] } },
+      pass,
+      play,
+      { ...play, penalty: true, action: { type: 'play', cards: ['4s'] } },
+    ],
+  }
+  rule('同じマークで縛り')
+  expect(fieldHint(cfg, view, true, false)).toContain('先頭は♥')
+  expect(selectionHint(cfg, view, ['2c'], '2')).toContain('先頭は♥')
+  expect(selectionHint(cfg, view, ['X'], 'X')).toBe('')
+  cfg.params.lockMark = 1
+  expect(selectionHint(cfg, view, ['3d'], '3')).toBe('')
+  rule('一手だけ札を禁止')
+  expect(selectionHint(cfg, view, ['Jh'], '11')).toContain('J・Q・K')
+  view.log.push({ ...pass, clear: true })
+  view.field = null
+  expect(selectionHint(cfg, view, ['Jh'], '11')).toBe('')
+  rule('前の場の札を封じる')
+  expect(selectionHint(cfg, view, ['Jh'], '11')).toContain('Jは不可')
+  view.hands[0] = ['6h', '2c', '3h']
+  view.log.push({ ...play, action: { type: 'play', cards: ['6c'] }, clear: true })
+  expect(selectionHint(cfg, view, ['6h'], '6=2*3', 3)).toBe('')
+  rule('次の人が2枚引く')
+  expect(selectionHint(cfg, view, ['2c'], '2')).toContain('次の席に追加ドロー1枚（山札不足）')
+  cfg.params.drawSeat = 2
+  expect(selectionHint(cfg, view, ['2c'], '2')).toContain('対象がいません')
 })
 
 test('A burst of room revisions results in one pending refresh', async () => {

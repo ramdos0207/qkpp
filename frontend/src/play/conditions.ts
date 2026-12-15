@@ -1,13 +1,8 @@
 import { cardList, hasRule, type Settings, type View } from '../rules/types'
-import { ranks, suitMarks, suits } from './draft'
+import { ranks } from './draft'
 import { cardsOnly, opening, response } from './mode'
 import { builtinName, parameter, ruleValue } from './setup'
-
-function mark(card: string, color: boolean) {
-  const suit = suits.indexOf(card[1])
-  if (suit < 0) return ''
-  return color ? (suit === 1 || suit === 2 ? '赤' : '黒') : suitMarks[suit]
-}
+import { mark, matchesMask, temporaryLimits } from './temporary'
 
 function matchOne(card: string | undefined, numbers: boolean) {
   if (!card || card === 'X') return '好きな札を1枚'
@@ -52,6 +47,12 @@ export function fieldHint(cfg: Settings, view: View, smart: boolean, numbers: bo
     const custom = cfg.modules.some((m) => m.replaces) ? 'ルールの差し替えあり' : '追加ルールあり'
     return (smart && field ? '場に' + field.cards.length + '枚　' : '') + custom
   }
+  const limits = temporaryLimits(cfg, view, rules, numbers)
+  if (limits.length) {
+    const restriction = limits.map((c) => c.label).join('　')
+    if (restriction.length + base.length <= 32) return base + '　' + restriction
+    return (smart && field ? '場に' + field.cards.length + '枚　' : '') + restriction
+  }
   if (rules.includes('同じ数字かスートで返す')) return matchOne(field?.cards[0], numbers)
   if (field) {
     const count = smart ? field.cards.length + '枚' : '同じ枚数'
@@ -73,6 +74,11 @@ export function fieldHint(cfg: Settings, view: View, smart: boolean, numbers: bo
 }
 
 function shortRule(cfg: Settings, rules: (string | undefined)[]) {
+  if (rules.includes('次の人が2枚引く') && ruleValue(cfg, 'drawTrigger')) {
+    const trigger = parameterText(cfg, 'drawTrigger')
+    if (trigger.length <= 9)
+      return trigger + 'を含むと追加ドロー' + ruleValue(cfg, 'drawAmount') + '枚'
+  }
   if (rules.includes('双子素数縛り')) return '双子素数のみ'
   if (rules.includes('回文縛り')) return '10進数で回文のみ'
   if (rules.includes('素数の桁数制限')) return '素数は' + ruleValue(cfg, 'primeDigits') + '桁まで'
@@ -93,10 +99,19 @@ function shortRule(cfg: Settings, rules: (string | undefined)[]) {
 
 // Explain simple, visible constraints as cards are selected. Remain advisory:
 // execution order and the official decision belong to the rule engine.
-export function selectionHint(cfg: Settings, view: View, cards: string[], text: string) {
+export function selectionHint(
+  cfg: Settings,
+  view: View,
+  cards: string[],
+  text: string,
+  used = cards.length,
+  numbers = false,
+) {
   if (!cfg.modules.length || !cards.length) return ''
   const rules = cfg.modules.map(builtinName)
   if (rules.includes(undefined)) return ''
+  const limit = temporaryLimits(cfg, view, rules, numbers).find((c) => c.rejects(cards, used))
+  if (limit) return 'この手は' + limit.label
   const field = view.field?.cards
   if (rules.includes('同じ数字かスートで返す')) {
     if (cards.length !== 1 || text.includes('=')) return '1枚だけ選びます'
@@ -131,6 +146,24 @@ export function selectionHint(cfg: Settings, view: View, cards: string[], text: 
   }
   const triggered = (effects: string) =>
     effects && effects !== 'なし' ? '成功すれば' + effects : ''
+  if (rules.includes('次の人が2枚引く') && matchesMask(cards, ruleValue(cfg, 'drawTrigger'))) {
+    const target = parameterText(cfg, 'drawSeat')
+    if (
+      ruleValue(cfg, 'drawSeat') === 2 &&
+      (!view.field ||
+        view.field.seat === view.turn ||
+        view.rank.includes(view.field.seat) ||
+        view.left.includes(view.field.seat))
+    ) {
+      return '追加ドローの対象がいません'
+    }
+    const requested = ruleValue(cfg, 'drawAmount')
+    if (!view.remaining) return '山札が空のため追加ドローはありません'
+    const count = Math.min(view.remaining, requested)
+    return triggered(
+      target + 'に追加ドロー' + count + '枚' + (count < requested ? '（山札不足）' : ''),
+    )
+  }
   if (rules.includes('札を選んで特殊効果')) {
     const choices = ruleValue(cfg, 'effectCards')
     const matches = cards.map((card) => !!(choices & (1 << (ranks.indexOf(card[0]) - 1))))
