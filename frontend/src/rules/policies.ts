@@ -190,6 +190,38 @@ export function rule(): i32 {
     [choice('passReturn', 'パスの後', ['次の手番から出せる', '場が流れるまで休む'], 1)],
     'return param(0)',
   ),
+  give: recipe(
+    '渡す相手を決める',
+    '手番に1回、指定した相手に札を渡せます。手札は2枚以上必要です。1人飛ばしで自分に戻る場合など、渡し先がないときの扱いも決めます。',
+    [
+      choice(
+        'giftRecipient',
+        '渡す相手',
+        ['次の席', '前の席', '今の場の札を出した人', '1人飛ばして次の席'],
+        1,
+      ),
+      choice('giftFallback', '指定した相手がいないとき', ['渡せない', '次の席に渡す']),
+      count('giftMin', '必要な手札の枚数', 2, 2, 128),
+      choice('giftDraw', 'ドローの条件', ['指定しない', 'ドロー前だけ', 'ドロー後だけ']),
+    ],
+    `if (get(0, 0) < param(2)) return 0
+  if (param(3) == 1 && get(17,0) || param(3) == 2 && !get(17,0)) return 0
+  const target = arg(param(0))
+  return target == 0 && param(1) ? arg(0) : target`,
+  ),
+  discard: recipe(
+    '札を捨てられる条件を決める',
+    '手札の枚数と場の状態、ドロー済みかどうかで決めます。渡す操作と合わせて手番に1回です。',
+    [
+      count('dropMin', '必要な手札の枚数', 5, 2, 128),
+      choice('dropField', '場の条件', ['指定しない', '場が空のときだけ', '場に札があるときだけ']),
+      choice('dropDraw', 'ドローの条件', ['指定しない', 'ドロー前だけ', 'ドロー後だけ']),
+    ],
+    `if (arg(0) < param(0)) return 0
+  if (param(1) == 1 && arg(2) > 0 || param(1) == 2 && arg(2) == 0) return 0
+  if (param(2) == 1 && arg(1) || param(2) == 2 && !arg(1)) return 0
+  return 1`,
+  ),
   firstWin: recipe(
     '終局のタイミングを決める',
     '個人戦で、上がった人数や残っている人数に応じて終局します。残り1人になると、ここでの設定に関係なく終局します。',

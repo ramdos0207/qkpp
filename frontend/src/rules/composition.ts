@@ -123,6 +123,10 @@ export function policyText(id: SystemRule, value: number) {
       return value ? 'パスしたら場が流れるまで休み' : 'パスの次の手番でも出せる'
     case 'firstWin':
       return '1人目の上がりで' + (value ? '終局する' : '続行する（ほかに2人以上いるとき）')
+    case 'give':
+      return value ? '席' + value + 'に1枚渡せる' : 'この局面では渡せない'
+    case 'discard':
+      return value ? '1枚捨てられる' : 'この局面では捨てられない'
     case 'penalty':
       return 'この宣言が誤りなら' + value + '枚引く'
     default:
