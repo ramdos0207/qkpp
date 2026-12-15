@@ -1,0 +1,446 @@
+// Exercise the documented JSON contracts through real HTTP and WebSocket clients.
+// The server is always a new process on loopback with a fresh file store.
+const assert = require('node:assert/strict')
+const { execFileSync, spawn } = require('node:child_process')
+const { randomUUID } = require('node:crypto')
+const { on, once } = require('node:events')
+const { mkdtempSync, rmSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join, resolve } = require('node:path')
+const { test } = require('node:test')
+const { setTimeout: wait } = require('node:timers/promises')
+const Swagger = require('@apidevtools/swagger-parser')
+const Ajv = require('ajv/dist/2020')
+const Ws = require('ws')
+
+const root = resolve(__dirname, '../..')
+const ajv = new Ajv({ strict: false, validateFormats: false, allErrors: true })
+
+function buildServer() {
+  // Cargo reports the executable's absolute path even with a custom target dir.
+  const output = execFileSync(
+    'cargo',
+    [
+      'build',
+      '--locked',
+      '-p',
+      'qk-server',
+      '--message-format=json-render-diagnostics',
+    ],
+    { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+  )
+  for (const line of output.trim().split('\n')) {
+    const message = JSON.parse(line)
+    if (message.target?.name === 'qk-server' && message.executable)
+      return message.executable
+  }
+  throw new Error('qk-server のビルド結果がありません。')
+}
+
+function validate(schema, value, label) {
+  const check = ajv.compile(schema)
+  // Do not include session cookies, account details or request bodies in errors.
+  assert(check(value), label + '  ' + ajv.errorsText(check.errors))
+}
+
+test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
+  const spec = await Swagger.validate(join(root, 'docs/openapi.yaml'), {
+    resolve: { external: false },
+  })
+  const schemas = spec.components.schemas
+  const socket = spec.paths['/api/ws'].get['x-websocket']
+  const operations = socket.operations
+  assert.deepEqual(
+    Object.keys(operations).sort(),
+    [...schemas.ClientMessage.properties.op.enum].sort(),
+  )
+  for (const schema of Object.values(schemas)) ajv.compile(schema)
+  for (const op of Object.values(operations)) {
+    ajv.compile(op.request)
+    ajv.compile(op.result)
+  }
+  const binary = buildServer()
+  const dir = mkdtempSync(join(tmpdir(), 'qk-contract-'))
+  const done = new Set()
+  const live = new Set()
+  let processHandle,
+    origin,
+    seq = 0
+
+  async function startServer(admin = '') {
+    // Intentionally exclude DATABASE_URL and every other parent environment
+    // variable. Reuse the temporary store only across this test's own restart.
+    processHandle = spawn(binary, [], {
+      cwd: dir,
+      env: {
+        QK_BIND: '127.0.0.1:0',
+        QK_DATA: join(dir, 'db.json'),
+        QK_ADMIN_ID: admin,
+      },
+      stdio: ['ignore', 'pipe', 'inherit'],
+    })
+    const [first] = await Promise.race([
+      once(processHandle.stdout, 'data', {
+        signal: AbortSignal.timeout(10_000),
+      }),
+      once(processHandle, 'exit').then(() => {
+        throw new Error('サーバーを起動できません。')
+      }),
+    ])
+    const addr = first
+      .toString()
+      .match(/QK\+\+ listening on (127\.0\.0\.1:\d+)/)
+    assert(addr, 'ローカルサーバーのポートを確認できません。')
+    origin = 'http://' + addr[1]
+  }
+  async function stopServer() {
+    for (const ws of live) ws.terminate()
+    live.clear()
+    if (
+      processHandle &&
+      processHandle.exitCode === null &&
+      processHandle.signalCode === null
+    ) {
+      const exited = once(processHandle, 'exit')
+      processHandle.kill()
+      await exited
+    }
+  }
+  t.after(async () => {
+    await stopServer()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  async function post(path, data, cookie = '', success = true) {
+    const shape = spec.paths[path].post
+    validate(
+      shape.requestBody.content['application/json'].schema,
+      data,
+      path + ' request',
+    )
+    const result = await fetch(origin + path, {
+      method: 'POST',
+      headers: { origin, 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify(data),
+      redirect: 'error',
+      signal: AbortSignal.timeout(20_000),
+    })
+    assert.equal(result.status, 200, path)
+    const body = await result.json()
+    validate(
+      shape.responses['200'].content['application/json'].schema,
+      body,
+      path + ' result',
+    )
+    assert.equal(body.ok, success, path + ' ' + (body.error || ''))
+    return {
+      cookie: result.headers.get('set-cookie')?.split(';')[0] || cookie,
+      me: body.data,
+    }
+  }
+
+  async function connect(cookie) {
+    const ws = new Ws(origin.replace('http://', 'ws://') + '/api/ws', {
+      headers: { origin, cookie },
+      handshakeTimeout: 10_000,
+    })
+    live.add(ws)
+    ws.once('close', () => live.delete(ws))
+    const messages = on(ws, 'message', { close: ['close'], signal: t.signal })
+    await once(ws, 'open')
+    async function call(op, data = {}, success = true) {
+      // The real server enforces a 60 messages per second limit on each socket.
+      await wait(20)
+      const request = { id: ++seq, op, data }
+      const schema = operations[op]
+      assert(schema, '未定義の操作 ' + op)
+      validate(socket.request, request, 'WebSocket request')
+      validate(schema.request, data, op + ' request')
+      ws.send(JSON.stringify(request))
+      const timeout = setTimeout(() => ws.terminate(), 20_000)
+      try {
+        while (true) {
+          const next = await messages.next()
+          assert(!next.done, op + ' の応答前に切断されました。')
+          const body = JSON.parse(next.value[0].toString())
+          validate(socket.response, body, 'WebSocket message')
+          if (body.changed) continue
+          assert.equal(body.id, request.id, op)
+          assert.equal(body.ok, success, op + ' ' + (body.error || ''))
+          if (success) {
+            validate(schema.result, body.data, op + ' result')
+            done.add(op)
+          }
+          return body.data
+        }
+      } finally {
+        clearTimeout(timeout)
+      }
+    }
+    call.close = async () => {
+      const closed = once(ws, 'close')
+      ws.close()
+      await closed
+    }
+    return call
+  }
+
+  await startServer()
+  const healthResponse = await fetch(origin + '/api/health', {
+    redirect: 'error',
+    signal: AbortSignal.timeout(10_000),
+  })
+  assert.equal(healthResponse.status, 200)
+  const health = await healthResponse.json()
+  validate(
+    spec.paths['/api/health'].get.responses['200'].content['application/json']
+      .schema,
+    health,
+    'health',
+  )
+  for (const [op, input] of [
+    ['number', 'QK'],
+    ['info', '4711'],
+    ['number', 'XXX'],
+    ['prime', '109'],
+    ['check', 'Q=2^2*3'],
+    ['hand', 'QK762'],
+  ])
+    await post('/api/math', { op, input })
+  await post('/api/math', { op: 'number', input: '?' }, '', false)
+  const auth = (data, cookie) => post('/api/session', data, cookie)
+  const start = await auth({ action: 'start' })
+  const guest = await connect(start.cookie)
+  await guest('guest.name', { name: '例' })
+  await guest.close()
+  const account = async (handle, cookie) => {
+    const email = handle + '@example.invalid',
+      password = randomUUID()
+    const who = await auth(
+      { action: 'register', email, password, name: handle, handle },
+      cookie,
+    )
+    return { ...who, email, password }
+  }
+  const host = await account('first1', start.cookie),
+    other = await account('other1')
+  await stopServer()
+  await startServer(host.me.id)
+  // Registration, friends, clubs and moderation.
+  const owner = await connect(host.cookie),
+    peer = await connect(other.cookie)
+  await owner('me')
+  await owner('users.search', { attempt: 'ot' })
+  await owner('users.profile', { handle: 'other1' })
+  await owner('users.edit', {
+    name: 'First',
+    favorite: '47',
+    bio: 'test',
+    icon: 'A',
+  })
+  await owner('prefs.save', { keys: true })
+  await owner('users.privacy', {
+    profile: 'public',
+    book: 'private',
+    history: 'friends',
+    online: 'friends',
+  })
+  await owner('users.follow', { id: other.me.id, follow: true })
+  await peer('users.follow', { id: host.me.id, follow: true })
+  await owner('notices.list')
+  await owner('notices.read')
+  await owner('users.search', { filter: 'friends' })
+  const club = await owner('clubs.save', { name: 'First club' })
+  await peer('clubs.join', club)
+  await owner('clubs.list')
+  await owner('clubs.get', club)
+  await owner('clubs.transfer', { ...club, uid: other.me.id })
+  await owner('clubs.leave', club)
+  await owner('reports.add', { id: other.me.id, reason: 'Test' })
+  const [report] = await owner('reports.list')
+  await owner('reports.resolve', { id: report.report.id })
+  // Room templates and a human match, including a rejected stale action.
+  const rule = await owner('rules.save', { name: 'sample', settings: {} })
+  await owner('rules.list')
+  await owner('rules.delete', rule)
+  const room = await owner('play.create')
+  await owner('play.config', {
+    ...room,
+    config: { clock: { mode: 'none', seconds: 0, increment: 0 }, first: 0 },
+  })
+  await owner('play.bot', { ...room, level: 1 })
+  await owner('play.saveTemplate', { ...room, name: 'demo' })
+  const [tpl] = await owner('play.templates')
+  await owner('play.remove', { ...room, seat: 1 })
+  await owner('play.applyTemplate', { ...room, template: tpl.id })
+  await owner('play.deleteTemplate', { template: tpl.id })
+  await owner('play.remove', { ...room, seat: 1 })
+  await owner('play.invite', { ...room, uid: other.me.id })
+  await peer('play.join', room)
+  await owner('play.lobby')
+  await owner('play.seat', { ...room, from: 0, to: 1 })
+  await owner('play.seat', { ...room, from: 0, to: 1 })
+  await owner('play.room', room)
+  await peer('play.ready', { ...room, ready: true })
+  await owner('play.chat', { ...room, body: 'よろしく' })
+  await owner('play.start', room)
+  await owner('play.room', room)
+  await owner('play.action', { ...room, index: 0, action: { type: 'draw' } })
+  await owner(
+    'play.action',
+    { ...room, index: 0, action: { type: 'pass' } },
+    false,
+  )
+  await owner('play.action', { ...room, index: 1, action: { type: 'pass' } })
+  await peer('play.leave', room)
+  await owner('play.room', room)
+  await owner('play.review', { ...room, index: 1, history: true })
+  await owner('stats.star', { ...room, active: true })
+  await owner('stats.hall', { ...room, active: true })
+  await owner('play.rematch', room)
+  const solo = await owner('play.solo', { level: 1 })
+  await owner('play.leave', solo)
+  const position = {
+    hands: [['5', '7', '3'], ['K']],
+    deck: [],
+    turn: 0,
+    settings: {},
+    revolution: false,
+  }
+  const practice = await owner('play.practice', { position, level: 2, seat: 0 })
+  await owner('play.hint', { ...practice, index: 0 })
+  await owner('play.leave', practice)
+  // Number records, projector and encyclopedia.
+  await owner('math.mark', {
+    kind: 'lookup',
+    number: '1001',
+    factors: ['7', '11', '13'],
+  })
+  const text = 'East:QK\nWest:6=2*3'
+  await owner('math.preview', { text })
+  await owner('math.import', { text, name: 'East' })
+  const sheet = await owner('math.record', {
+    text,
+    members: { West: 'other1' },
+  })
+  await peer('math.inbox')
+  await peer('math.decide', { id: sheet.id, approve: true })
+  await owner('math.records')
+  const screen = await owner('math.cast', {
+    frame: {
+      values: [100, 200],
+      seat: 0,
+      running: false,
+      reading: {
+        number: '1213',
+        verdict: '素数',
+        detail: '',
+        prime: true,
+        mistake: false,
+      },
+    },
+  })
+  await peer('math.screen', screen)
+  await owner('math.cast', { ...screen, close: true })
+  await owner('stats.profile')
+  await owner('stats.book')
+  await owner('stats.detail', { number: '1213' })
+  await owner('stats.history')
+  await owner('stats.awards')
+  await owner('stats.numbers')
+  await owner('stats.leaders')
+  // Solve, check a new puzzle, publish and start a daily challenge.
+  const puzzle = { id: 'cut' }
+  await owner('learn.catalog')
+  const attempt = await owner('learn.start', puzzle)
+  await owner('learn.puzzle', puzzle)
+  const poll = async (ticket) => {
+    for (let i = 0; i < 50; i++) {
+      await wait(100)
+      if ((await owner('learn.poll', ticket)).ready) return
+    }
+    assert.fail('詰めの計算が時間内に完了しませんでした。')
+  }
+  const ticket = await owner('learn.move', {
+    nonce: attempt.nonce,
+    action: { type: 'play', cards: ['5', '7'] },
+  })
+  await poll(ticket)
+  const turn = await owner('learn.apply', ticket)
+  await owner('learn.reveal', { nonce: turn.nonce })
+  await owner('learn.vote', { id: 'cut', score: 4 })
+  const proof = await owner('learn.verify', { position })
+  await poll(proof)
+  await owner('learn.publish', { ...proof, title: 'example' })
+  await owner('learn.catalog')
+  const race = await owner('learn.race', { daily: true })
+  const extra = await owner('learn.draw', { daily: true, id: race.id, step: 0 })
+  await owner('learn.play', {
+    daily: true,
+    id: race.id,
+    step: 1,
+    action: { type: 'play', cards: [extra.hand[0]] },
+  })
+  await owner('learn.scores', { daily: true })
+  await owner('stats.leaders')
+  // Exercise both event workflows.
+  const createEvent = (onsite) =>
+    owner('events.create', {
+      name: '大会',
+      start: Date.now() + 60000,
+      preset: 'standard',
+      mode: 'league',
+      onsite,
+    })
+  const cancel = await createEvent(true)
+  await owner('events.cancel', cancel)
+  for (const onsite of [true, false]) {
+    const event = await createEvent(onsite)
+    await owner('events.list')
+    for (const target of [owner, peer]) {
+      await target('events.enter', { ...event, enter: true })
+      await target('events.check', { ...event, checked: true })
+    }
+    await owner('events.notify', event)
+    await owner('events.advance', event)
+    const { tables } = await owner('events.get', event)
+    const table = { eventId: event.id, tableId: tables[0].id }
+    await owner('events.table', table)
+    await owner(onsite ? 'events.result' : 'events.forfeit', {
+      ...table,
+      winner: host.me.id,
+    })
+    await owner('events.get', event)
+  }
+  // Two missed turns per disconnected player pause the table. Rejoin and resume.
+  const short = await owner('play.create')
+  await owner('play.config', {
+    ...short,
+    config: { clock: { mode: 'perTurn', seconds: 5, increment: 0 }, first: 0 },
+  })
+  await peer('play.join', short)
+  await peer('play.ready', { ...short, ready: true })
+  await owner('play.start', short)
+  await Promise.all([owner.close(), peer.close()])
+  await wait(25_000)
+  const back = await connect(host.cookie)
+  await back('play.room', short)
+  await back('play.resume', short)
+  await back('play.leave', short)
+  await back.close()
+  // Account lifecycle.
+  const logout = await auth({ action: 'logout' }, host.cookie)
+  const login = await auth(
+    { action: 'login', email: host.email, password: host.password },
+    logout.cookie,
+  )
+  const change = await auth(
+    { action: 'change', email: host.email, password: host.password },
+    login.cookie,
+  )
+  await auth({ action: 'delete', password: host.password }, change.cookie)
+  assert.deepEqual([...done].sort(), Object.keys(operations).sort())
+  t.diagnostic(
+    'WebSocket 操作 ' + done.size + ' 件の要求と成功時の応答を検証しました。',
+  )
+})
