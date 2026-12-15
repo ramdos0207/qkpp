@@ -118,6 +118,8 @@ pub struct Room {
     pub previous: Vec<usize>,
     #[serde(skip)]
     pub bot: Option<bot::Job>,
+    #[serde(skip)]
+    pub empty_since: Option<i64>,
 }
 
 impl Room {
@@ -142,6 +144,7 @@ impl Room {
             rematch: None,
             previous: Vec::new(),
             bot: None,
+            empty_since: None,
         }
     }
 

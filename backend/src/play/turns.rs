@@ -151,7 +151,27 @@ impl Room {
 /// Process at most one action per table in a tick. Expiry always wins races
 /// against a delayed bot. On restart an in-flight bot can safely think again.
 pub fn tick(db: &mut Db) -> bool {
-    let now = now();
+    tick_at(db, now())
+}
+
+fn tick_at(db: &mut Db, now: i64) -> bool {
+    let before = db.play.rooms.len();
+    db.play.rooms.retain(|_, room| {
+        if room.game.is_some() || room.tournament {
+            return true;
+        }
+        if room.players.iter().any(|p| db.online.contains(&p.uid)) {
+            room.empty_since = None;
+            return true;
+        }
+        let empty_since = room.empty_since.get_or_insert(now);
+        let grace = if room.config.clock.mode == Mode::Correspondence {
+            7 * 86_400_000
+        } else {
+            900_000
+        };
+        now - *empty_since < grace
+    });
     let mut moves = Vec::new();
     for (id, room) in &mut db.play.rooms {
         let Some(game) = &room.game else { continue };
@@ -161,15 +181,15 @@ pub fn tick(db: &mut Db) -> bool {
         let level = room.players[game.turn].level;
         if room.timer.expired(now) {
             moves.push((id.clone(), game.turn, Action::Timeout));
-        } else if level > 0 {
-            if let Some(action) = bot::poll(&mut room.bot, game, level, now) {
-                moves.push((id.clone(), game.turn, action));
-            }
+        } else if level > 0
+            && let Some(action) = bot::poll(&mut room.bot, game, level, now)
+        {
+            moves.push((id.clone(), game.turn, action));
         }
     }
-    let mut changed = false;
+    let mut changed = db.play.rooms.len() != before;
     for (id, seat, action) in moves {
-        let mut room = db.play.rooms.remove(&id).unwrap();
+        let mut room = db.play.rooms[&id].clone();
         let timeout = matches!(action, Action::Timeout);
         if room.act(db, seat, action, now).is_ok()
             || (!timeout && room.act(db, seat, Action::Pass, now).is_ok())

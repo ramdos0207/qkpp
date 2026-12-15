@@ -57,6 +57,13 @@ fn find<'a>(db: &'a Db, uid: &str, data: &Value) -> Result<&'a Room, String> {
         .ok_or_else(|| "部屋が見つかりません。招待リンクかロビーをご確認ください。".into())
 }
 
+pub fn public(db: &Db, room: &str) -> bool {
+    db.play
+        .rooms
+        .get(room)
+        .is_some_and(|r| r.config.access == Access::Public)
+}
+
 pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
     match op {
         "play.lobby" => {
@@ -91,7 +98,11 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             if index > game.log.len() {
                 return Err("指定した手がありません。手数を確認してください。".into());
             }
-            Ok(json!(game.review(index)))
+            let mut review = json!(game.review(index));
+            if data["history"] == true {
+                review["history"] = json!(game.win_history());
+            }
+            Ok(review)
         }
         _ => Err("unknown".into()),
     }
@@ -292,10 +303,10 @@ impl Room {
                 Some(i)
             }
         });
-        if let Some(p) = self.players.iter().find(|p| p.level == 0) {
-            if !self.players.iter().any(|player| player.uid == self.host) {
-                self.host = p.uid.clone();
-            }
+        if let Some(p) = self.players.iter().find(|p| p.level == 0)
+            && self.seat(&self.host).is_none()
+        {
+            self.host = p.uid.clone();
         }
         self.reset_series();
     }
@@ -313,10 +324,10 @@ impl Room {
         if !self.done() || self.tournament || self.practice {
             return Err("この卓では再戦できません。新しい部屋を作ってください。".into());
         }
-        if let Some(id) = &self.rematch {
-            if db.play.rooms.contains_key(id) {
-                return Ok(json!({"id":id}));
-            }
+        if let Some(id) = &self.rematch
+            && db.play.rooms.contains_key(id)
+        {
+            return Ok(json!({"id":id}));
         }
         let mut next = Room::new(uid, now);
         next.config = self.config.clone();
