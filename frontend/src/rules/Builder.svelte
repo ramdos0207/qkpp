@@ -136,7 +136,7 @@
   {/if}
   {#if !program.replaces || program.extra}<ExtraDraw bind:program />{/if}
   <details open={!!program.setup || program.penalty >= 0}>
-    <summary>対局開始時の設定・誤宣言の枚数</summary>
+    <summary>対局開始時の設定{program.replaces ? '' : '・誤宣言の枚数'}</summary>
     <div class="inner stack">
       <div class="row">
         {#each startOptions as [bit, name]}
@@ -149,11 +149,18 @@
           </label>
         {/each}
       </div>
-      <label class="field">
-        誤宣言で引く枚数
-        <input type="number" min="-1" max="54" bind:value={program.penalty} />
-        <small class="muted">-1で直前の設定を引き継ぎます。</small>
-      </label>
+      {#if !program.replaces}
+        <label class="field">
+          誤宣言で引く枚数
+          <input type="number" min="-1" max="54" bind:value={program.penalty} />
+          <small class="muted">-1で直前の設定を引き継ぎます。</small>
+        </label>
+      {:else if program.penalty !== -1}
+        <small class="error">
+          差し替えでは誤宣言で引く枚数を指定できません。追加ルールに戻すか、枚数の設定を外してください。
+        </small>
+        <div><button on:click={() => (program.penalty = -1)}>枚数の設定を外す</button></div>
+      {/if}
       {#if program.setup & 4}<small class="muted">
           チーム戦には4人が必要です。席1と3、席2と4が味方です。
         </small>{/if}

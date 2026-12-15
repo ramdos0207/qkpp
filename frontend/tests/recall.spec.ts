@@ -193,7 +193,7 @@ test('five short turns, feedback, replaying missed hands and learning-only disco
   await page.reload()
   await expect(page.getByText('3 / 10', { exact: true })).toBeVisible()
   await button(page, '苦手な問題を復習（2問）').click()
-  await expect(page.getByText('37', { exact: true })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'お題の値' })).toHaveText('37')
 
   const user = 'study' + randomUUID().slice(0, 8)
   await page.goto('/#/user/register')

@@ -244,6 +244,7 @@
   }
   .top {
     min-height: 72px;
+    padding-inline: clamp(8px, calc(16vw - 5.5rem), 32px);
   }
   .logo {
     color: var(--accent);
@@ -263,7 +264,7 @@
   }
   .wide {
     display: flex;
-    gap: clamp(12px, calc(4vw - 1rem), 32px);
+    gap: clamp(8px, calc(4vw - 1rem), 32px);
     align-self: stretch;
     margin-bottom: -2px;
   }

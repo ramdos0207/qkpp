@@ -124,7 +124,14 @@
             {#each quiz.cards as card}<Card {card} {size} />{/each}
           </div>
         {/if}
-        <div class="value large num scroll" class:long={quiz.text.length > 10}>{quiz.text}</div>
+        <div
+          class="value large num scroll"
+          class:long={quiz.text.length > 10}
+          role="group"
+          aria-label="お題の値"
+        >
+          {quiz.text}
+        </div>
       {:else if field}
         <div class="cards scroll">
           {#each field.cards as card}<Card {card} {size} />{/each}

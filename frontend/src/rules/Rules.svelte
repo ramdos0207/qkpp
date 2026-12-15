@@ -329,7 +329,7 @@
       {#if available.length}
         <label class="field">
           ルールを追加
-          <select on:change={(e) => add(e.currentTarget)}>
+          <select aria-label="ルールを追加" on:change={(e) => add(e.currentTarget)}>
             <option value="" disabled selected>組み合わせるルールを選ぶ</option>
             {#if available.some((item) => item.local)}
               <optgroup label="手元のルール">
