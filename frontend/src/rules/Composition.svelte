@@ -13,6 +13,7 @@
     type Preset,
   } from './types'
   import { conflicts, emptyGame, groups, ids, recipe, toggle, modeLabel } from './composition'
+  import { policies } from './policies'
   import { conditionTargets } from './conditions'
   import { Undo2, Redo2 } from 'lucide-svelte'
   export let config: Settings
@@ -222,7 +223,16 @@
                     </label>
                     {#if customize}
                       <div class="row">
-                        {#if conditionTargets.includes(id)}
+                        {#if policies[id]}
+                          <button
+                            class="link"
+                            type="button"
+                            aria-label={item.name + 'の設定を変える例'}
+                            on:click={() => customize?.(id, true)}
+                          >
+                            設定例
+                          </button>
+                        {:else if conditionTargets.includes(id)}
                           <button
                             class="link"
                             type="button"

@@ -3,6 +3,8 @@
   import { call, go, toast, route, me, dateText } from '../app'
   import { drafts, saveDraft, removeDraft, type Draft, type Maker } from './drafts'
   import { openPlay } from '../play/launch'
+  import PolicyDesign from './PolicyDesign.svelte'
+  import { policies, matchingPolicy } from './policies'
   import Files from './Files.svelte'
   import type { Project } from './transfer'
   import { systemSource } from './system-source'
@@ -162,6 +164,9 @@
   let field = ''
   let params: Param[] = []
   let source = ''
+  let rawPolicy = false
+  $: designer =
+    section === 'code' && !rawPolicy ? matchingPolicy(replaces, source, params) : undefined
   let result: Build | undefined
   let compiled = ''
   let confirm = ''
@@ -262,6 +267,7 @@
     confirm = ''
     if (next === 'preset') name = presetName
     if (next === 'code') {
+      rawPolicy = false
       name = codeName
       sample = codeHand[0]
       field = codeHand[1]
@@ -478,7 +484,25 @@
     field = previous
     context = { ...rest, players }
   }
+  function createPolicy(id: SystemRule) {
+    const part = policies[id]
+    if (!part || busy) return
+    show('code')
+    replaces = id
+    codeEditing = ''
+    source = part.source
+    params = structuredClone(part.params)
+    name = part.name
+    sample = part.sample
+    field = ''
+    inPreset = true
+    selected = -1
+    context = initialContext(seatCount)
+    result = undefined
+    window.scrollTo(0, 0)
+  }
   function customize(id: SystemRule, visual = false) {
+    if (visual && policies[id]) return createPolicy(id)
     const example = visual && conditionExample(id)
     if (example) {
       show('builder')
@@ -757,7 +781,26 @@
       <button class:active={section === 'builder'} on:click={() => show('builder')}>
         条件で作る
       </button>
-      <button class:active={section === 'code'} on:click={() => show('code')}>ルールを作る</button>
+      <button
+        class:active={!!designer}
+        on:click={() => {
+          if (!designer) {
+            if (matchingPolicy(replaces, source, params)) show('code')
+            else createPolicy('penalty')
+          }
+        }}
+      >
+        配札・進行で作る
+      </button>
+      <button
+        class:active={section === 'code' && !designer}
+        on:click={() => {
+          show('code')
+          rawPolicy = true
+        }}
+      >
+        ルールを作る
+      </button>
     </div>
     {#if section === 'drafts'}
       <h2>この端末の下書き</h2>
@@ -959,6 +1002,15 @@
               </label>
               <Builder bind:program />
               {#if generated.error}<p class="error" role="alert">{generated.error}</p>{/if}
+            {:else if designer && replaces}
+              <PolicyDesign
+                part={designer}
+                id={replaces}
+                bind:params
+                {busy}
+                select={createPolicy}
+                edit={() => (rawPolicy = true)}
+              />
             {:else}
               <label class="field">
                 ひな形
@@ -1074,21 +1126,28 @@
                   ? 'ビルド中…'
                   : section === 'builder'
                     ? '条件を試す'
-                    : 'ビルドして判定'}
+                    : designer
+                      ? '設定を試す'
+                      : 'ビルドして判定'}
               </button>
             </div>
             {#if result && valid}
               <div class="panel stack" role="status">
-                <div class="row"><span>公式</span><strong>{describe(result.prior)}</strong></div>
-                <div class="row">
-                  <span>{replacement ? '差し替え後' : '追加後'}</span><strong class="accent">
-                    {describe(result.flags)}
-                  </strong>
-                </div>
+                {#if !designer}
+                  <div class="row"><span>公式</span><strong>{describe(result.prior)}</strong></div>
+                  <div class="row">
+                    <span>{replacement ? '差し替え後' : '追加後'}</span><strong class="accent">
+                      {describe(result.flags)}
+                    </strong>
+                  </div>
+                {/if}
                 {#if replacement && result.policy != null}
                   <div class="row">
                     <span>進行の例</span><strong class="accent">
-                      {policyText(replacement, result.policy)}
+                      {replacement === 'draw' &&
+                      (result.forbidden & 1 || context.drew || !context.remaining)
+                        ? 'この局面では引けない'
+                        : policyText(replacement, result.policy)}
                     </strong>
                   </div>
                 {/if}
@@ -1238,9 +1297,22 @@
                 <button disabled={busy} on:click={convertToCode}>コードの編集欄にコピー</button>
               </details>
             {/if}
+          {:else if designer}
+            <h2>配札・進行を変える</h2>
+            <ol>
+              <li>変更したい内容をひな形から選び、初期値を設定します。</li>
+              <li>「設定を試す」で実際の判定結果を確認します。</li>
+              <li>「プリセットで差し替え」で今の構成に組み込みます。</li>
+            </ol>
+            <p>
+              配札や交換は「試し対局」で確認できます。前局の順位で札を交換するには、1局終えて次の対局を始めてください。
+            </p>
+            <p>
+              同じ共有キーの設定値があるときは、すでにプリセットで指定している値を引き継ぎます。
+            </p>
           {:else if section === 'code'}
             <h2>ルールの書き方</h2>
-            {#if replacement && ['dealAll', 'diamondStart', 'exchange', 'draw', 'refill', 'passLock', 'penalty'].includes(replacement)}
+            {#if replacement && policies[replacement]}
               <p>
                 この差し替えでは <code>policy()</code>
                 が配札や進行を決めます。コード先頭に入力と返り値の範囲を記載しています。<code>

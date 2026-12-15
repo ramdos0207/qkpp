@@ -1782,7 +1782,7 @@ components:
     SystemRule:
       type: string
       description: 公式の名前付きルール。選択した機能を組み合わせ、各機能は同じ名前の枠に指定したWasmで差し替えられます。
-      enum: [dealAll, diamondStart, exchange, draw, refill, passLock, penalty, sameCount, jokerCut, numberOrder, numberKind,
+      enum: [dealAll, diamondStart, exchange, draw, refill, passLock, penalty, firstWin, sameCount, jokerCut, numberOrder, numberKind,
         factors, cut57, revolution1729, classicGroups, stairs, classicOrder, spade3, cut8, classicRevolution]
     RuleModule:
       type: object
@@ -1806,7 +1806,7 @@ components:
         systemRules:
           type: array
           uniqueItems: true
-          description: 完全な構成。[]は札をそのまま出す空のゲームです。指定時はpresetの種類やfactors・cut57・revolution1729・lockPassの代わりにこの選択を使用し、レートの対象外です。省略時のみ従来の構成を使用します。
+          description: 完全な構成。[]は札をそのまま出す空のゲームです。指定時はpresetの種類やfactors・cut57・revolution1729・lockPassの代わりにこの選択を使用し、レートの対象外です。省略時のみ従来の構成を使用します。従来のfirstWinがtrueならfirstWinも有効です。
           items: {$ref: '#/components/schemas/SystemRule'}
         base: {type: integer, minimum: 2, maximum: 36}
         handSize: {type: integer, minimum: 1, maximum: 54}

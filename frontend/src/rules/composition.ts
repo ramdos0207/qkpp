@@ -17,7 +17,7 @@ import {
 export const ids = Object.keys(systemRules) as SystemRule[]
 export const groups = Array.from(new Set(ids.map((id) => systemRules[id].group)))
 
-// Keep the four legacy fields in sync for older clients. The full selection
+// Keep the legacy fields in sync for older clients. The full selection
 // (including []) is authoritative in the current engine.
 function explicit(config: Settings, rules: SystemRule[]) {
   const chosen = ids.filter((id) => rules.includes(id))
@@ -29,6 +29,7 @@ function explicit(config: Settings, rules: SystemRule[]) {
     cut57: chosen.includes('cut57'),
     revolution1729: chosen.includes('revolution1729'),
     lockPass: chosen.includes('passLock'),
+    firstWin: chosen.includes('firstWin'),
   }
   const keep = settings.modules.filter((m) => !m.replaces || chosen.includes(m.replaces))
   return keep.length === settings.modules.length ? settings : withModules(settings, keep)
@@ -120,6 +121,8 @@ export function policyText(id: SystemRule, value: number) {
       return ['補充しない', '古い順に補充', 'シャッフルして補充'][value]
     case 'passLock':
       return value ? 'パスしたら場が流れるまで休み' : 'パスの次の手番でも出せる'
+    case 'firstWin':
+      return '1人目の上がりで' + (value ? '終局する' : '続行する（ほかに2人以上いるとき）')
     case 'penalty':
       return 'この宣言が誤りなら' + value + '枚引く'
     default:
