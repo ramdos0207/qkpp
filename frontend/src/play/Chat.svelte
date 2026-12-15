@@ -1,13 +1,14 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { SendHorizontal } from 'lucide-svelte'
-  import { call, cached, me, remember, toast } from '../app'
+  import { call, cached, me, prefs, remember, toast } from '../app'
   import type { Message, Send, Room } from './api'
 
   export let room: Room
   export let send: Send
   const key = 'chat.' + room.id + '.' + $me.id
-  let muted = cached(key, false)
+  let override = cached<boolean | null>(key, null)
+  $: muted = override ?? $prefs.hideChat
   let report = false
   let reason = ''
   let target = ''
@@ -65,8 +66,8 @@
     <button
       class="link"
       on:click={() => {
-        muted = !muted
-        remember(key, muted)
+        override = !muted === $prefs.hideChat ? null : !muted
+        remember(key, override)
         previous = 0
       }}
     >

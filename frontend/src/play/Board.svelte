@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { cached, online, prefs, remember, sound } from '../app'
+  import { timeToWarn, vibrate } from './alerts'
   import type { Active, Send } from './api'
   import { clockLabel } from './api'
   import Chat from './Chat.svelte'
@@ -17,6 +19,7 @@
   export let send: Send
 
   let now = Date.now()
+  let warned = 0
   onMount(() => {
     const interval = window.setInterval(() => (now = Date.now()), 200)
     return () => clearInterval(interval)
@@ -33,6 +36,31 @@
   $: latest = room.view.log.at(-1)
   $: solo = room.players.filter((p) => !p.level).length === 1
   $: settings = config.settings
+  $: deadline = room.timer?.deadline
+  $: if (
+    $online &&
+    playing &&
+    me === room.view.turn &&
+    !room.paused &&
+    !overlay &&
+    timeToWarn(deadline, now + clockOffset, $prefs.countdown, warned)
+  )
+    warn(deadline)
+
+  function warn(until: number) {
+    warned = until
+    // Drawing a card, reloading the tab and reconnecting must not repeat a
+    // warning for the same turn. Retain only recent warning keys.
+    const key = room.id + '.' + me
+    const recent = cached<Record<string, number>>('turnWarnings', {})
+    if (recent[key] === until) return
+    const entries = Object.entries(recent)
+      .filter(([name]) => name !== key)
+      .slice(-31)
+    remember('turnWarnings', { ...Object.fromEntries(entries), [key]: until })
+    sound('clock')
+    vibrate($prefs)
+  }
 
   $: canDraw =
     playing &&

@@ -341,8 +341,9 @@
         class:target={sorting && dragging === i}
         bind:this={buttons[i]}
         aria-pressed={n !== -1}
-        draggable={true}
+        draggable={$prefs.dragSort}
         on:dragstart={(e) => {
+          if (!$prefs.dragSort) return e.preventDefault()
           e.dataTransfer?.setData('text/plain', String(i))
           dragging = i
         }}
@@ -478,7 +479,7 @@
       </p>
     {/if}
     <p>
-      手札の順序を変えるには、ドラッグするか「並べ替え」を押し、移動する札、移動先の札の順に選んでください。
+      手札の順序を変えるには、「並べ替え」を押し、移動する札、移動先の札の順に選んでください。{#if $prefs.dragSort}ドラッグでも移動できます。{/if}
     </p>
     {#if $prefs.keys}
       <dl>

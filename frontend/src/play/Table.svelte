@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
-  import { call, go, online, prefs, revision, toast, sound } from '../app'
+  import { call, go, online, prefs, quietNow, revision, toast, sound } from '../app'
+  import { vibrate } from './alerts'
   import type { Room, Active } from './api'
   import { queueRefresh } from './refresh'
   import Waiting from './Waiting.svelte'
@@ -31,13 +32,22 @@
       clockOffset = next.now - (start + Date.now()) / 2
       failure = ''
       if (!spectator && next.view && next.me != null && !next.view.finished) {
+        const correspondence = next.config.clock.mode === 'correspondence'
+        const notifyTurn = correspondence ? $prefs.async : $prefs.turn
+        const oldCount = room?.view?.log.length ?? next.view.log.length
+        const penalty = next.view.log.slice(oldCount).some((m) => m.penalty && m.seat === next.me)
+        if (penalty) {
+          sound('error')
+          vibrate($prefs)
+        }
         if (next.view.turn === next.me && room?.view?.turn !== next.me) {
-          if ($prefs.turn) sound('turn')
+          if (notifyTurn) sound('turn')
           if (
-            $prefs.turn &&
+            notifyTurn &&
             $prefs.desktop &&
+            !quietNow($prefs) &&
             document.hidden &&
-            next.config.clock.mode !== 'correspondence' &&
+            !correspondence &&
             'Notification' in window &&
             Notification.permission === 'granted'
           ) {
@@ -48,7 +58,7 @@
               /* Some browsers require notification delivery through a worker. */
             }
           }
-        } else if (room?.view && room.view.log.length < next.view.log.length) sound('card')
+        } else if (!penalty && oldCount < next.view.log.length) sound('card')
       }
       if (
         room?.phase === 'playing' &&

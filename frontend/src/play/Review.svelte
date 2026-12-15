@@ -34,7 +34,7 @@
   let predict = false
   let revealed = false
   let timer = 0
-  let interval = 1500
+  let interval = $prefs.replayMs
   const cache = new Map<number, Review>()
 
   const len = room.view.log.length

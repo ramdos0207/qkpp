@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { draft, readPlay, remapOrder } from '../src/play/draft'
 import { queueRefresh } from '../src/play/refresh'
+import { timeToWarn } from '../src/play/alerts'
 
 function button(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true })
@@ -23,6 +24,15 @@ test('A burst of room revisions results in one pending refresh', async () => {
   queue.stop()
   await queue.load(126)
   expect(updates).toBe(2)
+})
+
+test('Timer warnings respect the exact deadline and do not repeat', () => {
+  expect(timeToWarn(12000, 1999, 10, 0)).toBe(false)
+  expect(timeToWarn(12000, 2000, 10, 0)).toBe(true)
+  expect(timeToWarn(12000, 2200, 10, 12000)).toBe(false)
+  expect(timeToWarn(12000, 12000, 10, 0)).toBe(false)
+  expect(timeToWarn(12000, 11000, 0, 0)).toBe(false)
+  expect(timeToWarn(null, 2000, 10, 0)).toBe(false)
 })
 async function leave(page: Page) {
   page.once('dialog', (dialog) => dialog.accept())
@@ -138,6 +148,70 @@ test('A bot acts after a pass and the hand remains playable', async ({ page }) =
   await expect(button(page, 'パス')).toBeEnabled({ timeout: 15000 })
   await expect(page.getByRole('log', { name: '対局中の数譜' })).toContainText('bot')
   await leave(page)
+})
+
+test('Personal chat, drag, timer, vibration and replay preferences survive reload', async ({
+  page,
+  browser,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'qk.prefs',
+      JSON.stringify({
+        hideChat: true,
+        dragSort: false,
+        countdown: 30,
+        liveClock: false,
+        vibrate: true,
+        replayMs: 750,
+      }),
+    )
+    Object.defineProperty(navigator, 'vibrate', {
+      value: () => {
+        sessionStorage.setItem(
+          'pulseCount',
+          String(Number(sessionStorage.getItem('pulseCount')) + 1),
+        )
+        return true
+      },
+    })
+  })
+  const pulses = () => page.evaluate(() => Number(sessionStorage.getItem('pulseCount')))
+  const settings = await room(page)
+  await settings.getByLabel('持ち時間（秒）').fill('30')
+  await settings.getByText('ルールの詳細').click()
+  await settings.getByLabel(/配札/).fill('1')
+  await settings.getByLabel(/1組のジョーカー/).fill('0')
+  await settings.getByLabel(/1組の札のリスト/).fill('4*4')
+  await button(page, '設定を保存').click()
+  await expect(settings).toBeHidden()
+  await expect(page.getByRole('log', { name: 'チャットの履歴' })).toHaveCount(0)
+  await button(page, '表示').click()
+  await expect(page.getByRole('log', { name: 'チャットの履歴' })).toBeVisible()
+  const other = await browser.newPage()
+  try {
+    await other.goto(page.url())
+    await button(other, '参加する').click()
+    await button(other, '準備完了').click()
+    await button(page, '対局開始').click()
+    await expect.poll(pulses).toBe(1)
+    await expect(page.getByRole('timer')).toHaveCount(0)
+    await expect(page.locator('.card-btn')).toHaveAttribute('draggable', 'false')
+    await button(page, '引く').click()
+    await expect(button(page, 'ドロー済み')).toBeDisabled()
+    await page.reload()
+    await expect(button(page, 'ドロー済み')).toBeDisabled()
+    await expect(page.getByRole('log', { name: 'チャットの履歴' })).toBeVisible()
+    expect(await pulses()).toBe(1)
+    await page.locator('.card-btn').first().click()
+    await button(page, '出す').click()
+    await expect.poll(pulses).toBe(2)
+    await leave(page)
+    await page.getByRole('link', { name: '局後検討' }).click()
+    await expect(page.getByLabel('1手の再生時間')).toHaveValue('750')
+  } finally {
+    await other.close()
+  }
 })
 
 test('A full lobby table offers live watching instead of an invalid join', async ({
