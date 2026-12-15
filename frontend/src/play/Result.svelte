@@ -4,6 +4,8 @@
   import { rematch, type Active, type Send } from './api'
   import { saveScore, saveImage } from './download'
   import Chat from './Chat.svelte'
+  import { highlights } from './highlights'
+  import Played from './Played.svelte'
   import Share from './Share.svelte'
   export let room: Active
   export let busy: boolean
@@ -11,6 +13,20 @@
   export let secret: string
 
   let opening = false
+  let anonymous = room.config.access !== 'public'
+  let saving = false
+  $: moments = highlights(room)
+  $: chat = room.chat && room.players.filter((p) => !p.level).length > 1
+  async function image() {
+    saving = true
+    try {
+      await saveImage(room, anonymous)
+    } catch (e) {
+      toast((e as Error).message, true)
+    } finally {
+      saving = false
+    }
+  }
   $: view = room.view
   $: privateKey = room.config.access === 'private' ? '/' + (room.key || secret) : ''
   $: replay = '/replay/' + room.id + '/' + (room.practiceFrom || 0) + privateKey
@@ -48,40 +64,42 @@
       {/if}
     </div>
   </div>
-  <div class="layout">
+  <div class="layout" class:solo={!moments.length && !chat}>
     <div class="page">
-      <table>
-        <thead>
-          <tr>
-            <th>順位</th><th>プレイヤー</th><th>残り</th>{#if room.config.ranked}<th>
-                レート差
-              </th>{/if}{#if room.round > 1}<th>通算</th>{/if}
-          </tr>
-        </thead>
-        <tbody>
-          {#each view.rank as seat, i}
-            {@const player = room.players[seat]}
-            {@const delta = room.result?.[player.uid]?.delta}
-            <tr class:winner={view.team ? i < 2 : i === 0}>
-              <td class="num"><strong>{(view.team ? Math.floor(i / 2) : i) + 1}位</strong></td>
-              <td>
-                {#if view.team}<span class="tag">{seat % 2 ? 'B' : 'A'}組</span>{/if}
-                {#if player.handle}<a href={'#/user/' + player.handle}>
-                    {player.name}
-                  </a>{:else}{player.name}{/if}
-                {#if seat === room.me}<small>（自分）</small>{/if}
-                {#if player.level && room.config.ranked}<span class="tag">bot</span>{/if}
-                {#if view.left.includes(seat)}<span class="tag">退出</span>{/if}
-              </td>
-              <td class="num">{view.hands[seat].length}枚</td>
-              {#if room.config.ranked}<td class="num">
-                  {delta === undefined ? '—' : (delta > 0 ? '+' : '') + delta}
-                </td>{/if}
-              {#if room.round > 1}<td class="num">{player.wins}勝</td>{/if}
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>順位</th><th>プレイヤー</th><th>残り</th>{#if room.config.ranked}<th>
+                  レート差
+                </th>{/if}{#if room.round > 1}<th>通算</th>{/if}
             </tr>
-          {/each}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {#each view.rank as seat, i}
+              {@const player = room.players[seat]}
+              {@const delta = room.result?.[player.uid]?.delta}
+              <tr class:winner={view.team ? i < 2 : i === 0}>
+                <td class="num"><strong>{(view.team ? Math.floor(i / 2) : i) + 1}位</strong></td>
+                <td>
+                  {#if view.team}<span class="tag">{seat % 2 ? 'B' : 'A'}組</span>{/if}
+                  {#if player.handle}<a href={'#/user/' + player.handle}>
+                      {player.name}
+                    </a>{:else}{player.name}{/if}
+                  {#if seat === room.me}<small>（自分）</small>{/if}
+                  {#if player.level && room.config.ranked}<span class="tag">bot</span>{/if}
+                  {#if view.left.includes(seat)}<span class="tag">退出</span>{/if}
+                </td>
+                <td class="num">{view.hands[seat].length}枚</td>
+                {#if room.config.ranked}<td class="num">
+                    {delta === undefined ? '—' : (delta > 0 ? '+' : '') + delta}
+                  </td>{/if}
+                {#if room.round > 1}<td class="num">{player.wins}勝</td>{/if}
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
       {#if room.me !== null && !classic}
         <section class="panel stack">
           <h2>{room.practice ? '練習で出した数' : '今日の出会い'}</h2>
@@ -118,7 +136,7 @@
               {#each own.achievements as name}<strong class="accent">{name}</strong>{/each}
             </div>
           {/if}
-          {#if $me.guest}<small>
+          {#if $me.guest && !room.practice}<small>
               <a href="#/user">アカウントを登録</a>すると、今日の記録を引き継げます。
             </small>{/if}
         </section>
@@ -127,11 +145,14 @@
         <h2>数譜と共有</h2>
         <div class="row">
           <button on:click={() => saveScore(room)}><Download size={16} />数譜を保存</button>
-          <button on:click={() => saveImage(room).catch((e) => toast(e.message, true))}>
+          <button on:click={image} disabled={saving}>
             <FileImage size={16} />結果画像を保存
           </button>
           <Share path={replay} label="リプレイリンク" share />
         </div>
+        <label class="check">
+          <input type="checkbox" bind:checked={anonymous} />結果画像で名前を伏せる
+        </label>
         {#if privateKey}<small class="muted">
             招待制の卓です。このリンクを知っている人は全員の手札を見られます。
           </small>{/if}
@@ -141,8 +162,29 @@
         </details>
       </section>
     </div>
-    {#if room.chat && room.players.filter((p) => !p.level).length > 1}
-      <aside class="stack"><Chat {room} {send} {busy} messages={room.chat} /></aside>
+    {#if moments.length || chat}
+      <aside class="page">
+        {#if moments.length}
+          <section class="stack highlights">
+            <h2>この局を振り返る</h2>
+            {#each moments as moment}
+              {@const m = moment.move}
+              <article>
+                <div class="spread">
+                  <h3 class:error={m.penalty}>{moment.label}</h3>
+                  <small class="muted num">{moment.count}枚</small>
+                </div>
+                <small>{room.players[m.seat].name}</small>
+                <Played action={m.action} {classic} base={room.config.settings.base} size={40} />
+                <a href={'#/replay/' + room.id + '/' + moment.index + privateKey}>
+                  {moment.index + 1}手目を検討
+                </a>
+              </article>
+            {/each}
+          </section>
+        {/if}
+        {#if chat && room.chat}<Chat {room} {send} {busy} messages={room.chat} />{/if}
+      </aside>
     {/if}
   </div>
   <div class="spread"><a href="#/play">ロビーに戻る</a><a href="#/history">対局履歴</a></div>
@@ -153,6 +195,23 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(240px, 28%);
     gap: 32px;
+  }
+  .layout.solo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .highlights {
+    gap: 12px;
+  }
+  article {
+    padding-bottom: 12px;
+    border-bottom: 2px solid var(--line);
+    font-size: var(--lg);
+    min-width: 0;
+  }
+  article a {
+    display: inline-block;
+    margin-top: 8px;
+    font-size: var(--sm);
   }
   .winner {
     color: var(--accent);
@@ -166,7 +225,12 @@
   }
   .number {
     font-size: var(--md);
-    overflow-wrap: anywhere;
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    justify-content: flex-start;
   }
   pre {
     font-family: inherit;

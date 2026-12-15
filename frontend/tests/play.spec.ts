@@ -129,9 +129,35 @@ test('Jokers can form a complete factorization, replay and share the result', as
   const chunks = []
   for await (const chunk of await download.createReadStream()) chunks.push(chunk)
   expect(Buffer.concat(chunks).toString()).toContain('X=X*X|X=6|X=2|X=3#')
+  await expect(page.getByRole('heading', { name: '勝者の上がり' })).toBeVisible()
+  await expect(page.getByRole('link', { name: '1手目を検討' })).toHaveAttribute(
+    'href',
+    /\/replay\/[a-f0-9]+\/0$/,
+  )
+  await expect(page.getByRole('article').getByRole('img', { name: 'ジョーカー' })).toHaveCount(3)
+  await page.getByLabel('結果画像で名前を伏せる').check()
+  await page.evaluate(() => {
+    const draw = CanvasRenderingContext2D.prototype.fillText
+    CanvasRenderingContext2D.prototype.fillText = function (value, x, y, width) {
+      if (this.canvas.width === 1200) {
+        sessionStorage.setItem('imageText', (sessionStorage.getItem('imageText') || '') + value)
+      }
+      return draw.call(this, value, x, y, width)
+    }
+  })
   const image = page.waitForEvent('download')
   await button(page, '結果画像を保存').click()
-  expect((await image).suggestedFilename()).toMatch(/\.png$/)
+  const file = await image
+  expect(file.suggestedFilename()).toMatch(/\.png$/)
+  const data = []
+  for await (const chunk of await file.createReadStream()) data.push(chunk)
+  const png = Buffer.concat(data)
+  expect(png.readUInt32BE(16)).toBe(1200)
+  expect(png.readUInt32BE(20)).toBe(630)
+  const text = await page.evaluate(() => sessionStorage.getItem('imageText'))
+  expect(text).toContain('対局者1')
+  expect(text).toContain('6 = 2 × 3')
+  expect(text).not.toContain('ゲスト')
   await page.getByRole('link', { name: '局後検討' }).click()
   await button(page, '最後へ').click()
   await expect(button(page, '1手進む')).toBeDisabled()
@@ -170,6 +196,7 @@ test('A private challenge link opens the chosen turn and resumes without a secon
   await button(page, '引く').click()
   await expect(button(page, 'ドロー済み')).toBeDisabled()
   await leave(page)
+  await expect(page.getByLabel('結果画像で名前を伏せる')).toBeChecked()
   await page.getByRole('link', { name: '局後検討' }).click()
   const step = page.getByLabel('手数を指定')
   await step.fill('1')

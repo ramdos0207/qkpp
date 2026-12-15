@@ -584,9 +584,15 @@
   .joker {
     font-size: var(--sm);
     font-weight: 700;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    flex: 0 1 6.5rem;
+    gap: 4px;
   }
   .joker select {
-    width: auto;
+    width: 100%;
+    min-width: 0;
+    padding-inline: 4px;
   }
   .actions,
   .controls {

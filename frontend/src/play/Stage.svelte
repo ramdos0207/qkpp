@@ -24,7 +24,7 @@
   $: latest = view.log.at(-1)
   $: mine = me === view.turn
   $: player = players[view.turn]
-  $: left = timer?.deadline ? timer.deadline - now : null
+  $: left = timer?.deadline ? timer.deadline - Math.max(timer.since, now) : null
   $: size = Math.round(
     Math.min(
       width < 400 ? 44 : 52,
