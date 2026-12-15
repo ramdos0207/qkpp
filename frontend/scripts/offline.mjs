@@ -1,0 +1,33 @@
+import { relative, join } from 'node:path'
+// Cache only build artifacts. User data and API responses never enter this cache.
+import { createHash } from 'node:crypto'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+
+const dir = fileURLToPath(new URL('../dist/', import.meta.url))
+const assets = (await readdir(dir, { recursive: true, withFileTypes: true }))
+  .filter(
+    (entry) =>
+      entry.isFile() &&
+      !entry.name.endsWith('.map') &&
+      entry.name !== 'sw.js' &&
+      !entry.name.endsWith('.woff') &&
+      !entry.name.startsWith('asc-'),
+  )
+  .map((entry) => '/' + relative(dir, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+  .sort()
+
+if (!assets.includes('/qk_math.wasm')) throw new Error('Build qk_math.wasm first. See README.md.')
+const hash = createHash('sha256')
+for (const file of assets) hash.update(file).update(await readFile(dir + file))
+const worker = await readFile(new URL('sw.js', import.meta.url), 'utf8')
+const key = 'qkpp-' + hash.update(worker).digest('hex').slice(0, 16)
+await writeFile(
+  dir + 'sw.js',
+  'const version=' +
+    JSON.stringify(key) +
+    ';\nconst files=' +
+    JSON.stringify(assets) +
+    ';\n' +
+    worker,
+)
