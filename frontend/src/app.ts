@@ -3,6 +3,10 @@ import { get, writable } from 'svelte/store'
 export type Identity = { id: string; name: string; handle: string; icon: string }
 export type Me = Identity & {
   guest: boolean
+  email?: string
+  favorite?: string
+  bio?: string
+  privacy?: Record<string, string>
   admin: boolean
   clubs: { id: string; name: string }[]
   friends: Identity[]

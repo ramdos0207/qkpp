@@ -141,6 +141,8 @@
   <svelte:boundary>
     {#if !section}
       <Home />
+    {:else if !$ready}
+      <p class="empty" role="status">接続しています。</p>
     {:else if page}
       {#await page}
         <p class="empty" role="status">読み込み中…</p>
@@ -372,6 +374,7 @@
     padding: 12px;
     z-index: 1;
   }
+  .skip:not(:focus) { clip-path: inset(50%); }
   .skip:focus {
     top: 8px;
   }
