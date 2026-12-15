@@ -1,13 +1,15 @@
 <script lang="ts">
-  import { cached, remember, me, numberInfo, sound } from '../app'
+  import { cached, remember, me, numberInfo, route, sound } from '../app'
   import Card from '../Card.svelte'
-  import { digits, factors, ranks, verdict } from './notation'
+  import { digits, factors, ranks, verdict, thousandAndOne } from './notation'
   import { type NumberResult, compute } from './compute'
   import { mark } from './api'
+  import { addPractice, practiceLimit, readPractice, removePractice } from './practice'
 
   const pool = Array.from(ranks.slice(0, -1))
   const two = pool.flatMap((first) => Array.from('A379JK', (last) => first + last))
-  const sets = [
+  const uid = $me.id
+  let sets = [
     {
       name: '2枚出し',
       list: two,
@@ -107,11 +109,20 @@
       ],
       about: '下3桁と残りの桁の差を使って、7・11・13の倍数を見抜きます。',
     },
+    {
+      name: '自分の暗記リスト',
+      list: readPractice(uid),
+      about: 'この端末で登録した数を練習します。判定結果や詰めの復習からも追加できます。',
+    },
   ]
   type Review = { right: number; wrong: number; streak: number; due: number }
   const key = 'drill.' + ($me.id || 'guest')
   let memory = cached<Record<string, Review>>(key, {})
-  let mode = 0
+  const personal = sets.length - 1
+  let mode = $route[2] === 'personal' ? personal : 0
+  let editorOpen = !sets[personal].list.length
+  let input = ''
+  let listError = ''
   let card = ''
   let answer: NumberResult | undefined
   let correct = false
@@ -148,6 +159,26 @@
     history = []
     pick()
   }
+  function add() {
+    listError = ''
+    try {
+      sets[personal].list = addPractice(uid, input)
+      input = ''
+      mistakesOnly = false
+      reset()
+    } catch (e) {
+      listError = (e as Error).message
+    }
+  }
+  function remove(value: string) {
+    listError = ''
+    try {
+      sets[personal].list = removePractice(uid, value)
+      if (card === value) pick()
+    } catch (e) {
+      listError = (e as Error).message
+    }
+  }
   pick()
   async function judge(prime: boolean) {
     busy = true
@@ -181,7 +212,7 @@
   }
   $: number = digits(card)
   $: sum = Array.from(number, Number).reduce((a, b) => a + b, 0)
-  $: delta = Number(number.slice(-3)) - Number(number.slice(0, -3))
+  $: check1001 = thousandAndOne(number)
 </script>
 
 <div class="stack">
@@ -207,11 +238,47 @@
       </label>
     </div>
     <p>{sets[mode].about}</p>
+    {#if mode === personal}
+      <details bind:open={editorOpen}>
+        <summary>リストの編集（{sets[personal].list.length}/{practiceLimit}件）</summary>
+        <div class="stack edit">
+          <form class="row" on:submit|preventDefault={add}>
+            <label class="field">
+              数または札
+              <input bind:value={input} placeholder="1213、QKなど" maxlength="32" disabled={busy} />
+            </label>
+            <button disabled={busy || !input.trim()}>追加</button>
+          </form>
+          {#if listError}<p class="error" role="alert">{listError}</p>{/if}
+          {#if sets[personal].list.length}
+            <div class="items">
+              {#each sets[personal].list as item (item)}
+                <div class="spread">
+                  <span class="number">
+                    {digits(item)}{digits(item) !== item ? '（' + item + '）' : ''}
+                  </span>
+                  <button
+                    class="link"
+                    disabled={busy}
+                    aria-label={digits(item) + 'をリストから外す'}
+                    on:click={() => remove(item)}
+                  >
+                    外す
+                  </button>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      </details>
+    {/if}
     {#if card}
-      <div class="row cards">
-        {#each card as value}<Card card={value} size={52} />{/each}
-      </div>
-      <div class="large num">{number}</div>
+      {#if !card.includes('0')}
+        <div class="row cards">
+          {#each card as value}<Card card={value} size={52} />{/each}
+        </div>
+      {/if}
+      <div class="large num scroll" class:long={number.length > 10}>{number}</div>
       {#if answer}
         <div class="stack center">
           <h3 class:error={!correct}>{correct ? '正解です。' : 'もう一度覚えましょう。'}</h3>
@@ -234,11 +301,18 @@
           {hint ? 'ヒントを閉じる' : 'ヒントを見る'}
         </button>
         {#if hint}<p class="center">
-            各桁の和は{sum}です。{number.length > 3 ? '1001チェックの差は' + delta + 'です。' : ''}
+            各桁の和は{sum}です。
+            {#if number.length > 3}
+              1001チェックでは<span class="number">
+                {check1001.formula} = {check1001.diff}
+              </span>です。
+            {/if}
           </p>{/if}
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
-    {:else}<p>この範囲に苦手な数はありません。出題範囲を変えてください。</p>{/if}
+    {:else if sets[mode].list.length}
+      <p>この範囲に苦手な数はありません。出題範囲を変えてください。</p>
+    {:else}<p>まだ数がありません。「リストの編集」から登録してください。</p>{/if}
   </div>
   <p class="muted">この端末で間違えた数は、3回続けて正解するまで「苦手な数」に残ります。</p>
   {#if history.length}
@@ -262,6 +336,23 @@
     font-weight: 700;
     text-align: center;
   }
+  .large.long {
+    font-size: var(--xl);
+  }
+  .edit {
+    margin-top: 16px;
+  }
+  form {
+    align-items: end;
+  }
+  .items {
+    max-height: 240px;
+    overflow: auto;
+  }
+  .items .spread {
+    padding: 8px 0;
+    border-bottom: 2px solid var(--line);
+  }
   .check {
     align-self: end;
   }
@@ -275,6 +366,9 @@
     min-width: 112px;
   }
   @media (max-width: 767px) {
+    .large.long {
+      font-size: var(--lg);
+    }
     .cards {
       gap: 4px;
     }

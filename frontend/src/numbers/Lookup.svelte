@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PracticeAdd from './PracticeAdd.svelte'
   import Card from '../Card.svelte'
   import { cached, dateText, numberInfo, remember, sound, me, toast, route } from '../app'
   import Keypad from './Keypad.svelte'
@@ -247,6 +248,7 @@
           </div>
           {#if answer.number !== '0' && answer.number !== '1'}
             <button on:click={() => answer && numberInfo(answer.number)}>図鑑で見る</button>
+            <PracticeAdd input={current} />
           {/if}
         </div>
       </div>

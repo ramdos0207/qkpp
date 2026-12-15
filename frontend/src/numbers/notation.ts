@@ -40,6 +40,14 @@ export function verdict(number: string, prime: boolean) {
       : '合成数'
 }
 
+/** Each group of three contributes alternately because 1000 ≡ −1 mod 1001. */
+export function thousandAndOne(number: string) {
+  const blocks = (number.match(/.{1,3}(?=(?:.{3})*$)/g) ?? []).reverse()
+  const diff = blocks.reduce((n, block, i) => n + Number(block) * (i % 2 ? -1 : 1), 0)
+  const formula = blocks.map((v, i) => (i === 0 ? '' : i % 2 ? ' − ' : ' + ') + v).join('')
+  return { diff, formula }
+}
+
 export function sequence(cards: string[]) {
   return cards.map((c) => c[0]).join('')
 }

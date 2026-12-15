@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { digits, normalize, factors, verdict } from './notation'
+  import { digits, normalize, factors, verdict, thousandAndOne } from './notation'
   import { compute, type NumberResult } from './compute'
   import { mark } from './api'
 
@@ -9,10 +9,9 @@
   let checking = false
   $: value = digits(normalize(input))
   $: valid = /^[1-9][0-9]{1,21}$/.test(value)
-  $: blocks = valid ? (value.match(/.{1,3}(?=(?:.{3})*$)/g) ?? []) : []
+  $: check1001 = thousandAndOne(valid ? value : '')
   $: sum = valid ? Array.from(value, Number).reduce((a, b) => a + b, 0) : 0
-  $: diff = blocks.reduce((a, b, i) => a + Number(b) * ((blocks.length - i) % 2 ? 1 : -1), 0)
-  $: divisors = [7, 11, 13].filter((d) => diff % d === 0 && value !== String(d))
+  $: divisors = [7, 11, 13].filter((d) => check1001.diff % d === 0 && value !== String(d))
   async function check() {
     checking = true
     error = ''
@@ -57,10 +56,7 @@
       <div>
         <h3>3. 3桁ずつの差</h3>
         <p class="number">
-          {[...blocks]
-            .reverse()
-            .map((v, i) => (i === 0 ? '' : i % 2 ? ' − ' : ' + ') + v)
-            .join('')} = {diff}
+          {check1001.formula} = {check1001.diff}
         </p>
         {#if divisors.length}<p>{divisors.join('・')}で割り切れるので合成数です。</p>
         {:else}<p>
