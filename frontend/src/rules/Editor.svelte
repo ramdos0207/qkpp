@@ -36,6 +36,8 @@
   import Rules from './Rules.svelte'
   import Parameters from './Parameters.svelte'
   import Trial from './Trial.svelte'
+  import Comparison from './Comparison.svelte'
+  import { firstSuite } from './samples'
 
   const slots = [
     '出す枚数',
@@ -90,6 +92,9 @@
   type Section = 'list' | 'preset' | 'code' | 'drafts' | 'builder'
   let section: Section = 'list'
   let trial: { name: string; settings: Settings; seats: number } | undefined
+  let comparison: Comparison | undefined
+  let primeSuite = firstSuite()
+  let classicSuite = firstSuite(true)
   let saved: Shared[] = []
   let loading = true
   let busy = false
@@ -124,6 +129,11 @@
   $: activeParams = section === 'builder' ? generated.params : params
   $: fingerprint = JSON.stringify([activeSource, activeParams, sample, field])
   $: valid = !!result && compiled === fingerprint
+  $: testing = creating
+    ? valid && result
+      ? { ...preset(), modules: [moduleOf(name.trim() || '試し判定', activeParams, result)] }
+      : undefined
+    : config
   $: rows = saved.filter(
     (r) =>
       (!own || r.own) &&
@@ -315,6 +325,7 @@
     try {
       result = await build(activeSource, activeParams, sample, field)
       compiled = key
+      if (result.setup & 4) primeSuite.players = 4
     } catch (e) {
       failure = (e as Error).message
     } finally {
@@ -629,7 +640,23 @@
               </div>
             {/if}
           {/if}
-          <hr />
+          {#if testing}
+            {#if testing.preset === 'classic'}
+              <Comparison bind:this={comparison} settings={testing} bind:suite={classicSuite} />
+            {:else}
+              <Comparison
+                bind:this={comparison}
+                settings={testing}
+                bind:suite={primeSuite}
+                current={creating ? { play: sample, field } : undefined}
+              />
+            {/if}
+          {:else}
+            <p class="muted">
+              判定後にスート、合成数の式、革命中など複数の局面をまとめて試せます。
+            </p>
+            <hr />
+          {/if}
           <label class="field">
             {creating ? 'ルール名' : 'プリセット名'}<input maxlength="40" bind:value={name} />
           </label>
@@ -807,6 +834,10 @@
               </p>
             </details>
           {:else}
+            <h2>判定の違いを調べる</h2>
+            <p>出す札や場を指定すると、公式との差や個々のルールがどう働くかを確認できます。</p>
+            <button on:click={() => comparison?.reveal()}>局面を並べて判定する</button>
+            <hr />
             <h2>対局で使うには</h2>
             <p>公開すると、部屋の設定にある「共有プリセット」から選べます。</p>
             <p>設定を変えた対局はレートに反映されません。</p>
