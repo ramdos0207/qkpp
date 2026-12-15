@@ -75,6 +75,9 @@
   import Rules from './Rules.svelte'
   import Parameters from './Parameters.svelte'
   import Trial, { type TrialDeal } from './Trial.svelte'
+  import BotSeries from './BotSeries.svelte'
+  import type { BotView, Series } from './bot-series'
+  import RuleSheet from '../play/RuleSheet.svelte'
   import Comparison from './Comparison.svelte'
   import {
     firstSuite,
@@ -109,10 +112,15 @@
         entry?: Scenario
         autoStart?: boolean
         match?: RecordTrial
+        bots?: BotView
         until?: number
       }
     | undefined
   let previousDeal: TrialDeal | undefined
+  let series: Series[] = []
+  function openBots(info: Series, bots: BotView) {
+    trial = { settings: structuredClone(info.settings), seats: bots.seats, bots, name: info.name }
+  }
   let carried: RecordTrial | undefined
   let parked: typeof trial
   let scrollTrial = 0
@@ -1377,6 +1385,13 @@
                 <small>この画面を離れると本譜は消えます。元の記録や対局成績は変わりません。</small>
               </section>
             {/if}
+            <BotSeries
+              settings={config}
+              {name}
+              seats={deal.seats}
+              bind:history={series}
+              replay={openBots}
+            />
             <div class="row quick">
               <button class="link" on:click={() => rulePanel.scrollTo('details')}>
                 配札・設定
@@ -1977,6 +1992,7 @@
               </p>
             {/if}
             {#if config.openHands}<p>{openHandsNotice(config)}</p>{/if}
+            <RuleSheet settings={config} />
             {#if changes.length}
               <h3>基本設定の変更点</h3>
               {#each changes as line}<p>{line}</p>{/each}

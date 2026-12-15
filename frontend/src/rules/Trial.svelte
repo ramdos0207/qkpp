@@ -34,6 +34,7 @@
   import TrialPosition from './TrialPosition.svelte'
   import type { RecordTrial } from './launch'
   import type { Follow, FollowResult } from './replay-trial'
+  import type { BotView } from './bot-series'
 
   export let settings: Settings
   export let name: string
@@ -44,6 +45,7 @@
   export let paused = false
   export let match: RecordTrial | undefined = undefined
   export let until = 0
+  export let bots: BotView | undefined = undefined
   export let previousDeal: TrialDeal | undefined = undefined
   export let addCase: ((sample: Scenario, players: number) => void) | undefined = undefined
 
@@ -83,6 +85,9 @@
   let following = false
   let stopping = false
   let verified = 0
+  let reproducing = false
+  let progress = 0
+  let interrupt = false
   $: trialStep = match?.steps[divergence ?? length]
   $: example =
     inspection &&
@@ -115,7 +120,9 @@
 
   onMount(() => {
     header.focus()
-    if (match) {
+    if (bots) {
+      void openBots(bots)
+    } else if (match) {
       void restartRecord(until)
     } else if (entry) {
       try {
@@ -128,6 +135,7 @@
     return destroy
   })
   function destroy() {
+    interrupt = true
     clearTimeout(timer)
     worker?.terminate()
     worker = undefined
@@ -177,6 +185,34 @@
       output?.scrollIntoView({ block: 'nearest' })
     } catch (e) {
       failure = previous || (e as Error).message
+    }
+  }
+  async function openBots(run: BotView) {
+    seed = run.seed
+    players = run.seats
+    level = run.level
+    options = false
+    reproducing = true
+    try {
+      let state = await request<Report>('start', { settings, players, seed, first: null })
+      while (!interrupt && !state.view.finished && state.view.log.length < run.length) {
+        const before = state.view.log.length
+        state = await request<Report>('auto', { level, count: Math.min(4, run.length - before) })
+        progress = state.view.log.length
+        if (progress === before) break
+      }
+      if (!interrupt && state.view.log.length === run.length) {
+        if (run.cursor < run.length) state = await request<Report>('seek', { index: run.cursor })
+      } else if (!interrupt)
+        failure = '同じ手数まで進められなかったため、再現できた位置で止めました。'
+      report = state
+      previousDeal = { players, level, first: null, seed }
+      rememberLevel = true
+    } catch (e) {
+      failure = (e as Error).message
+      options = true
+    } finally {
+      reproducing = false
     }
   }
   // Only a finished game's initial deal is transferred. Apply the recorded
@@ -380,6 +416,12 @@
         <button disabled={busy} on:click={close}><ArrowLeft size={16} />編集に戻る</button>
       </div>
     </div>
+    {#if bots && reproducing}
+      <div class="spread panel">
+        <b>配札 {bots.seed}　{progress} / {bots.length}手を再現中</b>
+        <button disabled={interrupt} on:click={() => (interrupt = true)}>ここで止める</button>
+      </div>
+    {/if}
     {#if match && (!recorded || !report)}
       <div class="spread panel">
         <b>本譜　{match.steps.length}手</b>
