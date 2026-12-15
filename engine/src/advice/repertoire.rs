@@ -178,7 +178,31 @@ fn alternatives(hand: &[String], limit: usize) -> Vec<Action> {
     moves
 }
 
+/// Include the two named exceptions and elementary factor declarations,
+/// but leave the extra three-card combinations for more advanced review.
+pub(super) fn introductory(action: &Action) -> bool {
+    let Action::Play { cards, factors, .. } = action else {
+        return false;
+    };
+    cards.len() <= 2 || cards.len() == 4 && factors.is_empty()
+}
+
 pub(super) fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<Action> {
+    recall_matching(g, level, field, false)
+}
+
+/// Search the same repertoire for the final move of a review variation.
+/// The size check precedes assembly, especially for short leftover hands.
+pub(super) fn endings(g: &Game, level: u8) -> Vec<Action> {
+    let n = g.hands[g.turn].len();
+    let mut moves = recall_matching(g, level, None, true);
+    moves.retain(|a| {
+        a.used().len() == n && (level != 1 || g.settings.is_classic() || introductory(a))
+    });
+    moves
+}
+
+fn recall_matching(g: &Game, level: u8, field: Option<&crate::Field>, whole: bool) -> Vec<Action> {
     let hand = &g.hands[g.turn];
     if g.settings.is_classic() {
         return classic_moves(hand);
@@ -199,6 +223,9 @@ pub(super) fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<A
             && !g.settings.has_rule(SystemRule::Factors)
             && g.settings.modules.is_empty()
         {
+            return;
+        }
+        if whole && pattern.bytes().filter(u8::is_ascii_alphanumeric).count() != hand.len() {
             return;
         }
         let used = pattern.split('=').next().unwrap().len();
@@ -256,6 +283,9 @@ pub(super) fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<A
     let primes = g.settings.allow.iter().any(|a| a == "prime");
     for p in book().iter().take_while(|p| primes && p.level <= level) {
         if p.text.len() > hand.len()
+            || (whole
+                && p.text.len() != hand.len()
+                && !(level == 5 && p.text.len() >= 5 && p.text.len() + 1 == hand.len()))
             || (p.text.len() > 4 && !g.settings.modules.is_empty())
             || (p.text.len() == 1 && available[rank(&p.text) as usize] == 0)
         {
@@ -309,8 +339,9 @@ pub(super) fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<A
             }
         }
     }
-    if g.settings.allow.iter().any(|a| a != "prime") {
-        moves.extend(alternatives(hand, if level > 1 { 3 } else { 2 }));
+    let max_width = if level > 1 { 3 } else { 2 };
+    if (!whole || hand.len() <= max_width) && g.settings.allow.iter().any(|a| a != "prime") {
+        moves.extend(alternatives(hand, max_width));
     }
     moves
 }

@@ -35,7 +35,7 @@ pub(super) fn unanswerable(g: &Game, action: &Action) -> bool {
     })
 }
 
-fn playable_alone(g: &Game, r: u8) -> bool {
+pub(super) fn playable_alone(g: &Game, r: u8) -> bool {
     r == 14
         || g.settings.is_classic()
         || !g.settings.has_rule(SystemRule::NumberKind)
@@ -134,6 +134,7 @@ fn evaluate_move(g: &Game, a: Action) -> Option<(i32, Candidate, Effects)> {
             text: a.notation(),
             action: a,
             reason: reason.into(),
+            line: Vec::new(),
         },
         Effects {
             clears: cut || can_block,
@@ -322,12 +323,22 @@ fn strategic(g: &Game, level: u8, candidates: &mut [(i32, Candidate, Effects)]) 
 }
 
 pub(super) fn ranked(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
+    rank_options(g, level, true)
+}
+
+pub(super) fn known(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
+    rank_options(g, level, false)
+}
+
+// Live beginners may use a few extra patterns or practise harder arithmetic
+// after a long stalemate. Reviews keep the selected syllabus at every move.
+fn rank_options(g: &Game, level: u8, live: bool) -> Vec<(i32, Candidate)> {
     if g.finished() {
         return vec![];
     }
     // If the table has been stuck for a while the beginner tries
     // three-card arithmetic on the lead rather than endlessly drawing.
-    let recall_level = if level <= 2 && g.log.len() > 32 && g.field.is_none() {
+    let recall_level = if live && level <= 2 && g.log.len() > 32 && g.field.is_none() {
         3
     } else {
         level
@@ -346,13 +357,17 @@ pub(super) fn ranked(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
             g.field.as_ref()
         },
     );
-    if list.is_empty()
+    if live
+        && list.is_empty()
         && level <= 2
         && g.field.is_none()
         && g.log.len() > 12
         && g.settings.official()
     {
         list = recall(g, 3, None);
+    }
+    if !live && level == 1 && g.settings.official() && !g.settings.is_classic() {
+        list.retain(super::repertoire::introductory);
     }
     if custom || list.len() > 1200 {
         // Interleave hand widths so a restrictive rule (e.g. one card

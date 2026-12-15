@@ -2,12 +2,13 @@
 //! for bot decisions and post-game review. The bot request additionally
 //! masks private data at the boundary.
 mod repertoire;
+mod review;
 mod strategy;
 mod tactics;
 #[cfg(test)]
 mod tests;
 
-use crate::{cards::rank, Action, Candidate, Game, MoveRecord, Review};
+use crate::{cards::rank, Action, Game, Review};
 use rand::Rng;
 use strategy::ranked;
 use tactics::{challenge, recover, replenish, speculative};
@@ -180,11 +181,10 @@ impl Game {
                 (seat == g.turn || h.first().is_some_and(|c| c != "?")).then_some(seat)
             })
             .collect();
-        let candidates = public.review_candidates(level);
-        let (mistake, comment) = self
-            .log
-            .get(index)
-            .map_or((false, ""), |m| feedback(&g, m, &candidates));
+        let candidates = review::candidates(&public, level);
+        let (mistake, comment) = self.log.get(index).map_or_else(Default::default, |m| {
+            review::feedback(&public, m, &candidates)
+        });
         let estimate = if crate::estimate::supported(&g) {
             "標準ルールのbot対局から、手札枚数や場の数など公開情報をもとに推定した目安です。"
         } else if g.team() {
@@ -207,17 +207,9 @@ impl Game {
             win_rates,
             candidates,
             mistake,
-            comment: comment.into(),
+            comment,
             estimate: estimate.into(),
         }
-    }
-
-    fn review_candidates(&self, level: u8) -> Vec<Candidate> {
-        ranked(self, level.clamp(1, 5))
-            .into_iter()
-            .take(6)
-            .map(|(_, c)| c)
-            .collect()
     }
 
     /// Indexes are positions *before* the corresponding move. Traverse the
@@ -236,8 +228,9 @@ impl Game {
             let Some(record) = self.log.get(index) else {
                 return;
             };
-            let candidates = position.bot_position().review_candidates(level);
-            let (mistake, comment) = feedback(position, record, &candidates);
+            let public = position.bot_position();
+            let candidates = review::candidates(&public, level.clamp(1, 5));
+            let (mistake, comment) = review::feedback(&public, record, &candidates);
             let hand = position.hands[position.turn].len();
             let finish = candidates
                 .iter()
@@ -246,7 +239,7 @@ impl Game {
             rows.push(crate::DecisionReview {
                 index,
                 mistake,
-                comment: comment.into(),
+                comment,
                 options,
                 finishing: finish.is_some(),
                 suggestion: candidates.into_iter().nth(finish.unwrap_or(0)),
@@ -291,73 +284,4 @@ impl Game {
         }
         win_rates
     }
-}
-
-fn feedback(g: &Game, m: &MoveRecord, candidates: &[Candidate]) -> (bool, &'static str) {
-    if m.action == Action::Leave || m.out || m.seat != g.turn {
-        return (false, "");
-    }
-    let hand = g.hands[g.turn].len();
-    if candidates.iter().any(|c| c.action.used().len() == hand) {
-        return (
-            true,
-            "今の手札だけで上がれる手がありました。候補の札の並びを確認してください。",
-        );
-    }
-    if m.action == Action::Timeout {
-        return (
-            true,
-            "持ち時間が切れました。次の手番に備えて札を選んでおけます。",
-        );
-    }
-    if m.penalty {
-        if let Action::Play { cards, factors, .. } = &m.action {
-            if !factors.is_empty() && m.drawn.len() >= 10 && m.action.used().len() == hand {
-                return (false,"式は成立せず、手札が増えました。ペナルティで札を補充する戦術を「カマトト」と呼びます。");
-            }
-            if !factors.is_empty() {
-                return (
-                    true,
-                    "式が成立しませんでした。素因数と指数を確認してみましょう。",
-                );
-            }
-            if cards.len() == hand && hand >= 7 {
-                return (
-                    false,
-                    "全出しは誤宣言になりました。増えた手札から絵札や同じ枚数の切り札を探せます。",
-                );
-            }
-        }
-        return (
-            true,
-            "誤宣言になりました。判定ツールで数の性質を見直せます。",
-        );
-    }
-    if m.action == Action::Pass && g.settings.preset != "classic" && g.settings.official() {
-        for c in candidates {
-            if matches!(c.value.as_str(), "57" | "X")
-                && g.evaluate(g.turn, &c.action)
-                    .is_ok_and(|v| v.flags & crate::rules::CLEAR != 0)
-            {
-                return (
-                    true,
-                    if c.value == "X" {
-                        "ジョーカー1枚でただちに場を流せました。"
-                    } else {
-                        "57で場を流し、もう一度自分の手番にできました。"
-                    },
-                );
-            }
-        }
-        if candidates
-            .iter()
-            .any(|c| strategy::unanswerable(g, &c.action))
-        {
-            return (
-                true,
-                "相手が引いても枚数が足りず、返されない候補があります。",
-            );
-        }
-    }
-    (false, "")
 }

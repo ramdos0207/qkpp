@@ -114,6 +114,10 @@ pub struct Candidate {
     pub value: String,
     pub text: String,
     pub reason: String,
+    /// A replayable route to shedding the remaining cards. Explicit Pass
+    /// actions are assumptions about opponents, never predicted responses.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub line: Vec<Action>,
 }
 
 /// Lightweight projection for moving through multiple review positions.

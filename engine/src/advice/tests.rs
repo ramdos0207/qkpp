@@ -258,3 +258,133 @@ fn the_revolution_card_does_not_reserve_a_larger_counter_after_flipping() {
         .1;
     assert!(!item.reason.contains("同じ枚数で返す切り札"), "{item:?}");
 }
+
+#[test]
+fn the_review_repertoire_does_not_expand_during_a_stalemate() {
+    let mut g = fixture("standard", "KJQJ", "7", "", false);
+    for _ in 0..34 {
+        g.act(g.turn, Action::Pass).unwrap();
+    }
+    let intro = g.review_at_level(34, 1);
+    assert!(intro.candidates.iter().all(|c| c.text != "KJQJ"));
+    let queen = intro.candidates.iter().find(|c| c.text == "QK").unwrap();
+    assert!(queen.reason.contains("1213"));
+    let next = g.review_at_level(34, 2);
+    assert!(next.candidates.iter().any(|c| c.text == "KJQJ"));
+    let even = fixture("standard", "883", "7", "", false);
+    assert!(even
+        .review_at_level(0, 1)
+        .candidates
+        .iter()
+        .all(|c| c.text != "883"));
+    assert!(even
+        .review_at_level(0, 2)
+        .candidates
+        .iter()
+        .any(|c| c.text == "883"));
+}
+
+#[test]
+fn a_review_line_really_sheds_our_hand_without_secret_values() {
+    let mut g = fixture("standard", "X57QK", "QK", "7", false);
+    g.act(0, Action::Pass).unwrap();
+    let review = g.review_at_level(0, 2);
+    assert!(review.mistake);
+    let x = review.candidates.iter().find(|c| c.text == "X").unwrap();
+    assert_eq!(x.line, [play("X"), play("57"), play("QK")]);
+    let scan = g.review_decisions(&[0], 2);
+    assert_eq!(scan[0].comment, review.comment);
+    assert_eq!(scan[0].suggestion.as_ref().unwrap().line, x.line);
+    let mut table = g.at(0);
+    for a in &x.line {
+        assert_eq!(table.turn, 0);
+        table.act(table.turn, a.clone()).unwrap();
+    }
+    assert_eq!(table.rank, [0, 1]);
+
+    let qk = fixture("standard", "QK572", "KJ", "", false);
+    let intro = qk.review_at_level(0, 1);
+    let lead = intro.candidates.iter().find(|c| c.text == "QK").unwrap();
+    assert_eq!(lead.line, [play("QK"), Action::Pass, play("57"), play("2")]);
+
+    let mut classic = fixture("classic", "83", "K", "5", false);
+    let review = classic.review(0);
+    let eight = review.candidates.iter().find(|c| c.text == "8").unwrap();
+    assert_eq!(eight.line, [play("8"), play("3")]);
+    for a in &eight.line {
+        classic.act(0, a.clone()).unwrap();
+    }
+    assert_eq!(classic.rank, [0, 1]);
+}
+
+#[test]
+fn a_conditional_line_includes_every_pass_and_can_finish_with_an_equation() {
+    let start = |a: &str, b: &str, deck: &str| {
+        Game::position(
+            Settings::default(),
+            vec![cards("QK823"), cards(a), cards(b)],
+            cards(deck),
+            Some(crate::Field {
+                seat: 1,
+                cards: cards("23"),
+                jokers: vec![],
+                value: String::new(),
+                stair: false,
+            }),
+            0,
+            false,
+        )
+        .unwrap()
+    };
+    let mut game = start("J456", "QK", "3K7");
+    let other = start("XQK5", "29", "9J6");
+    let choices = game.review_at_level(0, 1).candidates;
+    assert_eq!(
+        serde_json::to_value(&choices).unwrap(),
+        serde_json::to_value(other.review_at_level(0, 1).candidates).unwrap()
+    );
+    let c = choices.iter().find(|c| c.text == "QK").unwrap();
+    let closing = crate::cards::assemble(&game.hands[0], "8=2^3").unwrap();
+    assert_eq!(c.line, [play("QK"), Action::Pass, Action::Pass, closing]);
+    assert!(c.reason.contains("パス"));
+    for a in &c.line {
+        game.act(game.turn, a.clone()).unwrap();
+    }
+    assert_eq!(game.rank, [0]);
+}
+
+#[test]
+fn review_distinguishes_partial_replenishment_from_bad_arithmetic() {
+    let start = |hand: &str| {
+        Game::position(
+            Settings::default(),
+            vec![cards(hand), cards("KJ")],
+            cards("X5"),
+            None,
+            0,
+            false,
+        )
+        .unwrap()
+    };
+    let mut g = start("56789JQ");
+    let formula = crate::cards::assemble(&g.hands[0], "56=7*8*9*J").unwrap();
+    g.act(0, formula).unwrap();
+    assert_eq!(g.log[0].drawn.len(), 2);
+    let review = g.review_at_level(0, 1);
+    assert!(!review.mistake);
+    assert!(review.comment.contains("カマトト"));
+    assert!(review.comment.contains("7枚から9枚"));
+
+    let mut g = start("8224");
+    let wrong = crate::cards::assemble(&g.hands[0], "8=2^2").unwrap();
+    g.act(0, wrong).unwrap();
+    let review = g.review_at_level(0, 1);
+    assert!(review.mistake);
+    assert!(review.comment.contains("左辺は8、右辺の積は4"));
+
+    let mut g = start("642");
+    g.act(0, play("64")).unwrap();
+    let review = g.review_at_level(0, 1);
+    assert!(review.mistake);
+    assert!(review.comment.contains("2×32"));
+}
