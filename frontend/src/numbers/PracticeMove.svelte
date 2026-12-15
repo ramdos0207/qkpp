@@ -46,7 +46,7 @@
         </div>
         {#if add && item.token}
           <div>
-            {#key item.token}<PracticeAdd input={item.token} {newTab} />{/key}
+            {#key item.token}<PracticeAdd input={item.token} {newTab} memo />{/key}
           </div>
         {/if}
         {#if item.arrange}

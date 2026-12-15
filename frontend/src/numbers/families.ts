@@ -171,15 +171,21 @@ export function submitted(group: Family, action: Action) {
 
 // Called only for known composites. A multiple of 7, 11 or 13 may itself
 // equal that prime for short answers, which would not be a counterexample.
-export function explanation(member: Pick<Member, 'number' | 'prime'>) {
+export function explanation(member: Pick<Member, 'number' | 'prime'>, factorsShown = false) {
   if (member.prime) return ''
   const n = member.number
-  if (n === '57') return '57 = 3 × 19。標準では場を流せますが、素数ではありません。'
-  if (n === '1729') return '1729 = 7 × 13 × 19。標準では革命を起こせますが、素数ではありません。'
+  if (n === '57')
+    return (factorsShown ? '' : '57 = 3 × 19。') + '標準では場を流せますが、素数ではありません。'
+  if (n === '1729')
+    return (
+      (factorsShown ? '' : '1729 = 7 × 13 × 19。') +
+      '標準では革命を起こせますが、素数ではありません。'
+    )
   if (/[02468]$/.test(n)) return '一の位が偶数なので2で割れます。'
   if (n.endsWith('5')) return '一の位が5なので5で割れます。'
   const sum = Array.from(n, Number).reduce((a, b) => a + b, 0)
   if (!(sum % 3)) return '各桁の和が' + sum + 'なので3で割れます。'
+  if (n.length <= 3 && factorsShown) return ''
   const { diff } = thousandAndOne(n)
   for (const divisor of [7, 11, 13])
     if (!(diff % divisor))

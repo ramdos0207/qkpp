@@ -1,13 +1,14 @@
 <script lang="ts">
-  import { cached, remember, me, numberInfo, route, sound } from '../app'
+  import { cached, remember, me, numberInfo, prefs, route, sound } from '../app'
   import Surface from '../play/Surface.svelte'
   import { soloRoom } from './lesson'
   const table = soloRoom('', '', { factors: false })
   import { digits, factors, verdict, thousandAndOne } from './notation'
   import { type NumberResult, compute } from './compute'
   import { mark } from './api'
-  import { addPractice, practiceLimit, removePractice } from './practice'
-  import { familyLink, withHole } from './families'
+  import { addPractice, practiceLimit, practiceNote, removePractice } from './practice'
+  import PracticeAdd from './PracticeAdd.svelte'
+  import { explanation, familyLink, spelling, teachingText, tip, withHole } from './families'
   import { arrangeHand, arrangeLink } from './arrange'
 
   import { drillSets, weakCards, type Review } from './drill-cards'
@@ -27,6 +28,8 @@
   $: weak = weakCards(sets, memory)
   let editorOpen = !sets[personal].list.length
   let input = ''
+  let filter = ''
+  $: filtered = sets[personal].list.filter((item) => digits(item).includes(digits(filter)))
   let listError = ''
   let card = ''
   let answer: NumberResult | undefined
@@ -54,7 +57,10 @@
     const choices = due.length
       ? due
       : candidates.sort((a, b) => memory[a].due - memory[b].due).slice(0, 5)
-    card = choices[Math.floor(Math.random() * choices.length)]
+    selectCard(choices[Math.floor(Math.random() * choices.length)])
+  }
+  function selectCard(value: string) {
+    card = value
     hint = false
     answer = undefined
     error = ''
@@ -69,13 +75,19 @@
     try {
       sets[personal].list = addPractice(uid, input)
       input = ''
+      filter = ''
       mistakesOnly = false
-      reset()
+      selectCard(sets[personal].list[0])
     } catch (e) {
       listError = (e as Error).message
     }
   }
   function remove(value: string) {
+    if (
+      practiceNote(uid, value) &&
+      !confirm(digits(value) + 'の覚え方のメモも消えます。リストから外しますか？')
+    )
+      return
     listError = ''
     try {
       sets[personal].list = removePractice(uid, value)
@@ -121,6 +133,10 @@
   $: number = digits(card)
   $: sum = Array.from(number, Number).reduce((a, b) => a + b, 0)
   $: check1001 = thousandAndOne(number)
+  $: numeric = $prefs.notation === 'numbers'
+  $: group = Array.from(card, (_, i) => withHole(card, card.length - 1 - i)).find((s) => tip(s))
+  $: clue = answer && !answer.prime ? explanation(answer, !!answer.factors) : ''
+  $: memo = hint ? practiceNote(uid, card) : ''
 </script>
 
 <div class="stack">
@@ -163,12 +179,34 @@
           </form>
           {#if listError}<p class="error" role="alert">{listError}</p>{/if}
           {#if sets[personal].list.length}
+            {#if sets[personal].list.length > 8 || filter}
+              <label class="field">
+                リスト内を検索
+                <input
+                  type="search"
+                  bind:value={filter}
+                  maxlength="32"
+                  placeholder="数や札の一部"
+                />
+              </label>
+            {/if}
             <div class="items">
-              {#each sets[personal].list as item (item)}
+              {#each filtered as item (item)}
                 <div class="spread">
-                  <span class="number">
-                    {digits(item)}{digits(item) !== item ? '（' + item + '）' : ''}
-                  </span>
+                  <button
+                    class="number link"
+                    disabled={busy}
+                    aria-label={digits(item) + 'を練習'}
+                    on:click={() => {
+                      mistakesOnly = false
+                      editorOpen = false
+                      selectCard(item)
+                    }}
+                  >
+                    {digits(item)}{digits(item) !== item
+                      ? '（' + spelling(item, numeric) + '）'
+                      : ''}
+                  </button>
                   <button
                     class="link"
                     disabled={busy}
@@ -178,7 +216,7 @@
                     外す
                   </button>
                 </div>
-              {/each}
+              {:else}<p>該当する数はありません。</p>{/each}
             </div>
           {/if}
         </div>
@@ -206,6 +244,11 @@
                 answer.factors,
               )}{/if}
           </p>
+          {#if clue}
+            <p>{clue}</p>
+          {:else if group}
+            <p><strong>{spelling(group, numeric)}</strong>　{teachingText(tip(group), numeric)}</p>
+          {/if}
           <div class="row">
             <button class="primary" on:click={pick}>次の問題</button>
             <button on:click={() => numberInfo(number)}>図鑑で見る</button>
@@ -214,6 +257,7 @@
             {/if}
             {#if arrangeHand(card)}<a href={arrangeLink(card)}>同じ札を並べ替える</a>{/if}
           </div>
+          <PracticeAdd input={card} memo onAdded={(list) => (sets[personal].list = list)} />
         </div>
       {:else}
         <div class="row answers">
@@ -223,14 +267,17 @@
         <button class="link" on:click={() => (hint = !hint)}>
           {hint ? 'ヒントを閉じる' : 'ヒントを見る'}
         </button>
-        {#if hint}<p class="center">
+        {#if hint}
+          {#if memo}<p class="personal-note"><strong>自分のメモ　</strong>{memo}</p>{/if}
+          <p class="center">
             各桁の和は{sum}です。
             {#if number.length > 3}
               1001チェックでは<span class="number">
                 {check1001.formula} = {check1001.diff}
               </span>です。
             {/if}
-          </p>{/if}
+          </p>
+        {/if}
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="stack" slot="side">
@@ -286,6 +333,10 @@
   .center {
     align-items: center;
     text-align: center;
+  }
+  .personal-note {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .answers button {
     font-size: var(--lg);
