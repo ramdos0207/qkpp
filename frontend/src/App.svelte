@@ -1,6 +1,16 @@
 <script lang="ts">
   import { Bell, Settings, X, Menu, UserRound } from 'lucide-svelte'
-  import { banner, route, me, online, ready, modalNumber, connect, go } from './app'
+  import {
+    banner,
+    route,
+    me,
+    online,
+    ready,
+    modalNumber,
+    connect,
+    go,
+    identityVersion,
+  } from './app'
   import Avatar from './Avatar.svelte'
   import Home from './Home.svelte'
   import NumberDialog from './NumberDialog.svelte'
@@ -130,14 +140,14 @@
 <main id="content" class:shell={!overlay} class:overlay tabindex="-1">
   <svelte:boundary>
     {#if !section}
-      <Home />
+      {#key $identityVersion}<Home />{/key}
     {:else if !$ready}
       <p class="empty" role="status">接続しています。</p>
     {:else if page}
       {#await page}
         <p class="empty" role="status">読み込み中…</p>
       {:then component}
-        <svelte:component this={component.default} />
+        {#key $identityVersion}<svelte:component this={component.default} />{/key}
       {:catch}
         <p class="error">画面を読み込めませんでした。接続を確認してください。</p>
         <button on:click={() => location.reload()}>再読み込み</button>

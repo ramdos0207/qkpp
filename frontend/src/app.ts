@@ -28,6 +28,9 @@ const guest: Me = {
   unread: 0,
 }
 export const me = writable<Me>(guest)
+// A reconnect can switch identities when another tab closes a session.
+// Remount once per switch so open forms and previous results cannot carry over.
+export const identityVersion = writable(0)
 export const online = writable(false)
 export const revision = writable(0)
 // All daily deals and provisional guest records roll over at midnight JST.
@@ -209,6 +212,13 @@ export function call<T = any>(op: string, data: object = {}): Promise<T> {
 let lastNotice = ''
 function updateMe(user: Me, initial = false) {
   const prev = get(me)
+  const switched = prev.id && (user.id !== prev.id || user.guest !== prev.guest)
+  if (switched) {
+    modalNumber.set('')
+    modalOwner.set('')
+    banner.set(null)
+    identityVersion.update((n) => n + 1)
+  }
   if (
     user.id !== prev.id ||
     user.guest !== prev.guest ||
@@ -283,7 +293,12 @@ export async function account(action: string, fields: object = {}) {
   return reply.data as Me
 }
 export async function connect() {
-  if (connecting || socket?.readyState === WebSocket.OPEN) return
+  if (
+    connecting ||
+    socket?.readyState === WebSocket.OPEN ||
+    socket?.readyState === WebSocket.CLOSING
+  )
+    return
   connecting = true
   clearTimeout(reconnectTimer)
   try {

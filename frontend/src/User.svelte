@@ -11,6 +11,7 @@
   let email = '',
     password = '',
     newPassword = '',
+    deletePassword = '',
     handle = '',
     name = '',
     favorite = '',
@@ -49,7 +50,7 @@
     favorite = $me.favorite || ''
     icon = $me.icon || ''
     bio = $me.bio || ''
-    password = newPassword = error = ''
+    password = newPassword = deletePassword = error = ''
     reporting = terms = false
     privacy = {
       profile: 'public',
@@ -81,16 +82,16 @@
     error = ''
     saving = true
     try {
-      const user = await account(action, {
-        email,
-        password,
-        newPassword,
-        handle,
-        name,
-        prefs: $prefs,
-      })
+      const fields: Record<string, object> = {
+        register: { email, password, handle, name, prefs: $prefs },
+        login: { email, password },
+        logout: {},
+        change: { email, password, ...(newPassword ? { newPassword } : {}) },
+        delete: { password: deletePassword },
+      }
+      const user = await account(action, fields[action])
       me.set(user)
-      password = newPassword = ''
+      password = newPassword = deletePassword = ''
       location.replace(
         location.pathname +
           location.search +
@@ -186,7 +187,7 @@
       </label>
       {#if tab === 'register'}
         <small class="muted">
-          10文字以上で設定してください。レート戦の結果、ランキング、大会成績、新種発見者の名前は公開されます。
+          10文字以上で設定してください。メールでの再発行はできません。レート戦の結果、ランキング、大会成績、新種発見者の名前は公開されます。
         </small>
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -277,7 +278,7 @@
       <section class="form page">
         <div class="spread">
           <div><strong>{$me.name}</strong>　@{$me.handle}</div>
-          <button on:click={() => auth('logout')}>ログアウト</button>
+          <button on:click={() => auth('logout')} disabled={saving}>ログアウト</button>
         </div>
         <details>
           <summary>アカウントの内部ID</summary>
@@ -320,13 +321,13 @@
             <label class="field">
               パスワードの確認<input
                 type="password"
-                bind:value={password}
+                bind:value={deletePassword}
                 autocomplete="current-password"
               />
             </label>
             <button
               class="danger"
-              disabled={!terms || !password || saving}
+              disabled={!terms || !deletePassword || saving}
               on:click={() => auth('delete')}
             >
               退会を確定

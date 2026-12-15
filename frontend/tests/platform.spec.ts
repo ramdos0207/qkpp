@@ -268,3 +268,72 @@ test('verified and self-reported scores can supplement frequencies without grant
   expect(profile.count).toBe(0)
   expect(profile.discoveries).toBe(0)
 })
+
+test('withdrawing book access removes the previous encounter from an open dialog', async ({
+  page,
+  browser,
+}) => {
+  const visitor = await browser.newPage()
+  try {
+    const owner = await register(page)
+    const { id } = await operation(page, 'math.record', {
+      text: 'east:QK\nwest:6=2*3',
+      members: { east: owner.handle },
+    })
+    await operation(page, 'math.decide', { id, approve: true })
+    await visitor.goto('/#/stats/book/' + owner.handle)
+    await visitor.locator('button.item').filter({ hasText: '1213' }).click()
+    const dialog = visitor.getByRole('dialog')
+    await expect(dialog).toContainText('最初の出会い')
+    await page.goto('/#/user/privacy')
+    await page.getByRole('combobox', { name: '図鑑', exact: true }).selectOption('private')
+    await button(page, '保存').click()
+    await expect(dialog).toContainText('非公開です')
+    await expect(dialog).not.toContainText('最初の出会い')
+    await expect(dialog).not.toContainText('対面')
+    await visitor.keyboard.press('Escape')
+    await expect(visitor.locator('main')).toContainText('非公開です')
+    await expect(visitor.locator('button.item')).toHaveCount(0)
+  } finally {
+    await visitor.close()
+  }
+})
+
+test('credential changes invalidate open devices and withdrawal requires separate confirmation', async ({
+  page,
+  browser,
+}) => {
+  const device = await browser.newPage()
+  try {
+    const original = await register(page)
+    await login(device, original)
+    await operation(page, 'math.mark', { kind: 'lookup', number: '1213' })
+    await device.goto('/#/stats')
+    await device.locator('button.item').filter({ hasText: '1213' }).click()
+    await expect(device.getByRole('dialog')).toContainText('最初の出会い')
+    const changed = { ...original, email: 'next' + original.email, password: randomUUID() }
+    await page.goto('/#/user/settings')
+    await page.getByLabel('メールアドレス', { exact: true }).fill(changed.email)
+    await page.getByLabel('現在のパスワード', { exact: true }).fill(original.password)
+    await page.getByLabel('新しいパスワード', { exact: true }).fill(changed.password)
+    await button(page, '変更を保存').click()
+    await expect(page).toHaveURL(/#\/user$/)
+    await expect(device.locator('header')).toContainText('ログイン')
+    await expect(device.getByRole('dialog')).toHaveCount(0)
+    await expect(device.locator('button.item')).toHaveCount(0)
+    await login(device, changed)
+    await page.goto('/#/user/settings')
+    await expect(page.getByLabel('メールアドレス', { exact: true })).toHaveValue(changed.email)
+    await page.getByLabel('現在のパスワード', { exact: true }).fill(changed.password)
+    await page.getByText('退会する', { exact: true }).click()
+    await page.getByRole('checkbox', { name: '退会してアカウントを削除します' }).check()
+    await expect(button(page, '退会を確定')).toBeDisabled()
+    await page.getByLabel('パスワードの確認', { exact: true }).fill(changed.password)
+    await button(page, '退会を確定').click()
+    await expect(page.locator('header')).toContainText('ログイン')
+    await expect(device.locator('header')).toContainText('ログイン')
+    await expect(device.locator('main')).not.toContainText(original.handle)
+  } finally {
+    await device.close()
+  }
+})

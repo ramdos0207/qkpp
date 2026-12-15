@@ -7,14 +7,14 @@ export function query<T = any>(op: string, params: object = {}, enabled = true) 
   if (!enabled) return readable<Result<T>>({})
   return readable<Result<T>>({}, (set) => {
     let started = false
-    let current: Result<T> = {}
     const queue = queueRefresh(async () => {
       if (!started) return
       try {
         const data = await call<T>(op, params)
-        if (queue.active) set((current = { data }))
+        if (queue.active) set({ data })
       } catch (e) {
-        if (queue.active) set((current = { data: current.data, error: (e as Error).message }))
+        // A user may have just withdrawn access to this book or profile.
+        if (queue.active) set({ error: (e as Error).message })
       }
     })
     const connection = online.subscribe((status) => {
