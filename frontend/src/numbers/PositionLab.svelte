@@ -27,6 +27,7 @@
   import { zoneName, type Recording } from './position'
   import PositionExample from './PositionExample.svelte'
   import PositionSuite from './PositionSuite.svelte'
+  import PracticeMove from './PracticeMove.svelte'
   import PositionSearch from './PositionSearch.svelte'
 
   export let setup: Position
@@ -319,6 +320,12 @@
           {#if last.action.type === 'play'}<small>{eventLabel(last)}</small>{/if}
         </div>
         {#if last.action.type === 'play'}
+          <PracticeMove
+            move={last}
+            {settings}
+            reverse={cursor > 1 ? end.log[cursor - 2].revolution : setup.revolution}
+            newTab
+          />
           {#key current}
             <PositionExample
               {setup}

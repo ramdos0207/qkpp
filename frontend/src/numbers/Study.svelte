@@ -4,6 +4,7 @@
   import Card from '../Card.svelte'
   import Moves from './Moves.svelte'
   import PracticeAdd from './PracticeAdd.svelte'
+  import PracticeMove from './PracticeMove.svelte'
   import { practiceMove } from './practice'
   import { inspectStudy } from './api'
   import { digits } from './notation'
@@ -191,11 +192,27 @@
                 inspect={!classic}
                 {classic}
               />
+              <PracticeMove
+                move={actual}
+                settings={pos.settings}
+                reverse={pos.revolution}
+                title="自分の手で練習"
+                add={false}
+                newTab
+              />
             </div>
           {/if}
           <div class="stack">
             <strong>{same ? '自分の手と最善手が一致しました。' : 'この局面からの最善手順'}</strong>
             <Moves label="最善手順" moves={a.line} inspect={!classic} {classic} />
+            <PracticeMove
+              move={a.line[0]}
+              settings={pos.settings}
+              reverse={pos.revolution}
+              title="最善手で練習"
+              add={false}
+              newTab
+            />
           </div>
         </div>
         {#if attempt.position && step.index + Math.max(a.line.length, actual && !same ? 1 + a.response.length : 0) <= 512}

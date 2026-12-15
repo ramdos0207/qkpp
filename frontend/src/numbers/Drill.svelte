@@ -183,7 +183,10 @@
       listError = (e as Error).message
     }
   }
-  pick()
+  const initial =
+    mode === personal && sets[personal].list.find((value) => digits(value) === $route[3])
+  if (initial) card = initial
+  else pick()
   async function judge(prime: boolean) {
     busy = true
     error = ''

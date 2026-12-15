@@ -4,6 +4,7 @@
   import { addPractice, readPractice, practiceToken } from './practice'
   export let input: string
   export let showNumber = false
+  export let newTab = false
 
   $: token = practiceToken(input)
   $: value = digits(token)
@@ -22,7 +23,12 @@
 
 {#if token}
   {#if known}
-    <a href="#/learn/drill/personal" class="number">
+    <a
+      href={'#/learn/drill/personal/' + value}
+      class="number"
+      target={newTab ? '_blank' : undefined}
+      rel="noopener"
+    >
       {showNumber ? value + 'を練習' : '暗記リストを開く'}
     </a>
   {:else}
