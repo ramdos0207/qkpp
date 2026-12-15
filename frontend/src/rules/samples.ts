@@ -1,5 +1,5 @@
 import { draft, readPlay } from '../play/draft'
-import { describe } from './compiler'
+import { describe, type PartStep } from './compiler'
 import { isClassic, isRaw, type Field, type Settings } from './types'
 
 export type Scenario = {
@@ -25,6 +25,7 @@ export interface Suite {
 }
 
 export type Result = {
+  trace?: PartStep[]
   flags: number
   error?: string
   reason?: string
@@ -229,6 +230,6 @@ export async function compare(settings: Settings, input: Suite) {
       if (data.error) reject(new Error(data.error))
       else resolve(data.data)
     }
-    worker.postMessage({ op: 'compare', settings, players: input.players, samples })
+    worker.postMessage({ op: 'compare', trace: true, settings, players: input.players, samples })
   })
 }

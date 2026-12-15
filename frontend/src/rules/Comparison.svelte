@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Trace from './Trace.svelte'
+  import type { PartStep } from './compiler'
   import { Copy, Trash2, Play } from 'lucide-svelte'
   import { cached, me, remember, toast } from '../app'
   import { validateDraft, isClassic, isRaw, systemRules, type Settings } from './types'
@@ -19,6 +21,9 @@
   export let current: Scenario | undefined = undefined
   export let tryPosition: (row: Scenario, players: number) => void
 
+  export let editRule: ((step: PartStep, row: Scenario, players: number) => void) | undefined =
+    undefined
+  export let editable: (step: PartStep) => boolean = () => false
   let opened = false
   let lab: HTMLDetailsElement
   let busy = false
@@ -351,6 +356,14 @@
                       </small>{/if}
                   </div>
                 {/each}
+                {#if !after.error && after.trace}
+                  <Trace
+                    steps={after.trace}
+                    modules={settings.modules}
+                    {editable}
+                    edit={editRule ? (step) => editRule?.(step, row, suite.players) : undefined}
+                  />
+                {/if}
                 {#if !after.error}
                   <button on:click={() => tryPosition(row, suite.players)}>この手で試し対局</button>
                 {/if}

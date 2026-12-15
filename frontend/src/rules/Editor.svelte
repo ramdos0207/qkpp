@@ -17,6 +17,7 @@
     describeDecision,
     startOptions,
   } from './conditions'
+  import Trace from './Trace.svelte'
   import Builder from './Builder.svelte'
   import {
     build,
@@ -27,6 +28,7 @@
     examples,
     moduleOf,
     type Build,
+    type PartStep,
   } from './compiler'
   import {
     activeRules,
@@ -413,6 +415,14 @@
     seatCount = 2
     loadedFromPlay = false
     window.scrollTo(0, 0)
+  }
+  function editRule(step: PartStep, row: Scenario, players: number) {
+    if (step.module != null) editModule(config.modules[step.module])
+    else if (step.id) customize(step.id)
+    const { play, field: previous, expect, ...rest } = row
+    sample = play
+    field = previous
+    context = { ...rest, players }
   }
   function customize(id: SystemRule) {
     const { source, params, test } = systemSource(config, id)
@@ -1025,6 +1035,9 @@
                     <span>観戦者</span><strong>{describeConceal(result.spectator)}</strong>
                   </div>
                 {/if}
+                {#if result.trace && compiledModule}
+                  <Trace steps={result.trace} modules={[compiledModule]} />
+                {/if}
                 <small class="muted number">SHA-256　{result.hash}</small>
                 <div>
                   <button
@@ -1043,6 +1056,11 @@
               <Comparison
                 bind:this={comparison}
                 settings={testing}
+                editRule={creating ? undefined : editRule}
+                editable={(step) =>
+                  step.module != null
+                    ? editable.has(moduleKey(config.modules[step.module]))
+                    : !!step.id}
                 bind:suite={classicSuite}
                 current={creating ? declaration : undefined}
                 {tryPosition}
@@ -1052,6 +1070,11 @@
                 bind:this={comparison}
                 {tryPosition}
                 settings={testing}
+                editRule={creating ? undefined : editRule}
+                editable={(step) =>
+                  step.module != null
+                    ? editable.has(moduleKey(config.modules[step.module]))
+                    : !!step.id}
                 bind:suite={primeSuite}
                 current={creating ? declaration : undefined}
               />
