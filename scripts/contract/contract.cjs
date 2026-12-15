@@ -332,6 +332,11 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await peer('play.leave', { ...room, expectedPhase: 'playing' })
   await owner('play.room', room)
   const regular = await owner('play.review', { ...room, index: 1, history: true })
+  const checked = await owner('play.decisions', { ...room, indices: [0, 1], level: 5 })
+  assert.equal(checked[1].options, regular.candidates.length)
+  assert.equal(checked[1].comment, regular.comment)
+  assert.equal(checked[1].mistake, regular.mistake)
+  await owner('play.review', { ...room, index: 1, level: 1 })
   const line = [{type:'draw'}, {type:'pass'}]
   const alternate = await owner('play.review', { ...room, index: 0, line, history: true })
   assert.equal(alternate.history.length, 3)

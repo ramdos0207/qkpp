@@ -116,6 +116,18 @@ pub struct Candidate {
     pub reason: String,
 }
 
+/// Lightweight projection for moving through multiple review positions.
+/// Hand, deck, and prior move lists are intentionally not repeated here.
+#[derive(Clone, Debug, Serialize)]
+pub struct DecisionReview {
+    pub index: usize,
+    pub mistake: bool,
+    pub comment: String,
+    pub options: usize,
+    pub finishing: bool,
+    pub suggestion: Option<Candidate>,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Review {

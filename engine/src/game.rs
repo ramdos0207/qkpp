@@ -620,7 +620,7 @@ impl Game {
         history
     }
 
-    fn replay(&self, index: usize, mut visit: impl FnMut(&Self)) -> Self {
+    pub(crate) fn replay(&self, index: usize, mut visit: impl FnMut(&Self)) -> Self {
         let mut game = Self::open(self.settings.clone(), self.opening.clone());
         visit(&game);
         for (record, flags) in self.log.iter().zip(&self.effects).take(index) {

@@ -49,6 +49,14 @@ fn string<'a>(data: &'a Value, field: &str) -> &'a str {
     data[field].as_str().unwrap_or_default()
 }
 
+fn review_level(data: &Value) -> Result<u8, String> {
+    let level = data.get("level").map(parse::<u8>).transpose()?.unwrap_or(5);
+    if !(1..=5).contains(&level) {
+        return Err("候補手のレベルは1〜5で指定してください。".into());
+    }
+    Ok(level)
+}
+
 fn find<'a>(db: &'a Db, uid: &str, data: &Value) -> Result<&'a Room, String> {
     db.play
         .rooms
@@ -140,6 +148,30 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             // contains the exact draw order and all the bots' hands.
             Ok(json!(game.review(index).candidates))
         }
+        "play.decisions" => {
+            let room = find(db, uid, data)?;
+            let game = room
+                .game
+                .as_ref()
+                .filter(|g| g.finished())
+                .ok_or("まだ対局中です。終局後に検討できます。")?;
+            let indices: Vec<usize> = parse(&data["indices"])?;
+            let limit = if game.settings.modules.is_empty() {
+                8
+            } else {
+                2
+            };
+            if indices.is_empty()
+                || indices.len() > limit
+                || indices.windows(2).any(|pair| pair[0] >= pair[1])
+                || indices.last().is_some_and(|i| *i >= game.log.len())
+            {
+                return Err(format!(
+                    "検討する手を対局順に1〜{limit}件指定してください。"
+                ));
+            }
+            Ok(json!(game.review_decisions(&indices, review_level(data)?)))
+        }
         "play.review" => {
             let room = find(db, uid, data)?;
             if !room.done() {
@@ -155,7 +187,7 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
                 Some(alternate) => (alternate, alternate.log.len()),
                 None => (game, index),
             };
-            let mut review = json!(game.review(end));
+            let mut review = json!(game.review_at_level(end, review_level(data)?));
             if data["history"] == true {
                 review["history"] = json!(game.win_history());
             }

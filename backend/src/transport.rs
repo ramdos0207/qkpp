@@ -137,6 +137,7 @@ async fn process(server: &App, uid: &str, token: &str, request: Request) -> Repl
     if matches!(
         op.as_str(),
         "play.review"
+            | "play.decisions"
             | "play.hint"
             | "stats.book"
             | "stats.history"

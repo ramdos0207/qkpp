@@ -180,11 +180,7 @@ impl Game {
                 (seat == g.turn || h.first().is_some_and(|c| c != "?")).then_some(seat)
             })
             .collect();
-        let candidates = ranked(&public, level)
-            .into_iter()
-            .take(6)
-            .map(|(_, c)| c)
-            .collect::<Vec<_>>();
+        let candidates = public.review_candidates(level);
         let (mistake, comment) = self
             .log
             .get(index)
@@ -214,6 +210,49 @@ impl Game {
             comment: comment.into(),
             estimate: estimate.into(),
         }
+    }
+
+    fn review_candidates(&self, level: u8) -> Vec<Candidate> {
+        ranked(self, level.clamp(1, 5))
+            .into_iter()
+            .take(6)
+            .map(|(_, c)| c)
+            .collect()
+    }
+
+    /// Indexes are positions *before* the corresponding move. Traverse the
+    /// recorded effects once per batch, then reuse the very same analysis as
+    /// single-position review without exposing anyone else's cards to it.
+    pub fn review_decisions(&self, indexes: &[usize], level: u8) -> Vec<crate::DecisionReview> {
+        let Some(&last) = indexes.last() else {
+            return Vec::new();
+        };
+        let mut rows = Vec::with_capacity(indexes.len());
+        self.replay(last, |position| {
+            let index = position.log.len();
+            if indexes.get(rows.len()) != Some(&index) {
+                return;
+            }
+            let Some(record) = self.log.get(index) else {
+                return;
+            };
+            let candidates = position.bot_position().review_candidates(level);
+            let (mistake, comment) = feedback(position, record, &candidates);
+            let hand = position.hands[position.turn].len();
+            let finish = candidates
+                .iter()
+                .position(|c| c.action.used().len() == hand);
+            let options = candidates.len();
+            rows.push(crate::DecisionReview {
+                index,
+                mistake,
+                comment: comment.into(),
+                options,
+                finishing: finish.is_some(),
+                suggestion: candidates.into_iter().nth(finish.unwrap_or(0)),
+            });
+        });
+        rows
     }
 
     pub(crate) fn win_rates(&self) -> Vec<f32> {

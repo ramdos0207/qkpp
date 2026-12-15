@@ -200,7 +200,41 @@ paths:
                 index: {type: integer, minimum: 0}
                 history: {type: boolean}
                 line: {$ref: '#/components/schemas/Variation'}
+                level: {$ref: '#/components/schemas/Level', description: 候補手を探す知識の範囲。省略時は5}
             result: {$ref: '#/components/schemas/Review'}
+          play.decisions:
+            summary: 終局後、指定した手順を同じ知識の範囲でまとめて振り返る
+            access: 対局を閲覧できる人
+            effect: read
+            request:
+              type: object
+              required: [id, indices]
+              properties:
+                id: {type: string}
+                key: {type: string}
+                indices:
+                  type: array
+                  minItems: 1
+                  maxItems: 8
+                  uniqueItems: true
+                  description: 各着手の直前を0起点で指定。昇順、自作Wasm入りの局は一度に2件まで
+                  items: {type: integer, minimum: 0}
+                level: {$ref: '#/components/schemas/Level'}
+            result:
+              type: array
+              items:
+                type: object
+                required: [index, mistake, comment, options, finishing, suggestion]
+                properties:
+                  index: {type: integer, minimum: 0}
+                  mistake: {type: boolean}
+                  comment: {type: string}
+                  options: {type: integer, minimum: 0, maximum: 6}
+                  finishing: {type: boolean}
+                  suggestion:
+                    anyOf:
+                      - {$ref: '#/components/schemas/Candidate'}
+                      - {type: 'null'}
           play.hint:
             summary: 指し直しで現在の手数を送って自分の候補手を取得する
             access: 練習卓で自分の手番
@@ -1301,6 +1335,7 @@ components:
             - play.room
             - play.templates
             - play.review
+            - play.decisions
             - play.hint
             - play.create
             - play.solo
