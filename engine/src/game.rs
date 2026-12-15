@@ -603,13 +603,100 @@ impl Game {
         game
     }
 
-    /// Read-only input to a policy worker. This deliberately allocates no
-    /// copy of the private opening, undealt pile, RNG seed or other hands.
-    /// Send the chosen action to the original game for authoritative play.
-    pub fn bot_position(&self) -> Self {
-        let view = self.redact(Some(self.turn), false);
+    /// Copy a finished game's exact state at an earlier operation. Replaying
+    /// the recorded effects also restores the RNG stream, passes and draw
+    /// availability. The original history remains untouched.
+    pub fn branch(&self, index: usize) -> Result<Self, String> {
+        if !self.finished() || index >= self.log.len() || self.log.len() != self.effects.len() {
+            return Err("終局した対局から、決着する前の手順を選んでください。".into());
+        }
+        let game = self.at(index);
+        if game.finished() {
+            return Err("この局面では決着しています。前の手順を選んでください。".into());
+        }
+        Ok(game)
+    }
+
+    /// Reconstruct a read-only policy input from the same public JSON that
+    /// the active seat receives. The draw pile comprises placeholders only.
+    /// All operations must still be submitted to the authoritative game.
+    pub fn from_public(
+        settings: Settings,
+        mut view: View,
+        previous: &[usize],
+    ) -> Result<Self, String> {
+        settings.validate()?;
+        let n = view.hands.len();
+        let seat = view.turn;
+        let max_cards = n.saturating_mul(128).saturating_add(216).max(64 * 216);
+        if view.finished
+            || n < 2
+            || seat >= n
+            || view.hands[seat].is_empty()
+            || view.hands[seat].iter().any(|c| !valid(c))
+            || view.remaining > max_cards
+            || view
+                .rank
+                .iter()
+                .chain(&view.left)
+                .any(|&i| i >= n || i == seat)
+            || view.passed.iter().any(|&i| i >= n)
+            || view.give_to.is_some_and(|i| i >= n || i == seat)
+            || view.team && n != 4
+            || !previous.is_empty() && !complete_ranking(n, previous)
+            || view.log.iter().any(|r| r.seat >= n)
+            || view.field.as_ref().is_some_and(|f| {
+                f.seat >= n
+                    || f.cards.is_empty()
+                    || f.cards.len() > 128
+                    || !f.cards.iter().all(|c| valid(c))
+            })
+        {
+            return Err("手番プレイヤーの公開情報を確認してください。".into());
+        }
+        for (i, h) in view.hands.iter_mut().enumerate() {
+            if i != seat && !settings.open_hands {
+                h.fill("?".into());
+            }
+            if h.len() > max_cards || h.iter().any(|c| c != "?" && !valid(c)) {
+                return Err("公開手札の枚数と形式を確認してください。".into());
+            }
+        }
+        for row in &mut view.log {
+            if row.seat != seat {
+                row.drawn.fill("?".into());
+                row.text = row.notation();
+            }
+        }
+        let single_jokers = view
+            .log
+            .iter()
+            .rev()
+            .filter(|r| !r.penalty && matches!(r.action, Action::Play { .. }))
+            .take_while(|r| r.value == "X")
+            .count();
+        let setup = rules::Setup {
+            no_draw: view.no_draw,
+            reverse: view.reverse,
+            team: view.team,
+            previous: previous.to_vec(),
+            // These flags are capabilities for this request alone. After a
+            // draw or a transfer the client must request a fresh public view.
+            extra_actions: (i32::from(view.give_to.is_some()) * 32)
+                | (i32::from(view.can_discard) * 64),
+            ..rules::Setup::default()
+        };
+        Ok(Self::policy_input(settings, view, setup, single_jokers))
+    }
+
+    fn policy_input(
+        settings: Settings,
+        view: View,
+        setup: rules::Setup,
+        single_jokers: usize,
+    ) -> Self {
         let mut game = Self::open(
-            self.settings.clone(),
+            settings,
             Opening {
                 hands: view.hands,
                 deck: vec!["?".into(); view.remaining].into(),
@@ -617,17 +704,28 @@ impl Game {
                 turn: view.turn,
                 revolution: view.revolution,
                 seed: 0,
-                setup: self.opening.setup.clone(),
+                setup,
             },
         );
         game.rank = view.rank;
         game.left = view.left;
         game.passed = view.passed;
         game.drew = view.drew;
-        game.extra_used = self.extra_used;
         game.reverse = view.reverse;
         game.log = view.log;
-        game.single_jokers = self.single_jokers;
+        game.single_jokers = single_jokers;
+        game
+    }
+
+    /// Read-only policy input for post-game review and simulations.
+    pub fn bot_position(&self) -> Self {
+        let mut game = Self::policy_input(
+            self.settings.clone(),
+            self.redact(Some(self.turn), false),
+            self.opening.setup.clone(),
+            self.single_jokers,
+        );
+        game.extra_used = self.extra_used;
         game
     }
 

@@ -226,3 +226,59 @@ fn settings_roundtrip_and_modified_forces_unrated() {
     g.act(0, play("44")).unwrap();
     assert_eq!(g.log[0].value, "60");
 }
+
+#[test]
+fn branch_restores_draw_pass_queue_and_does_not_include_future_moves() {
+    let mut g = pos(&["239", "58", "7"], "KQ");
+    g.act(0, play("2")).unwrap();
+    g.act(1, Action::Pass).unwrap();
+    g.act(2, Action::Draw).unwrap();
+    assert!(g.branch(3).is_err());
+    let before = serde_json::to_value(&g).unwrap();
+    g.act(2, play("7")).unwrap();
+    g.act(0, Action::Leave).unwrap();
+    g.act(1, Action::Leave).unwrap();
+    assert!(g.finished());
+    assert!(g.branch(g.log.len()).is_err());
+    assert!(g.branch(usize::MAX).is_err());
+    let source = serde_json::to_value(&g).unwrap();
+    let mut branch = g.branch(3).unwrap();
+    assert_eq!(serde_json::to_value(&branch).unwrap(), before);
+    assert_eq!(branch.log.len(), 3);
+    assert!(branch.drew);
+    assert_eq!(branch.passed, vec![1]);
+    assert!(branch.act(2, Action::Draw).is_err());
+    branch.act(2, Action::Pass).unwrap();
+    assert!(branch.field.is_none());
+    assert_eq!(
+        branch.discard.iter().cloned().collect::<Vec<_>>(),
+        list("2")
+    );
+    assert_eq!(branch.turn, 0);
+    assert_eq!(serde_json::to_value(&g).unwrap(), source);
+}
+
+#[test]
+fn public_input_is_actor_specific_and_never_contains_future_cards() {
+    let mut g = pos(&["X73", "X2"], "KQ");
+    g.act(0, Action::Draw).unwrap();
+    g.act(0, play("X")).unwrap();
+    let s = g.settings.clone();
+    let json = serde_json::to_string(&g.view(Some(1), 0)).unwrap();
+    let actor = Game::from_public(s.clone(), serde_json::from_str(&json).unwrap(), &[]).unwrap();
+    assert_eq!(actor.candidates(), g.candidates());
+    assert_eq!(actor.hands[0], vec!["?"; 3]);
+    assert_eq!(actor.log[0].text, "D(?)");
+    let json = serde_json::to_string(&actor).unwrap();
+    for card in ["K", "Q", "3", "7"] {
+        assert!(!json.contains(&format!(r#""{card}""#)));
+    }
+    assert!(Game::from_public(s.clone(), g.view(Some(0), 0), &[]).is_err());
+    assert!(Game::from_public(s.clone(), g.view(None, 0), &[]).is_err());
+    assert!(Game::from_public(s.clone(), g.view(Some(1), 0), &[1, 1]).is_err());
+    let mut v = g.view(Some(1), 0);
+    v.remaining = usize::MAX;
+    assert!(Game::from_public(s.clone(), v, &[]).is_err());
+    g.act(1, Action::Leave).unwrap();
+    assert!(Game::from_public(s, g.view(Some(0), 0), &[]).is_err());
+}

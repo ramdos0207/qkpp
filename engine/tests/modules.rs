@@ -569,3 +569,47 @@ fn conditional_operation_controls_use_public_counts_and_turn_state() {
     g.act(1, discard(&c)).unwrap();
     assert!(g.no_draw());
 }
+
+#[test]
+fn public_client_and_review_use_the_same_operations_and_joker_count() {
+    let mut settings = setting(32 | 64);
+    settings.modules.push(bundled("連続ジョーカー制限"));
+    let mut g = Game::position(
+        settings.clone(),
+        vec![vec!["X".into(); 4], vec!["X".into(); 4]],
+        vec![],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    for action in [give("X"), play("X"), discard("X"), play("X")] {
+        let view = g.view(Some(g.turn), 0);
+        let reconstructed = Game::from_public(settings.clone(), view.clone(), &[]).unwrap();
+        assert_eq!(reconstructed.view(Some(g.turn), 0).give_to, view.give_to);
+        assert_eq!(
+            reconstructed.view(Some(g.turn), 0).can_discard,
+            view.can_discard
+        );
+        assert_eq!(reconstructed.candidates(), g.candidates());
+        g.act(g.turn, action).unwrap();
+    }
+    let reconstructed = Game::from_public(settings, g.view(Some(g.turn), 0), &[]).unwrap();
+    assert_eq!(reconstructed.candidates(), g.candidates());
+    assert!(!reconstructed.candidates().contains(&play("X")));
+}
+
+#[test]
+fn branches_keep_opening_setup_and_exact_extra_operation_history() {
+    let mut g = Game::new_round(setting(32 | 64), 3, Some(0), &[2, 1, 0]).unwrap();
+    let c = g.hands[0][0].clone();
+    g.act(0, give(&c)).unwrap();
+    let before = serde_json::to_value(&g).unwrap();
+    g.act(0, Action::Draw).unwrap();
+    g.act(0, Action::Leave).unwrap();
+    g.act(1, Action::Leave).unwrap();
+    let h = g.branch(1).unwrap();
+    assert_eq!(serde_json::to_value(&h).unwrap(), before);
+    assert!(!h.view(None, 0).can_discard);
+    assert_eq!(h.view(None, 0).give_to, None);
+}
