@@ -184,6 +184,15 @@ fn configured(g: &Game) -> Vec<Action> {
         }
     }
     if !s.is_classic() {
+        // Small multiples such as 37 × 12 = 444 can supply a useful X
+        // declaration even when the usual prime repertoire cannot.
+        if let Some(divisor) = param(s, "specialDivisor").filter(|&n| n >= 2) {
+            for factor in 1..=27 {
+                if let Some(value) = (divisor as u32).checked_mul(factor) {
+                    named_number(g, value, &mut out);
+                }
+            }
+        }
         for name in ["cutNumber", "revolutionNumber"] {
             if let Some(n) = param(s, name).filter(|&n| n > 0) {
                 named_number(g, n as u32, &mut out);
@@ -334,9 +343,11 @@ pub(super) fn shortlist(g: &Game, level: u8, mut known: Vec<Action>) -> Vec<Acti
         .filter(|a| a.used().len() == hand.len())
         .cloned()
         .collect::<Vec<_>>();
+    let mut directions = Vec::new();
     if custom {
         arrange::prioritize(g, &mut known);
         arrange::prioritize(g, &mut extra);
+        directions = arrange::neighbors(g, &known);
     }
     let suits = if custom && target > 0 {
         arrange::replies(g, &known)
@@ -372,6 +383,7 @@ pub(super) fn shortlist(g: &Game, level: u8, mut known: Vec<Action>) -> Vec<Acti
         hints,
         suits,
         known,
+        directions,
         singles(g),
         extra,
         probe,

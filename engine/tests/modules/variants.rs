@@ -317,3 +317,28 @@ fn a_suit_lock_can_use_x_or_a_second_physical_copy_in_an_equation() {
     assert_eq!(g.hands[0], ["4h"]);
     assert_eq!(g.field.as_ref().unwrap().cards, ["4s"]);
 }
+
+#[test]
+fn rule_examples_keep_reverse_order_replies_and_configured_multiples() {
+    let s = Settings {
+        modules: vec![bundled("小さい数で返す")],
+        ..Settings::default()
+    };
+    let mut g = variant_table(s, "A 3 4 5 6 7 8 9 T J Q K", "2 3");
+    assert!(g.candidates().iter().any(|a| a.notation() == "A9"));
+    let reply = g.bot_position().bot(5).0;
+    g.act(0, reply).unwrap();
+    assert!(g.log[0].value.parse::<u32>().unwrap() < 23);
+    assert!(!g.log[0].penalty);
+
+    let s = Settings {
+        modules: vec![bundled("倍数で特殊役"), bundled("素数の桁数制限")],
+        ..Settings::default()
+    };
+    let mut g = variant_table(s, "X 4 4", "");
+    let reply = g.bot_position().bot(1).0;
+    assert!(reply.notation().ends_with("|X=4"));
+    g.act(0, reply).unwrap();
+    assert_eq!(g.log[0].value, "444");
+    assert!(g.log[0].clear && g.finished());
+}

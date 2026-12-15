@@ -222,12 +222,75 @@ pub(super) fn runs(g: &Game) -> Vec<Action> {
     out
 }
 
+// An additional rule can reverse the usual comparison, even when the
+// built-in comparator remains selected. Keep the nearest known reply on
+// either side and an equal one, if possible, in the guest's shortlist.
+pub(super) fn neighbors(g: &Game, list: &[Action]) -> Vec<Action> {
+    use num_bigint::BigUint;
+    let Some(field) = &g.field else { return vec![] };
+    let target = field.cards.len();
+    if !(1..=12).contains(&target) {
+        return vec![];
+    }
+    let classic = g.settings.is_classic();
+    let bound = if classic && field.value == "X" {
+        BigUint::from(13u8)
+    } else if let Ok(n) = field.value.parse::<BigUint>() {
+        n
+    } else {
+        return vec![];
+    };
+    let origin = match param(&g.settings, "pairRank") {
+        Some(1) => 1,
+        Some(2) => 2,
+        _ => 3,
+    };
+    let mut lo: Option<(BigUint, &Action)> = None;
+    let mut hi: Option<(BigUint, &Action)> = None;
+    let mut equal = None;
+    for a in list {
+        let Action::Play { cards, jokers, .. } = a else {
+            continue;
+        };
+        if cards.len() != target {
+            continue;
+        }
+        let n = if classic {
+            BigUint::from(
+                cards
+                    .iter()
+                    .find(|c| *c != "X")
+                    .map_or(13, |c| (rank(c) + 13 - origin) % 13),
+            )
+        } else if let Ok(n) = crate::cards::number(cards, &mut jokers.as_slice(), g.settings.base) {
+            n
+        } else {
+            continue;
+        };
+        if n < bound && lo.as_ref().is_none_or(|(current, _)| *current < n) {
+            lo = Some((n, a));
+        } else if n > bound && hi.as_ref().is_none_or(|(current, _)| *current > n) {
+            hi = Some((n, a));
+        } else if n == bound && equal.is_none() {
+            equal = Some(a);
+        }
+    }
+    [lo.map(|(_, a)| a), hi.map(|(_, a)| a), equal]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect()
+}
+
 // Do not spend a guest's entire budget on long combinations or, in a
 // response, on small known primes that cannot beat the previous play.
 // An ordinary comparison is a preference only: modules may override it.
 pub(super) fn prioritize(g: &Game, list: &mut Vec<Action>) {
     let s = &g.settings;
-    let width_hint = param(s, "maxCards").unwrap_or(128).clamp(1, 128) as usize;
+    let width_hint = param(s, "maxCards")
+        .or_else(|| param(s, "pairLimit"))
+        .unwrap_or(128)
+        .clamp(1, 128) as usize;
     let target = g.field.as_ref().map_or(0, |f| f.cards.len());
     let ordinary = !s.is_classic()
         && s.has_rule(SystemRule::NumberOrder)
@@ -257,6 +320,22 @@ pub(super) fn prioritize(g: &Game, list: &mut Vec<Action>) {
                 })
             });
         }
+    }
+    // Parameter names are suggestions only. They do not determine whether
+    // a named rule really cuts the table, reverses or adds an extra draw.
+    let ends = param(s, "ends").unwrap_or_default();
+    let marked = param(s, "cutRanks").unwrap_or_default()
+        | param(s, "effectCards").unwrap_or_default()
+        | param(s, "drawTrigger").unwrap_or_default();
+    if ends != 0 || marked != 0 {
+        let bit = |c: &String| 1 << rank(c).saturating_sub(1);
+        list.sort_by_cached_key(|a| {
+            let Action::Play { cards, .. } = a else {
+                return true;
+            };
+            !(cards.last().is_some_and(|c| ends & bit(c) != 0)
+                || cards.iter().any(|c| marked & bit(c) != 0))
+        });
     }
     let mut counts = [0; 129];
     let mut keyed = std::mem::take(list)
