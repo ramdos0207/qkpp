@@ -267,6 +267,7 @@ async fn perform(
     if action == "delete" {
         crate::play::withdraw(&mut db, &uid);
         crate::events::withdraw(&mut db, &uid);
+        stats::withdraw(&mut db, &uid);
         social::remove(&mut db, &uid);
         db.users.insert(
             uid.clone(),

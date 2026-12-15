@@ -391,6 +391,7 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
         "stats.detail" => details(db, uid, data),
         "stats.book" => book(db, uid, data),
         "stats.history" => history(db, uid, data),
+        "stats.notes" => notes::list(db, uid, data),
         "stats.numbers" => numbers(db, uid, data),
         "stats.leaders" => leaders(db, data),
         "stats.awards" => {
@@ -407,6 +408,9 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
     }
 }
 pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
+    if op == "stats.note" {
+        return notes::save(db, uid, data);
+    }
     registered(db, uid)?;
     let room = field(data, "id");
     if !play::public(db, room) || !db.stats.games.iter().any(|g| g.id == room) {

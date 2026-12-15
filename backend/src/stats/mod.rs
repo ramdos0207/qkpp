@@ -1,3 +1,4 @@
+mod notes;
 mod rating;
 mod views;
 use crate::{Db, Reply, Shared, User, day, events, field, now, play, registered, social};
@@ -76,6 +77,7 @@ struct Hand {
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Stats {
+    notes: Shared<HashMap<String, Shared<Vec<notes::Note>>>>,
     logs: Shared<HashMap<String, Shared<Vec<Encounter>>>>,
     first: Shared<HashMap<String, String>>,
     games: Shared<Vec<Shared<Match>>>,
@@ -119,6 +121,7 @@ pub fn encounter(db: &mut Db, uid: &str, kind: &str, value: &str, cards: &str, l
 pub fn transfer(db: &mut Db, uid: &str) {
     let today = day(now());
     let stats = &mut *db.stats;
+    notes::transfer(stats, uid, today);
     if let Some(logs) = stats.logs.get_mut(uid) {
         logs.retain(|e| day(e.at) == today);
         let mut seen = HashSet::new();
@@ -441,12 +444,17 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
     outcomes
 }
 
+pub fn withdraw(db: &mut Db, uid: &str) {
+    db.stats.notes.remove(uid);
+}
+
 impl Stats {
     pub(crate) fn changes(
         &self,
         before: &Self,
         diff: &mut crate::storage::Changes,
     ) -> Result<(), serde_json::Error> {
+        diff.entries("stats.notes", &before.notes, &self.notes, Shared::same)?;
         diff.entries("stats.logs", &before.logs, &self.logs, Shared::same)?;
         diff.section("stats.first", &before.first, &self.first)?;
         diff.section("stats.awards", &before.awards, &self.awards)?;

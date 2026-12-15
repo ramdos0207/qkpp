@@ -58,6 +58,28 @@ fn find<'a>(db: &'a Db, uid: &str, data: &Value) -> Result<&'a Room, String> {
         .ok_or_else(|| "部屋が見つかりません。招待リンクかロビーをご確認ください。".into())
 }
 
+/// Minimal, spoiler-free context for a personal bookmark. The bookmark must
+/// work without retaining a bearer invitation in the user's account.
+pub(crate) fn replay_context(db: &Db, uid: &str, id: &str, index: usize) -> Option<Value> {
+    let room = db.play.rooms.get(id)?;
+    if !room.done() || !room.visible(db, uid, "") {
+        return None;
+    }
+    let log = &room.game.as_ref()?.log;
+    if index > log.len() {
+        return None;
+    }
+    let names = room.names(db);
+    Some(json!({
+        "label": room.config.settings.preset_label(),
+        "round": room.round,
+        "total": log.len(),
+        "names": names.iter().take(8).collect::<Vec<_>>(),
+        "count": names.len(),
+        "player": log.get(index).and_then(|m| names.get(m.seat)),
+    }))
+}
+
 pub fn public(db: &Db, room: &str) -> bool {
     db.play
         .rooms

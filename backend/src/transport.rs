@@ -140,6 +140,7 @@ async fn process(server: &App, uid: &str, token: &str, request: Request) -> Repl
             | "play.hint"
             | "stats.book"
             | "stats.history"
+            | "stats.notes"
             | "stats.leaders"
             | "stats.numbers"
             | "math.preview"
@@ -181,6 +182,7 @@ async fn process(server: &App, uid: &str, token: &str, request: Request) -> Repl
         op.as_str(),
         "math.mark"
             | "math.import"
+            | "stats.note"
             | "play.saveTemplate"
             | "play.deleteTemplate"
             | "notices.read"

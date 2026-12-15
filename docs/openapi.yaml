@@ -838,6 +838,31 @@ paths:
             result:
               type: array
               items: {$ref: '#/components/schemas/GameRecord'}
+          stats.notes:
+            summary: 本人のしおりを更新順に取得する。ゲストは日本時間の当日分のみ
+            access: 全員
+            effect: read
+            request:
+              type: object
+              properties:
+                id: {type: string, description: 指定すると1局に限定}
+            result:
+              type: array
+              items: {$ref: '#/components/schemas/ReviewNote'}
+          stats.note:
+            summary: 終局後の局面に自分だけのしおりを付ける。登録者は500件、ゲストは当日24件まで
+            access: 全員
+            effect: write
+            request:
+              type: object
+              required: [id, index, state, previous]
+              properties:
+                id: {type: string}
+                index: {type: integer, minimum: 0, description: 0は配札直後、1は1手後}
+                state: {type: string, enum: [later, reviewed, keep, delete]}
+                memo: {type: string, maxLength: 400}
+                previous: {type: integer, minimum: 0, description: 編集前のat。新規は0}
+            result: {$ref: '#/components/schemas/Empty'}
           stats.numbers:
             summary: 数の使用頻度と戦術別成績を取得する。scope=all は全体、people=0 は人数指定なし
             access: 全員
@@ -1314,6 +1339,8 @@ components:
             - stats.detail
             - stats.book
             - stats.history
+            - stats.notes
+            - stats.note
             - stats.numbers
             - stats.leaders
             - stats.awards
@@ -2439,6 +2466,31 @@ components:
             - {type: 'null'}
         total: {type: integer, minimum: 0}
         count: {type: integer, minimum: 0}
+    ReviewNote:
+      type: object
+      required: [id, index, memo, at, state, game]
+      properties:
+        id: {type: string}
+        index: {type: integer, minimum: 0}
+        memo: {type: string, maxLength: 400}
+        at: {type: integer, minimum: 1}
+        state: {type: string, enum: [later, reviewed, keep]}
+        game:
+          description: 招待鍵なしで閲覧できるときのみ対局の情報を返す。次の手の内容は含まない
+          anyOf:
+            - {type: 'null'}
+            - type: object
+              required: [label, round, total, names, count, player]
+              properties:
+                label: {type: string}
+                round: {type: integer, minimum: 1}
+                total: {type: integer, minimum: 0}
+                names: {type: array, maxItems: 8, items: {type: string}}
+                count: {type: integer, minimum: 2}
+                player:
+                  anyOf:
+                    - {type: string}
+                    - {type: 'null'}
     GameRecord:
       type: object
       required: [id, at, rank, team, won, players, label, preset, ranked, official, delta, rating, public, hall, votes, stars, moves,

@@ -91,6 +91,7 @@ pub(super) fn restore(
             }
             "users" | "sessions" => root[&section][&key] = value,
             "play.rooms" => root["play"]["rooms"][&key] = value,
+            "stats.notes" => root["stats"]["notes"][&key] = value,
             "stats.logs" => root["stats"]["logs"][&key] = value,
             "play.templates" => root["play"]["templates"] = value,
             "events" | "social" | "learning" => root[&section] = value,
