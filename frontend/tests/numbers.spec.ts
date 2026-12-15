@@ -116,7 +116,7 @@ test('play a lesson, solve the alternate factorization and inspect the solution'
   await expect(page.getByText('正解です。')).toBeVisible()
   await page.goto('/#/learn/puzzles/times')
   await select(page, '6')
-  await button(page, '合成数出し ＝').click()
+  await button(page, '分解する').click()
   await select(page, '2')
   await button(page, '×').click()
   await select(page, '3')
@@ -133,15 +133,15 @@ test('daily deal is playable and identical in isolated sessions', async ({ brows
     await other.goto('/#/learn/daily')
     for (const p of [page, other]) {
       await button(p, '開始').click()
-      await expect(p.locator('main button[aria-pressed]')).toHaveCount(11)
+      await expect(p.locator('main .card-btn[aria-pressed]')).toHaveCount(11)
     }
     const cards = (p: Page) =>
       p
-        .locator('main button[aria-pressed] [role="img"]')
+        .locator('main .card-btn[aria-pressed] [role="img"]')
         .evaluateAll((items) => items.map((e) => e.getAttribute('aria-label')))
     expect(await cards(page)).toEqual(await cards(other))
     await button(page, '引く ＋3秒').click()
-    await expect(page.locator('main button[aria-pressed]')).toHaveCount(12)
+    await expect(page.locator('main .card-btn[aria-pressed]')).toHaveCount(12)
   } finally {
     await other.close()
   }
@@ -155,17 +155,17 @@ test('the daily challenge turns over at JST midnight without interrupting time t
   await page.clock.install({ time: new Date('2026-06-01T23:59:00+09:00') })
   await page.goto('/#/learn/daily')
   await button(page, '開始').click()
-  await expect(page.locator('main button[aria-pressed]')).toHaveCount(11)
+  await expect(page.locator('main .card-btn[aria-pressed]')).toHaveCount(11)
   await page.clock.fastForward(65000)
   await expect(page.getByText(/日本時間の0時を過ぎたため挑戦を終了/)).toBeVisible()
   await expect(button(page, '開始')).toBeVisible()
   await page.goto('/#/learn/time')
   await button(page, '開始').click()
-  await expect(page.locator('main button[aria-pressed]')).toHaveCount(11)
+  await expect(page.locator('main .card-btn[aria-pressed]')).toHaveCount(11)
   await page.clock.fastForward(86400000)
-  await expect(page.locator('main button[aria-pressed]')).toHaveCount(11)
+  await expect(page.locator('main .card-btn[aria-pressed]')).toHaveCount(11)
   await button(page, '引く ＋3秒').click()
-  await expect(page.locator('main button[aria-pressed]')).toHaveCount(12)
+  await expect(page.locator('main .card-btn[aria-pressed]')).toHaveCount(12)
 })
 
 test('verifies the editor, solves as a human and saves unverified drafts', async ({ page }) => {
@@ -319,8 +319,8 @@ test('retry after a draw and recognize a deliberate incorrect declaration as a w
   await button(page, 'ここから解き直す').click()
   await expect(button(page, '出す')).toBeVisible()
   await expect(page.getByRole('cell', { name: '2を引く' })).toBeVisible()
-  await expect(button(page, '引く')).toHaveCount(0)
-  await expect(page.locator('main button[aria-pressed]')).toHaveCount(2)
+  await expect(button(page, 'ドロー済み')).toBeDisabled()
+  await expect(page.locator('main .card-btn[aria-pressed]')).toHaveCount(2)
 })
 
 test('reviews a memory card and runs an interactive 1001 check', async ({ page }) => {
@@ -378,7 +378,7 @@ test('a joker can declare zero inside a number and a thirteen-card solution fits
   await select(page, '3')
   await select(page, 'ジョーカー')
   await select(page, '7')
-  await page.getByRole('combobox', { name: 'X1' }).selectOption('0')
+  await page.getByRole('combobox', { name: '2枚目のX' }).selectOption('0')
   await button(page, '出す').click()
   await expect(page.getByText('正解です。', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: /1手目.*3X7/ }).click()

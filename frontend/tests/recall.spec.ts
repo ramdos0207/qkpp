@@ -134,7 +134,7 @@ const button = (page: Page, name: string) =>
   page.locator('main').getByRole('button', { name, exact: true })
 async function play(page: Page, code: string) {
   for (const c of code) {
-    const op = ({ '=': '合成数出し ＝', '*': '×', '^': '指数' } as Record<string, string>)[c]
+    const op = ({ '=': '分解する', '*': '×', '^': '指数' } as Record<string, string>)[c]
     if (op) await button(page, op).click()
     else
       await page
@@ -286,7 +286,7 @@ test('large cards and numeric notation fit a narrow screen throughout the exerci
   })
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/learn/recall/factors')
-  await expect(button(page, '合成数出し ＝')).toBeVisible()
+  await expect(button(page, '分解する')).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await mobile(page)
   for (let i = 0; i < 10; i++) {

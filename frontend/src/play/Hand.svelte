@@ -1,9 +1,10 @@
 <script lang="ts">
   import { BookmarkPlus, CornerUpLeft, Keyboard, X } from 'lucide-svelte'
-  import { tick } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import HandCards from './HandCards.svelte'
   import { call, online, prefs, sound, toast } from '../app'
   import type { Action, Candidate, View } from '../rules/types'
+  import type { Exercise } from './local'
   import type { Active, Send } from './api'
   import {
     beatsField,
@@ -22,6 +23,8 @@
   import TableLine from './TableLine.svelte'
   import type { Selection } from './sequence'
 
+  export let initialAction: Action | undefined = undefined
+  export let exercise: Exercise | undefined = undefined
   export let room: Active
   export let busy: boolean
   export let syncing = false
@@ -90,7 +93,9 @@
   $: hand = view.hands[seat]
   $: settings = room.config.settings
   $: classic = settings.preset === 'classic'
-  $: canDraw = !classic && !view.noDraw && !view.drew && view.remaining > 0
+  $: canPass = exercise?.pass ?? true
+  $: canDraw =
+    (exercise?.draw ?? true) && !classic && !view.noDraw && !view.drew && view.remaining > 0
   $: checkHand(view, seat)
   $: made = draft(tokens, hand, declared, settings.base, classic)
   $: preview = made.text
@@ -111,9 +116,10 @@
     made.complete &&
     !mismatched &&
     !beatsField(made.text === 'X' ? 'X' : made.decimal, view.field.value, view.revolution)
-  $: playable = made.complete && !mismatched && !weak
-  $: disabled = !mine || busy || syncing || (!localHints && !$online)
+  $: playable = made.complete && (exercise?.feedback || (!mismatched && !weak))
+  $: disabled = !mine || busy || syncing || (!exercise?.offline && !localHints && !$online)
   $: auto =
+    !exercise &&
     !localHints &&
     !editing &&
     $prefs.autoPass &&
@@ -143,6 +149,9 @@
       advising = false
     }
   }
+  onMount(() => {
+    if (initialAction?.type === 'play') choose(initialAction)
+  })
   function choose(action: Action) {
     try {
       const selection = compose(hand, action)
@@ -216,7 +225,13 @@
     void act('pass')
   }
   async function act(type: 'play' | 'draw' | 'pass') {
-    if (disabled || (type === 'play' && !playable) || (type === 'draw' && !canDraw)) return
+    if (
+      (type === 'pass' && !canPass) ||
+      disabled ||
+      (type === 'play' && !playable) ||
+      (type === 'draw' && !canDraw)
+    )
+      return
     if (
       type === 'play' &&
       $prefs.confirmPlay &&
@@ -225,7 +240,8 @@
       return
     if (type === 'pass' && $prefs.confirmPass && !confirm('この手番をパスしますか？')) return
     const action: Action = type === 'play' ? made.action : { type }
-    await send('action', { index: view.log.length, action })
+    const submitted = await send('action', { index: view.log.length, action })
+    if (submitted && exercise?.feedback && type === 'play') clear()
   }
   async function transfer(type: 'give' | 'discard') {
     if (disabled || tokens.length !== 1 || indices.length !== 1) return
@@ -247,7 +263,7 @@
       e.ctrlKey ||
       e.metaKey ||
       e.repeat ||
-      document.querySelector('dialog[open]')
+      document.querySelector('dialog[open]:not([data-trial])')
     )
       return
     const node = e.target as HTMLElement
@@ -400,10 +416,17 @@
       {/if}
     {/if}
     <div class="controls">
-      {#if !classic}<button on:click={() => act('draw')} disabled={disabled || !canDraw}>
-          {view.noDraw ? 'ドロー不可' : view.drew && mine ? 'ドロー済み' : '引く'}
+      {#if !classic && (exercise?.draw ?? true)}<button
+          on:click={() => act('draw')}
+          disabled={disabled || !canDraw}
+        >
+          {view.noDraw
+            ? 'ドロー不可'
+            : view.drew && mine
+              ? 'ドロー済み'
+              : exercise?.drawLabel || '引く'}
         </button>{/if}
-      <button on:click={() => act('pass')} {disabled}>パス</button>
+      {#if canPass}<button on:click={() => act('pass')} {disabled}>パス</button>{/if}
       <button class="primary" on:click={() => act('play')} disabled={disabled || !playable}>
         出す
       </button>

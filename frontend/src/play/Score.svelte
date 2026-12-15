@@ -1,7 +1,10 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { eventLabel } from './draft'
+  import type { MoveRecord } from '../rules/types'
   import type { Active } from './api'
+  export let labelFor: (m: MoveRecord) => string = eventLabel
+  export let title = '数譜'
   export let room: Active
   export let seek: ((index: number) => void) | undefined = undefined
   export let index = -1
@@ -35,12 +38,17 @@
 
 <section class="stack">
   <div class="spread">
-    <h2>数譜</h2>
+    <h2>{title}</h2>
     <small class="muted num">{rows.length}手</small>
   </div>
-  <div class="log" bind:this={scroll} role="log" aria-label="対局中の数譜">
+  <div
+    class="log"
+    bind:this={scroll}
+    role="log"
+    aria-label={title === '数譜' ? '対局中の数譜' : title}
+  >
     {#each rows as m, i}
-      {@const label = eventLabel(m)}
+      {@const label = labelFor(m)}
       <div class="entry" class:selected={i + 1 === index}>
         {#if room.practiceFrom && room.practiceFrom === i}
           <small class="accent"><b>ここから指し直し</b></small>

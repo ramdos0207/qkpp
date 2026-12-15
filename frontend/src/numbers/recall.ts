@@ -121,7 +121,7 @@ export async function judge(
           detail +
           '。' +
           (q.topic === 'factors'
-            ? '「合成数出し ＝」から右辺も作ってください。'
+            ? '「分解する」から右辺も作ってください。'
             : '札か並び順を変えてみましょう。'),
       )
     }

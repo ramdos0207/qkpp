@@ -1,11 +1,11 @@
 <script lang="ts">
   import { cached, remember, sound, me } from '../app'
-  import Card from '../Card.svelte'
+  import { soloRoom } from './lesson'
   import type { Action } from '../rules/types'
   import { compute } from './compute'
   import { digits, notation, sequence } from './notation'
   import { mark } from './api'
-  import Hand from './Hand.svelte'
+  import LearningTable from './LearningTable.svelte'
   import Tips from './Tips.svelte'
 
   const lessons = [
@@ -88,7 +88,7 @@
       name: '合成数出し',
       cards: '632',
       field: '5',
-      body: '6と、6を素因数分解する札を一緒に出します。6を選び、「合成数出し ＝」の後に2 × 3を作ってください。',
+      body: '6と、6を素因数分解する札を一緒に出します。6を選び、「分解する」の後に2 × 3を作ってください。',
       hint: '6、＝、2、×、3の順に選びます。',
       goal: '6',
       expression: true,
@@ -116,7 +116,11 @@
   let busy = false
   let tab = 'rules'
   $: lesson = lessons[index]
-  $: cards = Array.from(lesson.cards + (drew ? '7' : ''))
+  $: room = soloRoom(lesson.cards + (drew ? '7' : ''), lesson.field, {
+    factors: !!lesson.expression,
+    draw: lesson.goal === '47',
+    drew,
+  })
   function choose(i: number) {
     index = i
     showHint = drew = solved = false
@@ -177,19 +181,23 @@
   {#if tab === 'tips'}
     <Tips />
   {:else}
-    <div class="tutorial">
-      <section class="stack">
-        <h2>{index + 1}. {lesson.name}</h2>
-        <p>{lesson.body}</p>
-        {#if lesson.field}
-          <div class="row table">
-            <strong>場</strong>{#each lesson.field as card}<Card {card} size={44} />{/each}<strong
-              class="num"
-            >
-              {digits(lesson.field)}
-            </strong>
-          </div>
-        {/if}
+    <h2>{index + 1}. {lesson.name}</h2>
+    <p>{lesson.body}</p>
+    {#key index}
+      <LearningTable
+        {room}
+        {busy}
+        {act}
+        done={solved}
+        exercise={{
+          pass: lesson.goal === 'pass',
+          draw: lesson.goal === '47',
+          offline: true,
+          feedback: true,
+        }}
+        subtitle={lesson.name}
+        hint={lesson.goal === 'pass' ? 'この手番はパスできます' : ''}
+      >
         {#if solved}
           <div class="stack panel">
             <h3 class="accent">正解です。</h3>
@@ -202,16 +210,6 @@
             </div>
           </div>
         {:else}
-          {#key index}
-            <Hand
-              {cards}
-              send={act}
-              canPass={lesson.goal === 'pass'}
-              canDraw={lesson.goal === '47' && !drew}
-              operators={!!lesson.expression}
-              disabled={busy}
-            />
-          {/key}
           {#if feedback}<p role="status">{feedback}</p>{/if}
           <div class="row">
             <button class="link" on:click={() => (showHint = !showHint)}>
@@ -220,39 +218,24 @@
             {#if showHint}<p>{lesson.hint}</p>{/if}
           </div>
         {/if}
-      </section>
-      <section class="stack">
-        <h3>進み具合　{complete.length} / {lessons.length}</h3>
-        <div class="list">
-          {#each lessons as item, i}
-            <button class:current={index === i} on:click={() => choose(i)}>
-              <span>{i + 1}. {item.name}</span>{#if complete.includes(i)}<span class="accent">
-                  済
-                </span>{/if}
-            </button>
-          {/each}
+        <div class="stack" slot="side">
+          <h3>進み具合　{complete.length} / {lessons.length}</h3>
+          <div class="list">
+            {#each lessons as item, i}
+              <button class:current={index === i} on:click={() => choose(i)}>
+                <span>{i + 1}. {item.name}</span>{#if complete.includes(i)}<span class="accent">
+                    済
+                  </span>{/if}
+              </button>
+            {/each}
+          </div>
         </div>
-      </section>
-    </div>
+      </LearningTable>
+    {/key}
   {/if}
 </div>
 
 <style>
-  .tutorial {
-    display: grid;
-    gap: 32px;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  }
-  .table {
-    padding: 16px;
-    border-radius: var(--large-radius);
-    color: var(--on-accent);
-    background: var(--accent-fill);
-  }
-  .table strong:last-child {
-    font-size: var(--xl);
-    margin-left: 8px;
-  }
   .list {
     display: grid;
   }
@@ -268,10 +251,5 @@
   .list button.current {
     background: var(--subtle);
     color: var(--accent);
-  }
-  @media (max-width: 767px) {
-    .tutorial {
-      grid-template-columns: minmax(0, 1fr);
-    }
   }
 </style>

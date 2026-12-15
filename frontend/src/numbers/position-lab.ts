@@ -1,6 +1,7 @@
 // A disposable copy of an editor position in the existing rule engine worker.
 // Only the trusted engine is instantiated by the browser. Named rules stay
 // in its interpreter. No moves, cards, room IDs or account data go online.
+import { localTable } from '../play/local'
 import type { Active, Position } from '../play/api'
 import type { MoveRecord, Review, View } from '../rules/types'
 import { zoneName } from './position'
@@ -92,46 +93,15 @@ export class PositionLab {
 // Reuse the live hand controls, including joker declarations, manual order,
 // custom bases and extra actions. All other room features remain unavailable.
 export function activeRoom(view: View, setup: Position): Active {
-  const players = setup.hands.map((_, i) => ({
-    name: zoneName(i),
-    uid: String(i),
-    icon: '',
-    handle: '',
-    guest: true,
-    level: 0,
-    wins: 0,
-    ready: true,
-  }))
-  return {
-    id: 'local',
-    host: '',
-    now: 0,
-    me: view.turn,
-    players,
+  const room = localTable(
     view,
-    previous: [],
-    round: 1,
-    phase: view.finished ? 'finished' : 'playing',
-    setupRevision: 0,
-    official: false,
-    practice: true,
-    practiceFrom: 0,
-    label: '局面の検討',
-    tournament: false,
-    delay: 0,
-    paused: false,
-    rematch: null,
-    config: {
-      settings: setup.settings,
-      capacity: players.length,
-      first: setup.turn,
-      access: 'private',
-      club: '',
-      ranked: false,
-      title: '局面の検討',
-      clock: { mode: 'none', seconds: 60, increment: 0 },
-    },
-  }
+    setup.settings,
+    setup.hands.map((_, i) => zoneName(i)),
+    '局面の検討',
+  )
+  room.practice = true
+  room.config.first = setup.turn
+  return room
 }
 
 export function snapshot(setup: Position, current: Review): Position {

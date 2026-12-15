@@ -2,11 +2,24 @@
   import { onMount } from 'svelte'
   import { call, jstDay, me, online, route, sound } from '../app'
   import { type Score, type Run, elapsed } from './learn'
-  import type { Action } from '../rules/types'
-  import Hand from './Hand.svelte'
+  import { raceRoom } from './lesson'
+  import type { Action, MoveRecord } from '../rules/types'
+  import LearningTable from './LearningTable.svelte'
+  import MoveLog from '../play/Score.svelte'
 
   const daily = $route[1] === 'daily'
   let run: Run | undefined
+  let moves: MoveRecord[] = []
+  $: room = run && raceRoom(run, moves)
+  function describe(m: MoveRecord) {
+    return m.penalty
+      ? '誤宣言・＋10秒'
+      : m.action.type === 'draw'
+        ? 'ドロー・＋3秒'
+        : m.out
+          ? '上がり'
+          : ''
+  }
   let sync = 0
   let time = 0
   let busy = false
@@ -51,6 +64,22 @@
       const op = !action ? 'learn.race' : action.type === 'draw' ? 'learn.draw' : 'learn.play'
       const next = await call<Run>(op, { id: run?.id, step: run?.step, action, daily })
       if (daily && day !== $jstDay) return
+      if (!action) moves = []
+      else {
+        const draw = action.type === 'draw'
+        const row: MoveRecord = {
+          action,
+          seat: 0,
+          value: '',
+          text: next.log.at(-1) || '',
+          clear: !next.mistake && !draw,
+          penalty: next.mistake,
+          revolution: false,
+          drawn: draw ? next.hand.slice(-1) : [],
+          out: !next.hand.length,
+        }
+        moves = [...moves, row]
+      }
       run = next
       sync = performance.now()
       time = run.elapsed
@@ -83,32 +112,47 @@
         </small>{/if}
       <div><button class="primary" disabled={busy} on:click={() => submit()}>開始</button></div>
     </div>
-  {:else}
-    <div class="spread">
-      <strong class="num timer">{elapsed(time)}</strong>
-      <span class="muted">{run.step}手　加算 {run.penalty / 1000}秒</span>
-    </div>
+  {:else if room}
     {#if run.hand.length}
-      <h3>残り {run.hand.length}枚</h3>
-      {#if run.mistake}<p class="error" role="status">
-          誤宣言で10秒加算されました。札を組み直してください。
-        </p>{/if}
-      <Hand
-        cards={run.hand}
-        send={submit}
-        canDraw={run.remaining > 0}
-        drawLabel="引く ＋3秒"
-        disabled={busy}
-      />
-      <div class="row">
-        {#if givingUp}
-          <button class="danger" disabled={busy} on:click={() => submit()}>最初からやり直す</button>
-          <button on:click={() => (givingUp = false)}>戻る</button>
-        {:else}<button class="link" disabled={busy} on:click={() => (givingUp = true)}>
-            やり直す
-          </button>{/if}
-      </div>
+      {#key run.id}
+        <LearningTable
+          {room}
+          {busy}
+          act={submit}
+          stopwatch={elapsed(time)}
+          subtitle={run.step + '手　加算 ' + run.penalty / 1000 + '秒'}
+          hint="手札をすべて出し切ります"
+          exercise={{ pass: false, draw: true, drawLabel: '引く ＋3秒' }}
+        >
+          <svelte:fragment slot="above">
+            {#if run.mistake}<p class="error" role="status">
+                誤宣言で10秒加算されました。札を組み直してください。
+              </p>{/if}
+          </svelte:fragment>
+          <div class="row">
+            {#if givingUp}
+              <button class="danger" disabled={busy} on:click={() => submit()}>
+                最初からやり直す
+              </button>
+              <button on:click={() => (givingUp = false)}>戻る</button>
+            {:else}<button class="link" disabled={busy} on:click={() => (givingUp = true)}>
+                やり直す
+              </button>{/if}
+          </div>
+          <svelte:fragment slot="side">
+            <MoveLog {room} title="手順" labelFor={describe} />
+            <div class="panel stack">
+              <h3>加算時間</h3>
+              <p>1枚引くと3秒、誤宣言すると10秒加算されます。毎回、場は空です。</p>
+            </div>
+          </svelte:fragment>
+        </LearningTable>
+      {/key}
     {:else}
+      <div class="spread">
+        <strong class="num timer">{elapsed(time)}</strong>
+        <span class="muted">{run.step}手　加算 {run.penalty / 1000}秒</span>
+      </div>
       <div class="row">
         <strong class="accent">
           {run.record ? '自己ベストです。' : 'すべての札を出し切りました。'}
@@ -116,7 +160,7 @@
         <button class="primary" disabled={busy} on:click={() => submit()}>もう一度</button>
       </div>
     {/if}
-    {#if run.log.length}<div class="row">
+    {#if !run.hand.length && run.log.length}<div class="row">
         <h3>手順</h3>
         {#each run.log as move}<span class="tag number">{move}</span>{/each}
       </div>{/if}

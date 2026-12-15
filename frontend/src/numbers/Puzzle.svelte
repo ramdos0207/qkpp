@@ -2,7 +2,8 @@
   import { onMount, tick } from 'svelte'
   import { call, go, me, route, sound, toast } from '../app'
   import Card from '../Card.svelte'
-  import Hand from './Hand.svelte'
+  import LearningTable from './LearningTable.svelte'
+  import { puzzleRoom } from './lesson'
   import Solution from './Solution.svelte'
   import Study from './Study.svelte'
   import Moves from './Moves.svelte'
@@ -149,122 +150,105 @@
         {p.author} 作{p.collection ? ' ・ ' + p.collection : ''}
       </small>
     </div>
-    <div class="columns">
-      <div class="stack">
-        <div class="form-grid">
-          <div class="pile">
-            <h3>CPUの手札</h3>
-            <div class="row">
-              {#each attempt.hands[1] as card}<Card {card} size={44} />{:else}なし{/each}
-            </div>
-          </div>
-          <div class="pile">
-            <h3>山札 <small class="muted">左から引く順</small></h3>
-            <div class="row">
-              {#each attempt.deck as card}<Card {card} size={40} />{:else}なし{/each}
-            </div>
-            {#if attempt.discard.length}
-              <small>{p.preset === 'classic' ? '捨て札' : '山札が尽きたら補充'}</small>
-              <div class="row">
-                {#each attempt.discard as card}<Card {card} size={36} />{/each}
-              </div>
-            {/if}
+    <LearningTable
+      room={puzzleRoom(attempt)}
+      act={play}
+      busy={busy || reveal}
+      exercise={{ pass: true, draw: p.preset !== 'classic' }}
+      done={attempt.finished}
+      subtitle={attempt.log.length ? '' : '詰め素数大富豪'}
+    >
+      <div class="form-grid" slot="above">
+        <div class="pile">
+          <h3>CPUの手札</h3>
+          <div class="row">
+            {#each attempt.hands[1] as card}<Card {card} size={44} />{:else}なし{/each}
           </div>
         </div>
-        <div class="row field">
-          <span>場</span>
-          {#if attempt.field}
-            {#each attempt.field.cards as card}<Card {card} size={44} />{/each}
-            {#if p.preset !== 'classic'}<strong class="num">{attempt.field.value}</strong>
-            {:else if attempt.field.stair}<strong>階段</strong>{/if}
-          {:else}<span>空</span>{/if}
-          {#if attempt.revolution}<span>革命中</span>{/if}
-        </div>
-        {#if attempt.finished}
-          {#if attempt.hands[0].length}
+        <div class="pile">
+          <h3>山札 <small class="muted">左から引く順</small></h3>
+          <div class="row">
+            {#each attempt.deck as card}<Card {card} size={40} />{:else}なし{/each}
+          </div>
+          {#if attempt.discard.length}
+            <small>{p.preset === 'classic' ? '捨て札' : '山札が尽きたら補充'}</small>
             <div class="row">
-              <span>残った手札</span>
-              {#each attempt.hands[0] as card}<Card {card} size={40} />{/each}
+              {#each attempt.discard as card}<Card {card} size={36} />{/each}
             </div>
           {/if}
-          <div class="row">
-            <h3 class:accent={attempt.won}>
-              {attempt.won
-                ? '正解です。'
-                : attempt.gaveUp
-                  ? '解答を表示しました。'
-                  : 'CPUの勝ちです。'}
-            </h3>
-            {#if attempt.delta}<small>
-                自分のレート {attempt.delta > 0 ? '+' : ''}{attempt.delta}
-              </small>{/if}
-          </div>
-          <div class="row">
-            <button class="primary" disabled={busy || analyzing} on:click={() => load(true)}>
-              もう一度
-            </button>
-            {#if attempt.position}<button
-                on:click={() => attempt?.position && editPosition(attempt.position)}
-              >
-                局面を編集
-              </button>{/if}
-            {#if next}<a href={'#/learn/puzzles/' + next.id}>次の問題　{next.title}</a>{/if}
-          </div>
-        {:else}
-          <div class="spread">
-            <h3>自分の手札</h3>
-            {#if busy}<small role="status">手順を計算中…</small>{/if}
-          </div>
-          <Hand
-            cards={attempt.hands[0]}
-            send={play}
-            disabled={busy || reveal}
-            canPass
-            canDraw={!attempt.drew &&
-              p.preset !== 'classic' &&
-              attempt.deck.length + attempt.discard.length > 0}
-            classic={p.preset === 'classic'}
-          />
-          <div class="row">
-            {#if reveal}
-              <span>
-                {p.attempted ? '解答を表示しますか？' : '今回は負けとして解答を表示しますか？'}
-              </span>
-              <button disabled={busy} on:click={() => play()}>解答を見る</button>
-              <button on:click={() => (reveal = false)}>戻る</button>
-            {:else}
-              <label class="check">
-                <input type="checkbox" bind:checked={marked} disabled={busy} />この手を復習
-              </label>
-              {#if !attempt.log.length && attempt.hint}
-                <button
-                  disabled={busy}
-                  aria-expanded={hintOpen}
-                  on:click={() => {
-                    hintOpen = !hintOpen
-                    if (hintOpen) marked = true
-                  }}
-                >
-                  {hintOpen ? 'ヒントを閉じる' : 'ヒントを見る'}
-                </button>
-              {/if}
-              <button class="link" disabled={busy} on:click={() => (reveal = true)}>
-                解答を見る
-              </button>
-              {#if attempt.log.length}<button
-                  class="link"
-                  disabled={busy}
-                  on:click={() => load(true)}
-                >
-                  最初からやり直す
-                </button>{/if}
-            {/if}
-          </div>
-          {#if hintOpen && attempt.hint}<p role="status">{attempt.hint}</p>{/if}
-        {/if}
-        {#if error}<p role="alert" class="error">{error}</p>{/if}
+        </div>
       </div>
-      <div class="stack">
+      {#if attempt.finished}
+        {#if attempt.hands[0].length}
+          <div class="row">
+            <span>残った手札</span>
+            {#each attempt.hands[0] as card}<Card {card} size={40} />{/each}
+          </div>
+        {/if}
+        <div class="row">
+          <h3 class:accent={attempt.won}>
+            {attempt.won
+              ? '正解です。'
+              : attempt.gaveUp
+                ? '解答を表示しました。'
+                : 'CPUの勝ちです。'}
+          </h3>
+          {#if attempt.delta}<small>
+              自分のレート {attempt.delta > 0 ? '+' : ''}{attempt.delta}
+            </small>{/if}
+        </div>
+        <div class="row">
+          <button class="primary" disabled={busy || analyzing} on:click={() => load(true)}>
+            もう一度
+          </button>
+          {#if attempt.position}<button
+              on:click={() => attempt?.position && editPosition(attempt.position)}
+            >
+              局面を編集
+            </button>{/if}
+          {#if next}<a href={'#/learn/puzzles/' + next.id}>次の問題　{next.title}</a>{/if}
+        </div>
+      {:else}
+        {#if busy}<small role="status">手順を計算中…</small>{/if}
+        <div class="row">
+          {#if reveal}
+            <span>
+              {p.attempted ? '解答を表示しますか？' : '今回は負けとして解答を表示しますか？'}
+            </span>
+            <button disabled={busy} on:click={() => play()}>解答を見る</button>
+            <button on:click={() => (reveal = false)}>戻る</button>
+          {:else}
+            <label class="check">
+              <input type="checkbox" bind:checked={marked} disabled={busy} />この手を復習
+            </label>
+            {#if !attempt.log.length && attempt.hint}
+              <button
+                disabled={busy}
+                aria-expanded={hintOpen}
+                on:click={() => {
+                  hintOpen = !hintOpen
+                  if (hintOpen) marked = true
+                }}
+              >
+                {hintOpen ? 'ヒントを閉じる' : 'ヒントを見る'}
+              </button>
+            {/if}
+            <button class="link" disabled={busy} on:click={() => (reveal = true)}>
+              解答を見る
+            </button>
+            {#if attempt.log.length}<button
+                class="link"
+                disabled={busy}
+                on:click={() => load(true)}
+              >
+                最初からやり直す
+              </button>{/if}
+          {/if}
+        </div>
+        {#if hintOpen && attempt.hint}<p role="status">{attempt.hint}</p>{/if}
+      {/if}
+      {#if error}<p role="alert" class="error">{error}</p>{/if}
+      <div class="stack" slot="side">
         <h3>手順</h3>
         {#if attempt.log.length}
           <Moves
@@ -275,7 +259,7 @@
           />
         {:else}<p class="muted">自分の手番です。先にすべての札を出し切ってください。</p>{/if}
       </div>
-    </div>
+    </LearningTable>
     {#if attempt.solution}
       {#if attempt.study.length}
         {#key attempt.nonce}
@@ -306,23 +290,6 @@
 {:else}<p>問題を読み込んでいます。</p>{/if}
 
 <style>
-  .columns {
-    display: grid;
-    gap: 24px;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  }
-  .field {
-    display: flex;
-    gap: 16px;
-    min-height: 96px;
-    padding: 16px;
-    background: var(--accent-fill);
-    color: var(--on-accent);
-    border-radius: var(--large-radius);
-  }
-  .field strong {
-    font-size: var(--xl);
-  }
   .pile {
     display: grid;
     gap: 8px;
@@ -332,9 +299,6 @@
     font-weight: 400;
   }
   @media (max-width: 767px) {
-    .columns {
-      grid-template-columns: minmax(0, 1fr);
-    }
     .form-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
