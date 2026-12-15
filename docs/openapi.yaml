@@ -1787,7 +1787,7 @@ components:
     SystemRule:
       type: string
       description: 公式の名前付きルール。選択した機能を組み合わせ、各機能は同じ名前の枠に指定したWasmで差し替えられます。
-      enum: [dealAll, diamondStart, exchange, draw, refill, passLock, penalty, firstWin, give, discard, sameCount, jokerCut, numberOrder, numberKind,
+      enum: [dealAll, diamondStart, exchange, exchangeOrder, draw, refill, passLock, penalty, firstWin, give, discard, sameCount, jokerCut, numberOrder, numberKind,
         factors, cut57, revolution1729, classicGroups, stairs, classicOrder, spade3, cut8, classicRevolution]
     RuleModule:
       type: object

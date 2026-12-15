@@ -77,6 +77,9 @@
             <select bind:value={p.default} disabled={busy}>
               {#each p.options ?? [] as option, i}<option value={i}>{option}</option>{/each}
             </select>
+          {:else if p.kind === 'list'}
+            <input bind:value={p.list} maxlength="2048" spellcheck="false" disabled={busy} />
+            <small class="muted">A〜K・Xをカンマで区切ります。例　2,3,5,7,J,K,X</small>
           {:else}
             <input type="number" min={p.min} max={p.max} bind:value={p.default} disabled={busy} />
           {/if}

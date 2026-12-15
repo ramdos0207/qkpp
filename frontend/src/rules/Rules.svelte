@@ -105,8 +105,10 @@
   $: available = modules(shared, config.modules)
   function relevant(key: string, cfg: Settings) {
     if (key === 'base') return !isClassic(cfg) && !isRaw(cfg)
-    if (key === 'handSize') return !hasRule(cfg, 'dealAll')
-    if (key === 'penalty') return hasRule(cfg, 'penalty')
+    if (key === 'handSize')
+      return !hasRule(cfg, 'dealAll') || cfg.modules.some((m) => m.replaces === 'dealAll')
+    if (key === 'penalty')
+      return hasRule(cfg, 'penalty') && !cfg.modules.some((m) => m.replaces === 'penalty')
     return true
   }
   $: changed = modified(config)
@@ -219,7 +221,7 @@
             </label>
           {/if}
         {/each}
-        {#if hasRule(config, 'refill')}
+        {#if hasRule(config, 'refill') && !config.modules.some((m) => m.replaces === 'refill')}
           <label class="field">
             山札が尽きたら
             <select bind:value={config.refill}>

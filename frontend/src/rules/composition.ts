@@ -79,7 +79,11 @@ export function modeLabel(config: Settings) {
 
 export function description(config: Settings) {
   return [
-    hasRule(config, 'dealAll') ? '全札配り' : config.handSize + '枚配り',
+    config.modules.some((m) => m.replaces === 'dealAll')
+      ? '配札を差し替え'
+      : hasRule(config, 'dealAll')
+        ? '全札配り'
+        : config.handSize + '枚配り',
     modeLabel(config),
     hasRule(config, 'draw') ? 'ドローあり' : 'ドローなし',
     hasRule(config, 'sameCount') ? '同じ枚数で返す' : '枚数自由',
@@ -89,9 +93,16 @@ export function description(config: Settings) {
 export function conflicts(config: Settings) {
   const result: string[] = []
   const has = (id: SystemRule) => hasRule(config, id)
+  if (has('exchangeOrder') && !has('exchange'))
+    result.push('交換の強さを使うには「前局の順位で札を交換」を追加してください。')
   if (has('jokerCut') && has('spade3'))
     result.push('Xで直ちに場が流れるので、スペードの3で返す機会がありません。')
-  if (has('dealAll') && has('draw') && (!has('refill') || config.refill === 'none'))
+  if (
+    has('dealAll') &&
+    !config.modules.some((m) => m.replaces === 'dealAll') &&
+    has('draw') &&
+    (!has('refill') || config.refill === 'none')
+  )
     result.push('配り切った後の山札が空です。ドローを使うには、捨て札で山札を補充してください。')
   if (has('refill') && config.refill === 'none')
     result.push('捨て札を使うには、ルールの詳細で補充方法を選んでください。')
@@ -123,6 +134,8 @@ export function policyText(id: SystemRule, value: number) {
       return value ? 'パスしたら場が流れるまで休み' : 'パスの次の手番でも出せる'
     case 'firstWin':
       return '1人目の上がりで' + (value ? '終局する' : '続行する（ほかに2人以上いるとき）')
+    case 'exchangeOrder':
+      return '交換時の2の強さは' + value + '（大きいほど強い）'
     case 'give':
       return value ? '席' + value + 'に1枚渡せる' : 'この局面では渡せない'
     case 'discard':

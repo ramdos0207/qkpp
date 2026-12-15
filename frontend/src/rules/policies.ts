@@ -190,6 +190,27 @@ export function rule(): i32 {
     [choice('passReturn', 'パスの後', ['次の手番から出せる', '場が流れるまで休む'], 1)],
     'return param(0)',
   ),
+  exchangeOrder: recipe(
+    '交換する札の優先順位を決める',
+    '前局の上位者へ渡したい札を弱い順に書きます。リストの札はほかの札より強く扱い、同じ札が複数ある場合は最初の位置を使います。',
+    [
+      {
+        key: 'tradePriority',
+        description: '優先する札（弱い順）',
+        kind: 'list',
+        default: 0,
+        list: '2,3,5,7,J,K,X',
+      },
+      choice('tradeRest', 'それ以外の強さ', ['数字順', '大富豪の順（3が最弱）', '数字の逆順']),
+    ],
+    `const r = arg(0)
+  for (let i=0; i < param(0); i++) {
+    if (card(0, i) == r) return 16 + i
+  }
+  if (param(1) == 1) return r == 14 ? 13 : (r + 10) % 13
+  return param(1) == 2 ? 14 - r : r`,
+    '2',
+  ),
   give: recipe(
     '渡す相手を決める',
     '手番に1回、指定した相手に札を渡せます。手札は2枚以上必要です。1人飛ばしで自分に戻る場合など、渡し先がないときの扱いも決めます。',
