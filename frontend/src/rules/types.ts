@@ -302,8 +302,17 @@ export interface Review {
   winRates: number[] // 0 to 100 for each seat
   mistake: boolean // next actual move considered a blunder
 }
-export type Shared = {
+export type Edition = {
   id: string
+  version: number
+  at: number
+  summary: string
+}
+
+export type Shared = Edition & {
+  latest: string
+  versions: number
+  history?: Edition[]
   name: string
   settings: Settings
   author: string

@@ -13,6 +13,8 @@
     type Maker,
   } from './drafts'
   import { openPlay } from '../play/launch'
+  import Versions from './Versions.svelte'
+  import RuleDiff from './RuleDiff.svelte'
   import PolicyDesign from './PolicyDesign.svelte'
   import { policies, matchingPolicy } from './policies'
   import Files from './Files.svelte'
@@ -128,6 +130,17 @@
   ]
   type Section = 'list' | 'preset' | 'code' | 'drafts' | 'builder'
   let section: Section = 'list'
+  let versions: Versions
+  let published: Shared | undefined
+  let releaseNote = ''
+  let diffOpen = false
+  let lastPath = $route.slice(1).join('/')
+  let request = 0
+  $: existing = saved.find((r) => r.own && r.name === name.trim())
+  $: revisionTitle = existing ? '第' + existing.version + '版' : ''
+  $: beforePublish =
+    section === 'preset' ? config : compiledModule ? standaloneSettings(compiledModule) : undefined
+  $: sameSource = published && published.name === name.trim() ? published : undefined
   let trial:
     | { name: string; settings: Settings; seats: number; entry?: Scenario; autoStart?: boolean }
     | undefined
@@ -208,6 +221,7 @@
       [
         r.name,
         r.author,
+        r.summary,
         presetLabel(r.settings),
         ...activeRules(r.settings).map((id) => systemRules[id].name),
         ...r.settings.modules.map((m) => m.name),
@@ -243,20 +257,30 @@
     void refresh($route[1] === 'compose' ? undefined : $route[1])
   })
 
+  $: if ($route[0] === 'rules' && !busy && lastPath !== $route.slice(1).join('/')) {
+    lastPath = $route.slice(1).join('/')
+    if ($route[1] === 'compose') {
+      startGame($route[2] === 'classic' || $route[2] === 'standard' ? $route[2] : undefined)
+    } else if ($route[1]) {
+      if (published?.id !== $route[1]) void refresh($route[1])
+    } else if (section !== 'list') show('list')
+  }
   async function refresh(id?: string) {
+    const serial = ++request
     loading = true
     failure = ''
     try {
-      saved = await call<Shared[]>('rules.list')
-      if (id && section === 'list') {
-        const item = saved.find((x) => x.id === id)
-        if (item) edit(item)
-        else failure = '指定のルールがありません。一覧から選んでください。'
+      const list = await call<Shared[]>('rules.list')
+      if (serial !== request) return
+      saved = list
+      if (id && $route[1] === id) {
+        const item = saved.find((x) => x.id === id) ?? (await call<Shared>('rules.get', { id }))
+        if (serial === request && $route[1] === id) edit(item)
       }
     } catch (e) {
-      if (section === 'list') failure = (e as Error).message
+      if (serial === request) failure = (e as Error).message
     } finally {
-      loading = false
+      if (serial === request) loading = false
     }
   }
   function show(next: Section) {
@@ -271,6 +295,11 @@
       visualName = name
       visualHand = [sample, field]
       visualContext = context
+    }
+    if (section !== next) {
+      published = undefined
+      releaseNote = ''
+      diffOpen = false
     }
     section = next
     failure = ''
@@ -727,6 +756,14 @@
       seatCount = 2
     }
     name = r.name
+    published = r
+    releaseNote = ''
+    window.scrollTo(0, 0)
+  }
+  function openVersion(r: Shared) {
+    if (busy) return
+    edit(r)
+    go('/rules/' + r.id)
   }
   async function test() {
     busy = true
@@ -820,6 +857,8 @@
         settings,
         name: name.trim(),
         source: creating ? activeSource : '',
+        previous: existing?.id ?? '',
+        summary: releaseNote.trim(),
       })
       dest = id
       toast('公開しました。待合室のルールから選べます。')
@@ -837,7 +876,7 @@
   async function remove(id: string) {
     busy = true
     try {
-      await call('rules.delete', { id })
+      await call('rules.delete', { id, latest: id })
       confirm = ''
       await refresh()
     } catch (e) {
@@ -857,6 +896,13 @@
 </script>
 
 <svelte:window on:pagehide={flushRecovery} />
+<Versions
+  bind:this={versions}
+  {copy}
+  edit={openVersion}
+  trial={preview}
+  refreshed={() => refresh()}
+/>
 
 {#if trial}
   <Trial {...trial} close={() => (trial = undefined)} />
@@ -1048,21 +1094,25 @@
             <article class:recent={r.id === dest}>
               <div class="spread">
                 <div class="row">
-                  <h2><a href={'#/rules/' + r.id} on:click={() => edit(r)}>{r.name}</a></h2>
+                  <h2><a href={'#/rules/' + r.id} on:click={() => openVersion(r)}>{r.name}</a></h2>
                   <span class="tag">{r.source ? '名前付きルール' : 'プリセット'}</span>
                 </div>
                 <small class="muted">{r.author}</small>
               </div>
-              <p>
-                {presetLabel(r.settings)} / {description(r.settings)}
-              </p>
+              {#if r.summary}<p>{r.summary}</p>{/if}
+              <div class="spread">
+                <p>{presetLabel(r.settings)} / {description(r.settings)}</p>
+                <small class="muted">
+                  第{r.version || 1}版{r.at ? ' ・ ' + dateText(r.at) : ''}
+                </small>
+              </div>
               {#each r.settings.modules as m}
                 <small class="muted">
                   {m.name}　<span class="number">{m.hash.slice(0, 12)}</span>
                 </small>
               {/each}
               <div class="row">
-                <button on:click={() => edit(r)}>
+                <button on:click={() => openVersion(r)}>
                   {r.source
                     ? readProgram(r.source)
                       ? '条件を見る'
@@ -1076,8 +1126,12 @@
                   </button>{/if}
                 <button disabled={busy} on:click={() => preview(r)}>試し対局</button>
                 <button on:click={() => copy(r.id)}>リンクをコピー</button>
+                {#if r.versions > 1}
+                  <button on:click={() => versions.open(r)}>公開履歴　{r.versions}版</button>
+                {/if}
                 {#if r.own}
                   {#if confirm === r.id}
+                    <small class="error">公開中の全版を削除します。対局記録は残ります。</small>
                     <button disabled={busy} class="danger" on:click={() => remove(r.id)}>
                       削除を確定
                     </button>
@@ -1094,6 +1148,27 @@
     {:else}
       <div class="layout">
         <div class="stack">
+          {#if sameSource}
+            {@const item = sameSource}
+            <div class="panel stack origin">
+              <div class="spread">
+                <b>
+                  {item.name} ・ 第{item.version || 1}版{item.latest && item.id !== item.latest
+                    ? '（旧版）'
+                    : ''}
+                </b>
+                <small>{item.author}</small>
+              </div>
+              {#if item.summary}<p>{item.summary}</p>{/if}
+              <div class="row">
+                {#if item.versions > 1}<button class="link" on:click={() => versions.open(item)}>
+                    公開履歴・最新版との比較
+                  </button>{/if}
+                <button class="link" on:click={() => copy(item.id)}>この版のリンクをコピー</button>
+                <button class="link" on:click={() => preview(item)}>公開した内容で試し対局</button>
+              </div>
+            </div>
+          {/if}
           {#if section === 'preset'}
             {#if $route[1] === 'compose' && earlier && !editedHere}
               <div class="row">
@@ -1373,8 +1448,36 @@
           <label class="field" bind:this={saveHeading}>
             {creating ? 'ルール名' : 'プリセット名'}<input maxlength="40" bind:value={name} />
           </label>
+          <label class="field">
+            説明・変更点（公開時のみ、任意）
+            <input
+              maxlength="160"
+              bind:value={releaseNote}
+              placeholder="例　初めての人向けに誤宣言の上限を2枚にしました"
+            />
+          </label>
+          {#if existing}
+            <small class="muted">
+              同じ名前の作品を更新します。以前の版も含めて新しい10版が公開されます。
+              {#if existing.versions >= 10}更新すると最も古い版は公開されなくなります。{/if}
+            </small>
+            {#if beforePublish}
+              <details bind:open={diffOpen}>
+                <summary>公開中の{revisionTitle}と比較</summary>
+                {#if diffOpen}
+                  <RuleDiff
+                    before={existing.settings}
+                    after={beforePublish}
+                    oldLabel={revisionTitle}
+                    newLabel="編集中"
+                    suite={isClassic(beforePublish) ? classicSuite : primeSuite}
+                  />
+                {/if}
+              </details>
+            {/if}
+          {/if}
           <small class="muted">
-            公開すると作者名と設定{creating
+            公開すると作者名、説明と設定{creating
               ? '・ソースコード'
               : ''}が全員に表示されます。個人情報や秘密の情報は含めないでください。
           </small>
@@ -1388,7 +1491,7 @@
               disabled={busy || !name.trim() || (creating && !valid)}
               on:click={save}
             >
-              {saved.some((r) => r.name === name.trim() && r.own) ? '同名の作品を更新' : '公開する'}
+              {existing ? '同名の作品を更新' : '公開する'}
             </button>
             <button disabled={busy || (creating && !valid)} on:click={() => preview()}>
               試し対局
@@ -1608,7 +1711,7 @@
             <hr />
             <h2>対局で使うには</h2>
             <p>
-              「プレイで使う」から公開せずに部屋を作ったり、botと実戦で遊べます。編集を続けるときは移動前に下書きを保存してください。
+              「プレイで使う」から公開せずに部屋を作ったり、botと実戦で遊べます。別のタブでも編集を続けるときは移動前に下書きを保存してください。
             </p>
             <p>公開すると、部屋の設定にある「共有プリセット」から選べます。</p>
             <p>設定を変えた対局はレートに反映されません。</p>
@@ -1621,6 +1724,10 @@
 {/if}
 
 <style>
+  .origin {
+    gap: 8px;
+    padding: 16px;
+  }
   .quick {
     font-size: var(--sm);
   }
