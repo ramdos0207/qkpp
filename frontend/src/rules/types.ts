@@ -7,6 +7,152 @@ export const presets = {
   classic: '普通の大富豪',
 }
 export type Preset = keyof typeof presets
+export const systemRules = {
+  dealAll: {
+    name: '全札配り',
+    description: '配札枚数の指定を使わず、全員に山札を配り切ります。',
+    group: '配札',
+  },
+  diamondStart: {
+    name: 'ダイヤの3から開始',
+    description: 'ダイヤの3を持つ人が最初の手番です。誰も持っていなければ卓の設定に従います。',
+    group: '配札',
+  },
+  exchange: {
+    name: '前局の順位で札を交換',
+    description: '1位と最下位は2枚、2位と下から2位は1枚を交換します。強さは普通の大富豪の順です。',
+    group: '配札',
+  },
+  draw: {
+    name: '手番に1枚ドロー',
+    description: '出す前に、山札から1枚だけ引けます。',
+    group: '進行',
+  },
+  refill: {
+    name: '捨て札で山札を補充',
+    description: '山札の補充に指定した方法で、捨て札を再利用します。',
+    group: '進行',
+  },
+  passLock: {
+    name: 'パスしたら休み',
+    description: 'パスした人は場が流れるまで休みます。',
+    group: '進行',
+  },
+  penalty: {
+    name: '誤宣言で札を引く',
+    description: '誤宣言で指定枚数を引きます。外すと手番だけを消費します。',
+    group: '進行',
+  },
+  sameCount: {
+    name: '同じ枚数で返す',
+    description: '場と同じ枚数の札を出します。式の右辺は数えません。',
+    group: '出し方',
+  },
+  jokerCut: {
+    name: '1枚のXで場流し',
+    description: 'Xを1枚だけ出すと直ちに場が流れます。',
+    group: '出し方',
+  },
+  numberOrder: {
+    name: '大きい数で返す',
+    description: '場より大きい数を出します。革命中は小さい数で返します。',
+    group: '数の判定',
+  },
+  numberKind: {
+    name: '出せる数の種類',
+    description: '素数・半素数・合成数のうち、指定した種類以外の数は誤宣言です。',
+    group: '数の判定',
+  },
+  factors: {
+    name: '合成数出し',
+    description: '合成数と素因数分解の式を同時に出せます。誤った式は誤宣言です。',
+    group: '数の判定',
+  },
+  cut57: {
+    name: '57で場流し',
+    description: '式を付けずに57を出すと場が流れます。',
+    group: '数の判定',
+  },
+  revolution1729: {
+    name: '1729で革命',
+    description: '式を付けずに1729を出すと数の強さが逆転します。',
+    group: '数の判定',
+  },
+  classicGroups: {
+    name: '同じ数字の組',
+    description: '普通の大富豪の組で判定します。Xは代わりの札として使い、数の判定は行いません。',
+    group: '普通の大富豪',
+  },
+  stairs: {
+    name: '階段',
+    description: '同じスートの連続した3枚以上も組にできます。3から2までの順です。',
+    group: '普通の大富豪',
+  },
+  classicOrder: {
+    name: '強い組で返す',
+    description: '場より強い組で返します。3が最弱で、2、Xの順に強くなります。',
+    group: '普通の大富豪',
+  },
+  spade3: {
+    name: 'スペードの3でXを返す',
+    description: 'Xの1枚出しにスペードの3で返すと場が流れます。',
+    group: '普通の大富豪',
+  },
+  cut8: {
+    name: '8切り',
+    description: '8を含む組を出すと場が流れます。階段の8を補うXも含みます。',
+    group: '普通の大富豪',
+  },
+  classicRevolution: {
+    name: '同数4枚・階段5枚で革命',
+    description: '同じ数字4枚以上、または階段5枚以上で強さが逆転します。',
+    group: '普通の大富豪',
+  },
+}
+export type SystemRule = keyof typeof systemRules
+export const maxModules = 24
+export const numberRules: SystemRule[] = [
+  'numberOrder',
+  'numberKind',
+  'factors',
+  'cut57',
+  'revolution1729',
+]
+export const classicRules: SystemRule[] = [
+  'classicGroups',
+  'stairs',
+  'classicOrder',
+  'spade3',
+  'cut8',
+  'classicRevolution',
+]
+
+export function activeRules(cfg: Settings): SystemRule[] {
+  if (cfg.systemRules) return cfg.systemRules
+  const classic = cfg.preset === 'classic'
+  const rules: SystemRule[] = classic
+    ? ['dealAll', 'diamondStart', 'exchange', 'sameCount', ...classicRules]
+    : ['draw', 'refill', 'sameCount', 'numberOrder', 'numberKind', 'jokerCut', 'penalty']
+  if (cfg.lockPass) rules.push('passLock')
+  if (!classic) {
+    if (cfg.factors) rules.push('factors')
+    if (cfg.cut57) rules.push('cut57')
+    if (cfg.revolution1729) rules.push('revolution1729')
+  }
+  return rules
+}
+export function hasRule(cfg: Settings, id: SystemRule) {
+  return activeRules(cfg).includes(id)
+}
+export function isClassic(cfg: Settings) {
+  return hasRule(cfg, 'classicGroups')
+}
+export function isRaw(cfg: Settings) {
+  return !isClassic(cfg) && !numberRules.some((id) => hasRule(cfg, id))
+}
+export function presetLabel(cfg: Settings) {
+  return cfg.systemRules ? '組み合わせルール' : presets[cfg.preset]
+}
 export type Param = {
   key: string
   description: string
@@ -22,9 +168,11 @@ export type Module = {
   hash: string
   wasm: string
   params: Param[]
+  replaces?: SystemRule
 }
 export interface Settings {
   preset: Preset
+  systemRules?: SystemRule[]
   base: number
   handSize: number
   decks: number // 0 = automatic
@@ -137,6 +285,7 @@ export type Shared = {
 }
 
 export function modified(cfg: Settings) {
+  if (cfg.systemRules) return true
   return Object.entries(preset(cfg.preset)).some(
     ([key, v]) => JSON.stringify(cfg[key as keyof Settings]) !== JSON.stringify(v),
   )
@@ -153,8 +302,18 @@ export function parameterList(cfg: Settings): Param[] {
 /** Keep overrides for shared keys in use, and drop the rest on removal. */
 export function withModules(cfg: Settings, modules: Module[]): Settings {
   const parameters = parameterList({ ...cfg, modules })
+  // A replacement always has a slot. Preserve all other part selections.
+  const ids = [...activeRules(cfg)]
+  let changed = false
+  for (const m of modules) {
+    if (m.replaces && !ids.includes(m.replaces)) {
+      ids.push(m.replaces)
+      changed = true
+    }
+  }
   return {
     ...cfg,
+    ...(changed ? { systemRules: ids } : {}),
     modules,
     params: Object.fromEntries(
       parameters
@@ -172,9 +331,21 @@ export function withModules(cfg: Settings, modules: Module[]): Settings {
   }
 }
 
+/** A standalone replacement needs a matching slot and a compatible table. */
+export function standaloneSettings(m: Module): Settings {
+  const id = m.replaces
+  const classic =
+    id &&
+    (classicRules.includes(id) || ['dealAll', 'exchange', 'diamondStart', 'passLock'].includes(id))
+  const cfg = preset(classic ? 'classic' : 'standard')
+  if (id) cfg.systemRules = activeRules(cfg)
+  return withModules(cfg, [m])
+}
+
 export function moduleKey(m: Module) {
   return JSON.stringify([
     m.hash,
+    m.replaces,
     m.params.map((p) => [p.key, p.kind, p.min, p.max, p.default, p.options ?? [], p.list]),
   ])
 }
@@ -210,6 +381,20 @@ export const switches = [
 ] as const
 
 export function validateDraft(cfg: Settings): string {
+  const ids = activeRules(cfg)
+  if (ids.some((id) => !Object.hasOwn(systemRules, id)) || new Set(ids).size !== ids.length)
+    return '基本ルールの種類と重複を確認してください。'
+  const replaced = new Set<SystemRule>()
+  for (const m of cfg.modules) {
+    if (!m.replaces) continue
+    if (!ids.includes(m.replaces) || replaced.has(m.replaces))
+      return '「' + m.name + '」の差し替え先が未指定か、他のルールと重複しています。'
+    replaced.add(m.replaces)
+  }
+  if (cfg.modules.length > maxModules || parameterList(cfg).length > 64)
+    return '名前付きルールは24個、設定項目は64個までです。'
+  if (cfg.modules.reduce((size, m) => size + m.wasm.length, 0) > 128 * 1024)
+    return '追加するWasmの合計は96KiB以内にしてください。'
   for (const p of numbers) {
     const v = cfg[p.key]
     if (!Number.isInteger(v) || v < p.min || v > p.max)
