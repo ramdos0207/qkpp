@@ -1,0 +1,200 @@
+import builtins from '../rules/builtins.json'
+import {
+  cardList,
+  moduleKey,
+  parameterList,
+  presets,
+  type Module,
+  type Param,
+  type Settings,
+} from '../rules/types'
+
+// A player can name a module freely. Only describe the effects of a bundled
+// rule when its validated Wasm hash AND parameter declarations match.
+const known = new Map((builtins as Module[]).map((mod) => [moduleKey(mod), mod.name]))
+const name = (mod: Module) => known.get(moduleKey(mod))
+const ranks = 'A23456789TJQKX'
+const allowed = { prime: '素数', composite: '合成数', semiprime: '半素数' }
+const refill = { fifo: '古い順', shuffle: 'シャッフル', none: '補充なし' }
+
+function value(cfg: Settings, key: string) {
+  if (Object.hasOwn(cfg.params, key)) return cfg.params[key]
+  return parameterList(cfg).find((p) => p.key === key)?.default ?? 0
+}
+
+export function parameter(cfg: Settings, param: Param) {
+  if (param.kind === 'list') {
+    if (param.key === 'deck') return cfg.deck
+    if (Object.hasOwn(cfg.lists ?? {}, param.key)) return cfg.lists[param.key]
+    return parameterList(cfg).find((p) => p.key === param.key)?.list
+  }
+  const number = value(cfg, param.key)
+  if (param.kind === 'boolean') return number ? 'あり' : 'なし'
+  if (param.kind === 'integer') return String(number)
+  if (param.kind === 'choice') return param.options?.[number]
+  const options = param.kind === 'cards' ? Array.from(ranks) : param.options || []
+  return options.filter((_, i) => number & (1 << i)).join('・') || 'なし'
+}
+
+export function ruleDescription(mod: Module) {
+  switch (name(mod)) {
+    case '出す枚数の上限':
+      return '場に残す数の枚数だけを数えます。式の札は含みません。'
+    case '双子素数縛り':
+      return '差が2の素数がもう1つある素数を作ります。'
+    case '小さい数で返す':
+      return '同じ枚数で、場より小さい素数を出します。'
+    case '2対2のチーム戦':
+    case '2対2で味方の手札だけ公開':
+      return '1・3席と2・4席が組み、どちらか1人が上がるとその組の勝ちです。'
+    case '回文縛り':
+      return '10進数で、前から読んでも後ろから読んでも同じ数に限ります。'
+    case '1枚渡す・捨てる':
+      return '手札が2枚以上なら、手番ごとに1回だけ表向きで行えます。'
+    case '前局の勝者にハンデ':
+      return '同じ参加者で再戦すると、前局の1位に適用します。'
+    case '同じ数字かスートで返す':
+      return '場にある札と数字かスートが同じ札を1枚出します。Xはどの札にも出せます。'
+    case '誤宣言で半分引く':
+      return '引く枚数を半分にし、端数を切り上げます。'
+    default:
+      return ''
+  }
+}
+
+export function openHandsNotice(settings: Settings) {
+  const rules = settings.modules.map(name)
+  if (rules.includes(undefined))
+    return '基本設定では全員の手札を公開します。追加ルールで公開対象を限定する場合があります。'
+  if (rules.includes('2対2で味方の手札だけ公開'))
+    return '手札は味方だけに公開されます。相手と観戦者には見えません。'
+  if (rules.includes('観戦者には手札を伏せる'))
+    return '手札を対局者に公開します。観戦者には見えません。'
+  return '対局中は全員の手札が対局者と観戦者に公開されます。'
+}
+
+export function deck(cfg: Settings) {
+  const cards = cardList(cfg.deck)
+  const jokers = cards.filter((rank) => rank === 14).length || cfg.jokers
+  const plain = cards.filter((rank) => rank !== 14).length
+  return { plain, jokers, perDeck: plain + jokers }
+}
+
+/** Public counts only. A user module may change the deal at setup, so never
+ * infer per-seat counts for an unknown module or run it in this page. */
+export function seating(settings: Settings, players: number, previous: number[], capacity: number) {
+  const rules = settings.modules.map(name)
+  const team = rules.includes('2対2のチーム戦') || rules.includes('2対2で味方の手札だけ公開')
+  const seats = team ? 4 : Math.max(players, 2)
+  const extra = new Map<number, number>()
+  const noX = new Set<number>()
+  const classic = settings.preset === 'classic'
+  const uncertain = rules.includes(undefined)
+  const { plain, jokers, perDeck } = deck(settings)
+  let warning = ''
+  if (team && players !== 4) {
+    warning =
+      capacity > 0 && capacity < 4
+        ? 'チーム戦は4人制です。定員を4人以上に変更してください。'
+        : 'チーム戦は4人制です。人数を4人にそろえてください。'
+  }
+  for (const rule of rules) {
+    if (rule === 'ハンデ戦') {
+      const seat = value(settings, 'seat') - 1
+      if (seat >= seats) warning ||= 'ハンデの対象席がありません。人数か席番号を確認してください。'
+      if (value(settings, 'noJoker')) noX.add(seat)
+      extra.set(seat, (extra.get(seat) ?? 0) + value(settings, 'extra'))
+    } else if (rule === '前局の勝者にハンデ' && previous.length) {
+      const seat = previous[0]
+      extra.set(seat, (extra.get(seat) ?? 0) + value(settings, 'winnerExtra'))
+    }
+  }
+  const added = [...extra.values()].reduce((sum, n) => sum + n, 0)
+  const required = (classic ? 1 : settings.handSize) * seats + added
+  const minimum = Math.max(1, Math.ceil(required / perDeck))
+  const copies = settings.decks || Math.max(Math.ceil(seats / 4), minimum)
+  const total = copies * perDeck
+  if (classic && (added || noX.size)) {
+    warning ||= '普通の大富豪では追加配札やXなしのハンデを指定できません。'
+  } else if (minimum > copies) {
+    warning ||=
+      seats +
+      '人で配るには札が' +
+      (required - total) +
+      '枚足りません。デッキ数を自動か' +
+      minimum +
+      '組以上にしてください。'
+  } else if ([...extra.values()].some((n) => n + settings.handSize > 128)) {
+    warning ||= '追加後の手札が128枚を超えます。ハンデを減らしてください。'
+  } else if (
+    [...noX].reduce((sum, i) => sum + settings.handSize + (extra.get(i) ?? 0), 0) >
+    plain * copies
+  ) {
+    warning ||= 'ハンデの席に配る通常の札が足りません。X以外の札を増やしてください。'
+  }
+  return {
+    seats,
+    team,
+    uncertain,
+    extra,
+    noX,
+    warning,
+    perDeck,
+    jokers,
+    copies,
+    total,
+    remaining: classic ? 0 : total - required,
+  }
+}
+
+export function ruleChanges(before: Settings, after: Settings) {
+  const changed: string[] = []
+  function compare(label: string, a: string, b: string) {
+    if (a !== b) changed.push(label + '　' + a + ' → ' + b)
+  }
+  compare('プリセット', presets[before.preset], presets[after.preset])
+  const describe = (cfg: Settings) => ({
+    配札: cfg.handSize + '枚',
+    誤宣言: cfg.penalty < 0 ? '出した枚数' : cfg.penalty + '枚',
+    進数: cfg.base + '進数',
+    出せる数: cfg.allow.map((a) => allowed[a]).join('・'),
+    合成数出し: cfg.factors ? 'あり' : 'なし',
+    '57切り': cfg.cut57 ? 'あり' : 'なし',
+    '1729革命': cfg.revolution1729 ? 'あり' : 'なし',
+    山札の補充: refill[cfg.refill],
+  })
+  if (after.preset !== 'classic') {
+    const initial = describe(before)
+    const next = describe(after)
+    for (const key of Object.keys(next) as (keyof typeof next)[])
+      compare(key, initial[key], next[key])
+  }
+  compare(
+    'パス後',
+    before.lockPass ? '流れるまで待機' : '再参加可',
+    after.lockPass ? '流れるまで待機' : '再参加可',
+  )
+  compare(
+    '終局',
+    before.firstWin ? '1人上がり' : '全員の順位決定',
+    after.firstWin ? '1人上がり' : '全員の順位決定',
+  )
+  compare('手札公開', before.openHands ? 'あり' : 'なし', after.openHands ? 'あり' : 'なし')
+  compare(
+    'デッキ数',
+    before.decks ? before.decks + '組' : '自動',
+    after.decks ? after.decks + '組' : '自動',
+  )
+  compare('Xの枚数', deck(before).jokers + '枚', deck(after).jokers + '枚')
+  if (before.deck !== after.deck) {
+    const old = cardList(before.deck)
+    const next = cardList(after.deck)
+    const updates = Array.from(ranks.slice(0, -1)).flatMap((rank, i) => {
+      const a = old.filter((r) => r === i + 1).length
+      const b = next.filter((r) => r === i + 1).length
+      return a === b ? [] : [rank + ' ' + a + '→' + b]
+    })
+    if (updates.length) changed.push('1組の札　' + updates.join('、'))
+  }
+  return changed
+}

@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { X } from 'lucide-svelte'
   import { me } from '../app'
   import Rules from '../rules/Rules.svelte'
-  import { modified, validateDraft } from '../rules/types'
+  import Trial from '../rules/Trial.svelte'
+  import { modified, presets, validateDraft, type Settings } from '../rules/types'
   import { accessLabels, modeLabels, type Room, type Config } from './api'
+  import { seating } from './setup'
 
   export let room: Room
   export let busy: boolean
@@ -16,6 +18,9 @@
   let modal: HTMLDialogElement
   let saving = false
   let failure = ''
+  let trial: { settings: Settings; seats: number } | undefined
+  let testButton: HTMLButtonElement
+  let lastScroll = 0
   onMount(() => modal.showModal())
   $: stale = setupRevision !== room.setupRevision
   $: changingAudience =
@@ -24,6 +29,25 @@
   $: canRank = !modified(draft.settings) && room.players.every((p) => !p.guest)
   $: if (!canRank) draft.ranked = false
   $: correspondence = draft.clock.mode === 'correspondence'
+  $: plan = validateDraft(draft.settings)
+    ? undefined
+    : seating(draft.settings, room.players.length, room.previous, draft.capacity)
+
+  async function beginTrial() {
+    if (saving || stale) return
+    failure = validateDraft(draft.settings)
+    if (failure || !plan) return
+    lastScroll = modal.scrollTop
+    trial = { settings: structuredClone(draft.settings), seats: Math.min(16, plan.seats) }
+    await tick()
+    modal?.scrollTo(0, 0)
+  }
+  async function endTrial() {
+    trial = undefined
+    await tick()
+    modal?.scrollTo(0, lastScroll)
+    testButton?.focus({ preventScroll: true })
+  }
   function resetDraft() {
     draft = structuredClone(room.config)
     setupRevision = room.setupRevision
@@ -54,6 +78,11 @@
       failure = '公開先のクラブを選択してください。'
       return
     }
+    // Closing an unchanged draft should not cancel everyone else's readiness.
+    if (JSON.stringify(draft) === JSON.stringify(room.config)) {
+      close()
+      return
+    }
     saving = true
     try {
       await save(draft, setupRevision)
@@ -66,8 +95,30 @@
   }
 </script>
 
-<dialog aria-labelledby="config-title" bind:this={modal} on:close={close}>
-  <div class="stack">
+<dialog
+  aria-labelledby={trial ? undefined : 'config-title'}
+  aria-label={trial ? '保存前の試し対局' : undefined}
+  bind:this={modal}
+  data-trial={trial ? '' : undefined}
+  on:cancel={(e) => {
+    if (trial && e.target === modal) {
+      e.preventDefault()
+      void endTrial()
+    }
+  }}
+  on:close={close}
+>
+  {#if trial}
+    <div class="practice">
+      <Trial
+        settings={trial.settings}
+        name={presets[trial.settings.preset] + '（保存前）'}
+        seats={trial.seats}
+        close={endTrial}
+      />
+    </div>
+  {/if}
+  <div class="stack" class:hidden={!!trial}>
     <div class="spread">
       <h2 id="config-title">部屋の設定</h2>
       <button class="icon" aria-label="閉じる" on:click={close}><X size={20} /></button>
@@ -153,6 +204,13 @@
     {#key setupRevision}
       <Rules bind:config={draft.settings} />
     {/key}
+    {#if plan?.warning}
+      <p class="warning" role="status">{plan.warning}</p>
+    {:else if plan && !plan.uncertain && draft.settings.preset !== 'classic'}
+      <small class="muted">
+        {plan.seats}人で開始した場合　{plan.perDeck}枚 × {plan.copies}組　配札後の山札 {plan.remaining}枚
+      </small>
+    {/if}
     <div>
       <label class="check">
         <input type="checkbox" disabled={!canRank} bind:checked={draft.ranked} />レート戦
@@ -181,9 +239,14 @@
         {:else if room.players.some((p) => !p.level && p.uid !== room.host)}
           <small class="muted">変更すると、参加者の準備が解除されます。</small>
         {/if}
-        <button class="primary" disabled={saving || stale || busy} on:click={submit}>
-          設定を保存
-        </button>
+        <div class="row buttons">
+          <button disabled={saving || stale} on:click={beginTrial} bind:this={testButton}>
+            保存前に試す
+          </button>
+          <button class="primary" disabled={saving || stale || busy} on:click={submit}>
+            設定を保存
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -199,6 +262,16 @@
   dialog > .stack {
     padding: 24px 24px 0;
   }
+  dialog[data-trial] {
+    width: 1200px;
+    scroll-padding-bottom: 16px;
+  }
+  .practice {
+    padding: 24px;
+  }
+  .hidden {
+    display: none;
+  }
   .actions {
     position: sticky;
     bottom: 0;
@@ -212,12 +285,15 @@
   .actions small {
     flex: 1 1 160px;
   }
-  .actions button {
+  .actions .buttons {
     margin-left: auto;
   }
   @media (max-width: 767px) {
     dialog > .stack {
       padding: 16px 16px 0;
+    }
+    .practice {
+      padding: 16px;
     }
     .actions {
       padding-bottom: 16px;

@@ -1,29 +1,21 @@
 <script lang="ts">
-  import type { Param, Settings } from '../rules/types'
+  import { preset, type Settings } from '../rules/types'
+  import { deck, parameter, ruleChanges, ruleDescription } from './setup'
 
   export let settings: Settings
 
-  $: listedJokers = settings.deck.split(',').reduce((total, entry) => {
-    const [count, rank] = entry.trim().split('*')
-    return total + (rank === 'X' ? Number(count) : count === 'X' ? 1 : 0)
-  }, 0)
-
-  function describe(config: Settings, param: Param) {
-    if (param.kind === 'list') {
-      if (param.key === 'deck') return config.deck
-      return Object.hasOwn(config.lists ?? {}, param.key) ? config.lists[param.key] : param.list
-    }
-    const value = Object.hasOwn(config.params, param.key) ? config.params[param.key] : param.default
-    if (param.kind === 'boolean') return value ? 'あり' : 'なし'
-    if (param.kind === 'integer') return String(value)
-    if (param.kind === 'choice') return param.options?.[value]
-    const options = param.kind === 'cards' ? Array.from('A23456789TJQKX') : param.options || []
-    return options.filter((_, i) => value & (1 << i)).join('・') || 'なし'
-  }
+  $: pack = deck(settings)
+  $: changes = ruleChanges(preset(settings.preset), settings)
 </script>
 
 <details>
   <summary>ルールの詳細</summary>
+  {#if changes.length}
+    <section class="rule">
+      <h3>公式から変更した設定</h3>
+      {#each changes as text}<p class="number">{text}</p>{/each}
+    </section>
+  {/if}
   <dl>
     {#if settings.preset === 'classic'}
       <dt>特殊役</dt>
@@ -58,10 +50,10 @@
     {/if}
     <dt>デッキ数</dt>
     <dd>{settings.decks || '自動'}</dd>
-    <dt>札</dt>
+    <dt>1組{pack.perDeck}枚</dt>
     <dd class="number">{settings.deck}</dd>
     <dt>ジョーカー</dt>
-    <dd>{listedJokers || settings.jokers}枚 / 組</dd>
+    <dd>{pack.jokers}枚 / 組</dd>
     <dt>手札公開</dt>
     <dd>{settings.openHands ? 'あり' : 'なし'}</dd>
     <dt>終局</dt>
@@ -70,13 +62,17 @@
   {#if settings.modules.length}
     <p class="muted">基本のルールに、次のルールを上から順に適用します。</p>
   {/if}
-  {#each settings.modules as mod}
+  {#each settings.modules as mod, i}
     <div class="rule">
-      <h3>{mod.name}</h3>
-      <small class="muted number">SHA-256　{mod.hash}</small>
+      <h3>{i + 1}. {mod.name}</h3>
+      {#if ruleDescription(mod)}<p>{ruleDescription(mod)}</p>{/if}
       {#each mod.params as param}
-        <p>{param.description}　<b class="number">{describe(settings, param)}</b></p>
+        <p>{param.description}　<b class="number">{parameter(settings, param)}</b></p>
       {/each}
+      <details class="hash">
+        <summary>ルールの識別子</summary>
+        <small class="number">SHA-256　{mod.hash}</small>
+      </details>
     </div>
   {/each}
 </details>
@@ -99,6 +95,10 @@
   }
   .rule {
     margin-top: 12px;
+  }
+  .hash {
+    color: var(--muted);
+    font-size: var(--xs);
   }
   h3 {
     font-size: var(--md);

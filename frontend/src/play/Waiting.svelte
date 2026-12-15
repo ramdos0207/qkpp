@@ -15,6 +15,9 @@
   import Configure from './Configure.svelte'
   import Share from './Share.svelte'
   import RuleDetails from './RuleDetails.svelte'
+  import SetupChanges from './SetupChanges.svelte'
+  import { openRuleEditor } from '../rules/launch'
+  import { openHandsNotice, seating } from './setup'
 
   export let room: Room
   export let spectator = false
@@ -62,6 +65,17 @@
   $: key = cfg.access === 'private' ? room.key || secret : ''
   $: path = '/room/' + room.id + (key ? '/' + key : '')
   $: settings = cfg.settings
+  $: plan = seating(settings, room.players.length, room.previous, cfg.capacity)
+  function openRules(mode: 'edit' | 'trial') {
+    if (busy) return
+    if (
+      mine?.ready &&
+      !owner &&
+      !confirm('準備が完了しています。離席中でも対局が始まります。ルール画面に移動しますか？')
+    )
+      return
+    openRuleEditor(settings, mode, room.label, plan.seats)
+  }
   async function save(config: Config, setupRevision: number) {
     if (busy) throw new Error('部屋の更新が終わってから、もう一度保存してください。')
     try {
@@ -115,9 +129,7 @@
   </div>
   {#if settings.openHands}
     <p class="warning" role="status">
-      <b>
-        オープン戦
-      </b>　対局中は全員の手札が対局者と観戦者に公開されます。{#if settings.modules.length}追加ルールで公開対象を限定する場合があります。{/if}
+      <b> オープン戦 </b>　{openHandsNotice(settings)}
     </p>
   {/if}
   {#if !mine && (spectator || room.tournament || room.restriction || (cfg.ranked && $me.guest) || full)}
@@ -186,6 +198,12 @@
               {#if cfg.first === i && settings.preset !== 'classic'}<span class="tag">
                   先手
                 </span>{/if}
+              {#if plan.team}<span class="tag">{i % 2 ? 'B組' : 'A組'}</span>{/if}
+              {#if plan.extra.get(i)}<small>配札＋{plan.extra.get(i)}枚</small>{/if}
+              {#if plan.noX.has(i)}<small>Xなし</small>{/if}
+              {#if room.round > 1}
+                <small class="muted num">通算{p.wins}勝</small>
+              {/if}
             </div>
             <small class:accent={p.ready} class:muted={!p.ready}>
               {p.ready ? '準備完了' : '準備中'}
@@ -231,6 +249,12 @@
           </li>
         {/each}
       </ol>
+      {#if plan.warning}
+        <p class="warning" role="status">{plan.warning}</p>
+      {/if}
+      {#if mine && !owner && !room.tournament}
+        <SetupChanges {room} />
+      {/if}
       {#if renaming}
         <form class="row invite" on:submit|preventDefault={rename}>
           <input aria-label="新しいゲスト名" bind:value={guestName} maxlength="24" required />
@@ -299,6 +323,9 @@
         <div>
           <strong>{room.label}</strong>
           {#if !room.official}<small class="warning">改変あり</small>{/if}
+          {#if settings.modules.length}
+            <p class="modules">{settings.modules.map((mod) => mod.name).join(' ＋ ')}</p>
+          {/if}
         </div>
         <dl>
           <dt>時計</dt>
@@ -315,12 +342,29 @@
           </dd>
           {#if settings.preset !== 'classic'}
             <dt>配札</dt>
-            <dd>{settings.handSize}枚</dd>
+            <dd>{settings.handSize}枚{plan.uncertain || plan.extra.size ? '（基本）' : ''}</dd>
             <dt>ペナルティ</dt>
             <dd>{settings.penalty < 0 ? '出した枚数' : settings.penalty + '枚'}</dd>
           {/if}
+          {#if !plan.uncertain && room.players.length >= 2 && !plan.warning && (!room.official || room.round > 1)}
+            <dt>使用する札</dt>
+            <dd>{plan.perDeck}枚 × {plan.copies}組</dd>
+            {#if settings.preset !== 'classic'}
+              <dt>開始時の山札</dt>
+              <dd>{plan.remaining}枚</dd>
+            {/if}
+          {/if}
         </dl>
         <RuleDetails {settings} />
+        <div class="row rules">
+          <button disabled={busy} on:click={() => openRules('trial')}>試し対局</button>
+          <button disabled={busy} on:click={() => openRules('edit')}>複製して編集</button>
+        </div>
+        {#if !room.official}
+          <small class="muted">
+            ルール画面でコピーを開きます。待合室の設定や参加者は変わりません。
+          </small>
+        {/if}
         {#if mine}
           <details bind:open={templatePanel}>
             <summary>部屋テンプレート</summary>
@@ -377,6 +421,14 @@
   }
   .details {
     grid-area: 1/2/3/3;
+  }
+  .modules {
+    margin-top: 4px;
+    font-size: var(--sm);
+  }
+  .rules button {
+    flex: 1 0 auto;
+    padding-inline: 8px;
   }
   .level {
     width: auto;
