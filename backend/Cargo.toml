@@ -1,0 +1,20 @@
+[package]
+name = "qk-server"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+qk-engine = { path = "../engine" }
+qk-math = { path = "../math" }
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["full"] }
+tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = {version = "0.4",features=["serde"]}
+uuid = {version="1",features=["v4","serde"]}
+rand = "0.8"
+argon2 = "0.5"
+sha2 = "0.10"
+base64 = "0.22"
+num-bigint = "0.4"

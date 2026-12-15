@@ -1,0 +1,9 @@
+[workspace]
+members = ["math","engine","backend"]
+resolver = "2"
+
+[profile.dev]
+debug = 1
+
+[profile.release.package.qk-math]
+opt-level = 3

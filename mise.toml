@@ -1,0 +1,7 @@
+[tools]
+node = "24.21.0"
+rust = { version = "1.100.1", targets = "wasm32-unknown-unknown", components = "rustfmt,clippy" }
+clang = "23.1.7"
+
+[env]
+CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = "clang"
