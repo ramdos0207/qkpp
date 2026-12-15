@@ -16,10 +16,13 @@
   import Share from './Share.svelte'
   import Score from './Score.svelte'
   import Stage from './Stage.svelte'
+  import Played from './Played.svelte'
+  import ReviewSearch from './ReviewSearch.svelte'
   import SuggestedMove from './SuggestedMove.svelte'
   import { saveScore } from './download'
   import { eventLabel } from './draft'
   import { queueRefresh } from './refresh'
+  import { replayPath, swing } from './replay'
 
   export let room: Active
   export let secret: string
@@ -38,6 +41,9 @@
   let revealed = false
   let timer = 0
   let interval = $prefs.replayMs
+  let controls: HTMLDivElement
+  let nextPanel: HTMLElement
+  let restart: HTMLElement
   const cache = new Map<number, Review>()
 
   const len = room.view.log.length
@@ -50,8 +56,9 @@
   $: key = room.config.access === 'private' ? room.key || secret : ''
   let index = Math.min(len, Math.max(0, Math.floor(Number($route[2]) || 0)))
   $: challenge = predict && index < len
-  $: path = '/replay/' + room.id + '/' + index + (challenge ? '/hand' : '') + (key ? '/' + key : '')
-  $: next = room.view.log[index]
+  $: path = replayPath(room.id, index, challenge, key)
+  $: if (cursor === index && !error) syncAddress(index, challenge)
+  $: next = room.view.log[cursor]
   $: masked = challenge && !revealed
   $: visibleSeats =
     masked && pos
@@ -65,9 +72,29 @@
   })
   $: if ($online) void queue.load(index)
   $: points = history.map((rates, i) => x(i) + ',' + y(rates[followed])).join(' ')
+  $: change = swing(room.view.log, history, followed)
   $: if (auto && !busy && cursor === index) schedule(index, interval)
   onDestroy(() => clearTimeout(timer))
   onDestroy(queue.stop)
+  function syncAddress(i: number, hidden: boolean) {
+    // Seeks update the current history entry. A private invitation key must
+    // never be added to the address unless this URL already contained one.
+    const prefix = '#/replay/' + room.id
+    if (location.hash !== prefix && !location.hash.startsWith(prefix + '/')) return
+    const original = room.config.access === 'private' ? encodeURIComponent(secret) : ''
+    const hash = '#' + replayPath(room.id, i, hidden, original)
+    if (hash === location.hash) return
+    try {
+      window.history.replaceState(window.history.state, '', hash)
+    } catch {
+      // Some browsers throttle rapid history edits while scrubbing.
+    }
+  }
+  function jump(element: HTMLElement) {
+    pause()
+    element?.focus({ preventScroll: true })
+    element?.scrollIntoView({ block: 'start' })
+  }
   function schedule(i: number, delay: number) {
     clearTimeout(timer)
     if (i >= len) {
@@ -176,6 +203,8 @@
     if ((e.target as Element)?.closest('input,textarea,select')) return
     if (e.key === 'ArrowLeft') seek(index - 1)
     else if (e.key === 'ArrowRight') seek(index + 1)
+    else if (e.key === 'Home') seek(0)
+    else if (e.key === 'End') seek(len)
     else return
     e.preventDefault()
   }
@@ -211,7 +240,7 @@
     <div class="layout">
       <div class="stack">
         <Stage {inspect} view={pos.view} players={room.players} config={room.config} />
-        <div class="controls">
+        <div class="controls" tabindex="-1" bind:this={controls}>
           <div class="row steps">
             <button disabled={!index} class="icon" on:click={() => seek(0)} aria-label="最初へ">
               <ChevronsLeft size={20} />
@@ -251,6 +280,8 @@
             >
               <ChevronsRight size={20} />
             </button>
+          </div>
+          <div class="row timing">
             <label class="row num counter">
               <input
                 type="number"
@@ -265,12 +296,14 @@
               />
               / {len}手
             </label>
+            <select bind:value={interval} aria-label="1手の再生時間">
+              <option value={3000}>3秒</option><option value={1500}>1.5秒</option><option
+                value={750}
+              >
+                0.75秒
+              </option>
+            </select>
           </div>
-          <select bind:value={interval} aria-label="1手の再生時間">
-            <option value={3000}>3秒</option><option value={1500}>1.5秒</option><option value={750}>
-              0.75秒
-            </option>
-          </select>
         </div>
         <input
           type="range"
@@ -295,6 +328,17 @@
         {#if challenge}<small class="muted">
             出題リンクを開くと、この手番の人から見える札だけで考えられます。終局済みのため、答えはいつでも確認できます。
           </small>{/if}
+        <div class="row mobile">
+          <button class="link" on:click={() => jump(nextPanel)}>
+            {next ? '次の手へ' : '終局・勝率へ'}
+          </button>
+          {#if !pos.view.finished}<button class="link" on:click={() => jump(restart)}>
+              指し直しへ
+            </button>{/if}
+        </div>
+        {#if !predict}
+          <ReviewSearch {room} {index} {flagged} {seek} {pause} />
+        {/if}
         <div class="spread">
           <h2>
             {visibleSeats?.length === 1
@@ -317,7 +361,7 @@
           {/if}
         {/each}
         {#if !pos.view.finished}
-          <section class="panel stack">
+          <section class="panel stack" tabindex="-1" bind:this={restart}>
             <h3>この局面から指し直す</h3>
             <div class="row restart">
               {#if !masked}
@@ -381,8 +425,11 @@
       </div>
 
       <aside class="page" aria-busy={busy}>
-        <section class="panel stack">
-          <h2>{next ? '次の手' : '終局'}</h2>
+        <section class="panel stack" bind:this={nextPanel} tabindex="-1">
+          <div class="spread">
+            <h2>{next ? '次の手' : '終局'}</h2>
+            <button class="link mobile" on:click={() => jump(controls)}>再生位置へ</button>
+          </div>
           {#if masked}
             <p>{room.players[pos.view.turn].name}の手番です。どの札を使いますか？</p>
             <button
@@ -396,8 +443,14 @@
             </button>
           {:else if next}
             <div>
-              <b>{room.players[next.seat].name}</b>
-              <div class="scroll num">{next.text}</div>
+              <div class="row">
+                <b>{room.players[next.seat].name}</b>
+                <small class="muted num">{cursor + 1}手目</small>
+              </div>
+              {#if next.action.type === 'play'}
+                <Played action={next.action} {classic} base={room.config.settings.base} />
+              {/if}
+              <div class="scroll num move">{next.text}</div>
               {#if pos.mistake}<strong class="error">見直したい手</strong>{/if}
               <small>{eventLabel(next)}</small>
               {#if pos.comment}<p>{pos.comment}</p>{/if}
@@ -441,34 +494,63 @@
               <select bind:value={followed} aria-label="勝率を表示する人">
                 {#each room.players as p, i}<option value={i}>{p.name}</option>{/each}
               </select>
-              <svg
-                viewBox="0 0 400 116"
-                role="img"
-                aria-label={room.players[followed].name + 'の推定勝率の推移'}
-              >
-                {#each [0, 50, 100] as line}
-                  <text
-                    x="44"
-                    y={y(line) + 4}
-                    text-anchor="end"
-                    stroke="none"
-                    fill="var(--muted)"
-                    font-size="14"
-                  >
-                    {line}%
-                  </text>
-                  <line x1="52" x2="392" y1={y(line)} y2={y(line)} stroke="var(--line)" />{/each}
-                <polyline {points} fill="none" stroke="var(--accent)" stroke-linejoin="round" />
-                <line
-                  x1={x(index)}
-                  x2={x(index)}
-                  y1="8"
-                  y2="108"
-                  stroke="var(--muted)"
-                  stroke-dasharray="4 4"
+              <div class="plot">
+                <svg
+                  viewBox="0 0 400 116"
+                  role="img"
+                  aria-label={room.players[followed].name + 'の推定勝率の推移'}
+                >
+                  {#each [0, 50, 100] as line}
+                    <text
+                      x="44"
+                      y={y(line) + 4}
+                      text-anchor="end"
+                      stroke="none"
+                      fill="var(--muted)"
+                      font-size="14"
+                    >
+                      {line}%
+                    </text>
+                    <line x1="52" x2="392" y1={y(line)} y2={y(line)} stroke="var(--line)" />{/each}
+                  <polyline {points} fill="none" stroke="var(--accent)" stroke-linejoin="round" />
+                  <line
+                    x1={x(index)}
+                    x2={x(index)}
+                    y1="8"
+                    y2="108"
+                    stroke="var(--muted)"
+                    stroke-dasharray="4 4"
+                  />
+                  <circle
+                    cx={x(index)}
+                    cy={y(history[index][followed])}
+                    r="6"
+                    fill="var(--accent)"
+                  />
+                </svg>
+                <input
+                  type="range"
+                  min="0"
+                  max={len}
+                  value={index}
+                  aria-label="勝率グラフで局面を選択"
+                  aria-valuetext={index +
+                    '手後、推定勝率' +
+                    history[index][followed].toFixed(1) +
+                    '%'}
+                  on:input={(e) => seek(+e.currentTarget.value)}
                 />
-                <circle cx={x(index)} cy={y(history[index][followed])} r="6" fill="var(--accent)" />
-              </svg>
+              </div>
+              {#if change}
+                <small>
+                  上がりを除く出し手で最大の変化
+                  <button class="link" on:click={() => change && seek(change.index)}>
+                    {change.index + 1}手目（{change.delta > 0 ? '+' : ''}{change.delta.toFixed(
+                      1,
+                    )}ポイント）
+                  </button>
+                </small>
+              {/if}
               <small class="muted">{pos.estimate || '残り枚数と手番から算出した目安です。'}</small>
             </section>
           {/if}
@@ -507,7 +589,6 @@
     gap: 4px;
   }
   .counter {
-    margin-left: 8px;
     gap: 4px;
   }
   .counter input {
@@ -539,8 +620,37 @@
     gap: 8px;
   }
   svg {
+    display: block;
     width: 100%;
     stroke-width: 2;
+  }
+  .move {
+    font-size: var(--sm);
+  }
+  .mobile {
+    display: none;
+  }
+  .panel,
+  .controls {
+    scroll-margin-top: 16px;
+  }
+  .plot {
+    position: relative;
+  }
+  .plot input {
+    position: absolute;
+    left: 13%;
+    width: 85%;
+    top: 0;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    opacity: 0;
+    cursor: crosshair;
+  }
+  .plot:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
   @media (max-width: 767px) {
     .layout {
@@ -548,7 +658,16 @@
     }
     .steps button {
       width: 40px;
-      min-height: 40px;
+      min-height: 44px;
+      flex: 1;
+    }
+    .steps,
+    .timing {
+      width: 100%;
+      justify-content: space-between;
+    }
+    .mobile {
+      display: flex;
     }
   }
 </style>

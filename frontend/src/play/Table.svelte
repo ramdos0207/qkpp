@@ -47,7 +47,6 @@
             $prefs.desktop &&
             !quietNow($prefs) &&
             document.hidden &&
-            !correspondence &&
             'Notification' in window &&
             Notification.permission === 'granted'
           ) {

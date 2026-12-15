@@ -8,25 +8,28 @@
   export let flagged: Set<number> = new Set()
   let scroll: HTMLDivElement
   let count = -1
+  let focused = -1
   $: rows = room.view.log
   $: if (scroll && count !== rows.length && !seek) void follow(rows.length)
-  $: if (scroll && seek && index >= 0) void focus(index)
+  $: if (scroll && seek && index >= 0 && index !== focused) void focus(index)
   async function follow(n: number) {
     const near = count < 0 || scroll.scrollTop + scroll.clientHeight > scroll.scrollHeight - 64
     count = n
     await tick()
-    if (near && scroll) scroll.scrollTop = scroll.scrollHeight
+    const log = scroll
+    if (near && log) log.scrollTop = log.scrollHeight
   }
   async function focus(i: number) {
+    focused = i
     await tick()
-    const current = scroll?.children[Math.max(0, i - 1)] as HTMLElement
-    if (!current) return
+    // Mutating the bound element directly would schedule this reactive block
+    // again. At the end, rounded offsets can exceed scrollHeight by one pixel.
+    const log = scroll
+    const current = log?.children[Math.max(0, i - 1)] as HTMLElement
+    if (!current || i !== index) return
     const top = current.offsetTop
-    if (
-      top < scroll.scrollTop ||
-      top + current.offsetHeight > scroll.scrollTop + scroll.clientHeight
-    )
-      scroll.scrollTop = Math.max(0, top - scroll.clientHeight / 2)
+    if (top < log.scrollTop || top + current.offsetHeight > log.scrollTop + log.clientHeight)
+      log.scrollTop = Math.max(0, top - log.clientHeight / 2)
   }
 </script>
 
@@ -48,7 +51,13 @@
           {#if label}<small class:error={m.penalty} class:muted={!m.penalty}>{label}</small>{/if}
         </div>
         {#if seek}
-          <button class="link num scroll" on:click={() => seek?.(i + 1)}>{m.text}</button>
+          <button
+            class="link num scroll"
+            aria-current={index === i + 1 ? 'step' : undefined}
+            on:click={() => seek?.(i + 1)}
+          >
+            {m.text}
+          </button>
           {#if flagged.has(i)}
             <button class="link correction" on:click={() => seek?.(i)}>この手を見直す</button>
           {/if}

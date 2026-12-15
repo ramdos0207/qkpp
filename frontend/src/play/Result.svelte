@@ -5,6 +5,7 @@
   import { saveScore, saveImage } from './download'
   import Chat from './Chat.svelte'
   import { highlights } from './highlights'
+  import { replayPath } from './replay'
   import Played from './Played.svelte'
   import Share from './Share.svelte'
   export let room: Active
@@ -28,8 +29,8 @@
     }
   }
   $: view = room.view
-  $: privateKey = room.config.access === 'private' ? '/' + (room.key || secret) : ''
-  $: replay = '/replay/' + room.id + '/' + (room.practiceFrom || 0) + privateKey
+  $: privateKey = room.config.access === 'private' ? room.key || secret : ''
+  $: replay = replayPath(room.id, room.practiceFrom || 0, false, privateKey)
   $: own = room.result?.[$me.id]
   $: mine = view.log
     .slice(room.practiceFrom || 0)
@@ -176,7 +177,7 @@
                 </div>
                 <small>{room.players[m.seat].name}</small>
                 <Played action={m.action} {classic} base={room.config.settings.base} size={40} />
-                <a href={'#/replay/' + room.id + '/' + moment.index + privateKey}>
+                <a href={'#' + replayPath(room.id, moment.index, false, privateKey)}>
                   {moment.index + 1}手目を検討
                 </a>
               </article>
