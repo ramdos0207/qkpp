@@ -7,6 +7,7 @@
   import Hub from './Hub.svelte'
   import Editor from './Editor.svelte'
   import Drill from './Drill.svelte'
+  import Recall from './Recall.svelte'
   import Tutorial from './Tutorial.svelte'
   import Race from './Race.svelte'
   import Puzzle from './Puzzle.svelte'
@@ -22,7 +23,10 @@
       <a class:active={page === 'tutorial'} href="#/learn/tutorial">はじめる</a>
       <a class:active={page === 'puzzles' || page === 'review'} href="#/learn/puzzles">解く</a>
       <a class:active={page === 'editor'} href="#/learn/editor">作る</a>
-      <a class:active={['solo', 'daily', 'time', 'drill'].includes(page)} href="#/learn/solo">
+      <a
+        class:active={['solo', 'daily', 'time', 'drill', 'recall'].includes(page)}
+        href="#/learn/solo"
+      >
         ひとりで遊ぶ
       </a>
     </nav>
@@ -30,6 +34,7 @@
       {#if page === 'tutorial'}<Tutorial />
       {:else if page === 'editor'}<Editor />
       {:else if page === 'drill'}<Drill />
+      {:else if page === 'recall'}<Recall />
       {:else if page === 'time' || page === 'daily'}<Race />
       {:else if page === 'puzzles' || page === 'review'}
         {#if $route[2]}<Puzzle />{:else}<Puzzles />{/if}

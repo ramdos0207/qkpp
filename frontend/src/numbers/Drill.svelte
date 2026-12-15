@@ -315,6 +315,9 @@
     {:else}<p>まだ数がありません。「リストの編集」から登録してください。</p>{/if}
   </div>
   <p class="muted">この端末で間違えた数は、3回続けて正解するまで「苦手な数」に残ります。</p>
+  <div>
+    <a href={'#/learn/recall/' + (['pair', 'even', 'faces'][mode] || 'mix')}>手札から出す練習へ</a>
+  </div>
   {#if history.length}
     <h3>今回間違えた数</h3>
     <div class="row">
