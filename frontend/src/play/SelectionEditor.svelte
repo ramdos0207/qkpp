@@ -5,7 +5,7 @@
   import Card from '../Card.svelte'
   import Expression from './Expression.svelte'
   import TableLine from './TableLine.svelte'
-  import { draft, numeric, without, type Token } from './draft'
+  import { draft, numeric, ranks, without, type Token } from './draft'
   import {
     boundary,
     exchange,
@@ -32,6 +32,7 @@
   let back: Frame[] = []
   let forward: Frame[] = []
   let replacing = false
+  let declaring = false
   let dialog: HTMLDialogElement
   let strip: HTMLElement
   let expression: HTMLElement
@@ -50,7 +51,15 @@
   $: made = draft(tokens, hand, current.declared, settings.base, classic)
   $: marker = boundary(tokens, cursor)
   $: reverse = reverseNumber(tokens, cursor)
-  $: leading = tokens.indexOf(cursor) === 0 || !numeric(tokens[tokens.indexOf(cursor) - 1])
+  $: leading = atStart(tokens, cursor)
+  $: wildcard = made.needs.indexOf(cursor)
+  $: pending = made.needs.filter(
+    (id) =>
+      current.declared[id] === undefined || (current.declared[id] === 0 && atStart(tokens, id)),
+  )
+  $: nextX =
+    wildcard < 0 ? [] : [...made.needs.slice(wildcard + 1), ...made.needs.slice(0, wildcard)]
+  $: nextPending = nextX.find((id) => pending.includes(id))
   $: canReplace = chosen.length > 1 || remaining.length > 0
   $: if (strip) void reveal(cursor)
   $: text = made.text
@@ -127,13 +136,53 @@
     const next = setBoundary(tokens, cursor, symbol)
     if (next) change(next, chosen[pos + 1] ?? cursor)
   }
+  function atStart(values: Token[], id: number) {
+    const i = values.indexOf(id)
+    return i === 0 || !numeric(values[i - 1])
+  }
+  function jumpTo(card: number) {
+    replacing = false
+    mark(card)
+    void reveal(card, true)
+  }
+  function declare(value: number) {
+    if (wildcard < 0 || (leading && value === 0)) return
+    const card = nextPending ?? cursor
+    update({ tokens, declared: { ...current.declared, [cursor]: value }, card })
+    if (declaring) {
+      declaring = nextPending !== undefined
+      void reveal(card, true)
+    }
+  }
   function keydown(event: KeyboardEvent) {
     if (!dialog?.open || event.defaultPrevented || event.isComposing || syncing) return
     if ((event.target as HTMLElement)?.closest('select,input')) return
     const key = event.key.toLowerCase()
-    if (key === 'escape' && replacing) replacing = false
-    else if (!$prefs.keys) return
-    else if (event.ctrlKey || event.metaKey) {
+    if (key === 'escape' && (replacing || declaring)) {
+      replacing = false
+      declaring = false
+      event.preventDefault()
+      return
+    }
+    if (!$prefs.keys) return
+    if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (key === 'v' && made.needs.length) {
+        if (!event.repeat) {
+          declaring = !declaring
+          if (declaring) jumpTo(wildcard >= 0 ? cursor : (pending[0] ?? made.needs[0]))
+        }
+        event.preventDefault()
+        return
+      }
+      if (declaring && /^[0-9atjqk]$/.test(key)) {
+        if (!event.repeat) declare(key === '1' ? 1 : ranks.indexOf(key.toUpperCase()))
+        event.preventDefault()
+        return
+      }
+    }
+    if (['Shift', 'Control', 'Meta', 'Alt'].includes(event.key)) return
+    declaring = false
+    if (event.ctrlKey || event.metaKey) {
       if (key !== 'z') return
       history(event.shiftKey)
     } else if (key === 'arrowleft' || key === 'arrowright') {
@@ -158,7 +207,7 @@
   }
 </script>
 
-<svelte:window on:keydown={keydown} />
+<svelte:window on:keydown={keydown} on:pointerdown={() => (declaring = false)} />
 
 <dialog bind:this={dialog} aria-labelledby="edit-play" on:close={dismiss}>
   <div class="editor">
@@ -235,23 +284,36 @@
         </button>
         <button on:click={remove}>外す</button>
       </div>
-      {#if made.needs.includes(cursor)}
-        <label class="row declare">
-          {pos + 1}枚目のX
-          <select
-            value={current.declared[cursor] ?? ''}
-            on:change={(e) =>
-              update({
-                ...current,
-                declared: { ...current.declared, [cursor]: Number(e.currentTarget.value) },
-              })}
-          >
-            <option value="" disabled>値を宣言</option>
+      {#if wildcard >= 0}
+        <div class="declare">
+          <div class="spread">
+            <b aria-live="polite">{pos + 1}枚目のXを宣言</b>
+            {#if nextX.length}
+              <button class="link" on:click={() => jumpTo(nextPending ?? nextX[0])}>次のXへ</button>
+            {/if}
+          </div>
+          <div class="palette" role="group" aria-label="Xの値">
             {#each Array(14) as _, value}
-              <option {value} disabled={value === 0 && leading}>{value}</option>
+              <button
+                class="num"
+                class:primary={current.declared[cursor] === value}
+                disabled={value === 0 && leading}
+                aria-pressed={current.declared[cursor] === value}
+                aria-label={value + 'を宣言'}
+                on:click={() => declare(value)}
+              >
+                {value}
+              </button>
             {/each}
-          </select>
-        </label>
+          </div>
+          {#if declaring}
+            <small class="accent">宣言中　0〜9 または T・J・Q・K　Escで解除</small>
+          {:else if $prefs.keys}
+            <small class="muted key">V キーでXを続けて宣言</small>
+          {/if}
+        </div>
+      {:else if pending.length}
+        <button on:click={() => jumpTo(pending[0])}>宣言が必要なXへ　残り{pending.length}枚</button>
       {/if}
       {#if factors}
         <div class="row tools symbols" role="group" aria-label="式の記号">
@@ -397,11 +459,22 @@
     background: var(--subtle);
   }
   .declare {
+    display: grid;
+    gap: 8px;
     font-size: var(--sm);
   }
-  .declare select {
-    width: auto;
-    flex: 1;
+  .palette {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .palette button {
+    padding-inline: 0;
+  }
+  @media (pointer: coarse) {
+    .key {
+      display: none;
+    }
   }
   .footer {
     position: sticky;
