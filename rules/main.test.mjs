@@ -90,3 +90,10 @@ test('additional operations choose the transfer direction and minimum hand', () 
   assert.equal(policy(16,[4],{13:1<<22,17:5}),0)
   assert.equal(policy(16,[5],{13:1<<22,17:5}),1)
 })
+
+test('the rematch exchange can give priority to single-card primes', () => {
+  assert.equal(policy(17,[2]),12)
+  assert.equal(policy(17,[2],{13:1<<23}),2)
+  assert.equal(policy(17,[2],{13:1<<23,18:3}),18)
+  assert.equal(policy(17,[14],{13:1<<23,18:3}),32)
+})

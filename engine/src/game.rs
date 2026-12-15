@@ -179,8 +179,15 @@ impl Game {
         // separate hand list until every answer has been validated.
         let mut hands = self.hands.clone();
         let mut strength = [0; 15];
+        // Evaluate every rank, even absent ranks, so the module never
+        // learns the deal. A rejected weight leaves the hands untouched.
+        let order = if self.settings.has_rule(SystemRule::ExchangeOrder) {
+            Policy::ExchangeOrder
+        } else {
+            Policy::Strength
+        };
         for (i, cell) in strength.iter_mut().enumerate().skip(1) {
-            *cell = decide(&self.settings, Policy::Strength, &[i as i32]);
+            *cell = resolve(&self.settings, order, &[i as i32])?;
         }
         for h in &mut hands {
             h.sort_by_key(|c| strength[rank(c) as usize]);

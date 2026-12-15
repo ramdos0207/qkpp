@@ -20,7 +20,8 @@ export const systemRules = {
   },
   exchange: {
     name: '前局の順位で札を交換',
-    description: '1位と最下位は2枚、2位と下から2位は1枚を交換します。強さは普通の大富豪の順です。',
+    description:
+      '1位と最下位は2枚、2位と下から2位は1枚を交換します。通常は大富豪の強さで選びます。',
     group: '配札',
   },
   draw: {
@@ -57,6 +58,11 @@ export const systemRules = {
     name: '1枚捨てる',
     description: '手札が2枚以上なら1枚捨てられます。渡す操作と合わせて手番に1回です。',
     group: '追加操作',
+  },
+  exchangeOrder: {
+    name: '数字順で交換',
+    description: '「前局の順位で札を交換」で、弱い順にA、2、3、…、K、Xとして札を選びます。',
+    group: '配札',
   },
   sameCount: {
     name: '同じ枚数で返す',
@@ -357,7 +363,8 @@ export function standaloneSettings(m: Module): Settings {
   const id = m.replaces
   const classic =
     id &&
-    (classicRules.includes(id) || ['dealAll', 'exchange', 'diamondStart', 'passLock'].includes(id))
+    (classicRules.includes(id) ||
+      ['dealAll', 'exchange', 'exchangeOrder', 'diamondStart', 'passLock'].includes(id))
   const cfg = preset(classic ? 'classic' : 'standard')
   if (id) cfg.systemRules = activeRules(cfg)
   return withModules(cfg, [m])

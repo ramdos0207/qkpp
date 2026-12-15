@@ -5,6 +5,7 @@ const trials: Record<SystemRule, string> = {
   dealAll: '5',
   diamondStart: '3d',
   exchange: '2',
+  exchangeOrder: '2',
   draw: 'QK',
   refill: 'QK',
   passLock: '5',
@@ -54,6 +55,19 @@ export function systemSource(cfg: Settings, id: SystemRule) {
       min: 2,
       max: 128,
       default: 2,
+    })
+  if (id === 'exchangeOrder')
+    params.push({
+      key: 'partExchangeOrder',
+      description: '交換する札の強さ',
+      kind: 'choice',
+      options: [
+        '数字順（Aが最弱）',
+        '大富豪の順（3が最弱）',
+        '数字の逆順（Kが最弱）',
+        '素数の札を優先',
+      ],
+      default: 0,
     })
   if (id === 'numberKind')
     params.push({

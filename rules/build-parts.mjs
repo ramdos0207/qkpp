@@ -33,6 +33,7 @@ const comments = {
   firstWin: "手番の後、arg(0)は今回の上がり、arg(1)は上がった人数、arg(2)は残り人数、arg(3)は操作の種類、arg(4)は操作数。1で終局します。",
   give: "arg(0〜3)は次の席、前の席、場を出した人、1人飛ばして次の席。arg(4)は自分の席。席は1から数え、渡せないときは0です。",
   discard: "arg(0)は手札枚数、arg(1)はドロー済み、arg(2)は場の枚数、arg(3)は人数、arg(4)は自分の席（1から）。1で捨てられます。",
+  exchangeOrder: "arg(0)にA=1からX=14までの札の値が届きます。交換時の強さを0〜255で返します。高いほど強い札です。",
   sameCount: "場の枚数と違う場合に拒否します。",
   jokerCut: "Xの1枚出しだけで場を流します。",
   numberOrder: "通常時は大きい数、革命中は小さい数で返します。",
@@ -53,7 +54,7 @@ const comments = {
 const fragments = Object.fromEntries(
   Object.entries(comments).map(([name, description]) => {
     const policy = Object.keys(comments).indexOf(name) < Object.keys(comments).indexOf("sameCount");
-    const body = fn(name).replace(/param\((4|7|8|15|16|17)\)/g, "param(0)");
+    const body = fn(name).replace(/param\((4|7|8|15|16|17|18)\)/g, "param(0)");
     const prior = body.includes("(prior: i32)");
     const extras = [];
     if (body.includes("fact(")) extras.push(publicValue);

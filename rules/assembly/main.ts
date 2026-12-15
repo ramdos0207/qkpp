@@ -101,6 +101,18 @@ function strength(rank: i32): i32 {
   return rank == 14 ? 13 : (rank + 10) % 13
 }
 
+function exchangeOrder(): i32 {
+  const r = arg(0)
+  switch (param(18)) {
+    case 1: return strength(r)
+    case 2: return r == 14 ? 14 : 14 - r
+    case 3:
+      if (r == 14) return 32
+      return r == 2 || r == 3 || r == 5 || r == 7 || r == 11 || r == 13 ? 16 + r : r
+  }
+  return r
+}
+
 function classicGroups(): i32 {
   let value = 13
   for (let i = 0; i < fact(0); i++) {
@@ -232,6 +244,8 @@ export function policy(): i32 {
       return active(21, false) ? give() : 0
     case 16:
       return active(22, false) ? discard() : 0
+    case 17:
+      return active(23, false) ? exchangeOrder() : strength(arg(0))
   }
   return 0
 }

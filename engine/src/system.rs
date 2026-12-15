@@ -32,6 +32,7 @@ pub enum SystemRule {
     FirstWin,
     Give,
     Discard,
+    ExchangeOrder,
 }
 
 use SystemRule::*;
@@ -47,7 +48,8 @@ impl SystemRule {
     #[cfg(any(test, target_arch = "wasm32"))]
     pub(crate) fn example_settings(m: &crate::Module) -> Settings {
         let classic = m.replaces.is_some_and(|id| {
-            (GROUPS | CLASSIC | PassLock.bit()) & id.bit() != 0 && id != SameCount
+            (GROUPS | CLASSIC | PassLock.bit() | ExchangeOrder.bit()) & id.bit() != 0
+                && id != SameCount
         });
         let mut settings = Settings::preset(if classic { "classic" } else { "standard" });
         if let Some(id) = m.replaces.filter(|&id| !settings.has_rule(id)) {
@@ -75,6 +77,7 @@ const POLICY_RULES: &[SystemRule] = &[
     FirstWin,
     Give,
     Discard,
+    ExchangeOrder,
 ];
 
 pub(crate) const HAND_RULES: [SystemRule; 13] = [

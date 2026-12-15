@@ -1126,3 +1126,52 @@ fn a_gift_must_target_a_different_live_seat() {
         assert_eq!(g.view(Some(1), 0).give_to, None);
     }
 }
+
+#[test]
+fn exchange_order_changes_only_the_scoring_of_exchanged_ranks() {
+    use qk_engine::SystemRule::{Exchange, ExchangeOrder};
+    let make = |enabled: bool, body: Option<&str>| {
+        let mut s = Settings {
+            system_rules: Some(if enabled {
+                vec![Exchange, ExchangeOrder]
+            } else {
+                vec![Exchange]
+            }),
+            ..Settings::default()
+        };
+        if let Some(code) = body {
+            replace_policy(&mut s, ExchangeOrder, code);
+        }
+        Game::position(
+            s,
+            vec![
+                ["A", "2", "3", "4", "5"].map(String::from).to_vec(),
+                ["6", "7", "9", "T", "J"].map(String::from).to_vec(),
+            ],
+            vec![],
+            None,
+            0,
+            false,
+        )
+        .unwrap()
+    };
+    let mut standard = make(false, None);
+    standard.exchange(&[0, 1]).unwrap();
+    assert_eq!(standard.hands[0], ["5", "A", "2", "T", "J"]);
+
+    let mut numeric = make(true, None);
+    numeric.exchange(&[0, 1]).unwrap();
+    assert_eq!(numeric.hands[0], ["3", "4", "5", "T", "J"]);
+    let mut reverse = make(
+        true,
+        Some("i32.const 14 i32.const 28 i32.const 0 call $get i32.sub"),
+    );
+    reverse.exchange(&[0, 1]).unwrap();
+    assert_eq!(reverse.hands[0], ["3", "2", "A", "7", "6"]);
+    assert_eq!(reverse.review(0).view.hands, reverse.hands);
+
+    let mut invalid = make(true, Some("i32.const 256"));
+    let original = invalid.hands.clone();
+    assert!(invalid.exchange(&[0, 1]).is_err());
+    assert_eq!(original, invalid.hands);
+}

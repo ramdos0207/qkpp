@@ -359,6 +359,7 @@ pub(crate) enum Policy {
     FirstWin,
     Give,
     Discard,
+    ExchangeOrder,
 }
 
 const EXPLICIT: i32 = 1 << 24;
@@ -389,6 +390,7 @@ pub(crate) fn decide(s: &Settings, query: Policy, args: &[i32]) -> i32 {
             1, // number of finishers for the built-in firstWin rule
             0, // give to the next seat
             2, // minimum cards needed before discarding
+            0, // numerical order for an optional rank-based exchange
         ],
         ..Facts::default()
     };
@@ -435,6 +437,7 @@ fn resolve_policy(
         Policy::FirstWin => (FirstWin, 1),
         Policy::Give => (Give, game.ok_or(BAD)?.hands.len() as i32),
         Policy::Discard => (Discard, 1),
+        Policy::ExchangeOrder => (ExchangeOrder, 255),
         _ => return Ok(decide(s, query, args)),
     };
     let Some(m) = s.modules.iter().find(|m| m.replaces == Some(id)) else {
@@ -1236,6 +1239,7 @@ pub(crate) fn inspect_turn(
             SystemRule::DealAll => resolve(settings, Policy::HandSize, &[])?,
             SystemRule::DiamondStart => resolve(settings, Policy::First, &[0, 1, n])?,
             SystemRule::Exchange => resolve(settings, Policy::Exchange, &[0, n])?,
+            SystemRule::ExchangeOrder => resolve(settings, Policy::ExchangeOrder, &[2])?,
             SystemRule::Draw => resolve(settings, Policy::Draw, &[0, 0, 1])?,
             SystemRule::Refill => resolve(settings, Policy::Refill, &[])?,
             SystemRule::FirstWin => resolve(settings, Policy::FirstWin, &[1, 1, n - 1, 2, 1])?,
