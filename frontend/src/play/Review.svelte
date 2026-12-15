@@ -18,6 +18,7 @@
   import Stage from './Stage.svelte'
   import { saveScore } from './download'
   import { eventLabel, renderBase } from './draft'
+  import { queueRefresh } from './refresh'
 
   export let room: Active
   export let secret: string
@@ -28,7 +29,6 @@
   let busy = false
   let error = ''
   let followed = room.me ?? 0
-  let seq = 0
   let auto = false
   let timer = 0
   let interval = 1500
@@ -45,10 +45,14 @@
   let index = Math.min(len, Math.max(0, Math.floor(Number($route[2]) || 0)))
   $: path = '/replay/' + room.id + '/' + index + (key ? '/' + key : '')
   $: next = room.view.log[index]
-  $: if ($online) void load(index)
+  const queue = queueRefresh(async () => {
+    if (index !== cursor || error) await load(index)
+  })
+  $: if ($online) void queue.load(index)
   $: points = history.map((rates, i) => x(i) + ',' + y(rates[followed])).join(' ')
   $: if (auto && !busy && cursor === index) schedule(index, interval)
   onDestroy(() => clearTimeout(timer))
+  onDestroy(queue.stop)
   function schedule(i: number, delay: number) {
     clearTimeout(timer)
     if (i >= len) {
@@ -65,7 +69,6 @@
     index = Math.max(0, Math.min(len, i))
   }
   async function load(i: number) {
-    const request = ++seq
     busy = true
     error = ''
     try {
@@ -83,16 +86,16 @@
         if (data.mistake) flagged = new Set(flagged).add(i)
         if (cache.size > 24) cache.delete(cache.keys().next().value!)
       }
-      if (request !== seq) return
+      if (!queue.active || i !== index) return
       pos = data
       cursor = i
     } catch (e) {
-      if (request === seq) {
+      if (queue.active && i === index) {
         error = (e as Error).message
         auto = false
       }
     } finally {
-      if (request === seq) busy = false
+      busy = false
     }
   }
   function x(i: number) {
@@ -164,7 +167,7 @@
 
   {#if error}
     <div class="row">
-      <span class="error">{error}</span><button on:click={() => load(index)}>再読み込み</button>
+      <span class="error">{error}</span><button on:click={() => queue.load()}>再読み込み</button>
     </div>
   {:else if !pos}
     <p class="empty">局面を確認しています。</p>

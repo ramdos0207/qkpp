@@ -88,6 +88,7 @@ export interface Room {
   players: Player[]
   config: Config
   phase: 'waiting' | 'playing' | 'finished'
+  setupRevision: number
   official: boolean
   label: string
   tournament: boolean

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { Plus, RotateCw } from 'lucide-svelte'
+  import { onDestroy } from 'svelte'
   import { call, online, me, revision, go, toast } from '../app'
+  import { queueRefresh } from './refresh'
   import {
     accessLabels,
     clockLabel,
@@ -20,23 +22,24 @@
   let filter: 'waiting' | 'playing' | 'mine' = 'waiting'
   let search = ''
   let failure = ''
-  let generation = 0
+  const queue = queueRefresh(fetchLobby)
+  const refresh = queue.load
+  onDestroy(queue.stop)
 
   $: if ($online) void refresh($revision)
-  async function refresh(_revision?: number) {
-    const seq = ++generation
+  async function fetchLobby() {
     try {
       const [data, saved] = await Promise.all([
         call<Lobby>('play.lobby'),
         call<Template[]>('play.templates'),
       ])
-      if (seq !== generation) return
+      if (!queue.active) return
       state = data
       templates = saved
       failure = ''
       loaded = true
     } catch (e) {
-      if (seq === generation) failure = (e as Error).message
+      if (queue.active) failure = (e as Error).message
     }
   }
   async function run(action: () => Promise<unknown>) {

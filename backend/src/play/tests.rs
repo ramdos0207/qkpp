@@ -322,8 +322,11 @@ fn bot_dispatch_uses_real_clock_gate_and_survives_state_persistence() {
 fn event_forfeit_only_cancels_unstarted_tournament_rooms() {
     let (mut db, casual) = setup();
     assert!(cancel_tournament(&mut db, &casual).is_err());
+    assert!(tournament_title(&mut db, &casual, "大会卓").is_err());
     let players = vec!["alice".to_string(), "bob".to_string()];
     let waiting = tournament(&mut db, &players, "standard").unwrap();
+    tournament_title(&mut db, &waiting, "対戦会 第1回戦").unwrap();
+    assert_eq!(db.play.rooms[&waiting].config.title, "対戦会 第1回戦");
     cancel_tournament(&mut db, &waiting).unwrap();
     assert!(!db.play.rooms.contains_key(&waiting));
     let active = tournament(&mut db, &players, "standard").unwrap();
@@ -337,6 +340,7 @@ fn event_forfeit_only_cancels_unstarted_tournament_rooms() {
         .unwrap();
     }
     assert!(cancel_tournament(&mut db, &active).is_err());
+    assert!(tournament_title(&mut db, &active, "第2回戦").is_err());
     write(&mut db, "alice", "play.leave", &json!({"id":active})).unwrap();
     assert!(cancel_tournament(&mut db, &active).is_err());
 }
@@ -399,6 +403,7 @@ fn explicit_open_tables_are_casual_and_reveal_current_hands_to_everyone() {
     let room = json!({"id":id});
     write(&mut db, "bob", "play.join", &room).unwrap();
     let ready = json!({"id":id,"ready":true});
+    let previous = db.play.rooms[&id].setup_revision;
     write(&mut db, "bob", "play.ready", &ready).unwrap();
     write(
         &mut db,
@@ -413,6 +418,10 @@ fn explicit_open_tables_are_casual_and_reveal_current_hands_to_everyone() {
     let lobby = read(&db, "guest", "play.lobby", &json!({})).unwrap();
     assert_eq!(lobby["rooms"][0]["openHands"], true);
     assert_eq!(lobby["rooms"][0]["ranked"], false);
+    assert!(write(&mut db, "bob", "play.ready", &ready).is_err());
+    let mut ready = json!({"id":id,"ready":true, "setupRevision":previous});
+    assert!(write(&mut db, "bob", "play.ready", &ready).is_err());
+    ready["setupRevision"] = read(&db, "bob", "play.room", &room).unwrap()["setupRevision"].clone();
     write(&mut db, "bob", "play.ready", &ready).unwrap();
     write(&mut db, "alice", "play.start", &room).unwrap();
     play(&mut db, &id, "alice", 0, json!({"type":"draw"})).unwrap();

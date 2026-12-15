@@ -134,18 +134,32 @@ fn insert(db: &mut Db, room: Room) -> Reply {
     Ok(answer)
 }
 
-/// Tournament cancellation is only available to the event organizer through
-/// the event module. Never erase a live game or a historical replay.
-pub fn cancel_tournament(db: &mut Db, room: &str) -> Result<(), String> {
+fn waiting_tournament<'a>(db: &'a mut Db, room: &str) -> Result<&'a mut Room, String> {
     let target = db
         .play
         .rooms
-        .get(room)
+        .get_mut(room)
         .ok_or("大会卓が見つかりません。組み合わせを確認してください。")?;
     if !target.tournament || target.game.is_some() {
         return Err("待合室にいる大会卓だけが対象です。卓の状態を確認してください。".into());
     }
+    Ok(target)
+}
+
+/// Tournament cancellation is only available to the event organizer through
+/// the event module. Never erase a live game or a historical replay.
+pub fn cancel_tournament(db: &mut Db, room: &str) -> Result<(), String> {
+    waiting_tournament(db, room)?;
     db.play.rooms.remove(room);
+    Ok(())
+}
+
+pub fn tournament_title(db: &mut Db, room: &str, title: &str) -> Result<(), String> {
+    let target = waiting_tournament(db, room)?;
+    if title.trim().is_empty() || title.chars().count() > 40 || title.contains(char::is_control) {
+        return Err("大会卓の名前は改行なしで1〜40文字にしてください。".into());
+    }
+    target.config.title = title.trim().to_owned();
     Ok(())
 }
 
@@ -445,6 +459,17 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
         let me = room
             .seat(uid)
             .ok_or("参加者だけが操作できます。待合室で参加してください。")?;
+        // A host can reconfigure the table while somebody else is pressing
+        // Ready. Never mistake consent to a normal game for an open-hand game.
+        let ready = op == "play.ready" && data["ready"] == true;
+        if (ready || matches!(op, "play.seat" | "play.remove" | "play.start"))
+            && (data.get("setupRevision").is_some() || ready && room.config.settings.open_hands)
+            && data["setupRevision"].as_u64() != Some(room.setup_revision)
+        {
+            return Err(
+                "部屋の設定か席順が変わりました。内容を確認してもう一度操作してください。".into(),
+            );
+        }
         match op {
             "play.chat" => room.chat(uid, data, now)?,
             "play.leave" if room.game.is_some() => room.act(db, me, Action::Leave, now)?,

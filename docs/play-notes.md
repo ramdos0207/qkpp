@@ -24,7 +24,7 @@
 | 操作 | パラメータ・結果 |
 | --- | --- |
 | lobby / templates | 参加または観戦可能な部屋とオンライン人数 / 自分のテンプレート |
-| room | spectator? を指定すると自分も観戦扱い。サーバー時刻を含む卓の状態を返す |
+| room | spectator? を指定すると自分も観戦扱い。サーバー時刻と設定・席順の版 setupRevision を含む卓の状態を返す |
 | review | index (0始まりの操作数) における局面と検討。終局後のみ |
 | create | template? / club? / invite? (フレンドのID) を指定して作成。省略時は標準、結果は {id} |
 | solo / practice | level (1〜5)、practiceではpositionとseatも必要。結果は {id} |
@@ -36,6 +36,8 @@
 | chat | body (文字列) |
 | action | index (現在の操作数), action (draw / pass / play / give / discard)。古い局面への操作は拒否 |
 | saveTemplate / applyTemplate / deleteTemplate | name / template (ID) / template (ID、部屋ID不要) |
+
+クライアントは ready・seat・remove・start に setupRevision を付け、設定や席順の変更前に行った操作が遅れて届いた場合は拒否する。準備の取り消しはいつでも可能。オープン戦での準備完了には設定の版が必須。
 
 ## 参考
 

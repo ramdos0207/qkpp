@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte'
   import { call, go, online, prefs, revision, toast, sound } from '../app'
   import type { Room, Active } from './api'
+  import { queueRefresh } from './refresh'
   import Waiting from './Waiting.svelte'
   import Board from './Board.svelte'
   import Result from './Result.svelte'
@@ -13,18 +15,19 @@
   let room: Room | undefined
   let failure = ''
   let busy = false
-  let generation = 0
+  const queue = queueRefresh(fetchTable)
+  const load = queue.load
+  onDestroy(queue.stop)
   let clockOffset = 0
   const overlay = mode === 'overlay'
   const spectator = overlay || mode === 'watch'
 
-  $: if ($online) void load($revision, secret)
-  async function load(_revision: number, key: string) {
-    const seq = ++generation
+  $: if ($online) void load($revision)
+  async function fetchTable() {
     const start = Date.now()
     try {
-      const next = await call<Room>('play.room', { id, key, spectator })
-      if (seq !== generation) return
+      const next = await call<Room>('play.room', { id, key: secret, spectator })
+      if (!queue.active) return
       clockOffset = next.now - (start + Date.now()) / 2
       failure = ''
       if (!spectator && next.view && next.me != null && !next.view.finished) {
@@ -56,20 +59,25 @@
         sound('win')
       if (room && room.phase !== next.phase) window.scrollTo(0, 0)
       room = next
-      if (next.paused && next.me != null && !busy) await send('resume')
+      if (next.paused && next.me != null && !busy) void send('resume')
     } catch (e) {
-      if (seq === generation) failure = (e as Error).message
+      if (queue.active) failure = (e as Error).message
     }
   }
   async function send(op: string, data: object = {}) {
     if (busy || !$online) return false
     busy = true
     try {
-      await call('play.' + op, { id, key: secret, ...data })
+      const setupRevision = ['ready', 'seat', 'remove', 'start'].includes(op)
+        ? room?.setupRevision
+        : undefined
+      await call('play.' + op, { id, key: secret, setupRevision, ...data })
+      if (!queue.active) return true
       if (op === 'leave' && room?.phase === 'waiting') go('/play')
-      else await load($revision, secret)
+      else await load()
       return true
     } catch (e) {
+      if (!queue.active) return false
       sound('error')
       toast((e as Error).message, true)
       return false
@@ -84,9 +92,7 @@
   <div class="stack">
     <p class="error">{failure}</p>
     <div class="row">
-      <button on:click={() => load($revision, secret)}>再読み込み</button><a href="#/play">
-        ロビーに戻る
-      </a>
+      <button on:click={() => load()}>再読み込み</button><a href="#/play"> ロビーに戻る </a>
     </div>
   </div>
 {:else if !room}

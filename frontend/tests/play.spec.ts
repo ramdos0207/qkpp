@@ -1,9 +1,29 @@
 import { expect, test, type Page } from '@playwright/test'
 import { draft, readPlay, remapOrder } from '../src/play/draft'
+import { queueRefresh } from '../src/play/refresh'
 
 function button(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true })
 }
+
+test('A burst of room revisions results in one pending refresh', async () => {
+  let updates = 0
+  let resolve!: () => void
+  const first = new Promise<void>((done) => (resolve = done))
+  const queue = queueRefresh(async () => {
+    if (++updates === 1) await first
+  })
+  void queue.load()
+  await Promise.resolve()
+  const requests = Array.from({ length: 125 }, (_, i) => queue.load(i))
+  expect(updates).toBe(1)
+  resolve()
+  await Promise.all(requests)
+  expect(updates).toBe(2)
+  queue.stop()
+  await queue.load(126)
+  expect(updates).toBe(2)
+})
 async function leave(page: Page) {
   page.once('dialog', (dialog) => dialog.accept())
   await button(page, '途中退出').click()

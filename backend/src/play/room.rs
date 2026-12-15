@@ -105,6 +105,8 @@ pub struct Room {
     pub host: String,
     pub invited: Vec<String>,
     pub config: Config,
+    #[serde(default)]
+    pub setup_revision: u64,
     pub players: Vec<Player>,
     pub chat: Vec<Message>,
     pub game: Option<Game>,
@@ -133,6 +135,7 @@ impl Room {
             host: uid.into(),
             invited: Vec::new(),
             config: Config::default(),
+            setup_revision: 0,
             players: vec![Player::human(uid, true)],
             chat: Vec::new(),
             game: None,
@@ -237,6 +240,7 @@ impl Room {
     }
 
     pub fn unready(&mut self) {
+        self.setup_revision += 1;
         for p in &mut self.players {
             p.ready = p.level > 0 || p.uid == self.host;
         }
@@ -329,6 +333,7 @@ impl Room {
         let mut out = json!({
             "id": self.id, "me": me, "host": self.host,
             "players": players, "config": self.config, "phase": self.phase(),
+            "setupRevision": self.setup_revision,
             "official": self.config.settings.official(), "label": self.config.settings.preset_label(),
             "tournament": self.tournament, "practice": self.practice,
             "round": self.round, "rematch": self.rematch, "delay": delay, "paused": self.paused,

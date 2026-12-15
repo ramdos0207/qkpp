@@ -7,7 +7,7 @@
 {#if $route[0] === 'play'}
   <Lobby />
 {:else}
-  {#key $route[0] + '/' + $route[1] + '/' + ($route[2] || '')}
+  {#key $route.join('/')}
     <Table
       mode={$route[0]}
       id={$route[1]}
