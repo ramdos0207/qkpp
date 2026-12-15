@@ -123,7 +123,8 @@ fn explain(id: SystemRule, before: i32, after: i32, facts: &Facts) -> String {
             "革命に必要な枚数に達したので強さを逆転します。"
         }
         ClassicRevolution => "革命に必要な枚数に届きません。",
-        DealAll | DiamondStart | Exchange | Draw | Refill | PassLock | Penalty => {
+        id => {
+            debug_assert!(id.policy());
             "対局の進行に適用します。"
         }
     }
