@@ -91,6 +91,39 @@ function validScore(score: PublicScore, seats: number) {
   )
 }
 
+// Only reinterpret an explicitly separated group of ranks. Preserve compact
+// decimal input, e.g. 1213 is four cards, 12 13 is two. Formula operators
+// and the value of a joker are independent of the chosen card boundaries.
+export function scoreInput(input: string) {
+  const source = input
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, '^$&')
+    .normalize('NFKC')
+    .toUpperCase()
+    .replaceAll('×', '*')
+  return normalize(
+    source
+      .split(/([=*^])/)
+      .map((group) => {
+        const parts = group.trim().split(/[\s・·、,]+/)
+        if (parts.length < 2 || !parts.every((p) => /^(?:[A2-9TJQKX1]|1[0-3])$/.test(p)))
+          return group
+        return parts.map((p) => (/^\d+$/.test(p) ? ranks[Number(p) - 1] : p)).join('')
+      })
+      .join(''),
+  )
+}
+
+function scoreFaces(raw: string) {
+  return raw.replaceAll('10', 'T').replaceAll('1', 'A')
+}
+
+export function scorePreview(input: string) {
+  const faces = scoreFaces(input)
+  if (!/^[A2-9TJQKX=*^]+$/.test(faces)) return ''
+  const count = faces.replace(/[=*^]/g, '').length
+  return count ? faces + '（' + count + '枚）' : ''
+}
+
 export function declared(input: string, jokers: number[]) {
   let i = 0
   const raw = normalize(input)
@@ -104,8 +137,7 @@ export function declared(input: string, jokers: number[]) {
   // Preserve explicit card boundaries. The only literal 0 available on a
   // decimal card face occurs in 10 (T). Standalone 0 requires a joker.
   const record =
-    raw.replaceAll('10', 'T').replaceAll('1', 'A') +
-    jokers.map((j) => '|X=' + (j === 0 ? '0' : ranks[j - 1])).join('')
+    scoreFaces(raw) + jokers.map((j) => '|X=' + (j === 0 ? '0' : ranks[j - 1])).join('')
   return { expression, record }
 }
 

@@ -32,6 +32,8 @@
     times,
     clock,
     declared,
+    scoreInput,
+    scorePreview,
     blank,
     initials,
     download,
@@ -131,7 +133,8 @@
   $: warningMs = (setup.signal ?? $prefs.countdown) * 1000
   $: low = frame.running && warningMs > 0 && frame.values[frame.seat] - elapsed <= warningMs
   frame.running = false
-  $: raw = normalize(input)
+  $: raw = recording ? scoreInput(input) : normalize(input)
+  $: preview = recording && scorePreview(raw)
   $: jokerCount = raw === 'X' ? 0 : raw.split('X').length - 1
   $: if (jokerValues.length !== jokerCount)
     jokerValues = Array.from({ length: jokerCount }, (_, i) => jokerValues[i] ?? 1)
@@ -817,8 +820,12 @@
         bind:value={input}
         title="宣言された数または式"
         mode="live"
+        placeholder={recording ? 'QK または 12 13' : ''}
         disabled={busy || complete || editing}
       />
+      {#if preview}
+        <small class="number">記録する札　{preview}</small>
+      {/if}
       {#if jokerCount}
         <div class="row">
           {#each jokerValues as _, i}
