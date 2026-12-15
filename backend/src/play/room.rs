@@ -298,6 +298,7 @@ impl Room {
             "clock": cfg.clock,
             "label": cfg.settings.preset_label(),
             "official": cfg.settings.official(),
+            "openHands": cfg.settings.open_hands,
             "phase": self.phase(),
             "joined": seat.is_some(),
             "invited": self.invited.iter().any(|id| id == uid),

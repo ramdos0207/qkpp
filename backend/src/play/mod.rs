@@ -385,6 +385,32 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
     write_at(db, uid, op, data, now())
 }
 
+/// Account withdrawal must not strand a player on an untimed turn. Keep the
+/// immutable result and seats for completed games. Their display names are
+/// resolved against the current user record, including an anonymized account.
+pub fn withdraw(db: &mut Db, uid: &str) {
+    db.play.templates.remove(uid);
+    let mut rooms = Vec::new();
+    for room in db.play.rooms.values_mut() {
+        room.invited.retain(|id| id != uid);
+        room.chat.retain(|message| message.uid != uid);
+        let Some(seat) = room.seat(uid) else { continue };
+        let leave = match &room.game {
+            // Tournament organizers handle pre-game forfeits.
+            None => !room.tournament,
+            Some(game) => {
+                !game.finished() && !game.rank.contains(&seat) && !game.left.contains(&seat)
+            }
+        };
+        if leave {
+            rooms.push(room.id.clone());
+        }
+    }
+    for room in rooms {
+        let _ = write(db, uid, "play.leave", &json!({"id": room}));
+    }
+}
+
 fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
     match op {
         "play.create" => return new_room(db, uid, data, now),

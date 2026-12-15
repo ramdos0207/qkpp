@@ -392,3 +392,84 @@ fn many_players_have_distinct_names_even_when_some_suffixes_already_exist() {
         names.len()
     );
 }
+
+#[test]
+fn explicit_open_tables_are_casual_and_reveal_current_hands_to_everyone() {
+    let (mut db, id) = setup();
+    let room = json!({"id":id});
+    write(&mut db, "bob", "play.join", &room).unwrap();
+    let ready = json!({"id":id,"ready":true});
+    write(&mut db, "bob", "play.ready", &ready).unwrap();
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({
+            "id":id,"config":{"first":0,"settings":{"openHands":true},"ranked":true}
+        }),
+    )
+    .unwrap();
+    assert!(write(&mut db, "alice", "play.start", &room).is_err());
+    let lobby = read(&db, "guest", "play.lobby", &json!({})).unwrap();
+    assert_eq!(lobby["rooms"][0]["openHands"], true);
+    assert_eq!(lobby["rooms"][0]["ranked"], false);
+    write(&mut db, "bob", "play.ready", &ready).unwrap();
+    write(&mut db, "alice", "play.start", &room).unwrap();
+    play(&mut db, &id, "alice", 0, json!({"type":"draw"})).unwrap();
+    let view = &read(&db, "guest", "play.room", &room).unwrap()["view"];
+    assert_eq!(
+        view["hands"],
+        json!(db.play.rooms[&id].game.as_ref().unwrap().hands)
+    );
+    assert_eq!(view["log"][0]["text"], "D(?)");
+    let cards = json!([view["hands"][0][0]]);
+    for action in ["give", "discard"] {
+        assert!(
+            play(
+                &mut db,
+                &id,
+                "alice",
+                1,
+                json!({"type":action,"cards":cards})
+            )
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn account_removal_leaves_active_games_and_anonymizes_stored_scores() {
+    let (mut db, id) = setup();
+    let room = json!({"id":id});
+    let waiting = write(&mut db, "alice", "play.create", &json!({})).unwrap();
+    write(
+        &mut db,
+        "alice",
+        "play.saveTemplate",
+        &json!({"id":id, "name":"標準"}),
+    )
+    .unwrap();
+    start(&mut db, &id, false);
+    write(
+        &mut db,
+        "alice",
+        "play.chat",
+        &json!({"id":id,"body":"よろしく"}),
+    )
+    .unwrap();
+    withdraw(&mut db, "alice");
+    db.users.get_mut("alice").unwrap().name = "退会したユーザー".into();
+    assert!(!db.play.templates.contains_key("alice"));
+    assert!(read(&db, "bob", "play.room", &waiting).is_err());
+    let view = read(&db, "bob", "play.room", &room).unwrap();
+    assert_eq!(view["chat"], json!([]));
+    assert_eq!(view["view"]["rank"], json!([1, 0]));
+    assert_eq!(view["phase"], "finished");
+    assert!(
+        view["score"]
+            .as_str()
+            .unwrap()
+            .contains("退会したユーザー:")
+    );
+    assert!(!view["score"].as_str().unwrap().contains("alice:"));
+}

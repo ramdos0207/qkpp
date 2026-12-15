@@ -100,7 +100,12 @@ impl Room {
         }
         let from = game.turn;
         let timeout = matches!(action, Action::Timeout);
-        let draw = matches!(action, Action::Draw);
+        // A draw or face-up card transfer uses the rest of the current turn,
+        // so it must not reset a deadline or receive a Fischer increment.
+        let same_turn = matches!(
+            action,
+            Action::Draw | Action::Give { .. } | Action::Discard { .. }
+        );
         if from != seat && !matches!(action, Action::Leave) {
             return Err("今は相手の手番です。自分の手番をお待ちください。".into());
         }
@@ -110,7 +115,7 @@ impl Room {
         if game.finished() {
             self.timer.deadline = None;
             self.conclude(db);
-        } else if !draw && (seat == from || game.turn != from) {
+        } else if !same_turn && (seat == from || game.turn != from) {
             let to = game.turn;
             self.timer
                 .advance(self.config.clock, from, to, now, timeout);
