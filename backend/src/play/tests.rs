@@ -340,3 +340,29 @@ fn event_forfeit_only_cancels_unstarted_tournament_rooms() {
     write(&mut db, "alice", "play.leave", &json!({"id":active})).unwrap();
     assert!(cancel_tournament(&mut db, &active).is_err());
 }
+
+#[test]
+fn assigned_opener_follows_a_seat_move_and_private_links_rotate_after_kick() {
+    let (mut db, id) = setup();
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":{"first":0,"access":"private"}}),
+    )
+    .unwrap();
+    let old_key = db.play.rooms[&id].key.clone();
+    let invitation = json!({"id":id,"key":old_key});
+    write(&mut db, "bob", "play.join", &invitation).unwrap();
+    write(
+        &mut db,
+        "alice",
+        "play.seat",
+        &json!({"id":id,"from":0,"to":1}),
+    )
+    .unwrap();
+    assert_eq!(db.play.rooms[&id].config.first, Some(1));
+    write(&mut db, "alice", "play.remove", &json!({"id":id,"seat":0})).unwrap();
+    assert_eq!(db.play.rooms[&id].config.first, Some(0));
+    assert!(write(&mut db, "bob", "play.join", &invitation).is_err());
+}

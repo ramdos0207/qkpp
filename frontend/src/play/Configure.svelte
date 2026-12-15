@@ -3,7 +3,7 @@
   import { X } from 'lucide-svelte'
   import { me } from '../app'
   import Rules from '../rules/Rules.svelte'
-  import { modified } from '../rules/types'
+  import { modified, validateDraft } from '../rules/types'
   import { accessLabels, modeLabels, type Room, type Config } from './api'
 
   export let room: Room
@@ -25,8 +25,24 @@
   }
   async function submit() {
     if (saving) return
+    failure = validateDraft(draft.settings)
+    if (failure) return
+    if (!Number.isSafeInteger(draft.capacity) || draft.capacity < 0 || draft.capacity === 1) {
+      failure = '定員は2以上の整数、または0にしてください。'
+      return
+    }
+    if (draft.clock.mode === 'none') draft.clock.seconds = 60
+    if (draft.clock.mode !== 'fischer') draft.clock.increment = 5
+    if (!Number.isInteger(draft.clock.seconds) || !Number.isInteger(draft.clock.increment)) {
+      failure = '持ち時間と加算時間は整数で指定してください。'
+      return
+    }
+    if (draft.access !== 'club') draft.club = ''
+    if (draft.access === 'club' && !draft.club) {
+      failure = '公開先のクラブを選択してください。'
+      return
+    }
     saving = true
-    failure = ''
     try {
       await save(draft)
       close()

@@ -28,6 +28,18 @@
   $: solo = room.players.filter((p) => !p.level).length === 1
   $: settings = config.settings
 
+  $: canDraw =
+    playing &&
+    me === room.view.turn &&
+    !room.view.drew &&
+    !!room.view.remaining &&
+    !room.view.noDraw &&
+    !room.paused &&
+    !busy &&
+    settings.preset !== 'classic'
+  function draw() {
+    void send('action', { index: room.view.log.length, action: { type: 'draw' } })
+  }
   async function resign() {
     if (confirm('途中退出すると負けになります。退出しますか？')) await send('leave')
   }
@@ -63,6 +75,7 @@
           players={room.players}
           {config}
           {me}
+          draw={canDraw ? draw : undefined}
           timer={room.timer}
           now={now + clockOffset}
           delayed={room.delay > 0}

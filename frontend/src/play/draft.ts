@@ -7,7 +7,6 @@ export type Token = number | '=' | '*' | '^'
 export type Declared = Record<number, number>
 export const ranks = '0A23456789TJQKX'
 export const suits = 'shdc'
-export const glyph = (sym: Token) => (sym === '*' ? '×' : sym === '^' ? '指数' : String(sym))
 export const numeric = (t: Token): t is number => typeof t === 'number'
 
 export function sorted(
@@ -188,6 +187,65 @@ export function compose(hand: string[], action: Action) {
       tokens.push('^')
       add(factor.exponent)
     }
+  }
+  return { tokens, declared }
+}
+
+/** Keep a manually grouped hand in the same relative order after playing.
+ * Duplicate cards are consumed one at a time. A newly drawn card goes last. */
+export function remapOrder(before: string[], order: number[], after: string[]) {
+  const next: number[] = []
+  const sortedBefore = sorted(before, 'manual', order)
+  for (const i of sortedBefore) {
+    const j = after.findIndex((value, j) => before[i] === value && !next.includes(j))
+    if (j >= 0) next.push(j)
+  }
+  return sorted(after, 'manual', next)
+}
+
+/** Read a single play in score-sheet notation, without auto-submitting it. */
+export function readPlay(
+  text: string,
+  hand: string[],
+  order: number[],
+  allowFactors: boolean,
+  classic: boolean,
+) {
+  const [body, ...assignments] = text
+    .normalize('NFKC')
+    .toUpperCase()
+    .replace(/[\s・·]/g, '')
+    .replaceAll('×', '*')
+    .replace(/#$/, '')
+    .split('|')
+  const tokens: Token[] = []
+  const declared: Declared = {}
+  const jokers: number[] = []
+  for (const s of body) {
+    if (s === '=' || s === '*' || s === '^') {
+      if (classic || !allowFactors)
+        throw new Error('このルールでは合成数出しを使えません。式を外してください。')
+      if (!canSeparate(tokens, s))
+        throw new Error('式に誤りがあります。6=2*3 のように指定してください。')
+      tokens.push(s)
+      continue
+    }
+    const letter = s === '1' ? 'A' : s === '0' ? 'T' : s
+    if (!ranks.includes(letter)) throw new Error('札の文字を読めません。A〜KとXを使ってください。')
+    const i = order.find((i) => hand[i][0] === letter && !tokens.includes(i))
+    if (i === undefined)
+      throw new Error('手札の' + letter + 'が足りません。札の文字と枚数を確認してください。')
+    tokens.push(i)
+    if (letter === 'X') jokers.push(i)
+  }
+  if (!tokens.length || !numeric(tokens[tokens.length - 1]))
+    throw new Error('札が足りません。出す札を最後まで入力してください。')
+  if (assignments.length && (assignments.length > jokers.length || classic || tokens.length === 1))
+    throw new Error('Xの枚数と宣言が合いません。不要な指定を外してください。')
+  for (const [n, assignment] of assignments.entries()) {
+    const value = assignment.match(/^X=([0-9ATJQK]|1[0-3])$/)?.[1]
+    if (!value) throw new Error('宣言を読めません。|X=3 のように0〜13の値を指定してください。')
+    declared[jokers[n]] = /^\d+$/.test(value) ? Number(value) : ranks.indexOf(value)
   }
   return { tokens, declared }
 }

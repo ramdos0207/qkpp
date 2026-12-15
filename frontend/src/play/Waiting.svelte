@@ -1,7 +1,15 @@
 <script lang="ts">
   import { ArrowUp, ArrowDown, Settings, X } from 'lucide-svelte'
   import { call, me, toast } from '../app'
-  import { levels, accessLabels, clockLabel, type Config, type Room, type Send } from './api'
+  import {
+    levels,
+    accessLabels,
+    clockLabel,
+    type Config,
+    type Room,
+    type Send,
+    type Template,
+  } from './api'
   import Chat from './Chat.svelte'
   import Avatar from '../Avatar.svelte'
   import Configure from './Configure.svelte'
@@ -14,6 +22,25 @@
   let configuring = false
   let level = 2
   let title = ''
+  let templates: Template[] = []
+  let chosen = ''
+  let templatePanel = false
+  $: alone = room.players.every((p) => p.level || p.uid === room.host)
+  $: if (owner && alone && templatePanel) void fetchTemplates()
+  async function fetchTemplates() {
+    try {
+      templates = await call<Template[]>('play.templates')
+    } catch (e) {
+      toast((e as Error).message, true)
+    }
+  }
+  async function apply() {
+    if (!chosen || !confirm('現在のルール・bot・招待リンクを置き換えますか？')) return
+    if (await send('applyTemplate', { template: chosen })) {
+      chosen = ''
+      toast('テンプレートを適用しました。')
+    }
+  }
   let friend = ''
   let guestName = $me.name
   let renaming = false
@@ -33,6 +60,8 @@
   async function saveTemplate() {
     if (await send('saveTemplate', { name: title })) {
       title = ''
+      chosen = ''
+      await fetchTemplates()
       toast('ロビーから同じ設定で部屋を作れます。')
     }
   }
@@ -153,7 +182,14 @@
                   title="外す"
                   disabled={busy || p.uid === mine?.uid}
                   on:click={() => {
-                    if (p.level || confirm(p.name + 'さんを部屋から外しますか？'))
+                    if (
+                      p.level ||
+                      confirm(
+                        p.name +
+                          'さんを部屋から外しますか？' +
+                          (cfg.access === 'private' ? '招待リンクも更新されます。' : ''),
+                      )
+                    )
                       void send('remove', { seat: i })
                   }}
                 >
@@ -303,8 +339,17 @@
           {/each}
         </details>
         {#if mine}
-          <details>
-            <summary>テンプレートとして保存</summary>
+          <details bind:open={templatePanel}>
+            <summary>部屋テンプレート</summary>
+            {#if owner && alone && templates.length}
+              <form class="row invite" on:submit|preventDefault={apply}>
+                <select bind:value={chosen} aria-label="保存したテンプレート">
+                  <option value="" disabled>保存した設定を選択</option>
+                  {#each templates as t}<option value={t.id}>{t.name}</option>{/each}
+                </select>
+                <button disabled={busy || !chosen}>適用</button>
+              </form>
+            {/if}
             <form class="row invite" on:submit|preventDefault={saveTemplate}>
               <input
                 aria-label="テンプレート名"

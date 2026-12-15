@@ -14,6 +14,7 @@
   export let me: number | null = null
   export let delayed = false
   export let paused = false
+  export let draw: (() => void) | undefined = undefined
   let width = 640
 
   $: field = view.field
@@ -122,12 +123,19 @@
         {/if}
       </div>
       {#if !classic}
-        <small class="num deck">
-          {#if view.remaining}<span class="backs" aria-hidden="true">
-              <Card card="?" size={20} />
-            </span>{/if}
-          山札 {view.remaining}枚
-        </small>
+        {#if draw}
+          <button class="bare num deck" aria-label="山札から1枚引く" on:click={draw}>
+            <span class="backs" aria-hidden="true"><Card card="?" size={20} /></span>
+            山札 {view.remaining}枚
+          </button>
+        {:else}
+          <small class="num deck">
+            {#if view.remaining}<span class="backs" aria-hidden="true">
+                <Card card="?" size={20} />
+              </span>{/if}
+            山札 {view.remaining}枚
+          </small>
+        {/if}
       {/if}
     </div>
   </div>
@@ -258,6 +266,16 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+  button.deck {
+    padding: 4px 8px 4px 16px;
+    margin: -4px -8px;
+    color: inherit;
+  }
+  button.deck:focus-visible,
+  button.deck:hover {
+    outline: 2px solid var(--on-accent);
+    outline-offset: 0;
   }
   .backs {
     display: inline-block;

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { draft, readPlay, remapOrder } from '../src/play/draft'
 
 function button(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true })
@@ -117,4 +118,44 @@ test('A bot acts after a pass and the hand remains playable', async ({ page }) =
   await expect(button(page, 'パス')).toBeEnabled({ timeout: 15000 })
   await expect(page.getByRole('log', { name: '対局中の数譜' })).toContainText('bot')
   await leave(page)
+})
+
+test('Practice hints are editable, score input stays a preview, and the 57 cut keeps the turn', async ({
+  page,
+}) => {
+  await page.goto('/#/learn/editor')
+  await page.getByLabel('自分の手札').fill('573')
+  await page.getByLabel('CPUの手札').fill('K')
+  await button(page, 'この局面から指す').click()
+  await button(page, '候補を見る').click()
+  await button(page, '57').click()
+  await expect(button(page, '出す')).toBeEnabled()
+  await button(page, '選択を解除').click()
+  await button(page, '数譜入力').click()
+  await page.getByLabel('札の並び').fill('55')
+  await button(page, '札を選択').click()
+  await expect(page.getByRole('alert')).toContainText('足りません')
+  await page.getByLabel('札の並び').fill('５７')
+  await button(page, '札を選択').click()
+  await button(page, '出す').click()
+  await expect(page.getByRole('log', { name: '対局中の数譜' })).toContainText('場流し')
+  await expect(button(page, 'パス')).toBeEnabled()
+  await page.keyboard.press('3')
+  await button(page, '出す').click()
+  await expect(page.getByRole('heading', { name: '練習で出した数' })).toBeVisible()
+})
+
+test('Manual order and typed plays distinguish physical duplicates', () => {
+  const hand = ['2c', 'X', '8h', 'X', '2c']
+  const order = [2, 4, 3, 1, 0]
+  const selected = readPlay('８=２^Ｘ|Ｘ=３', hand, order, true, false)
+  expect(selected.tokens).toEqual([2, '=', 4, '^', 3])
+  const made = draft(selected.tokens, hand, selected.declared, 10, false)
+  expect(made.complete).toBe(true)
+  expect(made.text).toBe('8=2^3')
+  expect(made.action.jokers).toEqual([3])
+  expect(remapOrder(hand, order, ['2c', 'X', '2c', 'X'])).toEqual([0, 1, 3, 2])
+  expect(() => readPlay('X2|X=14', hand, order, true, false)).toThrow()
+  const zero = readPlay('X2|X=0', hand, order, true, false)
+  expect(draft(zero.tokens, hand, zero.declared, 10, false).leadingZero).toBe(true)
 })

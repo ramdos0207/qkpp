@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CornerUpLeft, CircleHelp, X } from 'lucide-svelte'
+  import { CornerUpLeft, CircleHelp, Keyboard, X } from 'lucide-svelte'
   import { onMount } from 'svelte'
   import Card from '../Card.svelte'
   import { call, online, prefs, sound, toast } from '../app'
@@ -7,6 +7,8 @@
   import type { Active, Send } from './api'
   import {
     compose,
+    readPlay,
+    remapOrder,
     canSeparate,
     draft,
     numeric,
@@ -34,6 +36,28 @@
   let advice: Candidate[] = []
   let advisedAt = -1
   let options: HTMLDialogElement
+  let notation: HTMLDialogElement
+  let manualInput: HTMLInputElement
+  let written = ''
+  let mistake = ''
+  let keyboardNavigation = false
+  function openNotation() {
+    mistake = ''
+    written = ''
+    notation.showModal()
+    manualInput.focus()
+  }
+  function parseNotation() {
+    try {
+      const selection = readPlay(written, hand, sortedHand, settings.factors, classic)
+      tokens = selection.tokens
+      declared = selection.declared
+      sorting = false
+      notation.close()
+    } catch (e) {
+      mistake = (e as Error).message
+    }
+  }
   let buttons: HTMLButtonElement[] = []
   $: view = room.view
   $: seat = room.me!
@@ -90,7 +114,7 @@
   function checkHand(next: string[]) {
     if (!lastHand.every((c, i) => next[i] === c)) {
       clear()
-      order = []
+      if (order.length) order = remapOrder(lastHand, order, next)
       sorting = false
     }
     lastHand = next
@@ -157,6 +181,7 @@
       document.querySelector('dialog[open]')
     )
       return
+    if (e.key === 'Tab') keyboardNavigation = true
     const node = e.target as HTMLElement
     if (node?.closest('input,select,textarea,[contenteditable="true"],summary')) return
     const key = e.key.toLowerCase()
@@ -173,7 +198,12 @@
       }
       return
     }
-    if ((key === 'enter' || key === ' ') && node?.closest('button:focus-visible,a')) return
+    if (
+      (key === 'enter' || key === ' ') &&
+      node?.closest('button,a') &&
+      (keyboardNavigation || key === ' ' || !node?.closest('.card-btn'))
+    )
+      return
     if (key === $prefs.playKey.toLowerCase()) void act('play')
     else if (key === $prefs.passKey.toLowerCase()) void act('pass')
     else if (key === $prefs.drawKey.toLowerCase()) void act('draw')
@@ -193,7 +223,7 @@
   })
 </script>
 
-<svelte:window on:keydown={keydown} />
+<svelte:window on:keydown={keydown} on:pointerdown={() => (keyboardNavigation = false)} />
 
 <section class="composer" aria-label="手札と操作">
   <div class="preview">
@@ -216,6 +246,9 @@
       {/if}
     </div>
     <div class="row">
+      <button class="icon" aria-label="数譜入力" title="数譜入力" on:click={openNotation}>
+        <Keyboard size={20} />
+      </button>
       <button
         class="icon"
         disabled={!tokens.length}
@@ -364,6 +397,43 @@
   {/if}
 </section>
 
+<dialog bind:this={notation} aria-label="数譜入力">
+  <form class="stack" on:submit|preventDefault={parseNotation}>
+    <div class="spread">
+      <h2>数譜入力</h2>
+      <button type="button" class="icon" aria-label="閉じる" on:click={() => notation.close()}>
+        <X size={20} />
+      </button>
+    </div>
+    <label class="field">
+      札の並び
+      <input
+        bind:this={manualInput}
+        bind:value={written}
+        required
+        maxlength="1024"
+        placeholder="QK"
+        autocomplete="off"
+        autocapitalize="characters"
+        spellcheck="false"
+      />
+    </label>
+    <small class="muted">
+      A、2〜9、T、J、Q、K、Xの順に札を表します。{#if settings.factors && !classic}合成数出しは <span
+          class="num"
+        >
+          6=2*3
+        </span>
+        や <span class="num">8=2^3</span> のように入力します。{/if}
+      {#if !classic}Xの宣言は <span class="num">X3|X=2</span> のように追加できます。{/if}
+    </small>
+    <small>
+      手札の選択だけを変更します。{#if room.timer?.deadline}入力中も時計は進みます。{/if}
+    </small>
+    {#if mistake}<p class="error" role="alert">{mistake}</p>{/if}
+    <button class="primary">札を選択</button>
+  </form>
+</dialog>
 <dialog bind:this={options} aria-label="手札の操作">
   <div class="stack">
     <div class="spread">

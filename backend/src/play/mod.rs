@@ -487,6 +487,9 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                         if seat >= room.players.len() || seat == me {
                             return Err("退出させる席を確認してください。".into());
                         }
+                        if room.config.access == Access::Private && room.players[seat].level == 0 {
+                            room.key = id();
+                        }
                         room.remove(seat);
                     }
                     "play.seat" => {
@@ -496,7 +499,7 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                             return Err("席が見つかりません。席順を確認してください。".into());
                         }
                         room.players.swap(from, to);
-                        for seat in &mut room.previous {
+                        for seat in room.previous.iter_mut().chain(&mut room.config.first) {
                             if *seat == from {
                                 *seat = to;
                             } else if *seat == to {
