@@ -12,7 +12,12 @@ FROM rust AS server-build
 COPY engine/src ./engine/src
 COPY rules/official.wasm ./rules/
 COPY backend/src ./backend/src
-RUN --mount=type=cache,target=/app/target cargo build --release --locked -p qk-server -j 3 && cp target/release/qk-server /qk-server
+# An archive or a checkout of an earlier commit can have older mtimes than
+# the previous build in the shared target cache. Refresh local dependencies
+# when this layer changes so Cargo cannot reuse a stale server executable.
+RUN --mount=type=cache,target=/app/target,sharing=locked \
+    find backend/src engine/src math/src rules -type f -exec touch {} + && \
+    cargo build --release --locked -p qk-server -j 2 && cp target/release/qk-server /qk-server
 
 FROM debian:bookworm-slim AS backend
 COPY --from=server-build /qk-server /usr/local/bin/qk-server

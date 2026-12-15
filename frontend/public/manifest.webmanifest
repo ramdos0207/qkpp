@@ -1,1 +1,19 @@
-{"name":"QK++ 素数大富豪","short_name":"QK++","lang":"ja","start_url":"/","display":"standalone","background_color":"#ffffff","theme_color":"#047d2a","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml"}]}
+{
+  "id": "/",
+  "name": "QK++ 素数大富豪",
+  "short_name": "QK++",
+  "lang": "ja",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#047d2a",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "対局支援", "url": "/#/math/live" },
+    { "name": "素数判定", "url": "/#/math" },
+    { "name": "対局ロビー", "url": "/#/play" },
+    { "name": "今日の学習", "url": "/#/learn" }
+  ]
+}
