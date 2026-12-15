@@ -1,6 +1,7 @@
 <script lang="ts">
   import { call, me, online, revision, route, go, dateText, toast } from '../app'
   import { draft, saveDraft, download } from './board'
+  import SheetReview from './SheetReview.svelte'
   type Sheet = {
     id: string
     title: string
@@ -124,6 +125,9 @@
           bind:value={sheet.text}
           placeholder={'先手:(QK)\n後手:(73)\n先手:QK#'}></textarea>
       </label>
+      {#if sheet.text.trim()}
+        <SheetReview text={sheet.text} title={sheet.title} />
+      {/if}
       <div class="row">
         <label class="check">
           <input type="radio" bind:group={sheet.offline} value={false} />自己申告
@@ -206,6 +210,7 @@
       <h2>{active.title || '対局の記録'}</h2>
       <small class="muted">{dateText(active.at)}　記録者　{active.recorder}</small>
       <pre class="panel number">{active.text}</pre>
+      {#key active.id}<SheetReview text={active.text} title={active.title} />{/key}
       {#if active.offline}
         <div class="row">
           {#each Object.entries(active.decisions) as [name, status]}

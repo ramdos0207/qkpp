@@ -109,11 +109,13 @@
       const title =
         plan?.origin === 'study'
           ? '最善手順'
-          : plan?.origin === 'compared'
-            ? '照合した手順'
-            : plan?.saved
-              ? '保存した手順'
-              : '検証手順'
+          : plan?.origin === 'sheet'
+            ? '数譜の手順'
+            : plan?.origin === 'compared'
+              ? '照合した手順'
+              : plan?.saved
+                ? '保存した手順'
+                : '検証手順'
       store(checked, title)
       panel = alternative ? '比較' : '手順'
     }
@@ -242,6 +244,10 @@
       復習で選んだ{plan.saved.cursor +
         1}手目の直前から、最善手順や別の手を試せます。ここでの着手は問題レートや解答履歴に影響しません。
     </p>
+  {:else if plan?.origin === 'sheet'}
+    <p class="muted">
+      数譜と照合できた手順を再現しました。山札は検討用の配置です。ここでの着手は元の対局や図鑑に記録されません。
+    </p>
   {:else}
     <p class="muted">この端末で各席の手を試せます。対局や図鑑には記録されません。</p>
   {/if}
@@ -264,13 +270,13 @@
         <button class="link" disabled={busy || !cursor} on:click={() => seek(0)}>
           最初に戻す
         </button>
-        {#if plan?.origin === 'study' && plan.saved && original && (cursor !== plan.saved.cursor || original !== end)}
+        {#if (plan?.origin === 'study' || plan?.origin === 'sheet') && plan.saved && original && (cursor !== plan.saved.cursor || original !== end)}
           <button
             class="link"
             disabled={busy}
             on:click={() => seek(plan?.saved?.cursor ?? 0, original)}
           >
-            復習した手の直前へ
+            {plan.origin === 'sheet' ? '数譜で選んだ局面へ' : '復習した手の直前へ'}
           </button>
         {/if}
       </div>

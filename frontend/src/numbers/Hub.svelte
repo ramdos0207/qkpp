@@ -79,6 +79,7 @@
         <a href="#/learn/review">復習{marked ? '　' + marked + '手' : ''}</a>
         <a href="#/learn/plan">組み切り</a>
         <a href="#/learn/editor">局面エディタ</a>
+        <a href="#/math/import">数譜から検討</a>
       </div>
     </section>
   </div>

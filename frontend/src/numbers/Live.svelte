@@ -1,5 +1,6 @@
 <script lang="ts">
   import ScreenAwake from './ScreenAwake.svelte'
+  import SheetReview from './SheetReview.svelte'
   import OfflineReady from '../OfflineReady.svelte'
   import { onMount } from 'svelte'
   import { Maximize, Minimize } from 'lucide-svelte'
@@ -631,6 +632,9 @@
   {#if log.length}
     <h2>数譜　{log.length}手</h2>
     <pre class="panel number">{text}</pre>
+    {#if complete}
+      <SheetReview {text} {title} names={setup.players.map((p) => p.name)} />
+    {/if}
     <div class="row">
       <button on:click={review}>記録を確認</button>
       <button on:click={() => download(text, title)}>数譜を保存</button>

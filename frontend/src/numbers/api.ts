@@ -7,6 +7,7 @@ import type { Recording } from './position'
 export type EditSource = Position & {
   reference?: MoveRecord[]
   study?: { best: Recording; alternative?: MoveRecord[] }
+  sheet?: Recording
 }
 
 // Copies from a finished game stay in this tab, scoped to the current
@@ -20,6 +21,12 @@ export function editPosition(position: Position, reference?: MoveRecord[]) {
 // preserves past draws, passes, and the exact order of recycled cards.
 export function inspectStudy(position: Position, best: Recording, alternative?: MoveRecord[]) {
   sendToEditor({ ...position, study: { best, alternative } })
+}
+
+// A local reconstruction has a known prefix but an incomplete draw pile.
+// Do not carry the file name, account names or the unverified suffix over.
+export function inspectScore(position: Position, sheet: Recording) {
+  sendToEditor({ ...position, reference: sheet.log.slice(0, 32), sheet })
 }
 
 function sendToEditor(data: EditSource) {

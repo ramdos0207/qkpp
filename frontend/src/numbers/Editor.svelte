@@ -93,6 +93,11 @@
             origin: 'study',
             alternative: pending.study.alternative,
           })
+        } else if (pending.sheet) {
+          info =
+            '数譜の検討用の配置です。未記録の山札や再利用する札の順序は必要に応じて調整してください。'
+          current.title = '数譜の検討'
+          analyze({ ...storedPlan(pending.sheet), origin: 'sheet' })
         }
       } else if (!restored) {
         error = 'このタブに元の局面がありません。リプレイから開き直してください。'

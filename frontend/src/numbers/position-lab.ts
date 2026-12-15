@@ -11,7 +11,7 @@ import { zoneName, type Recording } from './position'
 
 export type Plan = Pick<Proof, 'line' | 'winner' | 'winning'> & {
   saved?: Recording
-  origin?: 'compared' | 'study'
+  origin?: 'compared' | 'study' | 'sheet'
   alternative?: MoveRecord[]
 }
 
@@ -152,21 +152,27 @@ export class PositionLab {
     return result
   }
 
-  // Reference actions are tied to their original seats. Never let a changed
-  // turn order play someone else's move, or simulate a timeout as a decision.
-  async compare(position: Position, log: MoveRecord[]) {
+  // Reference actions are tied to their original seats. Timeouts and exits
+  // can only be replayed as recorded events in the score sheet reader,
+  // never as suggested decisions when trying out a different ruleset.
+  async compare(
+    position: Position,
+    log: Pick<MoveRecord, 'seat' | 'action'>[],
+    options?: { recordedEvents?: boolean; progress?: (n: number) => void },
+  ) {
     let { view } = await this.start(position)
     let stopped = ''
     for (const [index, record] of log.entries()) {
       const { action, seat } = record
       if (view.finished) stopped = 'この手の前に終局しました。'
       else if (view.turn !== seat) stopped = zoneName(view.turn) + 'の手番に変わりました。'
-      else if (action.type === 'leave' || action.type === 'timeout')
+      else if (!options?.recordedEvents && (action.type === 'leave' || action.type === 'timeout'))
         stopped = '途中退出や時間切れの前で照合を止めました。'
       if (stopped) break
       try {
         const next = await this.ask<{ view: View }>('action', { index, action })
         view = next.view
+        options?.progress?.(index + 1)
       } catch (e) {
         if (!this.worker) throw e
         stopped = (e as Error).message
