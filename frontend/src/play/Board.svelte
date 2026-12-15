@@ -7,6 +7,7 @@
   import Chat from './Chat.svelte'
   import Share from './Share.svelte'
   import Stage from './Stage.svelte'
+  import Surface from './Surface.svelte'
   import Score from './Score.svelte'
   import RuleDetails from './RuleDetails.svelte'
   import Hand from './Hand.svelte'
@@ -64,18 +65,6 @@
     vibrate($prefs)
   }
 
-  $: canDraw =
-    playing &&
-    me === room.view.turn &&
-    !room.view.drew &&
-    !!room.view.remaining &&
-    !room.view.noDraw &&
-    !room.paused &&
-    !busy &&
-    settings.preset !== 'classic'
-  function draw() {
-    void send('action', { index: room.view.log.length, action: { type: 'draw' } })
-  }
   async function resign() {
     if (confirm('途中退出すると負けになります。退出しますか？'))
       await send('leave', { expectedPhase: 'playing' })
@@ -112,54 +101,40 @@
       </div>
       <small class="muted">{clockLabel(config.clock)}</small>
     </div>
-    <div class="layout">
-      <div class="stack table">
-        <Stage
-          view={room.view}
-          players={room.players}
-          {config}
-          {me}
-          draw={canDraw ? draw : undefined}
-          timer={room.timer}
-          now={now + clockOffset}
-          {syncing}
-          delayed={room.delay > 0}
-          paused={room.paused}
-        />
-        {#if room.paused}
-          <div class="panel stack" role="status">
-            {#if botsOnly}
-              <p>
-                残ったbotが2巡続けて場に札を出せなかったため、対局を休止しました。現在の手札と順位から再開できます。同じ状態が2巡続けば、再び休止します。
-              </p>
-            {:else}
-              <p>
-                対局者の切断と時間切れが続いたため、対局を休止しました。対局者が戻ると再開します。
-              </p>
-            {/if}
-            {#if playing || (botsOnly && me !== null)}
-              <button class="primary" disabled={busy} on:click={() => send('resume')}>
-                対局を再開
-              </button>
-            {/if}
+    <Surface {room} {busy} {send} {syncing} now={now + clockOffset}>
+      {#if room.paused}
+        <div class="panel stack" role="status">
+          {#if botsOnly}
+            <p>
+              残ったbotが2巡続けて場に札を出せなかったため、対局を休止しました。現在の手札と順位から再開できます。同じ状態が2巡続けば、再び休止します。
+            </p>
+          {:else}
+            <p>
+              対局者の切断と時間切れが続いたため、対局を休止しました。対局者が戻ると再開します。
+            </p>
+          {/if}
+          {#if playing || (botsOnly && me !== null)}
+            <button class="primary" disabled={busy} on:click={() => send('resume')}>
+              対局を再開
+            </button>
+          {/if}
+        </div>
+      {/if}
+      {#if playing}
+        {#if latest?.penalty && latest.seat === me}
+          <div class="error" role="alert">
+            誤宣言で{latest.drawn.length}枚引きました。札を選び直してください。
           </div>
         {/if}
-        {#if playing}
-          {#if latest?.penalty && latest.seat === me}
-            <div class="error" role="alert">
-              誤宣言で{latest.drawn.length}枚引きました。札を選び直してください。
-            </div>
-          {/if}
-          <Hand {room} {send} {busy} {syncing} now={now + clockOffset} />
-        {:else if me !== null}
-          <p>
-            {room.view.left.includes(me) ? '途中退出しました。' : '上がりました。'} 残りの人の対局を観戦できます。
-          </p>
-        {:else if room.delay}
-          <small class="muted">この対局は公平のため2手遅らせて配信しています。</small>
-        {/if}
-      </div>
-      <aside class="stack">
+        <Hand {room} {send} {busy} {syncing} now={now + clockOffset} />
+      {:else if me !== null}
+        <p>
+          {room.view.left.includes(me) ? '途中退出しました。' : '上がりました。'} 残りの人の対局を観戦できます。
+        </p>
+      {:else if room.delay}
+        <small class="muted">この対局は公平のため2手遅らせて配信しています。</small>
+      {/if}
+      <svelte:fragment slot="side">
         <Score {room} />
         {#if room.chat && !solo}
           <Chat {room} {send} {busy} messages={room.chat} />
@@ -218,24 +193,14 @@
               途中退出
             </button>{/if}
         </div>
-      </aside>
-    </div>
+      </svelte:fragment>
+    </Surface>
   </div>
 {/if}
 
 <style>
   .table {
     gap: 12px;
-  }
-  .layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(240px, 26%);
-    align-items: start;
-    gap: 24px;
-  }
-  aside {
-    gap: 24px;
-    font-size: var(--sm);
   }
   .rules {
     display: grid;
@@ -252,9 +217,6 @@
     gap: 8px;
   }
   @media (max-width: 767px) {
-    .layout {
-      grid-template-columns: minmax(0, 1fr);
-    }
     h1 {
       font-size: var(--lg);
     }

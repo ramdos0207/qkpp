@@ -7,7 +7,7 @@
   import { continuation, shift, variationLimit, type Line } from './variation'
   import { eventLabel } from './draft'
   import { saveFile } from './download'
-  import Stage from './Stage.svelte'
+  import Surface from './Surface.svelte'
   import Hand from './Hand.svelte'
   import Card from '../Card.svelte'
   import Played from './Played.svelte'
@@ -162,60 +162,57 @@
     </div>
     <button on:click={close}>本譜に戻る</button>
   </div>
-  <div class="layout">
-    <div class="stack">
-      <Stage {view} players={room.players} config={room.config} inspect={numberInfo} />
-      <div class="spread">
-        <div class="row">
-          <button disabled={busy || !len} on:click={() => seek(0)}>最初へ</button>
-          <button disabled={busy || !len} on:click={() => seek(len - 1)}>1手戻す</button>
-          <button disabled={busy || len === longest.actions.length} on:click={() => seek(len + 1)}>
-            やり直す
-          </button>
-        </div>
-        <small class="muted num" role="status">
-          {busy ? '計算中…' : '検討 ' + len + ' / ' + variationLimit + '手'}
-        </small>
-      </div>
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
-      {#if view.finished}
-        <h2>
-          {view.team ? (view.rank[0] % 2 ? 'B組' : 'A組') : room.players[view.rank[0]].name}の勝ち
-        </h2>
-      {:else if end}
-        <p>検討の上限に達しました。続きをbotと指すか、前の手順に戻れます。</p>
-      {:else}
-        <div class="spread">
-          <h2>{room.players[hand].name}の手札</h2>
-          {#if !ready}
-            <small class="muted">1手試すと、本譜と見比べられます。</small>
-          {:else}
-            <small class="muted">検討中の手は戦績に残りません。</small>
-          {/if}
-        </div>
-        {#key hand}
-          <Hand room={sample} busy={frozen} {send} localHints={async () => pos.candidates} />
-        {/key}
-      {/if}
-      {#if ready}
-        <details class="other">
-          <summary>手札と山札を見る</summary>
-          {#each [...view.hands, pos.deck] as cards, i}
-            <div>
-              <small>{room.players[i]?.name || '山札'}　{cards.length}枚</small>
-              <div class="cards">
-                {#each cards as card}<Card {card} size={36} />{/each}
-              </div>
-            </div>
-          {/each}
-        </details>
-      {:else}
-        <button class="link" disabled={busy} on:click={() => (ready = true)}>
-          本譜と候補を表示
+  <Surface room={sample} busy={frozen || end} {send} showNames wide inspect={numberInfo}>
+    <div class="spread">
+      <div class="row">
+        <button disabled={busy || !len} on:click={() => seek(0)}>最初へ</button>
+        <button disabled={busy || !len} on:click={() => seek(len - 1)}>1手戻す</button>
+        <button disabled={busy || len === longest.actions.length} on:click={() => seek(len + 1)}>
+          やり直す
         </button>
-      {/if}
+      </div>
+      <small class="muted num" role="status">
+        {busy ? '計算中…' : '検討 ' + len + ' / ' + variationLimit + '手'}
+      </small>
     </div>
-    <aside class="stack">
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if view.finished}
+      <h2>
+        {view.team ? (view.rank[0] % 2 ? 'B組' : 'A組') : room.players[view.rank[0]].name}の勝ち
+      </h2>
+    {:else if end}
+      <p>検討の上限に達しました。続きをbotと指すか、前の手順に戻れます。</p>
+    {:else}
+      <div class="spread">
+        <h2>{room.players[hand].name}の手札</h2>
+        {#if !ready}
+          <small class="muted">1手試すと、本譜と見比べられます。</small>
+        {:else}
+          <small class="muted">検討中の手は戦績に残りません。</small>
+        {/if}
+      </div>
+      {#key hand}
+        <Hand room={sample} busy={frozen} {send} localHints={async () => pos.candidates} />
+      {/key}
+    {/if}
+    {#if ready}
+      <details class="other">
+        <summary>手札と山札を見る</summary>
+        {#each [...view.hands, pos.deck] as cards, i}
+          <div>
+            <small>{room.players[i]?.name || '山札'}　{cards.length}枚</small>
+            <div class="cards">
+              {#each cards as card}<Card {card} size={36} />{/each}
+            </div>
+          </div>
+        {/each}
+      </details>
+    {:else}
+      <button class="link" disabled={busy} on:click={() => (ready = true)}>
+        本譜と候補を表示
+      </button>
+    {/if}
+    <svelte:fragment slot="side">
       {#if ready}
         <section class="panel stack">
           <div class="spread">
@@ -368,17 +365,11 @@
           {/each}
         </section>
       {/if}
-    </aside>
-  </div>
+    </svelte:fragment>
+  </Surface>
 </div>
 
 <style>
-  .layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(320px, 34%);
-    gap: 24px;
-    align-items: start;
-  }
   h1 {
     scroll-margin-top: 16px;
   }
@@ -465,10 +456,6 @@
     outline-offset: -2px;
   }
   @media (max-width: 767px) {
-    .layout {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 16px;
-    }
     .spread .row button {
       padding: 8px;
     }

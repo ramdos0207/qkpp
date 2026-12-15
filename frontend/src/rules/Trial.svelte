@@ -3,7 +3,7 @@
   import { ArrowLeft, CornerUpLeft } from 'lucide-svelte'
   import { levels, type Active, type Player, type Send } from '../play/api'
   import Hand from '../play/Hand.svelte'
-  import Stage from '../play/Stage.svelte'
+  import Surface from '../play/Surface.svelte'
   import { presets, type View, type Settings, type Candidate } from './types'
 
   export let settings: Settings
@@ -216,39 +216,31 @@
   {#if failure}<p role="alert" class="error">{failure}</p>{/if}
   {#if report && room}
     {@const view = room.view}
-    <div class="table">
-      <div class="stack">
-        <Stage
-          view={spectator ?? view}
-          players={room.players}
-          config={room.config}
-          me={spectator ? null : room.me}
-        />
-        {#if view.finished}
-          <div class="spread">
-            <h2>
-              {view.team ? (view.rank[0] % 2 ? 'B' : 'A') + '組' : '席' + (view.rank[0] + 1)}の勝ち
-            </h2>
-            <button
-              class="primary"
-              disabled={busy}
-              on:click={() => send('next', { seed: (report!.seed + 1) >>> 0 })}
-            >
-              次の局へ
-            </button>
-          </div>
-          <details>
-            <summary>数譜</summary>
-            <pre class="number">{room.score}</pre>
-          </details>
-        {:else if !spectator}
-          <strong>席{view.turn + 1}の手札</strong>
-          {#key report}
-            <Hand {room} {busy} {send} localHints={() => request<Candidate[]>('hints')} />
-          {/key}
-        {/if}
-      </div>
-      <aside class="stack" aria-label="試し対局の操作">
+    <Surface {room} {busy} {send} {spectator} label="試し対局の操作">
+      {#if view.finished}
+        <div class="spread">
+          <h2>
+            {view.team ? (view.rank[0] % 2 ? 'B' : 'A') + '組' : '席' + (view.rank[0] + 1)}の勝ち
+          </h2>
+          <button
+            class="primary"
+            disabled={busy}
+            on:click={() => send('next', { seed: (report!.seed + 1) >>> 0 })}
+          >
+            次の局へ
+          </button>
+        </div>
+        <details>
+          <summary>数譜</summary>
+          <pre class="number">{room.score}</pre>
+        </details>
+      {:else if !spectator}
+        <strong>席{view.turn + 1}の手札</strong>
+        {#key report}
+          <Hand {room} {busy} {send} localHints={() => request<Candidate[]>('hints')} />
+        {/key}
+      {/if}
+      <div class="stack actions" slot="side">
         <div class="spread">
           <strong class="num">第{report.round}局　{length}手目 / 512</strong>
           <div class="row">
@@ -305,8 +297,8 @@
             {/each}
           </div>
         </details>
-      </aside>
-    </div>
+      </div>
+    </Surface>
   {/if}
   <div role="status" class="muted">
     {#if busy}処理中です。{:else}この端末だけで動作します。対局記録は保存されません。{/if}
@@ -314,25 +306,13 @@
 </div>
 
 <style>
-  .table {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(280px, 28%);
-    align-items: start;
-    gap: 24px;
-  }
-  aside {
+  .actions {
     background: var(--surface);
     border-radius: var(--large-radius);
     padding: 16px;
   }
   select {
     width: 100%;
-  }
-  @media (max-width: 767px) {
-    .table {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 16px;
-    }
   }
   .options {
     display: grid;

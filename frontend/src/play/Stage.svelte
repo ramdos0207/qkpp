@@ -16,6 +16,10 @@
   export let paused = false
   export let syncing = false
   export let inspect: ((value: string) => void) | undefined = undefined
+  export let stopwatch = ''
+  export let subtitle = ''
+  export let hint = ''
+  export let hideDeck = false
   export let draw: (() => void) | undefined = undefined
   let width = 640
 
@@ -91,7 +95,9 @@
           {#if view.revolution}<strong class="flip">革命中</strong>{/if}
         {/if}
       </div>
-      {#if left !== null && !syncing && !paused && !view.finished && $prefs.liveClock}
+      {#if stopwatch}
+        <b class="time num" role="timer">{stopwatch}</b>
+      {:else if left !== null && !syncing && !paused && !view.finished && $prefs.liveClock}
         <b class="time num" class:urgent={left <= 10000} role="timer">{clockText(left)}</b>
       {/if}
     </div>
@@ -124,6 +130,7 @@
                 ? 'B組'
                 : 'A組'
               : players[view.rank[0]]?.name}の勝ち
+          {:else if hint}{hint}
           {:else if config.settings.modules.length}
             {#if $prefs.smartHints}場に{field.cards.length}枚　{/if}追加ルールあり
           {:else if classic}
@@ -140,12 +147,13 @@
         </strong>
       {:else}
         <b class="empty-title">場は空です</b>
-        <small>{config.settings.modules.length ? '追加ルールあり' : lead}</small>
+        <small>{hint || (config.settings.modules.length ? '追加ルールあり' : lead)}</small>
       {/if}
     </div>
     <div class="foot">
       <div class="last scroll" aria-live="polite">
-        {#if latest}
+        {#if subtitle}{subtitle}
+        {:else if latest}
           {players[latest.seat].name}　
           {#if latest.action.cards?.length}<b>
               {latest.action.cards?.map((c) => c[0]).join('')}
@@ -155,7 +163,7 @@
           配札完了
         {/if}
       </div>
-      {#if !classic}
+      {#if !classic && !hideDeck}
         {#if draw}
           <button class="bare num deck" aria-label="山札から1枚引く" on:click={draw}>
             <span class="backs" aria-hidden="true"><Card card="?" size={20} /></span>

@@ -4,7 +4,7 @@
   import { numberInfo, toast } from '../app'
   import Card from '../Card.svelte'
   import Hand from '../play/Hand.svelte'
-  import Stage from '../play/Stage.svelte'
+  import Surface from '../play/Surface.svelte'
   import RuleDetails from '../play/RuleDetails.svelte'
   import Played from '../play/Played.svelte'
   import { levels, type Position, type Send } from '../play/api'
@@ -163,65 +163,61 @@
   {#if busy}<small role="status">{progress || '局面を計算しています…'}</small>{/if}
   {#if current && room && end}
     {@const view = current.view}
-    <div class="columns">
-      <div class="stack">
-        <Stage {view} config={room.config} players={room.players} inspect={numberInfo} />
-        <div class="spread">
-          <div class="row">
-            <button disabled={busy || !cursor} on:click={() => seek(cursor - 1)}>
-              <ArrowLeft size={16} />1手戻す
-            </button>
-            <strong class="num">{cursor} / {maximum}手</strong>
-            <button disabled={busy || cursor === maximum} on:click={() => seek(cursor + 1)}>
-              1手進む<ArrowRight size={16} />
-            </button>
-          </div>
-          <button class="link" disabled={busy || !cursor} on:click={() => seek(0)}>
-            最初に戻す
+    <Surface {room} {busy} {send} showNames wide inspect={numberInfo}>
+      <div class="spread">
+        <div class="row">
+          <button disabled={busy || !cursor} on:click={() => seek(cursor - 1)}>
+            <ArrowLeft size={16} />1手戻す
+          </button>
+          <strong class="num">{cursor} / {maximum}手</strong>
+          <button disabled={busy || cursor === maximum} on:click={() => seek(cursor + 1)}>
+            1手進む<ArrowRight size={16} />
           </button>
         </div>
-        {#if !view.finished}
-          <div class="spread">
-            <h3>{zoneName(view.turn)}の手札</h3>
-            <div class="row">
-              <select aria-label="botの強さ" bind:value={level} disabled={busy}>
-                {#each levels.slice(1) as title, i}<option value={i + 1}>{title}</option>{/each}
-              </select>
-              <button disabled={busy} on:click={() => send('auto', { level, count: 1 })}>
-                botで1手
-              </button>
-            </div>
-          </div>
-          {#key current}
-            <Hand {room} {busy} {send} localHints={async () => current?.candidates || []} />
-          {/key}
-          <details>
-            <summary>botで数手進める</summary>
-            <div class="row inset">
-              <select aria-label="自動で進める手数" disabled={busy} bind:value={count}>
-                {#each [2, 3, 5, 10, 20] as n}<option value={n}>{n}手</option>{/each}
-              </select>
-              <button disabled={busy} on:click={() => send('auto', { level, count })}>
-                botで{count}手
-              </button>
-            </div>
-          </details>
-        {:else}
-          <div class="row">
-            <h3>順位</h3>
-            {#each view.rank as seat, i}<span>{i + 1}位　{zoneName(seat)}</span>{/each}
-          </div>
-        {/if}
-        {#if last}
-          <div class="row">
-            <strong>{cursor}手目　{zoneName(last.seat)}</strong>
-            <span class="number">{label(last)}</span>
-            {#if last.action.type === 'play'}<small>{eventLabel(last)}</small>{/if}
-          </div>
-        {/if}
+        <button class="link" disabled={busy || !cursor} on:click={() => seek(0)}>
+          最初に戻す
+        </button>
       </div>
-
-      <aside class="stack">
+      {#if !view.finished}
+        <div class="spread">
+          <h3>{zoneName(view.turn)}の手札</h3>
+          <div class="row">
+            <select aria-label="botの強さ" bind:value={level} disabled={busy}>
+              {#each levels.slice(1) as title, i}<option value={i + 1}>{title}</option>{/each}
+            </select>
+            <button disabled={busy} on:click={() => send('auto', { level, count: 1 })}>
+              botで1手
+            </button>
+          </div>
+        </div>
+        {#key current}
+          <Hand {room} {busy} {send} localHints={async () => current?.candidates || []} />
+        {/key}
+        <details>
+          <summary>botで数手進める</summary>
+          <div class="row inset">
+            <select aria-label="自動で進める手数" disabled={busy} bind:value={count}>
+              {#each [2, 3, 5, 10, 20] as n}<option value={n}>{n}手</option>{/each}
+            </select>
+            <button disabled={busy} on:click={() => send('auto', { level, count })}>
+              botで{count}手
+            </button>
+          </div>
+        </details>
+      {:else}
+        <div class="row">
+          <h3>順位</h3>
+          {#each view.rank as seat, i}<span>{i + 1}位　{zoneName(seat)}</span>{/each}
+        </div>
+      {/if}
+      {#if last}
+        <div class="row">
+          <strong>{cursor}手目　{zoneName(last.seat)}</strong>
+          <span class="number">{label(last)}</span>
+          {#if last.action.type === 'play'}<small>{eventLabel(last)}</small>{/if}
+        </div>
+      {/if}
+      <svelte:fragment slot="side">
         <nav class="tabs" aria-label="検討の表示">
           {#each panels as item}
             <button
@@ -397,17 +393,12 @@
           </p>
           <div><button on:click={savePosition} disabled={busy}>別の下書きに保存</button></div>
         {/if}
-      </aside>
-    </div>
+      </svelte:fragment>
+    </Surface>
   {/if}
 </div>
 
 <style>
-  .columns {
-    display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    gap: 32px;
-  }
   .candidate {
     gap: 8px;
     padding-bottom: 16px;
@@ -444,11 +435,5 @@
   .title {
     flex: 1;
     min-width: 128px;
-  }
-  @media (max-width: 767px) {
-    .columns {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 24px;
-    }
   }
 </style>
