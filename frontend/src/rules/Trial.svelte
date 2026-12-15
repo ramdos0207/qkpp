@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
-  import { ArrowLeft, CornerUpLeft } from 'lucide-svelte'
+  import { onMount, tick } from 'svelte'
+  import { ArrowLeft, CornerUpLeft, CornerUpRight } from 'lucide-svelte'
   import { levels, type Active, type Send } from '../play/api'
   import { localTable } from '../play/local'
   import { editPosition } from '../numbers/api'
@@ -15,7 +15,9 @@
     type Review,
     type Action,
   } from './types'
-  import { declaration, type Scenario } from './samples'
+  import { declaration, describeResult, type Result, type Scenario } from './samples'
+  import { fromGame } from './from-game'
+  import Trace from './Trace.svelte'
   import { prepareLayout, currentLayout, openPosition } from './trial-position'
   import TrialPosition from './TrialPosition.svelte'
 
@@ -25,11 +27,14 @@
   export let entry: Scenario | undefined = undefined
   export let autoStart = false
   export let close: () => void
+  export let paused = false
+  export let addCase: ((sample: Scenario, players: number) => void) | undefined = undefined
 
   interface Report {
     view: View
     previous: number[]
     round: number
+    length?: number
     seed: number
     score: string
   }
@@ -51,8 +56,16 @@
   let layout = prepareLayout(settings, players, seed)
   let initial: { index: number; action: Action } | undefined
   let copied = false
+  let inspection:
+    (Result & { view: View; index: number; action: Action; rejected: boolean }) | undefined
+  let output: HTMLElement
+  $: example =
+    inspection &&
+    fromGame(inspection.view, inspection.view.log, inspection.index, [inspection.action])[0]
   $: room = report ? makeRoom(report, activeSettings) : undefined
   $: length = room?.view.log.length ?? 0
+  $: lastPlay = room?.view.log.map((m) => m.action.type).lastIndexOf('play') ?? -1
+  $: furthest = report?.length ?? length
   $: if (first !== null && first >= players) first = null
 
   onMount(() => {
@@ -101,6 +114,24 @@
       busy = false
     })
   }
+  async function inspect(index: number, attempt?: Action) {
+    if (busy || !report) return
+    const action = attempt ?? report.view.log[index]?.action
+    if (action?.type !== 'play') return
+    const previous = failure
+    try {
+      const result = await request<Result & { view: View }>('inspectPlay', {
+        index,
+        action: attempt,
+      })
+      inspection = { ...result, index, action, rejected: !!attempt }
+      if (attempt) failure = previous
+      await tick()
+      output?.scrollIntoView({ block: 'nearest' })
+    } catch (e) {
+      failure = previous || (e as Error).message
+    }
+  }
   const send: Send = async (op, data) => {
     try {
       const next = await request<Report>(op, data)
@@ -111,10 +142,13 @@
       if (op === 'next') seed = next.seed
       if (op === 'next' || op === 'start') initial = undefined
       report = next
+      inspection = undefined
       spectator = undefined
       return true
     } catch (e) {
       failure = (e as Error).message
+      const action = (data as { action?: Action } | undefined)?.action
+      if (op === 'action' && action?.type === 'play' && !spectator) await inspect(length, action)
       return false
     }
   }
@@ -125,6 +159,7 @@
     }
     try {
       spectator = await request<View>('spectate')
+      inspection = undefined
     } catch (e) {
       failure = (e as Error).message
     }
@@ -135,6 +170,7 @@
       const input = openPosition(layout, cfg, players, seed)
       let next = await request<Report>('position', input)
       report = undefined
+      inspection = undefined
       spectator = undefined
       if (layout.drew) {
         if (next.view.noDraw)
@@ -213,198 +249,286 @@
   }
 </script>
 
-<div class="page">
-  <div class="spread">
-    <div class="row">
-      <h1 bind:this={header} tabindex="-1">試し対局</h1>
-      <strong class="muted">{name || presetLabel(settings)}</strong>
-    </div>
-    <div class="row">
-      {#if report}
-        <button disabled={busy} aria-expanded={options} on:click={() => (options = !options)}>
-          配札の設定
-        </button>
-      {/if}
-      <button on:click={close}><ArrowLeft size={16} />編集に戻る</button>
-    </div>
-  </div>
-  {#if options}
-    <form class="panel stack" on:submit|preventDefault={start}>
+{#if !paused}
+  <div class="page">
+    <div class="spread">
       <div class="row">
-        <label class="check">
-          <input type="radio" bind:group={manual} value={false} disabled={busy} />配札番号で配る
-        </label>
-        <label class="check">
-          <input type="radio" bind:group={manual} value={true} disabled={busy} />手札と場を指定
-        </label>
+        <h1 bind:this={header} tabindex="-1">試し対局</h1>
+        <strong class="muted">{name || presetLabel(settings)}</strong>
       </div>
-      <div class="options">
-        <label class="field">
-          人数<select bind:value={players} disabled={busy}>
-            {#each Array(15) as _, i}<option value={i + 2}>{i + 2}人</option>{/each}
-          </select>
-        </label>
-        {#if !manual}<label class="field">
-            先手<select bind:value={first} disabled={busy || hasRule(settings, 'diamondStart')}>
-              <option value={null}>自動</option>
-              {#each Array(players) as _, i}<option value={i}>席{i + 1}</option>{/each}
+      <div class="row">
+        {#if report}
+          <button disabled={busy} aria-expanded={options} on:click={() => (options = !options)}>
+            配札の設定
+          </button>
+        {/if}
+        <button disabled={busy} on:click={close}><ArrowLeft size={16} />編集に戻る</button>
+      </div>
+    </div>
+    {#if options}
+      <form class="panel stack" on:submit|preventDefault={start}>
+        <div class="row">
+          <label class="check">
+            <input type="radio" bind:group={manual} value={false} disabled={busy} />配札番号で配る
+          </label>
+          <label class="check">
+            <input type="radio" bind:group={manual} value={true} disabled={busy} />手札と場を指定
+          </label>
+        </div>
+        <div class="options">
+          <label class="field">
+            人数<select bind:value={players} disabled={busy}>
+              {#each Array(15) as _, i}<option value={i + 2}>{i + 2}人</option>{/each}
             </select>
-          </label>{/if}
-        <label class="field">
-          配札番号<input
-            required
-            disabled={busy}
-            type="number"
-            inputmode="numeric"
-            min="0"
-            max="4294967295"
-            bind:value={seed}
-          />
+          </label>
+          {#if !manual}<label class="field">
+              先手<select bind:value={first} disabled={busy || hasRule(settings, 'diamondStart')}>
+                <option value={null}>自動</option>
+                {#each Array(players) as _, i}<option value={i}>席{i + 1}</option>{/each}
+              </select>
+            </label>{/if}
+          <label class="field">
+            配札番号<input
+              required
+              disabled={busy}
+              type="number"
+              inputmode="numeric"
+              min="0"
+              max="4294967295"
+              bind:value={seed}
+            />
+          </label>
+        </div>
+        {#if manual}
+          {#if copied}
+            <small>
+              手札、山札、場、手番、革命、ドロー状態をコピーしました。パス、逆回りの変更、過去の手順は含みません。
+            </small>
+          {/if}
+          <TrialPosition {settings} bind:players bind:layout {seed} {busy} />
+        {/if}
+        <label class="check">
+          <input type="checkbox" disabled={busy} bind:checked={openHands} />オープン戦として試す
         </label>
-      </div>
-      {#if manual}
-        {#if copied}
-          <small>
-            手札、山札、場、手番、革命、ドロー状態をコピーしました。パス、逆回りの変更、過去の手順は含みません。
+        {#if manual}
+          <small class="muted">
+            配札番号は自動入力とbotの手の選択に使います。指定した手番から始めます。
           </small>
+          <details>
+            <summary>学習の局面エディタへ</summary>
+            <p class="muted">
+              札の配置・手番・革命・ルール設定をコピーして移動します。ドロー状態、試す手、未保存のソースは引き継ぎません。
+            </p>
+            <button type="button" disabled={busy} on:click={copyToLearning}>
+              局面をコピーして開く
+            </button>
+          </details>
+        {:else}
+          <p class="muted">同じ配札番号で局面を再現できます。先手はルールの指定が優先されます。</p>
         {/if}
-        <TrialPosition {settings} bind:players bind:layout {seed} {busy} />
-      {/if}
-      <label class="check">
-        <input type="checkbox" disabled={busy} bind:checked={openHands} />オープン戦として試す
-      </label>
-      {#if manual}
-        <small class="muted">
-          配札番号は自動入力とbotの手の選択に使います。指定した手番から始めます。
-        </small>
-        <details>
-          <summary>学習の局面エディタへ</summary>
-          <p class="muted">
-            札の配置・手番・革命・ルール設定をコピーして移動します。ドロー状態、試す手、未保存のソースは引き継ぎません。
-          </p>
-          <button type="button" disabled={busy} on:click={copyToLearning}>
-            局面をコピーして開く
+        <div class="row">
+          <button class="primary" type="submit" disabled={busy}>
+            {manual ? 'この局面で開始' : report ? '配り直す' : '開始する'}
           </button>
-        </details>
-      {:else}
-        <p class="muted">同じ配札番号で局面を再現できます。先手はルールの指定が優先されます。</p>
-      {/if}
-      <div class="row">
-        <button class="primary" type="submit" disabled={busy}>
-          {manual ? 'この局面で開始' : report ? '配り直す' : '開始する'}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          on:click={() => (seed = crypto.getRandomValues(new Uint32Array(1))[0])}
-        >
-          番号を変える
-        </button>
-      </div>
-    </form>
-  {/if}
-  {#if failure}<p role="alert" class="error">{failure}</p>{/if}
-  {#if report && room}
-    {@const view = room.view}
-    <Surface {room} {busy} {send} {spectator} label="試し対局の操作">
-      {#if view.finished}
-        <div class="spread">
-          <h2>
-            {view.team ? (view.rank[0] % 2 ? 'B' : 'A') + '組' : '席' + (view.rank[0] + 1)}の勝ち
-          </h2>
           <button
-            class="primary"
+            type="button"
             disabled={busy}
-            on:click={() => send('next', { seed: (report!.seed + 1) >>> 0 })}
+            on:click={() => (seed = crypto.getRandomValues(new Uint32Array(1))[0])}
           >
-            次の局へ
+            番号を変える
           </button>
         </div>
-        <details>
-          <summary>数譜</summary>
-          <pre class="number">{room.score}</pre>
-        </details>
-      {:else if !spectator}
-        <strong>席{view.turn + 1}の手札</strong>
-        {#key report}
-          <Hand
-            {room}
-            {busy}
-            {send}
-            initialAction={initial?.index === length ? initial.action : undefined}
-            localHints={() => request<Candidate[]>('hints')}
-          />
-        {/key}
-      {/if}
-      <div class="stack actions" slot="side">
-        <div class="spread">
-          <strong class="num">第{report.round}局　{length}手目 / 512</strong>
-          <div class="row">
-            {#if !view.finished}
-              <button disabled={busy} aria-pressed={!!spectator} on:click={spectate}>
-                {spectator ? '手番に戻る' : '観戦者の視点'}
-              </button>
-            {/if}
-            <button disabled={busy || !length} on:click={() => send('seek', { index: length - 1 })}>
-              <CornerUpLeft size={16} />1手戻す
+      </form>
+    {/if}
+    {#if failure}<p role="alert" class="error">{failure}</p>{/if}
+    {#if report && room}
+      {@const view = room.view}
+      <Surface {room} {busy} {send} {spectator} label="試し対局の操作">
+        {#if view.finished}
+          <div class="spread">
+            <h2>
+              {view.team ? (view.rank[0] % 2 ? 'B' : 'A') + '組' : '席' + (view.rank[0] + 1)}の勝ち
+            </h2>
+            <button
+              class="primary"
+              disabled={busy}
+              on:click={() => send('next', { seed: (report!.seed + 1) >>> 0 })}
+            >
+              次の局へ
             </button>
           </div>
-        </div>
-        {#if !view.finished}
-          <div class="row">
-            <select aria-label="botの強さ" bind:value={level} disabled={busy}>
-              {#each levels.slice(1) as title, i}<option value={i + 1}>{title}</option>{/each}
-            </select>
-            <button disabled={busy} on:click={() => send('auto', { level, count: 1 })}>
-              botで1手
-            </button>
-            <button disabled={busy} on:click={() => send('auto', { level, count: 10 })}>
-              botで10手
-            </button>
-            {#if !spectator}
-              <button disabled={busy} on:click={capture}>この局面を編集</button>
-            {/if}
-          </div>
+          <details>
+            <summary>数譜</summary>
+            <pre class="number">{room.score}</pre>
+          </details>
+        {:else if !spectator}
+          <strong>席{view.turn + 1}の手札</strong>
+          {#key report}
+            <Hand
+              {room}
+              {busy}
+              {send}
+              initialAction={initial?.index === length ? initial.action : undefined}
+              localHints={() => request<Candidate[]>('hints')}
+            />
+          {/key}
         {/if}
-        <details>
-          <summary class="number">手順と配札番号　{report.seed}</summary>
-          <div class="stack log">
-            {#if report.previous.length}<p>
-                前局の順位　{report.previous.map((i) => '席' + (i + 1)).join('・')}
-              </p>{/if}
+        <div class="stack actions" slot="side">
+          <div class="spread">
+            <strong class="num">第{report.round}局　{length}手目 / 512</strong>
             <div class="row">
-              <button disabled={busy || !length} on:click={() => send('seek', { index: 0 })}>
-                配札直後に戻す
+              {#if !view.finished}
+                <button disabled={busy} aria-pressed={!!spectator} on:click={spectate}>
+                  {spectator ? '手番に戻る' : '観戦者の視点'}
+                </button>
+              {/if}
+              <button
+                disabled={busy || !length}
+                on:click={() => send('seek', { index: length - 1 })}
+              >
+                <CornerUpLeft size={16} />1手戻す
               </button>
-              {#if !view.finished && !spectator}
-                <button
-                  disabled={busy}
-                  on:click={() => send('action', { index: length, action: { type: 'leave' } })}
-                >
-                  席{view.turn + 1}を投了させる
+              {#if furthest > length}
+                <button disabled={busy} on:click={() => send('seek', { index: length + 1 })}>
+                  <CornerUpRight size={16} />1手進める
                 </button>
               {/if}
             </div>
-            {#each (spectator ?? view).log as step, i}
-              <div class="step">
-                <span class="num">{i + 1}　席{step.seat + 1}</span>
-                <span class="num fragment" class:error={step.penalty}>{step.text}</span>
-                <button disabled={busy} on:click={() => send('seek', { index: i })}>
-                  直前に戻す
-                </button>
-              </div>
-            {/each}
           </div>
-        </details>
-      </div>
-    </Surface>
-  {/if}
-  <div role="status" class="muted">
-    {#if busy}処理中です。{:else}この端末だけで動作します。対局記録は保存されません。{/if}
+          {#if furthest > length}
+            <div class="row">
+              <button disabled={busy} on:click={() => send('seek', { index: furthest })}>
+                {furthest}手目まで進める
+              </button>
+              <small>ここから別の手を指すと、元の続きは消えます。</small>
+            </div>
+          {/if}
+          {#if !view.finished}
+            <div class="row">
+              <select aria-label="botの強さ" bind:value={level} disabled={busy}>
+                {#each levels.slice(1) as title, i}<option value={i + 1}>{title}</option>{/each}
+              </select>
+              <button disabled={busy} on:click={() => send('auto', { level, count: 1 })}>
+                botで1手
+              </button>
+              <button disabled={busy} on:click={() => send('auto', { level, count: 10 })}>
+                botで10手
+              </button>
+              {#if !spectator}
+                <button disabled={busy} on:click={capture}>この局面を編集</button>
+              {/if}
+            </div>
+          {/if}
+          {#if !spectator && (lastPlay >= 0 || inspection)}
+            <div class="row">
+              {#if lastPlay >= 0}
+                <button disabled={busy} on:click={() => inspect(lastPlay)}>
+                  直近の出し札の判定
+                </button>
+              {/if}
+              {#if inspection}<button class="link" on:click={() => (inspection = undefined)}>
+                  閉じる
+                </button>{/if}
+            </div>
+            {#if inspection}
+              {@const result = inspection}
+              <section class="judgment stack" bind:this={output}>
+                <div class="spread">
+                  <strong>
+                    {result.rejected ? '出せなかった手' : result.index + 1 + '手目'}　席{result.view
+                      .turn + 1}
+                  </strong>
+                  <strong class="num">
+                    {example?.play || result.action.cards?.join('')}　{describeResult(result)}
+                  </strong>
+                </div>
+                {#if result.reason}<small>{result.reason}</small>{/if}
+                {#if result.trace}
+                  <Trace expanded steps={result.trace} modules={activeSettings.modules} />
+                {/if}
+                {#if addCase && example}
+                  <div>
+                    <button
+                      disabled={busy}
+                      on:click={() =>
+                        example &&
+                        addCase?.(
+                          { ...example, expect: '=' + describeResult(result) },
+                          view.hands.length,
+                        )}
+                    >
+                      この手を局面比較に追加
+                    </button>
+                  </div>
+                  <small>
+                    今の判定を期待値にします。比較用に出し札、場、手番の手札枚数と直近8手をコピーします。ほかの手札枚数やパス状況によって結果が変わることがあります。
+                  </small>
+                {/if}
+                {#if !result.rejected}<button
+                    disabled={busy}
+                    on:click={() => send('seek', { index: result.index })}
+                  >
+                    この手の直前へ
+                  </button>{/if}
+              </section>
+            {/if}
+          {/if}
+          <details>
+            <summary class="number">手順と配札番号　{report.seed}</summary>
+            <div class="stack log">
+              {#if report.previous.length}<p>
+                  前局の順位　{report.previous.map((i) => '席' + (i + 1)).join('・')}
+                </p>{/if}
+              <div class="row">
+                <button disabled={busy || !length} on:click={() => send('seek', { index: 0 })}>
+                  配札直後に戻す
+                </button>
+                {#if !view.finished && !spectator}
+                  <button
+                    disabled={busy}
+                    on:click={() => send('action', { index: length, action: { type: 'leave' } })}
+                  >
+                    席{view.turn + 1}を投了させる
+                  </button>
+                {/if}
+              </div>
+              {#each (spectator ?? view).log as step, i}
+                <div class="step">
+                  <span class="num">{i + 1}　席{step.seat + 1}</span>
+                  <span class="num fragment" class:error={step.penalty}>{step.text}</span>
+                  <div class="row">
+                    {#if step.action.type === 'play' && !spectator}
+                      <button disabled={busy} on:click={() => inspect(i)}>判定</button>
+                    {/if}
+                    <button disabled={busy} on:click={() => send('seek', { index: i })}>
+                      直前に戻す
+                    </button>
+                  </div>
+                </div>
+              {/each}
+            </div>
+          </details>
+        </div>
+      </Surface>
+    {/if}
+    <div role="status" class="muted">
+      {#if busy}処理中です。{:else}この端末だけで動作します。対局記録は保存されません。{/if}
+    </div>
   </div>
-</div>
+{/if}
 
 <style>
+  .judgment {
+    gap: 8px;
+    background: var(--bg);
+    padding: 12px;
+    border-radius: var(--radius);
+  }
+  .step .row {
+    justify-content: end;
+    max-width: 112px;
+    gap: 4px;
+  }
   .actions {
     background: var(--surface);
     border-radius: var(--large-radius);

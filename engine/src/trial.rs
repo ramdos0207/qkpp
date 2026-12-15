@@ -100,34 +100,38 @@ impl Sample {
 
     fn check(&self, settings: &Settings, players: usize, trace: bool) -> Result<Value, String> {
         let game = self.position(settings, players)?;
-        // Use the live evaluator, including terminal rejections by earlier
-        // modules and any custom penalty. Only one column can fail at a time.
-        let (judged, steps) = if trace {
-            game.traced(&self.action, false)
-        } else {
-            (game.evaluate(self.turn, &self.action), vec![])
-        };
-        let mut result = match judged {
-            Ok(v) => {
-                let mut result = json!({
-                    "flags":v.flags,
-                    "value":v.field.value,
-                    "penalty":if v.penalty {
-                        crate::rules::penalty_size(settings, v.flags, self.action.used().len())
-                    } else {0},
-                });
-                if let Some(d) = v.draw_for {
-                    d.write(&mut result);
-                }
-                result
-            }
-            Err(reason) => json!({"flags":128,"reason":reason}),
-        };
-        if trace {
-            result["trace"] = Value::Array(steps);
-        }
-        Ok(result)
+        Ok(judgment(&game, &self.action, trace))
     }
+}
+
+fn judgment(game: &Game, action: &Action, trace: bool) -> Value {
+    // Use the live evaluator, including terminal rejections by earlier
+    // modules and any custom penalty. Only one column can fail at a time.
+    let (judged, steps) = if trace {
+        game.traced(action, false)
+    } else {
+        (game.evaluate(game.turn, action), vec![])
+    };
+    let mut result = match judged {
+        Ok(v) => {
+            let mut result = json!({
+                "flags":v.flags,
+                "value":v.field.value,
+                "penalty":if v.penalty {
+                    crate::rules::penalty_size(&game.settings, v.flags, action.used().len())
+                } else {0},
+            });
+            if let Some(d) = v.draw_for {
+                d.write(&mut result);
+            }
+            result
+        }
+        Err(reason) => json!({"flags":128,"reason":reason}),
+    };
+    if trace {
+        result["trace"] = Value::Array(steps);
+    }
+    result
 }
 
 fn compare(
@@ -227,6 +231,10 @@ enum Command {
     Seek {
         index: usize,
     },
+    InspectPlay {
+        index: usize,
+        action: Option<Action>,
+    },
     Hints,
     Analyze {
         level: Option<u8>,
@@ -236,6 +244,9 @@ enum Command {
 
 struct Trial {
     game: Game,
+    // Keep one immutable continuation while navigating. Replaying recorded
+    // effects avoids executing a custom rule again on every seek.
+    continuation: Option<Game>,
     seed: u32,
     round: usize,
 }
@@ -303,6 +314,7 @@ impl Trial {
             let game = Game::position(*settings, hands, deck, field, turn, revolution)?;
             *slot = Some(Self {
                 game,
+                continuation: None,
                 seed,
                 round: 1,
             });
@@ -325,6 +337,7 @@ impl Trial {
             )?;
             *slot = Some(Self {
                 game,
+                continuation: None,
                 seed,
                 round: 1,
             });
@@ -350,6 +363,7 @@ impl Trial {
                     )?;
                     trial.seed = seed;
                     trial.round += 1;
+                    trial.continuation = None;
                 }
                 Command::Action { index, action } => {
                     trial.can_act()?;
@@ -357,12 +371,39 @@ impl Trial {
                         return Err("手番が変わりました。もう一度選んでください。".into());
                     }
                     trial.game.act(trial.game.turn, action)?;
+                    trial.continuation = None;
                 }
                 Command::Seek { index } => {
-                    if index > trial.game.log.len() {
-                        return Err("戻る手順を確認してください。".into());
+                    let last = trial.continuation.as_ref().unwrap_or(&trial.game);
+                    if index > last.log.len() {
+                        return Err("移動する手順を確認してください。".into());
                     }
-                    trial.game = trial.game.at(index);
+                    if index == last.log.len() {
+                        if let Some(last) = trial.continuation.take() {
+                            trial.game = last;
+                        }
+                    } else if index != trial.game.log.len() {
+                        let next = last.at(index);
+                        let old = std::mem::replace(&mut trial.game, next);
+                        trial.continuation.get_or_insert(old);
+                    }
+                }
+                Command::InspectPlay { index, action } => {
+                    // Only this isolated practice table can inspect live states.
+                    // For an attempted move, inspect the current turn only.
+                    let recorded = trial.game.log.get(index);
+                    let action = match (action.as_ref(), recorded) {
+                        (Some(action), None) if index == trial.game.log.len() => action,
+                        (None, Some(record)) => &record.action,
+                        _ => return Err("調べる手順を選び直してください。".into()),
+                    };
+                    if !matches!(action, Action::Play { .. }) {
+                        return Err("札を出した手を選んでください。".into());
+                    }
+                    let state = trial.game.at(index);
+                    let mut result = judgment(&state, action, true);
+                    result["view"] = json!(state.view(Some(state.turn), 0));
+                    return Ok(result);
                 }
                 Command::Auto { count, level } => {
                     trial.can_act()?;
@@ -387,6 +428,7 @@ impl Trial {
                         game.act(game.turn, action)?;
                     }
                     trial.game = game;
+                    trial.continuation = None;
                 }
                 Command::Hints => {
                     trial.can_act()?;
@@ -406,6 +448,7 @@ impl Trial {
         Ok(json!({
             "view": trial.game.view(Some(trial.game.turn), 0),
             "round": trial.round,
+            "length": trial.continuation.as_ref().unwrap_or(&trial.game).log.len(),
             "seed": trial.seed,
             "previous": trial.game.previous(),
             "score": if trial.game.finished() { trial.game.score_sheet(&[]) } else { String::new() },
@@ -544,10 +587,23 @@ mod tests {
         let auto = json!({"op":"auto","count":6,"level":2});
         let later = send(&mut slot, auto.clone()).unwrap();
         assert_ne!(later, first);
+        let i = later["view"]["log"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|r| r["action"]["type"] == "play")
+            .unwrap();
+        let inspected = send(&mut slot, json!({"op":"inspectPlay","index":i})).unwrap();
+        assert!(!inspected["trace"].as_array().unwrap().is_empty());
+        assert_eq!(inspected["view"]["log"].as_array().unwrap().len(), i);
+        let rewound = send(&mut slot, json!({"op":"seek","index":0})).unwrap();
+        assert_eq!(rewound["view"], first["view"]);
+        assert_eq!(rewound["length"], later["length"]);
         assert_eq!(
-            send(&mut slot, json!({"op":"seek","index":0})).unwrap(),
-            first
+            send(&mut slot, json!({"op":"seek","index":later["length"]})).unwrap(),
+            later
         );
+        send(&mut slot, json!({"op":"seek","index":0})).unwrap();
         assert_eq!(send(&mut slot, auto).unwrap(), later);
     }
 

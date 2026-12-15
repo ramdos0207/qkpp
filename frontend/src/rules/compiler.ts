@@ -2,7 +2,11 @@ import { type DrawEffect, type Module, type Param, type SystemRule, validatePara
 import type { sample } from './samples'
 export { examples } from './examples.js'
 
-export interface PartStep extends DrawEffect {
+export interface Reading {
+  reads?: string[]
+  readsTruncated?: boolean
+}
+export interface PartStep extends DrawEffect, Reading {
   id?: SystemRule
   module?: number
   before: number
@@ -13,6 +17,7 @@ export interface PartStep extends DrawEffect {
 }
 
 export interface Build extends DrawEffect {
+  hookReads?: (Reading & { hook: string; module?: number })[]
   replaces?: SystemRule
   policy?: number | null
   trace?: PartStep[]

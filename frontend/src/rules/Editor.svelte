@@ -84,62 +84,8 @@
     type Scenario,
   } from './samples'
 
-  const slots = [
-    '出す枚数',
-    '札の数（Xは14）',
-    'スート（♠♥♦♣が1〜4）',
-    '場の枚数',
-    '大小（小・同・大が-1・0・1）',
-    '革命中',
-    '現在の席',
-    '対局人数',
-    '出す数（32ビット超は-1）',
-    '素数1・合成数4。半素数を許可したときは該当すれば2を加算',
-    'ジョーカー宣言数',
-    '因数の有無',
-    'Xの1枚出し',
-    '場がX',
-    '式が正しい',
-    'Xの宣言値',
-    '各席の手札枚数',
-    'ドロー済み',
-    '引ける枚数',
-    '式を含む枚数',
-    '進数',
-    '操作数',
-    '場の数',
-    '場が階段',
-    'Xの1枚出し連続回数',
-    '直前の判定',
-    '設定の配札枚数（setup）',
-    '候補番号（suggest）',
-    '公式ルール用',
-    '前局の順位から席番号＋1',
-    '各席の前局順位',
-    '閲覧者の席（観戦者は-1）',
-    '場の札の数',
-    '場のスート',
-    '場のXの宣言値',
-    '場に出した席番号＋1',
-    '逆回り',
-    'チーム戦',
-    '各席の状態（0は参加中、-1はパス、-2は退出、正数は順位）',
-    '直前の操作（ドロー1、出す2、パス3、時間切れ4、投了5、渡す6、捨てる7、誤宣言8）',
-    '因数の個数',
-    '各因数の枚数',
-    '各指数の枚数',
-    '因数の札の数',
-    '指数の札の数',
-    '因数の札のスート',
-    '指数の札のスート',
-    '現在のペナルティ枚数（penalty）',
-    '直近の出し札の枚数',
-    '出した人の席番号＋1',
-    '出したあとに場が流れた回数',
-    '出し札の数字',
-    '出し札のスート',
-    '出した直後の革命状態',
-  ]
+  import { slots } from './slots'
+  import Reads from './Reads.svelte'
   type Section = 'list' | 'preset' | 'code' | 'drafts' | 'builder'
   let section: Section = 'list'
   let versions: Versions
@@ -156,6 +102,47 @@
   let trial:
     | { name: string; settings: Settings; seats: number; entry?: Scenario; autoStart?: boolean }
     | undefined
+  let parked: typeof trial
+  let scrollTrial = 0
+  $: paused = !!trial && parked === trial
+  $: comparable =
+    trial &&
+    (creating || section === 'preset') &&
+    testing &&
+    JSON.stringify(trial.settings) === JSON.stringify(testing)
+  async function pauseTrial(row?: Scenario, players = 2) {
+    if (!trial) return
+    if (row) {
+      const classic = isClassic(trial.settings)
+      const current = classic ? classicSuite : primeSuite
+      const reuse = current.players === players && current.scenarios.length < 12
+      if (
+        !reuse &&
+        !window.confirm(
+          '人数が違うか、すでに12件あります。編集中の比較用の局面を、この手だけの組に入れ替えますか？　保存済みの組は残ります。',
+        )
+      )
+        return
+      const next = {
+        name: reuse ? current.name : '',
+        players,
+        scenarios: [...(reuse ? current.scenarios : []), structuredClone(row)],
+      }
+      if (classic) classicSuite = next
+      else primeSuite = next
+      toast('局面比較の' + next.scenarios.length + '件目に追加しました。')
+    }
+    scrollTrial = window.scrollY
+    parked = trial
+    await tick()
+    if (row) comparison?.reveal()
+    else window.scrollTo(0, 0)
+  }
+  async function resumeTrial() {
+    parked = undefined
+    await tick()
+    window.scrollTo(0, scrollTrial)
+  }
   let starter = starters[0]
   let comparison: Comparison | undefined
   let primeSuite = firstSuite()
@@ -978,8 +965,16 @@
 />
 
 {#if trial}
-  <Trial {...trial} close={() => (trial = undefined)} />
-{:else}
+  {#key trial}
+    <Trial
+      {...trial}
+      {paused}
+      addCase={comparable ? pauseTrial : undefined}
+      close={() => pauseTrial()}
+    />
+  {/key}
+{/if}
+{#if !trial || paused}
   <div class="page">
     <div class="spread">
       <h1>ルール</h1>
@@ -1002,6 +997,27 @@
         <a href="#/play">ロビーへ</a>
       </div>
     </div>
+    {#if trial && paused}
+      <div class="panel spread">
+        <div>
+          <strong>試し対局を中断中　{trial.name || presetLabel(trial.settings)}</strong>
+          <p class="muted">
+            開始時のルールで再開します。別の試し対局を始めるか、ルール画面を離れると終了します。
+          </p>
+        </div>
+        <div class="row">
+          <button disabled={busy} on:click={resumeTrial}>試し対局を再開</button>
+          <button
+            class="link"
+            on:click={() => {
+              parked = trial = undefined
+            }}
+          >
+            中断した対局を終了
+          </button>
+        </div>
+      </div>
+    {/if}
     <div class="tabs">
       <button class:active={section === 'list'} on:click={() => show('list')}>
         みんなのルール
@@ -1515,6 +1531,9 @@
                 {#if result.trace && compiledModule}
                   <Trace steps={result.trace} modules={[compiledModule]} />
                 {/if}
+                {#each result.hookReads || [] as record}
+                  <Reads {record} part={compiledModule} hook={record.hook} />
+                {/each}
                 <small class="muted number">SHA-256　{result.hash}</small>
                 <div>
                   <button

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { describe, type PartStep } from './compiler'
   import { systemRules, type Module } from './types'
+  import Reads from './Reads.svelte'
+  export let expanded = false
   export let steps: PartStep[]
   export let modules: Module[]
   export let edit: ((step: PartStep) => void) | undefined = undefined
@@ -35,7 +37,7 @@
 </script>
 
 {#if steps.length}
-  <details>
+  <details open={expanded}>
     <summary>判定の順序　<span class="num">{steps.length}件</span></summary>
     <div class="breakdown">
       {#if changes.length}
@@ -73,6 +75,12 @@
                 {/if}
               </div>
               {#if step.reason}<small>{step.reason}</small>{/if}
+              {#if step.reads?.length}
+                <Reads
+                  record={step}
+                  part={step.module == null ? undefined : modules[step.module]}
+                />
+              {/if}
               {#if edit && editable(step)}
                 <button
                   type="button"
