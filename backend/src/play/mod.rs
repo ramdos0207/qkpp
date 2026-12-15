@@ -141,7 +141,12 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             if index > game.log.len() {
                 return Err("指定した手がありません。手数を確認してください。".into());
             }
-            let mut review = json!(game.review(index));
+            let hypothetical = variation(game, index, data)?;
+            let (game, end) = match &hypothetical {
+                Some(alternate) => (alternate, alternate.log.len()),
+                None => (game, index),
+            };
+            let mut review = json!(game.review(end));
             if data["history"] == true {
                 review["history"] = json!(game.win_history());
             }
@@ -239,6 +244,32 @@ fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply
     insert(db, room)
 }
 
+/// Evaluate the supplied variation against the same rules and draw order as
+/// the actual game. Never accept a client-provided position, clock or seat.
+fn variation(game: &Game, index: usize, data: &Value) -> Result<Option<Game>, String> {
+    if data["line"].is_null() {
+        return Ok(None);
+    }
+    let actions = data["line"]
+        .as_array()
+        .filter(|line| line.len() <= 32)
+        .ok_or("検討手順は32手までです。短い手順を選んでください。")?;
+    if actions.is_empty() {
+        return Ok(None);
+    }
+    let mut alternate = game.branch(index)?;
+    for (i, value) in actions.iter().enumerate() {
+        let action = parse(value)?;
+        if matches!(action, Action::Leave | Action::Timeout) {
+            return Err("検討では退出と時間切れを指定できません。別の手を選んでください。".into());
+        }
+        alternate
+            .act(alternate.turn, action)
+            .map_err(|error| format!("検討の{}手目　{error}", i + 1))?;
+    }
+    Ok(Some(alternate))
+}
+
 /// An exact replay branch is private practice, never a rated match. Rebuild
 /// from the original log on the server so a drawn card cannot be drawn again
 /// and no private card data has to enter the shared URL or the request.
@@ -250,8 +281,14 @@ fn branch(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
         .game
         .as_ref()
         .filter(|game| game.finished())
-        .ok_or("まだ終局していません。対局終了後に指し直してください。")?
-        .branch(index)?;
+        .ok_or("まだ終局していません。対局終了後に指し直してください。")?;
+    let game = match variation(game, index, data)? {
+        Some(alternate) => alternate,
+        None => game.branch(index)?,
+    };
+    if game.finished() {
+        return Err("この手順は終局しています。1手戻してから指し直してください。".into());
+    }
     let seat: usize = if data["seat"].is_null() {
         game.turn
     } else {

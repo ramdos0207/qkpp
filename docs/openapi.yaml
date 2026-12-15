@@ -199,6 +199,7 @@ paths:
                 key: {type: string}
                 index: {type: integer, minimum: 0}
                 history: {type: boolean}
+                line: {$ref: '#/components/schemas/Variation'}
             result: {$ref: '#/components/schemas/Review'}
           play.hint:
             summary: 指し直しで現在の手数を送って自分の候補手を取得する
@@ -259,6 +260,7 @@ paths:
                 index: {type: integer, minimum: 0, description: 分岐する前の手数。終局時点は指定できません。}
                 level: {$ref: '#/components/schemas/Level'}
                 seat: {type: integer, minimum: 0, description: 自分の席。省略時は手番の席。}
+                line: {$ref: '#/components/schemas/Variation'}
             result: {$ref: '#/components/schemas/Id'}
           play.join:
             summary: 待合室に参加する
@@ -1970,6 +1972,11 @@ components:
         value: {type: string}
         text: {type: string}
         reason: {type: string}
+    Variation:
+      type: array
+      description: 指定局面から実際に試す仮の手順。元の対局や記録に影響しない。各操作は手番の席が行い、検討の推定勝率と数譜にはこの手順を含む。
+      maxItems: 32
+      items: {$ref: '#/components/schemas/Action'}
     Review:
       type: object
       description: history は全局面における各席の推定勝率。値は0〜100です。estimate は計算方法、comment は対局の解説です。visibleSeats は手番の本人を含め手札が見えていた席番号の一覧です。
