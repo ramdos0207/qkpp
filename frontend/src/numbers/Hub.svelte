@@ -3,6 +3,7 @@
   import { quickBot, levels } from '../play/api'
   import type { Catalog } from './learn'
   import Card from '../Card.svelte'
+  import PracticeToday from './PracticeToday.svelte'
 
   let catalog: Catalog | undefined
   let level = cached('level', 2)
@@ -64,10 +65,7 @@
       </div>
       <p>絵札の使い方や合成数出しを10問で体験できます。</p>
       <div class="row">
-        <a href="#/learn/tutorial">遊び方を学ぶ</a><a href="#/learn/drill">暗記練習</a>
-        <a href="#/learn/families">1枚ずつ変えて覚える</a>
-        <a href="#/learn/arrange">同じ札を並べ替える</a>
-        <a href="#/learn/recall">手札から出す練習</a>
+        <a href="#/learn/tutorial">遊び方を学ぶ</a>
         <a href="#/learn/compose">ルールを組む練習</a>
       </div>
     </section>
@@ -83,6 +81,7 @@
       </div>
     </section>
   </div>
+  <PracticeToday />
 {:else}
   <section class="stack">
     <h2>botと対局</h2>

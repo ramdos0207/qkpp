@@ -3,127 +3,28 @@
   import Surface from '../play/Surface.svelte'
   import { soloRoom } from './lesson'
   const table = soloRoom('', '', { factors: false })
-  import { digits, factors, ranks, verdict, thousandAndOne } from './notation'
+  import { digits, factors, verdict, thousandAndOne } from './notation'
   import { type NumberResult, compute } from './compute'
   import { mark } from './api'
-  import { addPractice, practiceLimit, readPractice, removePractice } from './practice'
+  import { addPractice, practiceLimit, removePractice } from './practice'
   import { familyLink, withHole } from './families'
   import { arrangeHand, arrangeLink } from './arrange'
 
-  const pool = Array.from(ranks.slice(0, -1))
-  const two = pool.flatMap((first) => Array.from('A379JK', (last) => first + last))
+  import { drillSets, weakCards, type Review } from './drill-cards'
+
   const uid = $me.id
-  let sets = [
-    {
-      name: '2枚出し',
-      list: two,
-      about: '末尾に置ける札を中心に、Q7とQKのような絵札の組み合わせを覚えます。',
-    },
-    {
-      name: '3枚で偶数を使う',
-      list: [
-        '88A',
-        '883',
-        '887',
-        '889',
-        'QT7',
-        'QT9',
-        'QTA',
-        '8Q3',
-        'TQJ',
-        'QTK',
-        'QQ3',
-        '46J',
-        '42K',
-        '86K',
-        '44A',
-        '447',
-        '449',
-        '4T3',
-        '6T7',
-        '683',
-        '66A',
-        '667',
-        '86J',
-        'T87',
-        'T83',
-        '8T9',
-        'TT9',
-        '4QJ',
-      ],
-      about: '手元に残りがちな偶数札を2枚ずつ消費する組み合わせです。',
-    },
-    {
-      name: '絵札の切り札',
-      list: [
-        'KTJ',
-        'KJJ',
-        'KQJ',
-        'KJK',
-        'KKJ',
-        'JQK',
-        'TJK',
-        'JTK',
-        'QQK',
-        'QQJ',
-        'QJJ',
-        'QKT',
-        'KTQJ',
-        'KJQJ',
-        'KTJK',
-        'KQJK',
-        'KQQJ',
-        'KKQJ',
-        'KKKJ',
-        'QKQK',
-        'JQJK',
-        'KJTK',
-        'TKQJ',
-        'JJQK',
-      ],
-      about: '3枚以上の強い絵札の組み合わせと、素数に見える合成数を見分けます。',
-    },
-    {
-      name: '1001チェック',
-      list: [
-        '6727',
-        'A33A',
-        'A729',
-        '237A',
-        '9947',
-        '2T3',
-        '7A83',
-        '987A',
-        '88663',
-        'JK3',
-        '3599',
-        '6993',
-        'AAK',
-        '37K',
-        'J37',
-        'K997',
-        'KQ3',
-        'KK7',
-        '3A57',
-        '5A99',
-        '7567',
-        '37T9',
-        '357A',
-        '6297',
-      ],
-      about: '下3桁と残りの桁の差を使って、7・11・13の倍数を見抜きます。',
-    },
-    {
-      name: '自分の暗記リスト',
-      list: readPractice(uid),
-      about: 'この端末で登録した数を練習します。判定結果や詰めの復習からも追加できます。',
-    },
-  ]
-  type Review = { right: number; wrong: number; streak: number; due: number }
+  let sets = drillSets(uid)
   const key = 'drill.' + ($me.id || 'guest')
   let memory = cached<Record<string, Review>>(key, {})
   const personal = sets.length - 1
-  let mode = $route[2] === 'personal' ? personal : 0
+  const reviewing = sets.length
+  sets.push({
+    name: '苦手な数をまとめて復習',
+    list: [],
+    about: 'すべての範囲から間違えた数を出題します。3回連続で正解すると復習から外れます。',
+  })
+  let mode = $route[2] === 'personal' ? personal : $route[2] === 'review' ? reviewing : 0
+  $: weak = weakCards(sets, memory)
   let editorOpen = !sets[personal].list.length
   let input = ''
   let listError = ''
@@ -138,7 +39,7 @@
   let mistakesOnly = false
   let history: string[] = []
   function pick() {
-    const list = sets[mode].list
+    const list = mode === reviewing ? weakCards(sets, memory) : sets[mode].list
     let candidates = list.filter(
       (c) => !mistakesOnly || (memory[c]?.wrong > 0 && memory[c]?.streak < 3),
     )
@@ -235,14 +136,18 @@
           {#each sets as set, i}<option value={i}>{set.name}</option>{/each}
         </select>
       </label>
-      <label class="check">
-        <input
-          type="checkbox"
-          bind:checked={mistakesOnly}
-          disabled={busy}
-          on:change={() => queueMicrotask(reset)}
-        />苦手な数だけ
-      </label>
+      {#if mode === reviewing}
+        <strong class="num">残り　{weak.length}件</strong>
+      {:else}
+        <label class="check">
+          <input
+            type="checkbox"
+            bind:checked={mistakesOnly}
+            disabled={busy}
+            on:change={() => queueMicrotask(reset)}
+          />苦手な数だけ
+        </label>
+      {/if}
     </div>
     <p>{sets[mode].about}</p>
     {#if mode === personal}
@@ -348,6 +253,9 @@
         {/if}
       </div>
     </Surface>
+  {:else if mode === reviewing}
+    <p role="status">苦手な数はありません。別の範囲に挑戦しましょう。</p>
+    <div><a href="#/learn">今日の学習へ</a></div>
   {:else if sets[mode].list.length}
     <p>この範囲に苦手な数はありません。出題範囲を変えてください。</p>
   {:else}<p>まだ数がありません。「リストの編集」から登録してください。</p>{/if}

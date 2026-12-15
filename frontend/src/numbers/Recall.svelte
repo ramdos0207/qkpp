@@ -16,7 +16,8 @@
   const storage = 'recall.' + ($me.id || 'guest')
   const saved = cached<RecordOfStudy>(storage, {})
   let memory: RecordOfStudy = saved && typeof saved === 'object' ? saved : {}
-  let session = selectRound(course, memory)
+  const repeat = $route[3] === 'review' && selectRound(course, memory, true)
+  let session = repeat && repeat.length ? repeat : selectRound(course, memory)
   let results: Result[] = []
   let task: Question | undefined
   let options: string[] = []
@@ -30,7 +31,7 @@
   let storageFull = false
   let heading: HTMLElement
   let nextButton: HTMLButtonElement
-  let review = false
+  let review = !!(repeat && repeat.length)
   $: correct = results.filter((r) => r.first).length
   $: missed = results.filter((r) => !r.first).map((r) => r.task)
   $: pool = questions.filter((q) => course === 'mix' || q.topic === course)
