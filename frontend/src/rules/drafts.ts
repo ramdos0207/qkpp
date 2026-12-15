@@ -1,7 +1,7 @@
 import { cached, remember } from '../app'
 import type { Param, Settings, SystemRule } from './types'
 import type { Program } from './conditions'
-import type { Context } from './samples'
+import type { Context, Suite } from './samples'
 
 export type Maker = {
   replaces?: SystemRule
@@ -15,7 +15,13 @@ export type Draft = {
   at: number
   context?: Context
   project:
-    | { kind: 'preset'; settings: Settings; sources?: Record<string, Maker> }
+    | {
+        kind: 'preset'
+        seats?: number
+        suite?: Suite
+        settings: Settings
+        sources?: Record<string, Maker>
+      }
     | { kind: 'code'; editor: Maker }
     | { kind: 'builder'; program: Program; sample: string; field: string }
 }

@@ -3,6 +3,8 @@
   import { call, go, toast, route, me, dateText } from '../app'
   import { drafts, saveDraft, removeDraft, type Draft, type Maker } from './drafts'
   import { openPlay } from '../play/launch'
+  import Files from './Files.svelte'
+  import type { Project } from './transfer'
   import { systemSource } from './system-source'
   import { findSource, sourcesFor, type Sources } from './sources'
   import { description, emptyGame, ids, install, recipe, policyText } from './composition'
@@ -301,6 +303,42 @@
     selected = -1
     result = undefined
   }
+  function exportProject(): Project {
+    if (!testing) throw new Error('先にルールを判定してください。')
+    const settings = testing
+    const available = sourcesFor(settings, sources, saved)
+    if (creating && compiledModule) {
+      available[moduleKey(compiledModule)] = {
+        source: activeSource,
+        params: activeParams,
+        sample,
+        field,
+        replaces: replacement,
+      }
+    }
+    return {
+      name: name.trim(),
+      seats: creating ? (result && result.setup & 4 ? 4 : context.players) : seatCount,
+      settings,
+      sources: available,
+      suite: isClassic(settings) ? classicSuite : primeSuite,
+    }
+  }
+  function importProject(item: Project) {
+    show('preset')
+    config = item.settings
+    seatCount = item.seats
+    sources = item.sources
+    name = item.name
+    loadedFromPlay = false
+    codeEditing = ''
+    builderEditing = ''
+    inPreset = false
+    if (isClassic(config)) classicSuite = item.suite ?? firstSuite(true)
+    else primeSuite = item.suite ?? firstSuite()
+    window.scrollTo(0, 0)
+    toast('プリセットを開きました。手元に残すには下書き保存を使えます。')
+  }
   function keep() {
     if (!name.trim()) {
       failure = '下書きに名前を付けてください。'
@@ -309,7 +347,13 @@
     try {
       const project: Draft['project'] =
         section === 'preset'
-          ? { kind: 'preset', settings: config, sources: sourcesFor(config, sources, saved) }
+          ? {
+              kind: 'preset',
+              settings: config,
+              sources: sourcesFor(config, sources, saved),
+              seats: seatCount,
+              suite: isClassic(config) ? classicSuite : primeSuite,
+            }
           : section === 'builder'
             ? { kind: 'builder', program, sample, field }
             : { kind: 'code', editor: { source, params, sample, field, replaces } }
@@ -334,7 +378,11 @@
     if (project.kind === 'preset') {
       sources = { ...sources, ...project.sources }
       config = project.settings
-      seatCount = 2
+      seatCount = project.seats ?? 2
+      if (project.suite) {
+        if (isClassic(config)) classicSuite = project.suite
+        else primeSuite = project.suite
+      }
     } else if (project.kind === 'builder') {
       builderEditing = ''
       program = project.program
@@ -686,6 +734,13 @@
     <div class="spread">
       <h1>ルール</h1>
       <div class="row">
+        <Files
+          disabled={busy}
+          editing={creating || section === 'preset'}
+          current={testing && (creating || section === 'preset') ? exportProject : undefined}
+          load={importProject}
+          preview={({ name, settings, seats }) => (trial = { name, settings, seats })}
+        />
         <button aria-pressed={section === 'drafts'} on:click={() => show('drafts')}>
           下書き{local.length ? ' ' + local.length : ''}
         </button>
