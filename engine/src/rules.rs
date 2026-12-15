@@ -25,6 +25,7 @@ struct Facts {
     args: [i32; 5],
     cards: Vec<(i32, i32)>,
     params: Vec<i32>,
+    lists: Vec<Vec<u8>>,
     values: Vec<i32>,
     hand_sizes: Vec<i32>,
 }
@@ -85,6 +86,19 @@ impl Runner {
                 .copied()
                 .unwrap_or(0)
         })?;
+        linker.func_wrap(
+            "qk",
+            "card",
+            |c: Caller<'_, Context>, key: i32, index: i32| {
+                c.data()
+                    .facts
+                    .lists
+                    .get(key as usize)
+                    .and_then(|list| list.get(index as usize))
+                    .copied()
+                    .unwrap_or(0) as i32
+            },
+        )?;
         linker.func_wrap(
             "qk",
             "prime",
@@ -257,13 +271,6 @@ pub(crate) struct Setup {
     pub no_joker: Vec<usize>,
 }
 
-fn params(m: &Module, s: &Settings) -> Vec<i32> {
-    m.params
-        .iter()
-        .map(|p| s.params.get(&p.key).copied().unwrap_or(p.default))
-        .collect()
-}
-
 pub(crate) fn setup(s: &Settings, players: usize) -> Result<Setup, String> {
     let mut opening = Setup {
         no_draw: s.preset == "classic",
@@ -272,8 +279,10 @@ pub(crate) fn setup(s: &Settings, players: usize) -> Result<Setup, String> {
     for m in &s.modules {
         let mut runner = custom(m)?;
         let Some(f) = runner.setup else { continue };
+        let (params, lists) = s.arguments(m);
         let mut facts = Facts {
-            params: params(m, s),
+            params,
+            lists,
             ..Facts::default()
         };
         facts.slots[7] = players as i32;
@@ -323,8 +332,10 @@ pub(crate) fn suggestions(game: &Game) -> Vec<Action> {
         for i in 0..8 {
             let Ok(mut runner) = custom(m) else { break };
             let Some(f) = runner.suggest else { break };
+            let (params, lists) = game.settings.arguments(m);
             let mut facts = Facts {
-                params: params(m, &game.settings),
+                params,
+                lists,
                 ..Facts::default()
             };
             facts.cards = hand
@@ -474,7 +485,7 @@ impl Game {
         })?;
         for m in &s.modules {
             facts.slots[25] = flags;
-            facts.params = params(m, s);
+            (facts.params, facts.lists) = s.arguments(m);
             let change = custom(m)?.run(&mut facts)?;
             let verdict = change & 255;
             if !matches!(verdict, 0 | 1 | 2 | 128) || !(0..32768).contains(&change) {

@@ -5,6 +5,7 @@ import officialUrl from '../../../rules/official.wasm?url'
 const imports = `@external("qk","get") declare function get(slot: i32, index: i32): i32
 @external("qk","param") declare function param(index: i32): i32
 @external("qk","prime") declare function prime(n: i32): i32
+@external("qk","card") declare function card(index: i32, pos:i32): i32
 `
 self.onmessage = async ({ data }) => {
   try {
@@ -34,7 +35,7 @@ self.onmessage = async ({ data }) => {
     )
     if (result.error)
       throw new Error(
-        'コンパイルに失敗しました。先頭3行は組み込み宣言です。\n' +
+        'コンパイルに失敗しました。先頭4行は組み込み宣言です。\n' +
           result.stderr.toString().slice(0, 2000),
       )
     if (!bytes.length || bytes.byteLength > 12288)
@@ -49,6 +50,7 @@ self.onmessage = async ({ data }) => {
       get: (slot: number, i: number) =>
         Array.isArray(facts[slot]) ? (facts[slot][i] ?? 0) : (facts[slot] ?? 0),
       param: (i: number) => params[i] ?? 0,
+      card: (i: number, j: number) => data.lists[i]?.[j] ?? 0,
       prime: (n: number) => {
         if (++calls > 64) throw new Error('primeの呼び出しは64回以内にしてください。')
         if (n < 2) return 0

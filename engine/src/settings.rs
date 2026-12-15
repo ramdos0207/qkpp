@@ -8,6 +8,8 @@ pub struct Param {
     pub description: String,
     pub kind: String,
     pub default: i32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub list: String,
     pub min: Option<i32>,
     pub max: Option<i32>,
     #[serde(default)]
@@ -42,6 +44,7 @@ pub struct Settings {
     pub open_hands: bool,
     pub modules: Vec<Module>,
     pub params: BTreeMap<String, i32>,
+    pub lists: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -97,6 +100,7 @@ impl Settings {
             open_hands: false,
             modules: vec![],
             params: BTreeMap::new(),
+            lists: BTreeMap::new(),
         }
     }
 
@@ -136,18 +140,28 @@ impl Settings {
             return Err("出せる数の条件を1つ以上選んでください。".into());
         }
         self.make_deck()?;
-        if self.modules.len() > 4 || self.params.len() > 32 {
+        if self.modules.len() > 4 || self.params.len() + self.lists.len() > 32 {
             return Err("名前付きルールは4つ、設定項目は32個までです。".into());
         }
         let mut keys = HashSet::new();
+        let mut lists = HashSet::new();
         for m in &self.modules {
             if m.name.trim().is_empty() || m.name.chars().count() > 40 || m.params.len() > 8 {
                 return Err("ルール名は1〜40文字、設定項目は1ルール8個までにしてください。".into());
             }
             for p in &m.params {
-                let value = *self.params.get(&p.key).unwrap_or(&p.default);
+                let first = self.first_param(p);
+                if p.kind != first.kind || p.options != first.options {
+                    return Err(format!(
+                        "共有キー「{}」の型と選択肢を揃えてください。",
+                        p.key
+                    ));
+                }
+                let value = *self.params.get(&p.key).unwrap_or(&first.default);
                 let options = p.options.len();
                 if p.key.is_empty()
+                    || matches!(p.key.as_str(), "__proto__" | "constructor" | "prototype")
+                    || (p.kind != "list" && !p.list.is_empty())
                     || p.key.len() > 48
                     || !p
                         .key
@@ -164,6 +178,7 @@ impl Settings {
                         "choice" => (0..options as i32).contains(v),
                         "multiple" => options > 0 && (0..(1 << options)).contains(v),
                         "cards" => (0..(1 << 14)).contains(v),
+                        "list" => *v == 0,
                         _ => false,
                     })
                 {
@@ -171,41 +186,75 @@ impl Settings {
                         "パラメータが不正です。型、選択肢、値の範囲を確認してください。".into(),
                     );
                 }
-                keys.insert(&p.key);
+                if p.kind == "list" {
+                    parse_card_list(&p.list)?;
+                    if p.key != "deck" {
+                        if let Some(list) = self.lists.get(&p.key) {
+                            parse_card_list(list)?;
+                        }
+                        lists.insert(&p.key);
+                    }
+                } else {
+                    keys.insert(&p.key);
+                }
             }
             rules::validate(m)?;
         }
-        if self.params.keys().any(|k| !keys.contains(k)) {
+        if self.params.keys().any(|k| !keys.contains(k))
+            || self.lists.keys().any(|k| !lists.contains(k))
+        {
             return Err("未定義の設定項目があります。ルールを選び直してください。".into());
         }
         Ok(())
     }
 
+    fn first_param<'a>(&'a self, p: &'a Param) -> &'a Param {
+        self.modules
+            .iter()
+            .flat_map(|m| &m.params)
+            .find(|q| q.key == p.key)
+            .unwrap_or(p)
+    }
+
+    pub(crate) fn arguments(&self, m: &Module) -> (Vec<i32>, Vec<Vec<u8>>) {
+        m.params
+            .iter()
+            .map(|p| {
+                let first = self.first_param(p);
+                if p.kind == "list" {
+                    // Input lists have already been validated. Preserve their order
+                    // except for the shared deck, whose joker override is applied.
+                    let ranks = if p.key == "deck" {
+                        self.make_deck()
+                            .unwrap_or_default()
+                            .iter()
+                            .map(|c| crate::cards::rank(c))
+                            .collect()
+                    } else {
+                        parse_card_list(self.lists.get(&p.key).unwrap_or(&first.list))
+                            .unwrap_or_default()
+                    };
+                    (ranks.len() as i32, ranks)
+                } else {
+                    (
+                        self.params.get(&p.key).copied().unwrap_or(first.default),
+                        vec![],
+                    )
+                }
+            })
+            .unzip()
+    }
+
     // One list per deck, suits allocated cyclically per rank. An explicit X
     // count takes precedence over the separate Joker field.
     pub(crate) fn make_deck(&self) -> Result<Vec<String>, String> {
-        let err = "札のリストは「4*A,2,3,4*X」のように最大216枚で指定してください。";
-        if self.deck.len() > 2048 {
-            return Err(err.into());
-        }
         let mut counts = [0usize; 14];
-        for entry in self.deck.split(',') {
-            let (n, rank) = match entry.trim().split_once('*') {
-                Some((n, r)) => (n.parse::<usize>().map_err(|_| err)?, r),
-                None => (1, entry.trim()),
-            };
-            let i = "A23456789TJQKX"
-                .find(rank)
-                .filter(|_| rank.len() == 1)
-                .ok_or(err)?;
-            if n == 0 || n > 216 {
-                return Err(err.into());
-            }
-            counts[i] += n;
+        for value in parse_card_list(&self.deck)? {
+            counts[value as usize - 1] += 1;
         }
         counts[13] = rules::decide(self, rules::Policy::Jokers, &[counts[13] as i32]) as usize;
         if counts.iter().sum::<usize>() > 216 {
-            return Err(err.into());
+            return Err(LIST_ERROR.into());
         }
         let mut cards = Vec::new();
         for (i, n) in counts.into_iter().enumerate() {
@@ -219,4 +268,35 @@ impl Settings {
         }
         Ok(cards)
     }
+}
+
+const LIST_ERROR: &str = "札のリストは「4*A,2,3,4*X」のように最大216枚で指定してください。";
+
+fn parse_card_list(list: &str) -> Result<Vec<u8>, String> {
+    if list.len() > 2048 {
+        return Err(LIST_ERROR.into());
+    }
+    let mut cards = Vec::new();
+    for entry in list.split(',') {
+        let (n, rank) = match entry.trim().split_once('*') {
+            Some((n, r))
+                if n.as_bytes()
+                    .first()
+                    .is_some_and(|c| matches!(c, b'1'..=b'9')) =>
+            {
+                (n.parse::<usize>().map_err(|_| LIST_ERROR)?, r)
+            }
+            None => (1, entry.trim()),
+            _ => return Err(LIST_ERROR.into()),
+        };
+        let i = "A23456789TJQKX"
+            .find(rank)
+            .filter(|_| rank.len() == 1)
+            .ok_or(LIST_ERROR)?;
+        if n > 216 - cards.len() {
+            return Err(LIST_ERROR.into());
+        }
+        cards.extend(std::iter::repeat_n(i as u8 + 1, n));
+    }
+    Ok(cards)
 }

@@ -58,7 +58,20 @@
   function change(next: Module[]) {
     config.modules = next
     config.params = Object.fromEntries(
-      parameterList(config).map((p) => [p.key, config.params[p.key] ?? p.default]),
+      parameterList(config)
+        .filter((p) => p.kind !== 'list')
+        .map((p) => [
+          p.key,
+          Object.hasOwn(config.params, p.key) ? config.params[p.key] : p.default,
+        ]),
+    )
+    config.lists = Object.fromEntries(
+      parameterList(config)
+        .filter((p) => p.kind === 'list' && p.key !== 'deck')
+        .map((p) => [
+          p.key,
+          Object.hasOwn(config.lists ?? {}, p.key) ? config.lists[p.key] : (p.list ?? ''),
+        ]),
     )
     config = { ...config }
     extra = ''
@@ -204,7 +217,7 @@
         <small class="muted">「ルールを作る」で公開したルールを組み合わせられます。</small>
       {/if}
       {#each parameterList(config) as p}
-        {@const value = config.params[p.key] ?? p.default}
+        {@const value = Object.hasOwn(config.params, p.key) ? config.params[p.key] : p.default}
         {#if p.kind === 'integer'}
           <label class="field">
             {p.description}
@@ -217,6 +230,23 @@
               on:input={(e) => (config.params[p.key] = e.currentTarget.valueAsNumber)}
             />
           </label>
+        {:else if p.kind === 'list'}
+          {#if p.key === 'deck'}
+            <small class="muted">{p.description}は「1組の札のリスト」と共通です。</small>
+          {:else}
+            <label class="field">
+              {p.description}
+              <input
+                class="number"
+                spellcheck="false"
+                maxlength="2048"
+                value={Object.hasOwn(config.lists ?? {}, p.key) ? config.lists[p.key] : p.list}
+                on:input={(e) =>
+                  (config.lists = { ...config.lists, [p.key]: e.currentTarget.value })}
+              />
+              <small class="muted">カンマで区切り、4*A でAを4枚指定します。</small>
+            </label>
+          {/if}
         {:else if p.kind === 'boolean'}
           <label class="check">
             <input

@@ -1,5 +1,5 @@
 import { compute } from '../numbers/compute'
-import type { Module, Param } from './types'
+import { type Module, type Param, preset, cardList, validateParams } from './types'
 export const examples: { name: string; source: string; params: Param[]; test: string }[] = [
   {
     name: '出す枚数の上限',
@@ -146,6 +146,27 @@ export function rule(): i32 {
     test: '47',
   },
   {
+    name: '指定した並びで場流し',
+    source: `export function rule(): i32 {
+  const n = param(0)
+  if (get(0, 0) != n) return 0
+  for (let i = 0; i < n; i++) {
+    if (get(1, i) != card(0, i)) return 0
+  }
+  return 256
+}`,
+    params: [
+      {
+        key: 'cutSequence',
+        kind: 'list',
+        description: '場を流す札の並び',
+        default: 0,
+        list: '2*A,3',
+      },
+    ],
+    test: 'AA3',
+  },
+  {
     name: '連続ジョーカー制限',
     source: `export function rule(): i32 {
   if (get(12, 0) && get(24, 0) >= param(0)) return 128
@@ -179,6 +200,12 @@ export async function build(
   sample: string,
   prev: string,
 ): Promise<Build> {
+  const error = validateParams(params)
+  if (error) throw new Error(error)
+  const first = params.map((p) => params.find((q) => q.key === p.key)!)
+  const lists = first.map((p) =>
+    p.kind === 'list' ? cardList(p.key === 'deck' ? preset().deck + ',2*X' : (p.list ?? '')) : [],
+  )
   if (new TextEncoder().encode(source).byteLength > 8192)
     throw new Error('ソースが長すぎます。8KiB以内にしてください。')
   const ranks = (str: string) => {
@@ -232,7 +259,12 @@ export async function build(
       if (data.error) reject(new Error(data.error))
       else resolve(data)
     }
-    worker.postMessage({ source, facts, params: params.map((p) => p.default) })
+    worker.postMessage({
+      source,
+      facts,
+      params: first.map((p, i) => (p.kind === 'list' ? lists[i].length : p.default)),
+      lists,
+    })
   })
 }
 

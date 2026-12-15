@@ -10,7 +10,8 @@ export type Preset = keyof typeof presets
 export type Param = {
   key: string
   description: string
-  kind: 'integer' | 'boolean' | 'choice' | 'multiple' | 'cards'
+  kind: 'integer' | 'boolean' | 'choice' | 'multiple' | 'cards' | 'list'
+  list?: string
   default: number
   min?: number
   max?: number
@@ -40,6 +41,7 @@ export interface Settings {
   openHands: boolean
   modules: Module[]
   params: Record<string, number>
+  lists: Record<string, string>
 }
 export function preset(id: Preset = 'standard'): Settings {
   const classic = id === 'classic',
@@ -62,6 +64,7 @@ export function preset(id: Preset = 'standard'): Settings {
     openHands: false,
     modules: [],
     params: {},
+    lists: {},
   }
 }
 export type Factor = { cards: string[]; exponent: string[] }
@@ -182,7 +185,62 @@ export function validateDraft(cfg: Settings): string {
       return p.label + 'は' + p.min + '〜' + p.max + 'の整数を指定してください。'
   }
   if (!cfg.allow.length) return '出せる数を1つ以上選んでください。'
-  if (!cfg.deck.split(',').every((entry) => /^(?:[1-9][0-9]*\*)?[A2-9TJQKX]$/.test(entry.trim())))
-    return '札のリストを確認してください。例　4*A,2,3,X'
+  const cards = cardList(cfg.deck)
+  if (!cards.length || (!cards.includes(14) && cards.length + cfg.jokers > 216))
+    return '1組の枚数を216枚以内にし、札のリストを確認してください。例　4*A,2,3,X'
+  const entries = cfg.modules.flatMap((m) => m.params)
+  return validateParams(entries, cfg)
+}
+
+export function cardList(input: string) {
+  const list: number[] = []
+  if (!input || new TextEncoder().encode(input).length > 2048) return []
+  for (const entry of input.split(',')) {
+    const result = /^(?:([1-9][0-9]*)\*)?([A2-9TJQKX])$/.exec(entry.trim())
+    if (!result) return []
+    const count = Number(result[1] ?? 1)
+    if (list.length + count > 216) return []
+    const rank = 'A23456789TJQKX'.indexOf(result[2]) + 1
+    for (let i = 0; i < count; i++) list.push(rank)
+  }
+  return list
+}
+
+export function validateParams(entries: Param[], cfg?: Settings) {
+  for (const p of entries) {
+    if (
+      !/^[a-zA-Z0-9_]{1,48}$/.test(p.key) ||
+      ['constructor', 'prototype', '__proto__'].includes(p.key)
+    )
+      return '共有キーは英数字と下線を使い、48文字以内にしてください。'
+    const same = entries.find((e) => e.key === p.key)!
+    if (
+      same.kind !== p.kind ||
+      JSON.stringify(same.options ?? []) !== JSON.stringify(p.options ?? [])
+    )
+      return '共有キー「' + p.key + '」の型と選択肢を揃えてください。'
+    if (p.kind === 'list') {
+      const list =
+        cfg && p.key === 'deck'
+          ? cfg.deck
+          : cfg && Object.hasOwn(cfg.lists ?? {}, p.key)
+            ? cfg.lists[p.key]
+            : same.list
+      if (!cardList(p.list ?? '').length || !cardList(list ?? '').length)
+        return '「' + p.description + '」に216枚以内の札を指定してください。例　4*A,2,3,X'
+    } else if (p.kind === 'integer') {
+      const value = cfg && Object.hasOwn(cfg.params, p.key) ? cfg.params[p.key] : same.default
+      if (
+        ![p.default, value, p.min ?? 0, p.max ?? 0].every(
+          (n) => Number.isInteger(n) && n >= -2147483648 && n <= 2147483647,
+        ) ||
+        [value, p.default].some((n) => n < (p.min ?? -2147483648) || n > (p.max ?? 2147483647))
+      )
+        return '「' + p.description + '」の範囲と値を確認してください。'
+    } else if (p.kind === 'choice' || p.kind === 'multiple') {
+      if (!p.options?.length || p.options.length > 16 || p.options.some((label) => !label.trim()))
+        return '「' + p.description + '」には選択肢を1〜16個指定してください。'
+    }
+  }
   return ''
 }

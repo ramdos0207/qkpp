@@ -7,6 +7,7 @@
     choice: '単一選択',
     multiple: '複数選択',
     cards: '札の種類',
+    list: '札のリスト',
   }
   function add() {
     params = [
@@ -26,6 +27,7 @@
       ...params[i],
       kind: k,
       default: k === 'integer' ? 3 : 0,
+      list: k === 'list' ? '2,3,5,7' : undefined,
       options: k === 'choice' || k === 'multiple' ? ['選択肢1', '選択肢2'] : [],
     }
   }
@@ -52,6 +54,13 @@
           <label class="field">最大値<input type="number" bind:value={p.max} /></label>
           <label class="field">
             既定値<input type="number" min={p.min} max={p.max} bind:value={p.default} />
+          </label>
+        {:else if p.kind === 'list'}
+          <label class="field">
+            既定の札のリスト<input bind:value={p.list} spellcheck="false" maxlength="2048" />
+            <small class="muted">
+              4*A でAを4枚指定。共有キーを deck にすると配札用のリストと共通です。
+            </small>
           </label>
         {:else if p.kind === 'boolean'}
           <label class="check">

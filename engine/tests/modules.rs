@@ -298,3 +298,70 @@ fn open_hands_requires_explicit_unrated_room_option() {
     assert_eq!(game.view(None, 0).hands, vec![vec!["?", "?"], vec!["?"]]);
     assert_eq!(game.view(Some(1), 0).hands, vec![vec!["?", "?"], vec!["J"]]);
 }
+
+fn list_param(key: &str, list: &str) -> qk_engine::Param {
+    serde_json::from_value(serde_json::json!({
+        "key":key, "kind":"list", "default":0, "description":"使う札", "list":list
+    }))
+    .unwrap()
+}
+
+#[test]
+fn list_parameters_preserve_multiplicity_order_and_shared_values() {
+    let mut s = configuration(
+        r#"
+      (import "qk" "param" (func $param (param i32) (result i32)))
+      (import "qk" "card" (func $card (param i32 i32) (result i32)))
+      (func (export "rule") (result i32)
+        i32.const 0 call $param i32.const 4 i32.eq
+        i32.const 0 i32.const 0 call $card i32.const 14 i32.eq i32.and
+        i32.const 0 i32.const 1 call $card i32.const 6 i32.eq i32.and
+        i32.const 0 i32.const 2 call $card i32.const 6 i32.eq i32.and
+        i32.const 0 i32.const 3 call $card i32.const 1 i32.eq i32.and
+        i32.const 0 i32.const 4 call $card i32.eqz i32.and
+        if (result i32) i32.const 256 else i32.const 128 end)
+    "#,
+    );
+    s.modules[0].params.push(list_param("pattern", "X,2*6,A"));
+    let mut second = s.modules[0].clone();
+    second.params[0].list = "2,3".into();
+    s.modules.push(second);
+    let mut g = pos(s.clone());
+    g.act(0, play("3")).unwrap();
+    assert!(g.log[0].clear);
+    s.lists.insert("pattern".into(), "X,A,6,6".into());
+    let mut g = pos(s.clone());
+    assert!(g.act(0, play("3")).is_err());
+    for invalid in [
+        "", "X,,3", "0*T", "3*2*2", "217*J", "216*A,2", "2*😀", "A,1",
+    ] {
+        s.lists.insert("pattern".into(), invalid.into());
+        assert!(s.validate().is_err());
+    }
+    s.lists.clear();
+    s.modules[1].params[0].kind = "integer".into();
+    s.modules[1].params[0].list.clear();
+    assert!(s.validate().is_err());
+}
+
+#[test]
+fn deck_key_shares_the_effective_deck_with_the_deal() {
+    let mut s = configuration(
+        r#"
+      (import "qk" "param" (func $param (param i32) (result i32)))
+      (import "qk" "card" (func $card (param i32 i32) (result i32)))
+      (func (export "rule") (result i32)
+        i32.const 0 call $param i32.const 54 i32.eq
+        i32.const 0 i32.const 53 call $card i32.const 14 i32.eq i32.and
+        if (result i32) i32.const 0 else i32.const 128 end)
+    "#,
+    );
+    s.modules[0].params.push(list_param("deck", "A"));
+    pos(s.clone()).act(0, play("3")).unwrap();
+    s.jokers = 1;
+    assert!(pos(s.clone()).act(0, play("3")).is_err());
+    s.deck.push_str(",2*X");
+    pos(s.clone()).act(0, play("3")).unwrap();
+    s.lists.insert("deck".into(), "4*A".into());
+    assert!(s.validate().is_err());
+}
