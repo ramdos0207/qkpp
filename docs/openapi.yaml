@@ -246,6 +246,20 @@ paths:
                 position: {$ref: '#/components/schemas/Position'}
                 seat: {type: integer, minimum: 0}
             result: {$ref: '#/components/schemas/Id'}
+          play.branch:
+            summary: 終局した対局で指定手数まで進めた状態から、山札やドローの状態を保持してbotと指し直す
+            access: 対象のリプレイを閲覧できる人
+            effect: write
+            request:
+              type: object
+              required: [id, index, level]
+              properties:
+                id: {type: string}
+                key: {type: string}
+                index: {type: integer, minimum: 0, description: 分岐する前の手数。終局時点は指定できません。}
+                level: {$ref: '#/components/schemas/Level'}
+                seat: {type: integer, minimum: 0, description: 自分の席。省略時は手番の席。}
+            result: {$ref: '#/components/schemas/Id'}
           play.join:
             summary: 待合室に参加する
             access: 全員
@@ -1177,6 +1191,7 @@ components:
             - play.create
             - play.solo
             - play.practice
+            - play.branch
             - play.join
             - play.leave
             - play.chat
@@ -1959,7 +1974,7 @@ components:
       type: object
       description: me は自分の席、観戦者は null。key と chat は参加者だけに返します。遅延観戦時に timer は返しません。score と result は終局後のみです。
       required: [id, me, host, players, config, phase, official, label, tournament, practice, round, rematch, delay, paused, view,
-        now, setupRevision]
+        now, setupRevision, practiceFrom, previous]
       properties:
         id: {type: string}
         me:
@@ -1976,6 +1991,11 @@ components:
         label: {type: string}
         tournament: {type: boolean}
         practice: {type: boolean}
+        practiceFrom: {type: integer, minimum: 0, description: 指し直しの開始手数。通常は0。}
+        previous:
+          type: array
+          description: 前局の順位を現在の席番号で表したもの。
+          items: {type: integer, minimum: 0}
         round: {type: integer, minimum: 0}
         rematch:
           anyOf:
