@@ -8,6 +8,7 @@
   import { practiceBot, levels, type Position } from '../play/api'
   import { solver, type Proof } from './learn'
   import PositionCards from './PositionCards.svelte'
+  import PositionCut from './PositionCut.svelte'
   import PositionLab from './PositionLab.svelte'
   import { countCards, defaults, fromReplay, position, type Draft, type Content } from './position'
   import Solution from './Solution.svelte'
@@ -24,6 +25,7 @@
     type Editing,
   } from './position-drafts'
 
+  export let analyzing = false
   const owner = $me.id || 'guest'
   const key = 'drafts.' + owner
   let saved = drafts(key)
@@ -82,6 +84,7 @@
     }
   })
   $: custom = modified(current.settings)
+  $: analyzing = !!trial
   $: count = countCards(current)
   $: issues = [
     custom && '公式プリセットへの切り替え',
@@ -154,6 +157,13 @@
   function open(item?: Draft) {
     if (item) setWorking({ data: item.data, source: { id: item.id, at: item.at } })
     else setWorking({ data: defaults(level) })
+  }
+  function cut(data: Content) {
+    setWorking(
+      { data },
+      '解く側を第1席にして別の草案を開きました。「前の編集に戻る」で元の配置に戻れます。',
+    )
+    window.scrollTo(0, 0)
   }
   function duplicate(item?: Draft) {
     const data = normalizeDraft(structuredClone(item?.data ?? current), level)
@@ -392,6 +402,9 @@
           </small>
           {#if issues.length}
             <p>検証には、{issues.join('、')}が必要です。今の局面も下書きに保存できます。</p>
+            {#key JSON.stringify( [current.hands, current.field, current.seat, current.turn, current.deck, current.settings.preset] )}
+              <PositionCut value={current} accept={cut} />
+            {/key}
           {/if}
 
           <label class="field">

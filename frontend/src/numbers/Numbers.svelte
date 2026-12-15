@@ -12,8 +12,10 @@
   import Race from './Race.svelte'
   import Puzzle from './Puzzle.svelte'
   import Puzzles from './Puzzles.svelte'
+  let analyzing = false
   $: page = $route[1] || ''
   $: playing =
+    (page === 'editor' && analyzing) ||
     ['tutorial', 'daily', 'time', 'recall', 'drill'].includes(page) ||
     (['puzzles', 'review'].includes(page) && !!$route[2])
 </script>
@@ -35,7 +37,7 @@
     </nav>
     {#key $route.join('/')}
       {#if page === 'tutorial'}<Tutorial />
-      {:else if page === 'editor'}<Editor />
+      {:else if page === 'editor'}<Editor bind:analyzing />
       {:else if page === 'drill'}<Drill />
       {:else if page === 'recall'}<Recall />
       {:else if page === 'time' || page === 'daily'}<Race />
