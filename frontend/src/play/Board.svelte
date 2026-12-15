@@ -150,7 +150,7 @@
               誤宣言で{latest.drawn.length}枚引きました。札を選び直してください。
             </div>
           {/if}
-          <Hand {room} {send} {busy} {syncing} />
+          <Hand {room} {send} {busy} {syncing} now={now + clockOffset} />
         {:else if me !== null}
           <p>
             {room.view.left.includes(me) ? '途中退出しました。' : '上がりました。'} 残りの人の対局を観戦できます。
@@ -177,6 +177,7 @@
                   ? settings.base + '進数で数を作ります。'
                   : ''}
               </p>
+              <p><b>X</b>　1枚で出すとすぐ場が流れます。</p>
               {#if settings.cut57}<p><b class="num">57</b>　場を流し、続けて出せます。</p>{/if}
               {#if settings.revolution1729}<p>
                   <b class="num">1729</b>　強さの順が逆になります。

@@ -39,6 +39,8 @@
       </dd>
       <dt>合成数出し</dt>
       <dd>{settings.factors ? 'あり' : 'なし'}</dd>
+      <dt>Xの1枚出し</dt>
+      <dd>すぐに場が流れる</dd>
       <dt>57切り</dt>
       <dd>{settings.cut57 ? 'あり' : 'なし'}</dd>
       <dt>1729革命</dt>

@@ -1,0 +1,433 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte'
+  import { ArrowLeft, ArrowRight, Redo2, Undo2, X } from 'lucide-svelte'
+  import { prefs, sound } from '../app'
+  import Card from '../Card.svelte'
+  import Expression from './Expression.svelte'
+  import TableLine from './TableLine.svelte'
+  import { draft, numeric, without, type Token } from './draft'
+  import {
+    boundary,
+    exchange,
+    insertAfter,
+    reverseNumber,
+    setBoundary,
+    type Boundary,
+    type Selection,
+  } from './sequence'
+  import type { Active } from './api'
+
+  export let initial: Selection
+  export let room: Active
+  export let now: number
+  export let syncing: boolean
+  export let order: number[]
+  export let accept: (value: Selection) => void
+  export let dismiss: () => void
+
+  type Frame = Selection & { card: number }
+  const symbols: Boundary[] = ['', '=', '*', '^']
+  const labels = { '': 'つなぐ', '=': '=', '*': '×', '^': '指数' }
+  let current: Frame = { ...initial, card: initial.tokens.find(numeric) ?? -1 }
+  let back: Frame[] = []
+  let forward: Frame[] = []
+  let replacing = false
+  let dialog: HTMLDialogElement
+  let strip: HTMLElement
+  let expression: HTMLElement
+  let buttons: HTMLButtonElement[] = []
+
+  $: hand = room.view.hands[room.me!]
+  $: settings = room.config.settings
+  $: classic = settings.preset === 'classic'
+  $: factors = settings.factors && !classic
+  $: tokens = current.tokens
+  $: cursor = current.card
+  $: chosen = tokens.filter(numeric)
+  $: used = new Set(chosen)
+  $: remaining = order.filter((i) => !used.has(i) && hand[i])
+  $: pos = chosen.indexOf(cursor)
+  $: made = draft(tokens, hand, current.declared, settings.base, classic)
+  $: marker = boundary(tokens, cursor)
+  $: reverse = reverseNumber(tokens, cursor)
+  $: leading = tokens.indexOf(cursor) === 0 || !numeric(tokens[tokens.indexOf(cursor) - 1])
+  $: canReplace = chosen.length > 1 || remaining.length > 0
+  $: if (strip) void reveal(cursor)
+  $: text = made.text
+  $: if (expression && text) void showNumber(text, pos)
+
+  onMount(() => {
+    dialog.showModal()
+    if (cursor >= 0) void reveal(cursor, true)
+  })
+
+  async function showNumber(_text: string, index: number) {
+    await tick()
+    if (expression) {
+      const center = (index + 0.5) / Math.max(1, chosen.length)
+      expression.scrollTo({ left: expression.scrollWidth * center - expression.clientWidth / 2 })
+    }
+  }
+  async function reveal(card: number, focus = false) {
+    await tick()
+    const button = buttons[card]
+    if (!strip || !button) return
+    if (focus) button.focus({ preventScroll: true })
+    const area = strip.getBoundingClientRect()
+    const item = button.getBoundingClientRect()
+    if (item.left < area.left + 12) strip.scrollBy({ left: item.left - area.left - 12 })
+    if (item.right > area.right - 44) strip.scrollBy({ left: item.right - area.right + 44 })
+  }
+  function update(next: Frame) {
+    back = [...back.slice(-31), current]
+    forward = []
+    current = next
+    replacing = false
+    sound('tap')
+  }
+  function history(redo = false) {
+    const next = (redo ? forward : back).at(-1)
+    if (!next) return
+    back = redo ? [...back, current] : back.slice(0, -1)
+    forward = redo ? forward.slice(0, -1) : [...forward, current]
+    current = next
+    replacing = false
+  }
+  function change(next: Token[], card = cursor) {
+    // Declarations travel with the physical joker. Do not reuse a removed
+    // joker's earlier declaration if that card is picked again later.
+    const declared = { ...current.declared }
+    for (const id of Object.keys(declared))
+      if (!next.includes(Number(id))) delete declared[Number(id)]
+    update({ tokens: next, declared, card })
+  }
+  function mark(card: number) {
+    if (replacing && card !== cursor) change(exchange(tokens, cursor, card), card)
+    else {
+      replacing = false
+      current = { ...current, card }
+    }
+  }
+  function add(card: number) {
+    if (replacing) change(exchange(tokens, cursor, card), card)
+    else change(insertAfter(tokens, cursor, [card]), card)
+  }
+  function remove() {
+    if (pos < 0) return
+    change(without(tokens, cursor), chosen[pos + 1] ?? chosen[pos - 1] ?? -1)
+  }
+  function shift(by: number) {
+    const other = chosen[pos + by]
+    if (other === undefined) return
+    change(exchange(tokens, cursor, other))
+    void reveal(cursor)
+  }
+  function separate(symbol: Boundary) {
+    if (!factors || symbol === marker) return
+    const next = setBoundary(tokens, cursor, symbol)
+    if (next) change(next, chosen[pos + 1] ?? cursor)
+  }
+  function keydown(event: KeyboardEvent) {
+    if (!dialog?.open || event.defaultPrevented || event.isComposing || syncing) return
+    if ((event.target as HTMLElement)?.closest('select,input')) return
+    const key = event.key.toLowerCase()
+    if (key === 'escape' && replacing) replacing = false
+    else if (!$prefs.keys) return
+    else if (event.ctrlKey || event.metaKey) {
+      if (key !== 'z') return
+      history(event.shiftKey)
+    } else if (key === 'arrowleft' || key === 'arrowright') {
+      const direction = key === 'arrowleft' ? -1 : 1
+      const next = chosen[pos + direction]
+      if (event.altKey) shift(direction)
+      else if (next !== undefined) {
+        replacing = false
+        mark(next)
+      }
+      void reveal(current.card, true)
+    } else if (event.altKey) return
+    else if (key === 'backspace') history()
+    else if (key === 'delete') remove()
+    else if (key === '=' || key === '*' || key === '^') separate(key)
+    else if (/^[0-9atjqkx]$/.test(key) && !event.repeat) {
+      const rank = key === '1' ? 'A' : key === '0' ? 'T' : key.toUpperCase()
+      const next = remaining.find((i) => hand[i][0] === rank)
+      if (next !== undefined) add(next)
+    } else return
+    event.preventDefault()
+  }
+</script>
+
+<svelte:window on:keydown={keydown} />
+
+<dialog bind:this={dialog} aria-labelledby="edit-play" on:close={dismiss}>
+  <div class="editor">
+    <div class="spread">
+      <h2 id="edit-play">{factors ? '札と式を編集' : '選んだ札を編集'}</h2>
+      <button class="icon" aria-label="閉じる" on:click={() => dialog.close()}>
+        <X size={20} />
+      </button>
+    </div>
+    <TableLine {room} {now} {syncing} />
+    <div class="summary" aria-live="polite">
+      <div class="scroll num" bind:this={expression}>
+        {#if tokens.length}<Expression text={made.text} />
+        {:else}<small class="muted">下の手札から選んでください。</small>{/if}
+      </div>
+      {#if tokens.length}
+        <small class="muted">
+          場へ{made.count}枚{tokens.includes('=')
+            ? ' ＋ 式' + (chosen.length - made.count) + '枚'
+            : ''}
+          {#if made.leadingZero}<b class="error">　先頭の0を変更してください。</b>
+          {:else if made.needs.some((i) => current.declared[i] === undefined)}　Xの値を宣言
+          {:else if !made.complete}　{tokens.at(-1) === '^' ? '指数' : '素因数'}を選択{/if}
+        </small>
+      {/if}
+    </div>
+    {#if chosen.length}
+      <div class="scroll strip" role="group" aria-label="選んだ札" bind:this={strip}>
+        {#each tokens as token, i (numeric(token) ? token : token + i)}
+          {#if numeric(token)}
+            <button
+              bind:this={buttons[token]}
+              class="bare card"
+              class:marked={cursor === token}
+              aria-pressed={cursor === token}
+              on:click={() => mark(token)}
+            >
+              <Card card={hand[token]} size={40} />
+              {#if made.needs.includes(token)}
+                <span class="declared num">{current.declared[token] ?? '?'}</span>
+              {/if}
+            </button>
+          {:else}
+            <b class="num" class:accent={tokens[i - 1] === cursor}>{labels[token]}</b>
+          {/if}
+        {/each}
+      </div>
+      <div class="row tools">
+        <button class="icon" aria-label="左へ動かす" disabled={pos <= 0} on:click={() => shift(-1)}>
+          <ArrowLeft size={18} />
+        </button>
+        <button
+          class="icon"
+          aria-label="右へ動かす"
+          disabled={pos + 1 >= chosen.length}
+          on:click={() => shift(1)}
+        >
+          <ArrowRight size={18} />
+        </button>
+        <button
+          disabled={!reverse}
+          title="この数の札を逆順にする"
+          on:click={() => reverse && change(reverse)}
+        >
+          逆順
+        </button>
+        <button
+          class:marked={replacing}
+          aria-pressed={replacing}
+          disabled={!canReplace}
+          on:click={() => (replacing = !replacing)}
+        >
+          差し替え
+        </button>
+        <button on:click={remove}>外す</button>
+      </div>
+      {#if made.needs.includes(cursor)}
+        <label class="row declare">
+          {pos + 1}枚目のX
+          <select
+            value={current.declared[cursor] ?? ''}
+            on:change={(e) =>
+              update({
+                ...current,
+                declared: { ...current.declared, [cursor]: Number(e.currentTarget.value) },
+              })}
+          >
+            <option value="" disabled>値を宣言</option>
+            {#each Array(14) as _, value}
+              <option {value} disabled={value === 0 && leading}>{value}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+      {#if factors}
+        <div class="row tools symbols" role="group" aria-label="式の記号">
+          <small>{pos + 1}枚目の後</small>
+          {#each symbols as symbol}
+            <button
+              aria-pressed={marker === symbol}
+              class:marked={marker === symbol}
+              disabled={!setBoundary(tokens, cursor, symbol)}
+              on:click={() => separate(symbol)}
+            >
+              {labels[symbol]}
+            </button>
+          {/each}
+        </div>
+      {/if}
+      <div class="spread">
+        <small class="muted">
+          {#if replacing}
+            {pos + 1}枚目と入れ替える札を選んでください。
+          {:else if remaining.length}
+            {pos + 1}枚目の後に手札を追加できます。
+          {:else}
+            すべての札を選びました。
+          {/if}
+        </small>
+        {#if tokens.includes('=')}
+          <button class="link" on:click={() => change(chosen)}>記号を全解除</button>
+        {/if}
+      </div>
+    {/if}
+    {#if remaining.length}
+      <div class="spread">
+        <b>残りの札　{remaining.length}枚</b>
+        <button
+          class="link"
+          disabled={replacing}
+          on:click={() => change(insertAfter(tokens, cursor, remaining), remaining.at(-1)!)}
+        >
+          まとめて追加
+        </button>
+      </div>
+      <div class="remaining" role="group" aria-label="残りの札">
+        {#each remaining as card (card)}
+          <button class="bare" on:click={() => add(card)}>
+            <Card card={hand[card]} size={40} />
+          </button>
+        {/each}
+      </div>
+    {/if}
+    <div class="spread footer">
+      <div class="row">
+        <button
+          class="icon"
+          aria-label="編集を戻す"
+          disabled={!back.length}
+          on:click={() => history()}
+        >
+          <Undo2 size={18} />
+        </button>
+        <button
+          class="icon"
+          aria-label="編集をやり直す"
+          disabled={!forward.length}
+          on:click={() => history(true)}
+        >
+          <Redo2 size={18} />
+        </button>
+      </div>
+      <button
+        class="primary"
+        disabled={syncing}
+        on:click={() => {
+          accept({ tokens, declared: current.declared })
+          dialog.close()
+        }}
+      >
+        選択に反映
+      </button>
+    </div>
+  </div>
+</dialog>
+
+<style>
+  dialog {
+    width: 560px;
+  }
+  .editor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .summary {
+    padding: 8px 12px;
+    background: var(--surface);
+    border-radius: var(--radius);
+  }
+  .summary .num {
+    font-size: var(--xl);
+    line-height: 1.4;
+    font-weight: 700;
+  }
+  .strip,
+  .remaining {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px;
+  }
+  .strip {
+    padding-block: 8px;
+  }
+  .card {
+    flex-shrink: 0;
+    position: relative;
+  }
+  .marked.card {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .declared {
+    position: absolute;
+    right: -4px;
+    bottom: -4px;
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    font-size: var(--xs);
+    min-width: 20px;
+    border-radius: var(--radius);
+  }
+  .remaining {
+    flex-wrap: wrap;
+    max-height: 28dvh;
+    overflow: auto;
+  }
+  .tools button {
+    padding: 8px 12px;
+    min-width: 44px;
+  }
+  .tools .marked {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: var(--subtle);
+  }
+  .declare {
+    font-size: var(--sm);
+  }
+  .declare select {
+    width: auto;
+    flex: 1;
+  }
+  .footer {
+    position: sticky;
+    bottom: -24px;
+    background: var(--bg);
+    padding: 8px 0 24px;
+    margin-bottom: -24px;
+  }
+  @media (max-width: 767px) {
+    .symbols {
+      gap: 4px;
+    }
+    .editor {
+      gap: 8px;
+    }
+    .tools button {
+      min-width: 40px;
+      padding-inline: 8px;
+    }
+    .tools button.icon {
+      width: 40px;
+    }
+    .footer {
+      bottom: -16px;
+      margin-bottom: -16px;
+      padding-bottom: 16px;
+    }
+  }
+</style>

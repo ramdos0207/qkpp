@@ -18,10 +18,14 @@
     type Token,
   } from './draft'
   import Expression from './Expression.svelte'
+  import SelectionEditor from './SelectionEditor.svelte'
+  import TableLine from './TableLine.svelte'
+  import type { Selection } from './sequence'
 
   export let room: Active
   export let busy: boolean
   export let syncing = false
+  export let now = 0
   export let send: Send
   export let localHints: (() => Promise<Candidate[]>) | undefined = undefined
 
@@ -39,11 +43,24 @@
   let advice: Candidate[] = []
   let advisedAt = -1
   let options: HTMLDialogElement
+  let editing = false
+  let typing = false
+  let summary: HTMLDivElement
   let notation: HTMLDialogElement
   let manualInput: HTMLInputElement
   let written = ''
   let mistake = ''
   let keyboardNavigation = false
+  async function revealEnd(_text: string) {
+    await tick()
+    if (summary) summary.scrollTo({ left: summary.scrollWidth })
+  }
+  function accept(selection: Selection) {
+    if (syncing) return
+    tokens = selection.tokens
+    declared = selection.declared
+    sorting = false
+  }
   async function openNotation() {
     const version = handVersion
     mistake = ''
@@ -51,6 +68,7 @@
     await tick()
     if (!notation || syncing || version !== handVersion) return
     notation.showModal()
+    typing = true
     manualInput.focus()
     manualInput.select()
   }
@@ -59,9 +77,7 @@
     try {
       const available = [...indices, ...sortedHand.filter((i) => !indices.includes(i))]
       const selection = readPlay(written, hand, available, settings.factors, classic)
-      tokens = selection.tokens
-      declared = selection.declared
-      sorting = false
+      accept(selection)
       notation.close()
     } catch (e) {
       mistake = (e as Error).message
@@ -77,6 +93,8 @@
   $: canDraw = !classic && !view.noDraw && !view.drew && view.remaining > 0
   $: checkHand(view, seat)
   $: made = draft(tokens, hand, declared, settings.base, classic)
+  $: preview = made.text
+  $: if (summary && preview) void revealEnd(preview)
   $: factors = tokens.includes('=')
   $: indices = tokens.filter(numeric)
   $: alreadySaved = saved.some(
@@ -97,6 +115,7 @@
   $: disabled = !mine || busy || syncing || (!localHints && !$online)
   $: auto =
     !localHints &&
+    !editing &&
     $prefs.autoPass &&
     !$prefs.confirmPass &&
     !disabled &&
@@ -127,9 +146,7 @@
   function choose(action: Action) {
     try {
       const selection = compose(hand, action)
-      tokens = selection.tokens
-      declared = selection.declared
-      sorting = false
+      accept(selection)
     } catch (e) {
       toast((e as Error).message, true)
     }
@@ -154,6 +171,7 @@
       advisedAt = -1
       advice = []
       written = ''
+      editing = false
       notation?.close()
     }
     lastIndex = index
@@ -172,6 +190,11 @@
   function clear() {
     tokens = []
     declared = {}
+  }
+  function removeFormula() {
+    const main = tokens.slice(0, tokens.indexOf('='))
+    for (const i of made.needs) if (!main.includes(i)) delete declared[i]
+    tokens = main
   }
   function keep() {
     if (!tokens.length || saved.length >= 3 || alreadySaved) return
@@ -263,9 +286,13 @@
   <div class="preview">
     <div class="expression" aria-live="polite">
       {#if tokens.length}
-        <div class="scroll num"><Expression text={made.text} /></div>
+        <div class="calculation">
+          <div class="scroll num" bind:this={summary}><Expression text={made.text} /></div>
+          <small class="muted num">
+            {made.count}枚{factors ? ' ＋ 式 ' + (indices.length - made.count) + '枚' : ''}
+          </small>
+        </div>
         <small class="muted">
-          {made.count}枚{factors ? ' ＋ 式 ' + (indices.length - made.count) + '枚' : ''}
           {#if $prefs.decimal && settings.base !== 10 && made.complete && !classic && made.text !== 'X'}
             <span class="num">（10進数 {made.decimal}）</span>
           {/if}
@@ -277,7 +304,8 @@
               ? 'Xのみ出せます'
               : view.revolution
                 ? '場より小さく'
-                : '場より大きく'}{/if}
+                : '場より大きく'}
+          {:else if $prefs.smartHints && !classic && made.text === 'X' && !settings.modules.length}出すとすぐ場が流れます。{/if}
         </small>
       {:else}
         <small class="muted">
@@ -291,22 +319,23 @@
         </small>
       {/if}
     </div>
-    <div class="row">
-      {#if tokens.length}
-        <button
-          class="icon"
-          aria-label="手を控える"
-          title={alreadySaved
-            ? 'この手は控えています'
-            : saved.length >= 3
-              ? '手は3つまで控えられます'
-              : '手を控えて選択を解除'}
-          disabled={alreadySaved || saved.length >= 3}
-          on:click={keep}
-        >
-          <BookmarkPlus size={20} />
-        </button>
-      {/if}
+    <div class="row tools">
+      <button class="edit" on:click={() => (editing = true)}>
+        {settings.factors && !classic ? '札と式を編集' : '選んだ札を編集'}
+      </button>
+      <button
+        class="icon"
+        aria-label="手を控える"
+        title={alreadySaved
+          ? 'この手は控えています'
+          : saved.length >= 3
+            ? '手は3つまで控えられます'
+            : '手を控えて選択を解除'}
+        disabled={!tokens.length || alreadySaved || saved.length >= 3}
+        on:click={keep}
+      >
+        <BookmarkPlus size={20} />
+      </button>
       <button class="icon" aria-label="数譜入力" title="数譜入力" on:click={openNotation}>
         <Keyboard size={20} />
       </button>
@@ -331,7 +360,7 @@
     </div>
   </div>
   {#if made.needs.length}
-    <div class="row">
+    <div class="row declarations">
       {#each made.needs as idx (idx)}
         {@const pos = tokens.indexOf(idx)}
         <label class="row joker">
@@ -363,7 +392,7 @@
   <div class="actions">
     {#if settings.factors && !classic}
       {#if factors}
-        <button on:click={() => (tokens = tokens.slice(0, tokens.indexOf('=')))}>式を外す</button>
+        <button on:click={removeFormula}>式を外す</button>
         <button on:click={() => op('*')} disabled={!canSeparate(tokens, '*')}>×</button>
         <button on:click={() => op('^')} disabled={!canSeparate(tokens, '^')}>指数</button>
       {:else}
@@ -450,7 +479,19 @@
   {/if}
 </section>
 
-<dialog bind:this={notation} aria-label="数譜入力">
+{#if editing}
+  <SelectionEditor
+    initial={{ tokens, declared }}
+    {room}
+    {now}
+    {syncing}
+    order={sortedHand}
+    {accept}
+    dismiss={() => (editing = false)}
+  />
+{/if}
+
+<dialog bind:this={notation} aria-label="数譜入力" on:close={() => (typing = false)}>
   <form class="stack" on:submit|preventDefault={parseNotation}>
     <div class="spread">
       <h2>数譜入力</h2>
@@ -458,6 +499,7 @@
         <X size={20} />
       </button>
     </div>
+    {#if typing}<TableLine {room} {now} {syncing} />{/if}
     <label class="field">
       札の並び
       <input
@@ -497,6 +539,11 @@
       </button>
     </div>
     <p>札を押すと選択、もう一度押すと解除します。相手が考えている間も出す札を用意できます。</p>
+    <p>
+      「{settings.factors && !classic
+        ? '札と式を編集'
+        : '選んだ札を編集'}」では、選んだ札を動かしたり、途中に別の札を入れたりできます。「選択に反映」を押すまで元の選択は変わりません。
+    </p>
     {#if !classic && !settings.modules.length}
       <details>
         <summary>数の作り方</summary>
@@ -508,7 +555,7 @@
               </b>。4桁ですが、場には2枚として出します。{:else}各札を{settings.base}進数で表して、その順につなぎます。{/if}
           </p>
           <p>
-            Xは1枚なら最強です。ほかの札と使うときは0〜13を宣言します。数の先頭に0は使えません。
+            Xを1枚で出すと、相手の手番を挟まずに場が流れます。ほかの札と使うときは0〜13を宣言します。数の先頭に0は使えません。
           </p>
           {#if settings.factors && settings.base === 10}
             <p>
@@ -530,6 +577,9 @@
     {#if settings.factors && !classic}
       <p>
         合成数出しは、数を作って「分解する」を押し、残りの札で式を作ります。「×」で次の素因数、「指数」で累乗を入力します。
+      </p>
+      <p>
+        札を先に並べた場合は「札と式を編集」で札を選び、その後の記号を決めます。「つなぐ」で記号を外せます。
       </p>
     {/if}
     <p>
@@ -567,6 +617,7 @@
   }
   .preview {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
@@ -576,14 +627,26 @@
     background: var(--surface);
     border-radius: var(--radius);
   }
-  .preview > .row {
-    flex-wrap: nowrap;
-    flex: none;
+  .tools {
+    margin-left: auto;
   }
   .expression {
+    flex: 1 1 200px;
     min-width: 0;
+    min-height: calc(var(--xl) * 1.4);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
   }
-  .expression .num:not(span) {
+  .calculation {
+    display: flex;
+    gap: 12px;
+    align-items: baseline;
+  }
+  .calculation small {
+    flex: none;
+  }
+  .expression .scroll {
     font-size: var(--xl);
     line-height: 1.4;
     font-weight: 700;
@@ -618,6 +681,12 @@
     flex: 0 1 6.5rem;
     gap: 4px;
   }
+  .declarations {
+    max-height: 160px;
+    overflow-y: auto;
+    padding: 4px;
+    margin: -4px;
+  }
   .joker select {
     width: 100%;
     min-width: 0;
@@ -651,6 +720,19 @@
     font-weight: 700;
   }
   @media (max-width: 767px) {
+    .declarations {
+      max-height: 152px;
+    }
+    .joker {
+      display: flex;
+      flex-wrap: nowrap;
+      white-space: nowrap;
+      flex: 0 1 calc(50% - 4px);
+    }
+    .joker select {
+      width: auto;
+      flex: 1;
+    }
     .controls {
       flex: 1 1 212px;
     }
@@ -672,9 +754,20 @@
     .preview {
       padding: 4px 8px;
     }
-    .preview button {
+    .preview button.icon {
       width: 36px;
       min-height: 36px;
+    }
+    .preview button.edit {
+      min-height: 36px;
+      padding: 4px 8px;
+    }
+    .tools {
+      width: 100%;
+      justify-content: flex-end;
+    }
+    .tools button.edit {
+      margin-right: auto;
     }
   }
 </style>
