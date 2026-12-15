@@ -467,6 +467,55 @@ fn ranked_viewers_have_a_delay_and_rematch_preserves_immutable_replay() {
 }
 
 #[test]
+fn rematch_does_not_reidentify_an_old_guest_or_reseat_a_deleted_player() {
+    let (mut db, id) = setup();
+    db.users.get_mut("alice").unwrap().handle.clear();
+    start(&mut db, &id, false);
+    let room = json!({"id": id});
+    write(&mut db, "alice", "play.leave", &room).unwrap();
+    let user = db.users.get_mut("alice").unwrap();
+    user.handle = "newaccount".into();
+    user.created = now() + 86_400_000;
+    assert!(write(&mut db, "bob", "play.rematch", &room).is_err());
+    assert_eq!(db.play.rooms.len(), 1);
+    db.users.get_mut("alice").unwrap().deleted = true;
+    assert!(write(&mut db, "bob", "play.rematch", &room).is_err());
+    assert_eq!(db.play.rooms.len(), 1);
+}
+
+#[test]
+fn rematch_link_respects_the_successors_current_audience() {
+    let (mut db, id) = setup();
+    start(&mut db, &id, false);
+    let room = json!({"id": id});
+    write(&mut db, "alice", "play.leave", &room).unwrap();
+    let next = write(&mut db, "bob", "play.rematch", &room).unwrap();
+    let link = |db: &Db, uid: &str| read(db, uid, "play.room", &room).unwrap()["rematch"].clone();
+    assert_eq!(link(&db, "eve"), next["id"]);
+    write(
+        &mut db,
+        "bob",
+        "play.config",
+        &json!({"id":next["id"],"config":{"access":"private"}}),
+    )
+    .unwrap();
+    assert!(link(&db, "eve").is_null());
+    assert_eq!(link(&db, "alice"), next["id"]);
+    write(
+        &mut db,
+        "bob",
+        "play.remove",
+        &json!({"id":next["id"],"seat":0}),
+    )
+    .unwrap();
+    assert!(link(&db, "alice").is_null());
+    assert!(write(&mut db, "alice", "play.rematch", &room).is_err());
+    assert_eq!(link(&db, "bob"), next["id"]);
+    write(&mut db, "bob", "play.leave", &next).unwrap();
+    assert!(link(&db, "bob").is_null());
+}
+
+#[test]
 fn practice_position_plays_through_the_server_with_declared_factors() {
     let (mut db, _) = setup();
     let data = json!({

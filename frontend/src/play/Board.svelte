@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { cached, online, prefs, remember, sound } from '../app'
+  import { cached, me as user, online, prefs, remember, sound } from '../app'
   import { timeToWarn, vibrate } from './alerts'
   import type { Active, Send } from './api'
   import { clockLabel } from './api'
@@ -98,6 +98,9 @@
     <div class="spread">
       <div class="row">
         <h1>{me === null ? '観戦 ・ ' : ''}{room.label}</h1>
+        {#if me === null && room.players.some((p) => p.uid === $user.id)}
+          <a href={'#/room/' + room.id}>自分の席に戻る</a>
+        {/if}
         {#if room.practice}<span class="tag">
             {room.practiceFrom ? room.practiceFrom + '手後から' : ''}指し直し
           </span>{/if}

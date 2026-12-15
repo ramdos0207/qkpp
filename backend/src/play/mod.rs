@@ -408,12 +408,15 @@ impl Room {
     }
 
     fn rematch(&mut self, db: &mut Db, uid: &str, now: i64) -> Reply {
-        if !self.done() || self.tournament || self.practice {
+        if !self.done() || self.tournament || self.practice || !self.can_repeat_seats(db) {
             return Err("この卓では再戦できません。新しい部屋を作ってください。".into());
         }
         if let Some(id) = &self.rematch
-            && db.play.rooms.contains_key(id)
+            && let Some(next) = db.play.rooms.get(id)
         {
+            if !next.visible(db, uid, "") {
+                return Err("再戦の部屋を開けません。新しい部屋を作ってください。".into());
+            }
             return Ok(json!({"id":id}));
         }
         let mut next = Room::new(uid, now);
@@ -421,6 +424,7 @@ impl Room {
         next.players = self.players.clone();
         next.round = self.round + 1;
         next.previous = self.game.as_ref().unwrap().rank.clone();
+        next.validate_players(db)?;
         next.unready();
         for p in &next.players {
             if p.level == 0 && p.uid != uid {
@@ -637,7 +641,11 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
             }
         }
     }
-    room.modified = now;
+    // Practice games have no statistics entry. Preserve their completion time
+    // for guest anonymization even if someone chats after the game.
+    if !room.done() {
+        room.modified = now;
+    }
     db.play.rooms.insert(room.id.clone(), room.into());
     Ok(answer)
 }

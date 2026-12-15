@@ -63,6 +63,10 @@
         <button class="primary" disabled={opening || busy} on:click={again}>
           {room.rematch ? '再戦の部屋へ' : '再戦'}
         </button>
+      {:else if room.me === null && room.players.some((p) => p.uid === $me.id)}
+        <a class="button" href={'#/room/' + room.id}>自分の結果を見る</a>
+      {:else if room.me === null && room.rematch}
+        <a class="button" href={'#/watch/' + room.rematch}>再戦を観戦</a>
       {/if}
     </div>
   </div>

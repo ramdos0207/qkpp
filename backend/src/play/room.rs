@@ -267,6 +267,16 @@ impl Room {
                     )
             })
     }
+
+    // Carrying the old seats into a new room would publish the account behind
+    // an anonymized guest. A deleted player cannot accept an invitation either.
+    pub(super) fn can_repeat_seats(&self, db: &Db) -> bool {
+        self.players.iter().all(|p| {
+            p.level > 0
+                || (db.users.get(&p.uid).is_some_and(|u| !u.deleted)
+                    && !self.former_guest(db, &p.uid))
+        })
+    }
     // Keep aliases distinct within this replay without linking to a later account.
     fn display_id(&self, db: &Db, uid: &str) -> String {
         if self.former_guest(db, uid) {
@@ -410,6 +420,14 @@ impl Room {
                 value
             })
             .collect();
+        let rematch = self.rematch.as_ref().filter(|id| {
+            self.can_repeat_seats(db)
+                && db
+                    .play
+                    .rooms
+                    .get(*id)
+                    .is_some_and(|r| r.visible(db, uid, ""))
+        });
         let mut out = json!({
             "id": self.id, "me": me, "host": self.display_id(db,&self.host),
             "players": players, "config": self.config, "phase": self.phase(),
@@ -417,7 +435,7 @@ impl Room {
             "official": self.config.settings.official(), "label": self.config.settings.preset_label(),
             "tournament": self.tournament, "practice": self.practice,
             "practiceFrom": self.practice_from, "previous": self.previous,
-            "round": self.round, "rematch": self.rematch, "delay": delay, "paused": self.paused,
+            "round": self.round, "rematch": rematch, "delay": delay, "paused": self.paused,
             "view": view,
         });
         if !watch {

@@ -122,7 +122,9 @@
   {/if}
   {#if !mine && (spectator || room.tournament || room.restriction || (cfg.ranked && $me.guest) || full)}
     <div class="panel stack">
-      {#if room.tournament}
+      {#if spectator && room.players.some((p) => p.uid === $me.id)}
+        <a href={'#/room/' + room.id}>自分の席に戻る</a>
+      {:else if room.tournament}
         <p>大会の出場者が対局する卓です。</p>
       {:else if full}
         <p>現在は満席です。</p>
