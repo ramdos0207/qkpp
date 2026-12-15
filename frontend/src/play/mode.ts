@@ -30,11 +30,15 @@ export function response(settings: Settings, field: Field, revolution: boolean, 
   if (isClassic(settings)) {
     if (field.value === 'X' && hasRule(settings, 'spade3')) return 'スペードの3で場流し'
     const kind = field.stair ? '階段' : '同じ数字の組'
-    return prefix + (hasRule(settings, 'classicOrder') ? 'より強い' : '') + kind
+    return (
+      prefix + (prefix ? '、' : '') + (hasRule(settings, 'classicOrder') ? 'より強い' : '') + kind
+    )
   }
   if (hasRule(settings, 'numberOrder')) {
     if (field.value === 'X')
-      return hasRule(settings, 'jokerCut') ? 'もう1枚のXで場流し' : 'Xが最強です'
+      return hasRule(settings, 'jokerCut')
+        ? 'もう1枚のXで場流し'
+        : 'Xには返せません。パスしてください。'
     return prefix + (prefix ? '、' : '') + 'これより' + (revolution ? '小さい' : '大きい') + '数'
   }
   if (!count) return opening(settings)

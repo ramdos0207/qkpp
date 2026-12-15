@@ -112,6 +112,7 @@
   )
   $: required = hasRule(settings, 'sameCount') ? view.field?.cards.length : undefined
   $: mismatched = !!required && required !== made.count && !settings.modules.length
+  $: unbeatableJoker = view.field?.value === 'X' && !hasRule(settings, 'jokerCut')
   $: weak =
     !!view.field &&
     !settings.modules.length &&
@@ -119,7 +120,8 @@
     hasRule(settings, 'numberOrder') &&
     made.complete &&
     !mismatched &&
-    !beatsField(made.text === 'X' ? 'X' : made.decimal, view.field.value, view.revolution)
+    (unbeatableJoker ||
+      !beatsField(made.text === 'X' ? 'X' : made.decimal, view.field.value, view.revolution))
   $: playable = made.complete && (exercise?.feedback || (!mismatched && !weak))
   $: disabled = !mine || busy || syncing || (!exercise?.offline && !localHints && !$online)
   $: auto =
@@ -320,6 +322,7 @@
           {:else if made.needs.some((i) => declared[i] === undefined)}　Xの値を宣言
           {:else if factors && !made.complete}　{tokens.at(-1) === '^' ? '指数' : '素因数'}を選択
           {:else if mismatched}　{$prefs.smartHints ? '場は' + required + '枚' : '枚数が違います'}
+          {:else if weak && unbeatableJoker}　Xには返せません
           {:else if weak}　{view.field?.value === 'X'
               ? 'Xのみ出せます'
               : view.revolution

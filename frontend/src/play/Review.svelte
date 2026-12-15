@@ -201,14 +201,17 @@
       field = null
     }
     try {
-      editPosition({
-        settings: room.config.settings,
-        hands: seats.map((i) => v.hands[i]),
-        deck: pos.deck,
-        field,
-        turn: seats.indexOf(v.turn),
-        revolution: v.revolution,
-      })
+      editPosition(
+        {
+          settings: room.config.settings,
+          hands: seats.map((i) => v.hands[i]),
+          deck: pos.deck,
+          field,
+          turn: seats.indexOf(v.turn),
+          revolution: v.revolution,
+        },
+        seats.length === v.hands.length ? room.view.log.slice(cursor, cursor + 32) : undefined,
+      )
     } catch {
       toast('局面を保存できません。ブラウザの空き容量を確認してください。', true)
     }
