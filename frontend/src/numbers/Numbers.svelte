@@ -80,7 +80,7 @@
     {/key}
   </div>
 {:else if $route[1] === 'mirror'}
-  <Mirror />
+  {#key $route.join('/')}<Mirror />{/key}
 {:else}
   <div class="page">
     <h1>素数判定</h1>
@@ -90,7 +90,7 @@
       <a class:active={$route[1] === 'import'} href="#/math/import">取り込む</a>
     </nav>
     {#if $route[1] === 'live'}
-      <Live />
+      {#key $route.join('/')}<Live />{/key}
     {:else if $route[1] === 'import'}
       <Import />
     {:else}<Lookup />{/if}
