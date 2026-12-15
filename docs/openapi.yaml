@@ -1065,12 +1065,17 @@ paths:
               type: array
               items: {$ref: '#/components/schemas/Sheet'}
           math.records:
-            summary: 自分が関わった対面記録・自己申告の最新50件を取得する
+            summary: 自分が関わった対面記録・自己申告の最新50件を取得する。ID指定時は過去の記録を含め該当する1件、閲覧できない場合は空配列
             access: 全員
             effect: read
-            request: {$ref: '#/components/schemas/Empty'}
+            request:
+              type: object
+              properties:
+                id: {type: string}
+              additionalProperties: false
             result:
               type: array
+              maxItems: 50
               items: {$ref: '#/components/schemas/Sheet'}
           math.decide:
             summary: 本人が記録の承認または辞退を行う

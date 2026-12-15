@@ -232,16 +232,46 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
         "math.cast" | "math.screen" => cast(uid, op == "math.cast", data),
         "math.preview" => Ok(json!(summarize(field(data, "text"))?)),
         _ => {
-            let rows:Vec<_>=db.learning.records.sheets.iter().rev().filter_map(|sheet|{
-                let party=sheet.parties.iter().find(|(_,p)|p.uid==uid);
-                let mine=sheet.recorder==uid;
-                if (!mine && party.is_none()) || (op=="math.inbox"&&!party.is_some_and(|(_,p)|p.decision=="pending")){return None}
-                let decisions=sheet.parties.iter().map(|(name,p)|(name,&p.decision)).collect::<BTreeMap<_,_>>();
-                let recorder=db.users.get(&sheet.recorder).map(|u|u.name.as_str()).unwrap_or("退会したユーザー");
-                Some(json!({"id":sheet.id,"at":sheet.at,"title":sheet.title,"offline":sheet.offline,
-                    "recorder":recorder,"text":sheet.text,"decisions":decisions,
-                    "mine":mine,"participant":party.map(|(name,_)|name)}))
-            }).take(50).collect();
+            // Book entries and notifications can link to sheets older than
+            // the list's first page. Apply the same visibility rules to both.
+            let requested = match (op, data.get("id")) {
+                ("math.records", Some(_)) => Some(field(data, "id")),
+                _ => None,
+            };
+            let rows: Vec<_> = db
+                .learning
+                .records
+                .sheets
+                .iter()
+                .rev()
+                .filter(|sheet| requested.is_none_or(|id| id == sheet.id))
+                .filter_map(|sheet| {
+                    let party = sheet.parties.iter().find(|(_, p)| p.uid == uid);
+                    let mine = sheet.recorder == uid;
+                    if !mine && party.is_none() {
+                        return None;
+                    }
+                    if op == "math.inbox" && !party.is_some_and(|(_, p)| p.decision == "pending") {
+                        return None;
+                    }
+                    let decisions = sheet
+                        .parties
+                        .iter()
+                        .map(|(name, p)| (name, &p.decision))
+                        .collect::<BTreeMap<_, _>>();
+                    let recorder = db
+                        .users
+                        .get(&sheet.recorder)
+                        .map(|u| u.name.as_str())
+                        .unwrap_or("退会したユーザー");
+                    Some(json!({
+                        "id":sheet.id, "at":sheet.at, "title":sheet.title, "offline":sheet.offline,
+                        "recorder":recorder, "text":sheet.text, "decisions":decisions,
+                        "mine":mine, "participant":party.map(|(name,_)|name)
+                    }))
+                })
+                .take(if requested.is_some() { 1 } else { 50 })
+                .collect();
             Ok(json!(rows))
         }
     }
@@ -366,6 +396,39 @@ pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn direct_links_retain_access_beyond_recent_records_for_authorized_people_only() {
+        let mut db = Db::default();
+        for i in 0..51 {
+            db.learning.records.sheets.push(Sheet {
+                id: i.to_string(),
+                at: i,
+                offline: true,
+                text: "東:QK".into(),
+                recorder: "recorder".into(),
+                title: String::new(),
+                parties: BTreeMap::from([(
+                    "東".into(),
+                    Party {
+                        uid: "east".into(),
+                        decision: "pending".into(),
+                    },
+                )]),
+            });
+        }
+        let records = |uid: &str, data| read(&db, uid, "math.records", &data).unwrap();
+        for uid in ["east", "recorder"] {
+            let list = records(uid, json!({}));
+            assert_eq!(list.as_array().unwrap().len(), 50);
+            assert_eq!(list[49]["id"], "1");
+            let item = records(uid, json!({"id":"0"}));
+            assert_eq!(item.as_array().unwrap().len(), 1);
+            assert_eq!(item[0]["id"], "0");
+            assert_eq!(records(uid, json!({"id":"absent"})), json!([]));
+        }
+        assert_eq!(records("stranger", json!({"id":"0"})), json!([]));
+    }
+
     #[test]
     fn guest_cannot_preload_an_on_site_record_for_later_publication() {
         let mut db = Db::default();

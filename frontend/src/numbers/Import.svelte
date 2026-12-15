@@ -23,6 +23,14 @@
   let sheet = draft(owner)
   let shared = draft('guest')
   let rows: Sheet[] = []
+  let inbox: Sheet[] = []
+  let linked: Sheet | undefined
+  let listing = false
+  let listError = ''
+  let requests = false
+  let sequence = 0
+  let recentAt = -1
+  let inboxAt = -1
   let names: Record<string, Summary> | undefined
   let selected = ''
   let error = ''
@@ -80,11 +88,20 @@
     loaded = selected = error = ''
   }
   $: stored = saveDraft(sheet, owner)
-  $: if ($online && !$me.guest && $revision > 0) refresh($revision)
-  $: active = rows.find((s) => s.id === $route[2])
+  $: requested = $route[2] || ''
+  $: connected = $online && !$me.guest
+  $: if (connected && $revision > 0) refresh($revision, requested, requests)
+  $: active =
+    rows.find((s) => s.id === requested) ?? (linked?.id === requested ? linked : undefined)
+  $: listingRows = requests ? inbox : rows
+  $: nextRequest = requests && after(inbox, requested)
   $: back = active ? tablePath(active.text, active.id) : tablePath(sheet.text)
   $: saved = rows.find((s) => s.mine && s.text === sheet.text && s.offline === sheet.offline)
   $: recipients = checkIds(sheet.members, $me.handle)
+  function after(queue: Sheet[], id: string) {
+    const next = queue[queue.findIndex((s) => s.id === id) + 1] ?? queue[0]
+    return next?.id !== id ? next : undefined
+  }
   function checkIds(members: Record<string, string>, own: string) {
     const byId = new Map<string, string>()
     for (const [name, raw] of Object.entries(members)) {
@@ -101,10 +118,41 @@
     }
     return { count: byId.size, addMe: !!own && !byId.has(own.toLowerCase()), error: '' }
   }
-  async function refresh(_n: number) {
+  async function refresh(version: number, id: string, pending: boolean, force = false) {
+    const query = ++sequence
+    if (force) inboxAt = recentAt = -1
+    listing = true
+    listError = ''
     try {
-      rows = await call('math.records')
-    } catch {}
+      // Reuse the list while moving between records. A direct link from the
+      // book or a notice can point further back than the latest 50 sheets.
+      if (recentAt !== version) {
+        const recent = await call<Sheet[]>('math.records')
+        if (query !== sequence) return
+        rows = recent
+        recentAt = version
+      }
+      if (pending && inboxAt !== version) {
+        const waiting =
+          rows.length === 50
+            ? await call<Sheet[]>('math.inbox')
+            : rows.filter((s) => s.participant && s.decisions[s.participant] === 'pending')
+        if (query !== sequence) return
+        inbox = waiting
+        inboxAt = version
+      }
+      if (id && !rows.some((s) => s.id === id)) {
+        const entry =
+          (pending && inbox.find((s) => s.id === id)) ||
+          (await call<Sheet[]>('math.records', { id })).find((s) => s.id === id)
+        if (query !== sequence) return
+        linked = entry
+      } else linked = undefined
+    } catch (e) {
+      if (query === sequence) listError = (e as Error).message
+    } finally {
+      if (query === sequence) listing = false
+    }
   }
   async function preview() {
     busy = true
@@ -193,7 +241,8 @@
         members,
       })
       if (sheet.offline) attachRecord(loaded, result.id)
-      await refresh($revision)
+      requests = false
+      await refresh($revision, result.id, false, true)
       go('/math/import/' + result.id)
       details.open = false
       names = undefined
@@ -212,7 +261,7 @@
     try {
       const { count } = await call('math.decide', { id, approve })
       toast(approve ? count + '手を対面の記録として保存しました。' : '記録への追加を見送りました。')
-      await refresh($revision)
+      await refresh($revision, id, requests, true)
     } catch (e) {
       toast((e as Error).message, true)
     } finally {
@@ -389,7 +438,7 @@
           {/if}
         {:else}
           <label class="field">
-            自分の名前<select bind:value={selected} disabled={busy}>
+            自分の名前<select aria-label="自分の名前" bind:value={selected} disabled={busy}>
               <option disabled value="">数譜の中から選んでください</option>
               {#each Object.keys(names) as n}<option value={n}>{n}</option>{/each}
             </select>
@@ -441,6 +490,19 @@
       {/if}
     </div>
   </details>
+  {#if listError}
+    <div class="stack">
+      <p class="error" role="alert">{listError}</p>
+      <div>
+        <button
+          disabled={!connected || listing}
+          on:click={() => refresh($revision, requested, requests, true)}
+        >
+          記録を再読み込み
+        </button>
+      </div>
+    </div>
+  {/if}
   {#if active}
     <section class="stack">
       <h2>{active.title || '対局の記録'}</h2>
@@ -485,25 +547,70 @@
         {/if}
         <button on:click={() => active && download(active.text, active.title)}>数譜を保存</button>
       </div>
+      {#if nextRequest}<a href={'#/math/import/' + nextRequest.id}>次の承認依頼を開く</a>{/if}
     </section>
+  {:else if requested && !listError}
+    {#if !$online}
+      <p>再接続後に保存済みの記録を開きます。</p>
+    {:else if $me.guest}
+      <p>記録係か参加者のアカウントで<a href="#/user">ログイン</a>してください。</p>
+    {:else if listing || !$revision}
+      <p role="status">記録を読み込んでいます…</p>
+    {:else}
+      <p role="status">
+        記録が見つからないか、閲覧できません。参加したアカウントを確認してください。
+      </p>
+    {/if}
   {/if}
   {#if rows.length}
-    <h2>保存した記録と承認依頼</h2>
-    <table>
-      <tbody>
-        {#each rows as row}
-          <tr>
-            <td>
-              <a href={'#/math/import/' + row.id}>{row.title || '対局の記録'}</a><br /><small>
-                {dateText(row.at)}
-              </small>
-            </td>
-            <td>{row.offline ? '対面' : '自己申告'}</td>
-            <td>{row.participant ? decisions[row.decisions[row.participant]] : '記録係'}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
+    <div class="spread">
+      <h2>保存した記録と承認依頼</h2>
+      <label class="check">
+        <input
+          type="checkbox"
+          disabled={!connected || busy}
+          bind:checked={requests}
+        />自分の承認待ちだけ
+      </label>
+    </div>
+    {#if !listingRows.length}
+      {#if listing}<p role="status">確認しています…</p>
+      {:else if !listError}<p>自分宛ての承認依頼はありません。</p>{/if}
+    {:else}
+      {#if listingRows.length === 50}<small class="muted">最新の50件を表示しています。</small>{/if}
+      <table>
+        <tbody>
+          {#each listingRows as row}
+            <tr>
+              <td>
+                <a
+                  href={'#/math/import/' + row.id}
+                  aria-current={requested === row.id ? 'page' : undefined}
+                >
+                  {row.title || '対局の記録'}
+                </a><br /><small>
+                  {dateText(row.at)}
+                </small>
+              </td>
+              <td>{row.offline ? '対面' : '自己申告'}</td>
+              <td>
+                {#if row.participant}
+                  <span class:accent={row.decisions[row.participant] === 'pending'}>
+                    {decisions[row.decisions[row.participant]]}
+                  </span>
+                  {#if row.offline}<br /><small>{row.participant}</small>{/if}
+                {:else}
+                  {@const states = Object.values(row.decisions)}
+                  記録係<br /><small>
+                    承認 {states.filter((s) => s === 'approved').length}/{states.length}
+                  </small>
+                {/if}
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {/if}
   {/if}
 </div>
 
