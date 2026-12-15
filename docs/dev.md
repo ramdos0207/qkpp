@@ -93,4 +93,7 @@ node frontend/scripts/correspondence.mjs 2
 node frontend/scripts/endurance.mjs 10 3
 # 途中の2回の入力待ちで専用環境を再起動してから Enter
 node frontend/scripts/recovery.mjs
+# PWAの新版を用意し、入力待ちの間に同じホストとポートでフロントを更新
+# 旧画面から復帰後、すべてのタブを閉じてからのキャッシュ切り替えを確認
+node frontend/scripts/upgrade.mjs
 ```
