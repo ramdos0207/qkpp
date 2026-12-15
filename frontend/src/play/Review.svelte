@@ -17,6 +17,7 @@
   import Score from './Score.svelte'
   import Stage from './Stage.svelte'
   import Played from './Played.svelte'
+  import ReviewNotes from './ReviewNotes.svelte'
   import ReviewSearch from './ReviewSearch.svelte'
   import SuggestedMove from './SuggestedMove.svelte'
   import { saveScore } from './download'
@@ -349,6 +350,15 @@
               指し直しへ
             </button>{/if}
         </div>
+        <ReviewNotes
+          id={room.id}
+          index={cursor}
+          total={len}
+          {masked}
+          {pause}
+          {seek}
+          disabled={busy || index !== cursor}
+        />
         {#if !predict}
           <ReviewSearch {room} {index} {flagged} {seek} {pause} />
         {/if}
