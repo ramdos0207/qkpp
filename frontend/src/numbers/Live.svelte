@@ -1,5 +1,6 @@
 <script lang="ts">
-  import ScreenAwake from './ScreenAwake.svelte'
+  import LiveClock from './LiveClock.svelte'
+  import { vibrate } from '../play/alerts'
   import LiveRanks from './LiveRanks.svelte'
   import { comparison, redraft, track, type Entry } from './live-trick'
   import SheetReview from './SheetReview.svelte'
@@ -10,6 +11,7 @@
     cached,
     remember,
     online,
+    prefs,
     me,
     call,
     route,
@@ -22,7 +24,7 @@
   import { compute, type Verification } from './compute'
   import { normalize, verdict, factors } from './notation'
   import {
-    type Seat,
+    type Setup,
     type Frame,
     type PublicScore,
     type Reading,
@@ -39,7 +41,6 @@
   import Keypad from './Keypad.svelte'
   import ReadingBox from './Reading.svelte'
 
-  type Setup = { players: Seat[]; minutes: number; increment: number; mode: 'turn' | 'total' }
   type Pending = {
     record: string
     source: string
@@ -110,6 +111,8 @@
   let savedOk = true
   $: places = log.filter((entry) => entry.line.endsWith('#')).map((entry) => entry.seat)
   $: complete = places.length >= setup.players.length - 1
+  $: warningMs = (setup.signal ?? $prefs.countdown) * 1000
+  $: low = frame.running && warningMs > 0 && frame.values[frame.seat] - elapsed <= warningMs
   frame.running = false
   $: raw = normalize(input)
   $: jokerCount = raw === 'X' ? 0 : raw.split('X').length - 1
@@ -157,11 +160,16 @@
     if (eventId && tableId) void loadTable()
     const clockTask = window.setInterval(() => {
       if (!frame.running) return
+      const previous = frame.values[frame.seat] - elapsed
       elapsed = performance.now() - started
-      if (elapsed >= frame.values[frame.seat]) {
+      const remaining = frame.values[frame.seat] - elapsed
+      if (remaining <= 0) {
         freeze()
         sound('error')
         toast(setup.players[frame.seat].name + ' の時間切れです。')
+      } else if (previous > warningMs && remaining <= warningMs) {
+        sound('clock')
+        vibrate($prefs)
       }
     }, 100)
     const ping = window.setInterval(() => {
@@ -235,14 +243,46 @@
   }
   function resetClock() {
     resumeOnRecord = false
-    if (!Number.isFinite(setup.minutes) || setup.minutes <= 0) setup.minutes = 1
-    if (!Number.isFinite(setup.increment) || setup.increment < 0) setup.increment = 0
+    error = ''
+    if (!Number.isSafeInteger(Math.ceil(setup.minutes * 60000)) || setup.minutes <= 0)
+      setup.minutes = 1
+    if (!Number.isSafeInteger(Math.ceil(setup.increment * 1000)) || setup.increment < 0)
+      setup.increment = 0
     elapsed = 0
     frame = {
       ...frame,
       values: setup.players.map(() => setup.minutes * 60000),
-      seat: log.length ? frame.seat : 0,
+      seat: frame.seat < setup.players.length ? frame.seat : 0,
       running: false,
+    }
+  }
+  function choose(seat: number) {
+    if (frame.running || busy || editing || complete || places.includes(seat)) return
+    error = ''
+    frame.seat = seat
+    toast(setup.players[seat].name + ' が先手です。')
+  }
+  function adjust(seat: number, ms: number) {
+    if (
+      frame.running ||
+      busy ||
+      editing ||
+      complete ||
+      places.includes(seat) ||
+      !Number.isFinite(ms) ||
+      ms < 0
+    )
+      return
+    frame.values[seat] = ms
+    error = ''
+  }
+  function switchSeat(i: number) {
+    if (frame.seat === i) return
+    if (frame.running) next(i)
+    else {
+      // Selecting the starting seat or fixing the clock while paused is not a completed turn.
+      frame.seat = i
+      error = ''
     }
   }
   function next(seat?: number, finished = places) {
@@ -489,6 +529,7 @@
     log = []
     award = mistake = false
     frame.reading = blank
+    frame.seat = 0
     resetClock()
     resetConfirm = false
     clearTurn()
@@ -573,9 +614,7 @@
           class:active={!complete && i === frame.seat}
           disabled={busy || complete || editing || places.includes(i)}
           class:expired={remaining <= 0}
-          on:click={() => {
-            if (i !== frame.seat) next(i)
-          }}
+          on:click={() => switchSeat(i)}
         >
           <span>{setup.players[i].name}</span><strong class="num">
             {places.includes(i)
@@ -587,6 +626,9 @@
         </button>
       {/each}
     </div>
+    {#if low}
+      <small role="status" class="warning">残り{warningMs / 1000}秒以内です。</small>
+    {/if}
     <div class="spread">
       <div class="row">
         <button
@@ -756,7 +798,11 @@
           </label>
           <label class="field">ID（任意）<input bind:value={setup.players[i].handle} /></label>
           <button
-            disabled={busy || editing || log.length > 0 || setup.players.length <= 2}
+            disabled={busy ||
+              editing ||
+              frame.running ||
+              log.length > 0 ||
+              setup.players.length <= 2}
             on:click={() => removeSeat(i)}
           >
             外す
@@ -765,30 +811,27 @@
       {/each}
       <div class="row">
         <button
-          disabled={busy || editing || log.length > 0 || setup.players.length >= 128}
+          disabled={busy ||
+            editing ||
+            frame.running ||
+            log.length > 0 ||
+            setup.players.length >= 128}
           on:click={addSeat}
         >
           席を追加
         </button>
       </div>
       {#if log.length}<small>席の名前を変更すると、この卓の数譜にも反映されます。</small>{/if}
-      <div class="form-grid">
-        <label class="field">
-          方式<select bind:value={setup.mode}>
-            <option value="turn">手番ごと</option><option value="total">フィッシャー</option>
-          </select>
-        </label>
-        <label class="field">
-          持ち時間（分）<input type="number" min="0.1" step="0.1" bind:value={setup.minutes} />
-        </label>
-        {#if setup.mode === 'total'}<label class="field">
-            1手の加算（秒）<input type="number" min="0" bind:value={setup.increment} />
-          </label>{/if}
-      </div>
-      <div>
-        <button disabled={busy || complete || editing} on:click={resetClock}>時計をリセット</button>
-      </div>
-      <ScreenAwake running={frame.running} />
+      <LiveClock
+        bind:setup
+        {frame}
+        {places}
+        disabled={busy || complete || editing}
+        initial={!log.length}
+        reset={resetClock}
+        {choose}
+        {adjust}
+      />
     </div>
   </details>
   <details>

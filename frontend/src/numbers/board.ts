@@ -19,6 +19,13 @@ export type Frame = {
   score?: PublicScore
 }
 export type Seat = { name: string; handle: string }
+export type Setup = {
+  players: Seat[]
+  minutes: number
+  increment: number
+  mode: 'turn' | 'total'
+  signal?: number
+}
 export type Sheet = {
   title: string
   text: string
