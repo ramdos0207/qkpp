@@ -45,7 +45,7 @@ pub(in crate::advice) fn classic(g: &Game, verdict: &Verdict, jokers: i32) -> i3
     // With house rules these are useful shapes to preserve, not a claim
     // that the next move will necessarily satisfy the custom conditions.
     if left.len() <= 13 && (group(&left) || g.settings.has_rule(SystemRule::Stairs) && run(&left)) {
-        score += if verdict.flags & (CLEAR | 4096) != 0 {
+        score += if verdict.flags & (CLEAR | 4096) != 0 && !g.has_custom_lead() {
             1450
         } else {
             170
@@ -134,7 +134,14 @@ pub(in crate::advice) fn explain(g: &Game, verdict: &Verdict, used: usize) -> St
             reasons.push("進行方向が逆になります。".into());
         }
         if flags & (CLEAR | 4096) != 0 {
-            reasons.push("場を流して続けて出せます。".into());
+            reasons.push(
+                if g.has_custom_lead() {
+                    "場を流します。次の先手は設定したルールで決まります。"
+                } else {
+                    "場を流して続けて出せます。"
+                }
+                .into(),
+            );
         } else if flags & 2048 != 0 {
             reasons.push("次の人を1人飛ばします。".into());
         }

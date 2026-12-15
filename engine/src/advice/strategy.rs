@@ -92,7 +92,9 @@ fn evaluate_move(g: &Game, a: Action, official: bool) -> Option<(i32, Candidate,
         let partner = g.team() && d.seat % 2 == g.turn % 2;
         score += d.count as i32 * if partner { -70 } else { 45 };
     }
-    if cut {
+    // A custom lead may hand the turn to another seat. The bounded
+    // follow-up search still awards verified wins through a cut.
+    if cut && !g.has_custom_lead() {
         score += 240;
     }
     if trump {

@@ -562,7 +562,8 @@ fn custom(m: &Module) -> Result<Runner, String> {
     })
 }
 
-pub(crate) fn validate(m: &Module) -> Result<(), String> {
+/// Validate the module and return whether it can change a cleared table's lead.
+pub(crate) fn validate(m: &Module) -> Result<bool, String> {
     let runner = custom(m)?;
     if m.replaces.is_some_and(SystemRule::policy) && runner.policy.is_none() {
         return Err(format!(
@@ -570,7 +571,7 @@ pub(crate) fn validate(m: &Module) -> Result<(), String> {
             m.name
         ));
     }
-    Ok(())
+    Ok(runner.lead.is_some())
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]

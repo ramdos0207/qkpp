@@ -126,6 +126,13 @@ impl Settings {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_and_leads().map(|_| ())
+    }
+
+    // A bot building a position from public input has no private Setup.
+    // Detect lead hooks during the existing signature check. Do not run
+    // setup() a second time or guess that every module can change a lead.
+    pub(crate) fn validate_and_leads(&self) -> Result<u32, String> {
         if !PRESETS.iter().any(|p| p.0 == self.preset) {
             return Err("プリセットが不明です。公式プリセットから選んでください。".into());
         }
@@ -162,7 +169,8 @@ impl Settings {
         let mut keys = HashSet::new();
         let mut lists = HashSet::new();
         let mut replaced = HashSet::new();
-        for m in &self.modules {
+        let mut leads = 0;
+        for (index, m) in self.modules.iter().enumerate() {
             if let Some(id) = m.replaces {
                 if !self.has_rule(id) || !replaced.insert(id) {
                     return Err(format!(
@@ -223,14 +231,16 @@ impl Settings {
                     keys.insert(&p.key);
                 }
             }
-            rules::validate(m)?;
+            if rules::validate(m)? {
+                leads |= 1 << index;
+            }
         }
         if self.params.keys().any(|k| !keys.contains(k))
             || self.lists.keys().any(|k| !lists.contains(k))
         {
             return Err("未定義の設定項目があります。ルールを選び直してください。".into());
         }
-        Ok(())
+        Ok(leads)
     }
 
     fn first_param<'a>(&'a self, p: &'a Param) -> &'a Param {

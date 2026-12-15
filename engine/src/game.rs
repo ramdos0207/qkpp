@@ -299,6 +299,9 @@ impl Game {
     pub fn team(&self) -> bool {
         self.opening.setup.team
     }
+    pub(crate) fn has_custom_lead(&self) -> bool {
+        self.opening.setup.lead != 0
+    }
     pub fn no_draw(&self) -> bool {
         self.opening.setup.no_draw
             || decide(&self.settings, Policy::Draw, &[0, 0, 1]) == 0
@@ -605,7 +608,7 @@ impl Game {
                     let selected = match replay {
                         // A prior game never executes newer lead logic.
                         Some((_, recorded)) => recorded.unwrap_or(default),
-                        None if self.opening.setup.lead != 0 => rules::lead_after_clear(
+                        None if self.has_custom_lead() => rules::lead_after_clear(
                             self,
                             self.opening.setup.lead,
                             default,
@@ -823,7 +826,7 @@ impl Game {
         mut view: View,
         previous: &[usize],
     ) -> Result<Self, String> {
-        settings.validate()?;
+        let lead = settings.validate_and_leads()?;
         let n = view.hands.len();
         let seat = view.turn;
         let max_cards = n.saturating_mul(128).saturating_add(216).max(64 * 216);
@@ -888,9 +891,7 @@ impl Game {
         ));
         let setup = rules::Setup {
             no_draw: view.no_draw,
-            // Only a simulation can reach a future trick on public input.
-            // Check all configured modules lazily for a lead() export.
-            lead: (1 << settings.modules.len()) - 1,
+            lead,
             reverse: view.reverse,
             team: view.team,
             previous: previous.to_vec(),
