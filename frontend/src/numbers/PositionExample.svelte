@@ -2,7 +2,7 @@
   import { onDestroy } from 'svelte'
   import { openRuleEditor } from '../rules/launch'
   import type { Scenario } from '../rules/samples'
-  import type { MoveRecord, View } from '../rules/types'
+  import type { Action, MoveRecord, View } from '../rules/types'
   import type { Position } from '../play/api'
   import { PositionLab } from './position-lab'
   import { example } from './position-scenario'
@@ -10,6 +10,7 @@
   export let setup: Position
   export let log: MoveRecord[]
   export let at: number
+  export let proposed: { action: Action; view: View } | undefined = undefined
   export let busy = false
   export let save: (() => void) | undefined = undefined
 
@@ -24,6 +25,10 @@
     progress = '直前の局面を取り出しています…'
     worker = new PositionLab()
     try {
+      if (proposed) {
+        sample = example(proposed.view, { seat: proposed.view.turn, action: proposed.action })
+        return
+      }
       const initial = await worker.start(setup)
       let prior = initial.view
       if (at) {
@@ -56,7 +61,7 @@
 </script>
 
 <details on:toggle={(e) => e.currentTarget.open && prepare()}>
-  <summary>{at + 1}手目でルールを試す</summary>
+  <summary>{proposed ? 'この手をルール比較へ' : at + 1 + '手目でルールを試す'}</summary>
   <div class="stack">
     {#if progress}<small role="status">{progress}</small>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}

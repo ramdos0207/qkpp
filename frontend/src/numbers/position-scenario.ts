@@ -14,7 +14,7 @@ function declaration(play: Action) {
   return text + (play.jokers ?? []).map((n) => '|X=' + n).join('')
 }
 
-export function example(view: View, move: MoveRecord): Scenario {
+export function example(view: View, move: Pick<MoveRecord, 'seat' | 'action'>): Scenario {
   if (view.finished || move.seat !== view.turn || move.action.type !== 'play')
     throw new Error('元の手と手番が一致しません。同じ席の手を選んでください。')
   const hand = view.hands[view.turn].length

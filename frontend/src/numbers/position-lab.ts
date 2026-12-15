@@ -4,7 +4,8 @@
 import { localTable } from '../play/local'
 import { eventLabel } from '../play/draft'
 import type { Active, Position } from '../play/api'
-import type { MoveRecord, Review, View } from '../rules/types'
+import type { Action, MoveRecord, Review, View } from '../rules/types'
+import type { Checked } from './position-orders'
 import { puzzleNotation, type Proof } from './learn'
 import { zoneName, type Recording } from './position'
 
@@ -134,6 +135,21 @@ export class PositionLab {
 
   async start(start: Position) {
     return this.ask<{ view: View }>('position', { ...start, seed: 57 })
+  }
+
+  // Run on a separate worker. Restoring the entire prefix matters for
+  // rules depending on prior passes, logged moves, or previous draws.
+  async probe(index: number, action: Action): Promise<Checked> {
+    let result: Checked
+    try {
+      const { view } = await this.ask<{ view: View }>('action', { index, action })
+      result = { action, move: view.log[index] }
+    } catch (e) {
+      if (!this.worker) throw e
+      result = { action, rejected: (e as Error).message }
+    }
+    await this.ask('seek', { index })
+    return result
   }
 
   // Reference actions are tied to their original seats. Never let a changed

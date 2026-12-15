@@ -26,6 +26,7 @@
   import { cardsOnly } from '../play/mode'
   import { zoneName, type Recording } from './position'
   import PositionExample from './PositionExample.svelte'
+  import PositionSearch from './PositionSearch.svelte'
 
   export let setup: Position
   export let initialLevel: number
@@ -379,6 +380,17 @@
           {#if view.finished}
             <p>終局しました。手を戻すと、その局面での候補が見られます。</p>
           {:else}
+            {#key current}
+              <PositionSearch
+                {setup}
+                {view}
+                {busy}
+                {send}
+                save={end.log.length
+                  ? () => end && saveRecording({ log: end.log, cursor }, recordName.trim())
+                  : undefined}
+              />
+            {/key}
             <p>第{view.turn + 1}席のbotが見える札から考えた候補です。</p>
             {#key current}
               {#each current.candidates as candidate}
