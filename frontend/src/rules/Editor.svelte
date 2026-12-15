@@ -1,7 +1,17 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte'
+  import { onDestroy, onMount, tick } from 'svelte'
   import { call, go, toast, route, me, dateText } from '../app'
-  import { drafts, saveDraft, removeDraft, type Draft, type Maker } from './drafts'
+  import {
+    drafts,
+    saveDraft,
+    removeDraft,
+    recall,
+    forget,
+    recoverLater,
+    type Recovery,
+    type Draft,
+    type Maker,
+  } from './drafts'
   import { openPlay } from '../play/launch'
   import PolicyDesign from './PolicyDesign.svelte'
   import { policies, matchingPolicy } from './policies'
@@ -331,6 +341,7 @@
     }
   }
   function importProject(item: Project) {
+    editedHere = true
     show('preset')
     config = item.settings
     seatCount = item.seats
@@ -345,30 +356,123 @@
     window.scrollTo(0, 0)
     toast('プリセットを開きました。手元に残すには下書き保存を使えます。')
   }
+  const author = $me.id
+  const slotLabels = { preset: 'プリセット', builder: '条件', code: 'コード', policy: '設定' }
+  let previous = recall(author)
+  let recoveryFailed = false
+  let scheduled = 0
+  let pendingRecovery: Recovery | undefined
+  let lastEditor: Recovery['slot'] | '' = ''
+  let captureNewPreset = false
+  let editedHere = false
+  $: earlier = previous.find((r) => r.slot === 'preset')
+  let signature = ''
+  function presetProject() {
+    return {
+      kind: 'preset' as const,
+      settings: config,
+      sources: sourcesFor(config, sources, saved),
+      seats: seatCount,
+      suite: isClassic(config) ? classicSuite : primeSuite,
+    }
+  }
+  function snapshot(): Draft {
+    const project: Draft['project'] =
+      section === 'preset'
+        ? presetProject()
+        : section === 'builder'
+          ? { kind: 'builder', program, sample, field }
+          : { kind: 'code', editor: { source, params, sample, field, replaces } }
+    return { name: name.trim(), at: Date.now(), project, context: creating ? context : undefined }
+  }
+  function flushRecovery() {
+    clearTimeout(scheduled)
+    if (!pendingRecovery) return
+    const savedCopy = recoverLater(author, pendingRecovery)
+    recoveryFailed = !savedCopy
+    if (savedCopy) previous = recall(author)
+    pendingRecovery = undefined
+  }
+  function trackEditor(slot: Recovery['slot'] | '', revision: string) {
+    if (lastEditor !== slot) {
+      flushRecovery()
+      lastEditor = slot
+      if (slot !== 'preset' || !captureNewPreset) {
+        signature = revision
+        return
+      }
+    }
+    if (!slot || !author || (revision === signature && !captureNewPreset)) return
+    captureNewPreset = false
+    editedHere = true
+    signature = revision
+    pendingRecovery = {
+      slot,
+      draft: snapshot(),
+      base: embedded ? presetProject() : undefined,
+      label: embedded ? presetName : undefined,
+      editing: editing || undefined,
+    }
+    clearTimeout(scheduled)
+    scheduled = window.setTimeout(flushRecovery, 600)
+  }
+  $: trackEditor(
+    section === 'preset'
+      ? 'preset'
+      : section === 'builder'
+        ? 'builder'
+        : section === 'code'
+          ? designer
+            ? 'policy'
+            : 'code'
+          : '',
+    section === 'preset'
+      ? JSON.stringify([name, config, seatCount, isClassic(config) ? classicSuite : primeSuite])
+      : creating
+        ? JSON.stringify([
+            name,
+            program,
+            activeSource,
+            activeParams,
+            context,
+            sample,
+            field,
+            replacement,
+            embedded,
+            editing,
+          ])
+        : '',
+  )
+  onDestroy(flushRecovery)
+  function recover(entry: Recovery) {
+    if (busy) return
+    editedHere = true
+    if (entry.base) resume({ name: entry.label ?? '', project: entry.base, at: entry.draft.at })
+    resume(entry.draft)
+    inPreset = !!entry.base
+    if (entry.slot === 'builder') builderEditing = entry.editing ?? ''
+    if (entry.slot === 'code' || entry.slot === 'policy') codeEditing = entry.editing ?? ''
+    window.scrollTo(0, 0)
+  }
+  function eraseRecovery(entry: Recovery) {
+    if (forget(author, entry.slot)) previous = recall(author)
+    else toast('自動保存を消せません。端末の保存設定を確認してください。', true)
+  }
+  function useInLobby() {
+    pendingRecovery = { slot: 'preset', draft: snapshot() }
+    flushRecovery()
+    openPlay(config, name, deal.seats)
+  }
   function keep() {
     if (!name.trim()) {
       failure = '下書きに名前を付けてください。'
       return
     }
     try {
-      const project: Draft['project'] =
-        section === 'preset'
-          ? {
-              kind: 'preset',
-              settings: config,
-              sources: sourcesFor(config, sources, saved),
-              seats: seatCount,
-              suite: isClassic(config) ? classicSuite : primeSuite,
-            }
-          : section === 'builder'
-            ? { kind: 'builder', program, sample, field }
-            : { kind: 'code', editor: { source, params, sample, field, replaces } }
-      saveDraft($me.id, {
-        name: name.trim(),
-        at: Date.now(),
-        project,
-        context: creating ? context : undefined,
-      })
+      saveDraft($me.id, snapshot())
+      flushRecovery()
+      const copy = previous.find((r) => r.slot === lastEditor && r.draft.name === name.trim())
+      if (copy && !copy.base) eraseRecovery(copy)
       local = drafts($me.id)
       failure = ''
       toast('この端末に下書きを保存しました。')
@@ -460,6 +564,7 @@
       if (section === 'builder') builderEditing = key
     }
     config = next
+    captureNewPreset = true
     show('preset')
     toast(
       m.replaces
@@ -751,6 +856,8 @@
   }
 </script>
 
+<svelte:window on:pagehide={flushRecovery} />
+
 {#if trial}
   <Trial {...trial} close={() => (trial = undefined)} />
 {:else}
@@ -802,7 +909,33 @@
         ルールを作る
       </button>
     </div>
+    {#if recoveryFailed}
+      <small class="error" role="status">
+        このタブに自動保存できません。ファイルか下書きに保存してください。
+      </small>
+    {/if}
     {#if section === 'drafts'}
+      {#if previous.length}
+        <section class="stack">
+          <h2>このタブの自動保存</h2>
+          <small class="muted">
+            種類ごとに最後に編集した1件を残します。タブを閉じる前に、必要なものは下書きかファイルに保存してください。
+          </small>
+          {#each previous as row}
+            <div class="spread">
+              <div>
+                <b>{row.draft.name || '名前なし'}</b>　<small class="muted">
+                  {slotLabels[row.slot]} ・ {dateText(row.draft.at)}
+                </small>
+              </div>
+              <div class="row">
+                <button on:click={() => recover(row)}>続きを編集</button>
+                <button class="link" on:click={() => eraseRecovery(row)}>自動保存を消す</button>
+              </div>
+            </div>
+          {/each}
+        </section>
+      {/if}
       <h2>この端末の下書き</h2>
       <p class="muted">下書きは公開されません。待合室では、保存したプリセットを直接選べます。</p>
       {#if failure}<p class="error" role="alert">{failure}</p>{/if}
@@ -832,6 +965,17 @@
         <p>下書きはまだありません。編集中に名前を入力し、「下書き保存」を押してください。</p>
       {/each}
     {:else if section === 'list'}
+      {#if previous.length}
+        <div class="row">
+          <button class="link" on:click={() => recover(previous[0])}>
+            「{previous[0].draft.name || '名前なし'}」の編集を再開
+          </button>
+          <small class="muted">このタブに自動保存 ・ {slotLabels[previous[0].slot]}</small>
+          {#if previous.length > 1}<button class="link" on:click={() => show('drafts')}>
+              ほかの自動保存
+            </button>{/if}
+        </div>
+      {/if}
       <section class="stack">
         <div class="spread">
           <h2>名前付きルールを組み合わせる</h2>
@@ -951,6 +1095,14 @@
       <div class="layout">
         <div class="stack">
           {#if section === 'preset'}
+            {#if $route[1] === 'compose' && earlier && !editedHere}
+              <div class="row">
+                <small class="muted">このタブの自動保存</small>
+                <button class="link" on:click={() => earlier && recover(earlier!)}>
+                  「{earlier.draft.name || '名前なし'}」の続きを編集
+                </button>
+              </div>
+            {/if}
             <div class="row actions">
               <button
                 class="primary"
@@ -959,10 +1111,7 @@
               >
                 配って試す
               </button>
-              <button
-                disabled={busy || !!validateDraft(config)}
-                on:click={() => openPlay(config, name, deal.seats)}
-              >
+              <button disabled={busy || !!validateDraft(config)} on:click={useInLobby}>
                 プレイで使う
               </button>
               <button class="link" on:click={() => comparison?.reveal()}>
