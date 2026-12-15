@@ -22,7 +22,14 @@
 
   type Setup = { players: Seat[]; minutes: number; increment: number; mode: 'turn' | 'total' }
   type Entry = { line: string; seat: number; values: number[] }
-  type Table = { name: string; table: number; players: Identity[] }
+  type Table = {
+    name: string
+    table: number
+    players: Identity[]
+    host: boolean
+    role: string
+    round: number
+  }
   const [, , eventId, tableId] = $route
   const localKey = 'live.' + (eventId || '') + '.' + (tableId || '')
   const saved = cached<{
@@ -108,10 +115,12 @@
   async function loadTable() {
     try {
       table = await call<Table>('events.table', { eventId, tableId })
-      winner = table.players[0]?.id || ''
+      winner = ''
       if (!saved && table.players.length >= 2) {
         setup.players = table.players.map((p) => ({ name: p.name, handle: p.handle }))
-        title = table.name + ' 第' + table.table + '卓'
+        title = (table.name + ' 第' + table.round + '回戦 第' + table.table + '卓 ' + table.role)
+          .trim()
+          .slice(0, 60)
         recording = true
         resetClock()
       }
@@ -120,6 +129,13 @@
     }
   }
   async function submitWinner() {
+    const player = table?.players.find((p) => p.id === winner)
+    if (
+      !table?.host ||
+      !player ||
+      !confirm('第' + table.table + '卓を' + player.name + 'さんの勝利で確定しますか？')
+    )
+      return
     try {
       await call('events.result', { eventId, tableId, winner })
       go('/events/' + eventId)
@@ -456,16 +472,20 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if table}
     <section class="stack">
-      <h2>{table.name}　第{table.table}卓</h2>
-      <label class="field">
-        勝者<select bind:value={winner}>
-          {#each table.players as p}<option value={p.id}>{p.name}</option>{/each}
-        </select>
-      </label>
+      <h2>{table.name}　第{table.round}回戦 第{table.table}卓 {table.role}</h2>
+      {#if table.host}
+        <label class="field">
+          勝者<select bind:value={winner}>
+            <option value="">勝者を選択</option>
+            {#each table.players as p}<option value={p.id}>{p.name} (@{p.handle})</option>{/each}
+          </select>
+        </label>
+      {:else}<small class="muted">結果は大会の主催者が登録します。</small>{/if}
       <div class="row">
-        <button on:click={submitWinner}>大会に結果を登録</button><a href={'#/events/' + eventId}>
-          大会に戻る
-        </a>
+        {#if table.host}<button disabled={!winner} on:click={submitWinner}>
+            大会に結果を登録
+          </button>{/if}
+        <a href={'#/events/' + eventId}>大会に戻る</a>
       </div>
     </section>
   {/if}
