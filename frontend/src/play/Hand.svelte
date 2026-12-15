@@ -25,6 +25,7 @@
   import NotationCards from './NotationCards.svelte'
   import TableLine from './TableLine.svelte'
   import type { Selection } from './sequence'
+  import { reservations, afterPlay, type Plan, type Submission } from './plans'
 
   export let initialAction: Action | undefined = undefined
   export let exercise: Exercise | undefined = undefined
@@ -37,8 +38,10 @@
 
   let tokens: Token[] = []
   let declared: Declared = {}
-  type Prepared = { tokens: Token[]; declared: Declared; text: string }
-  let saved: Prepared[] = []
+  let saved: Plan[] = []
+  let pending: Submission | undefined
+  $: reserved = reservations(saved)
+  $: overlap = [...reserved.values()].filter((slots) => slots.length > 1).length
   let sortedHand: number[] = []
   let sorting = false
   let lastHand: string[] = []
@@ -122,13 +125,20 @@
   $: if (summary && preview) void revealEnd(preview)
   $: factors = tokens.includes('=')
   $: indices = tokens.filter(numeric)
-  $: available = typing ? [...indices, ...sortedHand.filter((i) => !indices.includes(i))] : []
+  $: preferred = reserved.size
+    ? [...sortedHand.filter((i) => !reserved.has(i)), ...sortedHand.filter((i) => reserved.has(i))]
+    : sortedHand
+  $: available = typing ? [...indices, ...preferred.filter((i) => !indices.includes(i))] : []
   $: parsed = typing ? inspectText(written, hand, available, allowFactors, symbolsOnly) : undefined
-  $: alreadySaved = saved.some(
+  $: chosenPlan = saved.findIndex(
     (s) =>
       s.tokens.length === tokens.length &&
       s.tokens.every((t, i) => t === tokens[i] && (!numeric(t) || declared[t] === s.declared[t])),
   )
+  $: alreadySaved = chosenPlan >= 0
+  $: planKey =
+    $prefs.keys &&
+    ![$prefs.playKey, $prefs.passKey, $prefs.drawKey].some((key) => key.toLowerCase() === 'b')
   $: required = hasRule(settings, 'sameCount') ? view.field?.cards.length : undefined
   $: mismatched = !!required && required !== made.count && !settings.modules.length
   $: unbeatableJoker = view.field?.value === 'X' && !hasRule(settings, 'jokerCut')
@@ -191,16 +201,24 @@
     // A penalty leaves the old cards in place. Identical cards can also be
     // replaced in another tab. Comparing the card strings alone misses both.
     const spent =
-      lastIndex >= 0 &&
-      state.log
-        .slice(lastIndex)
-        .some(
-          (move) => move.seat === owner && ['play', 'give', 'discard'].includes(move.action.type),
-        )
-    if (spent || index < lastIndex || !lastHand.every((c, i) => next[i] === c)) {
+      lastIndex < 0
+        ? []
+        : state.log
+            .slice(lastIndex)
+            .filter(
+              (move) =>
+                move.seat === owner && ['play', 'give', 'discard'].includes(move.action.type),
+            )
+    if (spent.length || index < lastIndex || !lastHand.every((c, i) => next[i] === c)) {
+      saved =
+        !syncing &&
+        pending?.index === lastIndex &&
+        spent.length === 1 &&
+        spent[0] === state.log[lastIndex]
+          ? afterPlay(saved, lastHand, next, spent[0], pending)
+          : []
       handVersion++
       clear()
-      saved = []
       sorting = false
       advisedAt = -1
       advice = []
@@ -208,6 +226,7 @@
       editing = false
       notation?.close()
     }
+    if (lastIndex !== index) pending = undefined
     lastIndex = index
     lastHand = next
   }
@@ -235,7 +254,7 @@
     saved = [...saved, { tokens: [...tokens], declared: { ...declared }, text: made.text }]
     clear()
   }
-  function restore(s: Prepared) {
+  function restore(s: Plan) {
     sorting = false
     tokens = [...s.tokens]
     declared = { ...s.declared }
@@ -265,7 +284,7 @@
       return
     if (type === 'pass' && $prefs.confirmPass && !confirm('この手番をパスしますか？')) return
     const action: Action = type === 'play' ? made.action : { type }
-    const submitted = await send('action', { index: view.log.length, action })
+    const submitted = await submit(action)
     if (submitted && exercise?.feedback && type === 'play') clear()
   }
   async function transfer(type: 'give' | 'discard') {
@@ -275,7 +294,15 @@
     const question = type === 'give' ? giveTo?.name + 'に渡しますか？' : '捨てますか？'
     if ($prefs.confirmPlay && !confirm(card[0] + 'を' + question)) return
     const action: Action = { type, cards: [card] }
-    await send('action', { index: view.log.length, action })
+    await submit(action)
+  }
+  async function submit(action: Action) {
+    const sent = { index: view.log.length, action, indices: [...indices] }
+    if (saved.length && !exercise && ['play', 'give', 'discard'].includes(action.type))
+      pending = sent
+    const ok = await send('action', { index: sent.index, action })
+    if (!ok && pending === sent) pending = undefined
+    return ok
   }
   function keydown(e: KeyboardEvent) {
     if (e.key === 'Tab' || e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End')
@@ -308,12 +335,15 @@
     if (key === $prefs.playKey.toLowerCase()) void act('play')
     else if (key === $prefs.passKey.toLowerCase()) void act('pass')
     else if (key === $prefs.drawKey.toLowerCase()) void act('draw')
-    else if (key === 'escape') clear()
+    else if (key === 'b' && planKey) {
+      if (!e.shiftKey) keep()
+      else if (saved.length) restore(saved[(chosenPlan + 1) % saved.length])
+    } else if (key === 'escape') clear()
     else if (key === 'backspace') undo()
     else if (allowFactors && (key === '=' || key === '*' || key === '^')) op(key)
     else if (/^[0-9atjqkx]$/.test(key)) {
       const rank = key === '1' ? 'A' : key === '0' ? 'T' : key.toUpperCase()
-      const next = sortedHand.find((i) => hand[i][0] === rank && !indices.includes(i))
+      const next = preferred.find((i) => hand[i][0] === rank && !indices.includes(i))
       if (next !== undefined) select(next)
       else toast('その札は残っていません。手札を確認してください。', true)
     } else return
@@ -330,7 +360,9 @@
         <div class="calculation">
           <div class="scroll num" bind:this={summary}><Expression text={made.text} /></div>
           <small class="muted num">
-            {made.count}枚{factors ? ' ＋ 式 ' + (indices.length - made.count) + '枚' : ''}
+            {made.count}枚{factors
+              ? ' ＋ 式 ' + (indices.length - made.count) + '枚'
+              : ''}　残り{hand.length - indices.length}枚
           </small>
         </div>
         <small class="muted">
@@ -373,7 +405,7 @@
           ? 'この手は控えています'
           : saved.length >= 3
             ? '手は3つまで控えられます'
-            : '手を控えて選択を解除'}
+            : '手を控えて選択を解除' + (planKey ? '（B）' : '')}
         disabled={!tokens.length || alreadySaved || saved.length >= 3}
         on:click={keep}
       >
@@ -426,6 +458,7 @@
     {syncing}
     {classic}
     {indices}
+    {reserved}
     {select}
     bind:sorting
     bind:sortedHand
@@ -458,7 +491,11 @@
   </div>
   {#if saved.length}
     <div class="row" role="group" aria-label="控えた手">
-      <small class="muted">控え {saved.length}/3</small>
+      <small class="muted num">
+        控え {saved.length}/3　控え以外{hand.length - reserved.size}枚{overlap
+          ? '　重複' + overlap + '枚'
+          : ''}
+      </small>
       {#each saved as item, i}
         <div class="saved">
           <button
@@ -467,7 +504,7 @@
             title="選択を戻す"
             aria-label={'控え' + (i + 1) + 'を選択 ' + item.text}
           >
-            <Expression text={item.text} />
+            <small class="muted">控{i + 1}</small>　<Expression text={item.text} />
           </button>
           <button
             class="icon"
@@ -658,7 +695,9 @@
       <BookmarkPlus
         size={16}
         aria-hidden="true"
-      />「手を控える」で、考え中の手を3つまで残せます。控えを押すと札と宣言が戻ります。{#if drawEnabled}ドロー後も残ります。{/if}別のタブも含めて札を出すと、誤宣言でも消えます。{#if settings.modules.length}札を渡す・捨てる場合も同じです。{/if}ページを離れると消えます。
+      />「手を控える」で、考え中の手を3つまで残せます。控えを押すと札と宣言が戻ります。
+      {#if !exercise}使わなかった札だけの控えは次の手番にも残ります。誤宣言、別タブから札を出した場合、ページ移動で消えます。{/if}
+      手札の「控」は控えの番号です。キーや数譜で同じ数字を選ぶと、控えていない札を優先します。「並べ替え」で控えた札を後ろにまとめられます。
     </p>
     <p>選んだ札は「数譜入力」で編集できます。入力後に手札で確認し、「出す」を押してください。</p>
     {#if allowFactors}
@@ -688,6 +727,8 @@
           <dd>{$prefs.drawKey}</dd>{/if}
         <dt>取り消し</dt>
         <dd>Backspace、Escで全解除</dd>
+        {#if planKey}<dt>控え</dt>
+          <dd>Bで控える、Shift＋Bで順に戻す</dd>{/if}
         <dt>並べ替え</dt>
         <dd>Alt＋矢印キー、Alt＋Home、Alt＋End</dd>
       </dl>

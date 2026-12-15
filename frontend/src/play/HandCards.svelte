@@ -9,6 +9,7 @@
   export let handVersion: number
   export let syncing: boolean
   export let indices: number[]
+  export let reserved: Map<number, number[]>
   export let classic: boolean
   export let drawn: boolean
   export let select: (index: number) => void
@@ -88,6 +89,13 @@
     order.splice(start, 0, ...indices)
     sort = 'manual'
     feedback = indices.length + '枚を選択順にまとめました。'
+  }
+  function collectPlans() {
+    reset()
+    save()
+    order = [...sortedHand.filter((i) => !reserved.has(i)), ...reserved.keys()]
+    sort = 'manual'
+    feedback = '控えた札を控えの順に後ろへまとめました。'
   }
 
   async function place(from: number, to: number | undefined, focus = false) {
@@ -233,6 +241,9 @@
       {#if indices.length >= 2}
         <button on:click={group}>選択順にまとめる</button>
       {/if}
+      {#if reserved.size}
+        <button on:click={collectPlans}>控えを後ろへ</button>
+      {/if}
     {:else}
       <select
         class="sort"
@@ -279,6 +290,7 @@
 >
   {#each sortedHand as i, pos (handVersion + '/' + i)}
     {@const n = indices.indexOf(i)}
+    {@const plans = reserved.get(i)}
     {@const target = destination === i && picked !== undefined && i !== picked}
     <button
       class="bare card-btn"
@@ -315,6 +327,9 @@
     >
       <Card card={hand[i]} size={cardSize} selected={n !== -1} />
       {#if n !== -1}<span class="order num">{n + 1}</span>
+      {:else if plans}<span class="order plan num" title={'控え' + plans.join('、')}>
+          {plans.length === 1 ? '控' + plans[0] : '重複'}
+        </span>
       {:else if drawn && i === hand.length - 1}<span class="order">引</span>{/if}
     </button>
   {/each}
@@ -358,6 +373,13 @@
     min-width: 20px;
     line-height: 20px;
     font-size: var(--xs);
+  }
+  .order.plan {
+    color: var(--muted);
+    background: var(--surface);
+    border: 2px solid var(--line);
+    padding-inline: 4px;
+    line-height: 16px;
   }
   .card-btn.picked,
   .active {
