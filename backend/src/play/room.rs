@@ -114,6 +114,10 @@ pub struct Room {
     pub players: Vec<Player>,
     pub chat: Vec<Message>,
     pub game: Option<Game>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_bundle: Option<qk_engine::events::Bundle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_game: Option<qk_engine::events::Table>,
     pub timer: Timers,
     pub result: Value,
     pub tournament: bool,
@@ -151,6 +155,8 @@ impl Room {
             players: vec![Player::human(uid, true)],
             chat: Vec::new(),
             game: None,
+            event_bundle: None,
+            event_game: None,
             timer: Timers::default(),
             result: Value::Null,
             tournament: false,
@@ -334,12 +340,23 @@ impl Room {
         names
     }
 
+    fn label(&self) -> String {
+        self.event_bundle
+            .as_ref()
+            .and_then(|b| b.preset["name"].as_str())
+            .map(str::to_owned)
+            .unwrap_or_else(|| self.config.settings.preset_label().to_string())
+    }
+    pub fn started(&self) -> bool {
+        self.game.is_some() || self.event_game.is_some()
+    }
     pub fn done(&self) -> bool {
         self.game.as_ref().is_some_and(|g| g.finished())
+            || self.event_game.as_ref().is_some_and(|g| g.finished())
     }
 
     pub fn phase(&self) -> &'static str {
-        if self.game.is_none() {
+        if !self.started() {
             "waiting"
         } else if self.done() {
             "finished"
@@ -351,7 +368,7 @@ impl Room {
     // Project eligibility for this visitor without handing out a friend list.
     // Joining is still checked against the latest state in validate_players.
     pub(super) fn restriction(&self, db: &Db, uid: &str) -> Option<&'static str> {
-        if self.game.is_some() || self.seat(uid).is_some() {
+        if self.started() || self.seat(uid).is_some() {
             return None;
         }
         let cfg = &self.config;
@@ -390,15 +407,15 @@ impl Room {
             "access": cfg.access,
             "club": cfg.club,
             "clock": cfg.clock,
-            "label": cfg.settings.preset_label(),
-            "official": cfg.settings.official(),
+            "label": self.label(),
+            "official": self.event_bundle.is_none() && cfg.settings.official(),
             "openHands": cfg.settings.open_hands,
             "restriction": self.restriction(db, uid),
             "phase": self.phase(),
             "paused": self.paused,
             "joined": seat.is_some(),
             "invited": self.invited.iter().any(|id| id == uid),
-            "myTurn": self.game.as_ref().is_some_and(|g| !g.finished() && Some(g.turn)==seat),
+            "myTurn": self.game.as_ref().is_some_and(|g| !g.finished() && Some(g.turn)==seat) || self.event_game.as_ref().is_some_and(|g|!g.finished() && Some(g.turn())==seat),
             "tournament": self.tournament,
             "round": self.round,
             "created": self.created,
@@ -454,7 +471,7 @@ impl Room {
             "id": self.id, "me": me, "host": self.display_id(db,&self.host),
             "players": players, "config": self.config, "phase": self.phase(),
             "setupRevision": self.setup_revision,
-            "official": self.config.settings.official(), "label": self.config.settings.preset_label(),
+            "official": self.event_bundle.is_none() && self.config.settings.official(), "label": self.label(),
             "tournament": self.tournament, "practice": self.practice,
             "practiceFrom": self.practice_from, "previous": self.previous,
             "round": self.round, "rematch": rematch, "delay": delay, "paused": self.paused,
@@ -484,8 +501,8 @@ impl Room {
         if delay == 0 {
             out["timer"] = json!(self.timer);
         }
-        if self.done() {
-            out["score"] = json!(self.game.as_ref().unwrap().score_sheet(&names));
+        if let Some(game) = self.game.as_ref().filter(|g| g.finished()) {
+            out["score"] = json!(game.score_sheet(&names));
             // The list of new encounters belongs to the player. Only rating
             // deltas, already public for ranked games, are shared with others.
             let mut result = json!({});

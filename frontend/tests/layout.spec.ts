@@ -26,6 +26,7 @@ const paths = [
   'learn/time',
   'settings',
   'rules',
+  'presets',
   'rules/named',
   'rules/compose/empty',
   'history',

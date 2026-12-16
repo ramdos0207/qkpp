@@ -12,6 +12,33 @@ impl Room {
             return Err("2人以上で全員の準備が整ってから開始してください。".into());
         }
         self.validate(db)?;
+        if let Some(bundle) = &self.event_bundle {
+            let names = self.names(db);
+            let mut game = if let Some(previous) = self
+                .previous_id
+                .as_ref()
+                .and_then(|k| db.play.rooms.get(k))
+                .and_then(|room| room.event_game.as_ref())
+            {
+                let mut game = previous.clone();
+                game.restore()?;
+                game.rematch(rand::random(), self.config.first)?;
+                game
+            } else {
+                qk_engine::events::Table::new(
+                    bundle.clone(),
+                    names.clone(),
+                    rand::random(),
+                    self.config.first,
+                )?
+            };
+            game.set_names(names)?;
+            game.view(Some(game.turn()), Default::default())?;
+            self.timer = Timers::new(self.config.clock, self.players.len(), now);
+            self.notify_turn(db, game.turn());
+            self.event_game = Some(game);
+            return Ok(());
+        }
         let cfg = &self.config;
         let game = Game::new_round(
             cfg.settings.clone(),
@@ -23,6 +50,46 @@ impl Room {
         Ok(())
     }
 
+    pub(super) fn event_step(
+        &mut self,
+        db: &mut Db,
+        seat: usize,
+        action: Option<(usize, qk_engine::events::Input)>,
+        timeout: bool,
+        now: i64,
+    ) -> Result<(), String> {
+        let game = self.event_game.as_mut().ok_or("対局前です。")?;
+        game.restore()?;
+        let from = game.turn();
+        let turn = game.turn_number();
+        let elapsed = (now - self.timer.since).clamp(0, i32::MAX as i64) as u32;
+        if timeout {
+            game.timeup(elapsed)?
+        } else if let Some((index, input)) = action {
+            game.act(seat, index, input, elapsed)?
+        } else {
+            game.leave(seat)?
+        }
+        self.modified = now;
+        if game.finished() || game.turn_number() != turn {
+            crate::social::clear_turn(db, &self.players[from].uid, &self.id);
+            if game.finished() {
+                for (p, &rank) in self.players.iter_mut().zip(game.ranks()) {
+                    if rank == 1 {
+                        p.wins += 1
+                    }
+                }
+                self.timer.deadline = None;
+                self.paused = false;
+            } else {
+                let to = game.turn();
+                self.timer
+                    .advance(self.config.clock, from, to, now, timeout);
+                self.notify_turn(db, to);
+            }
+        }
+        Ok(())
+    }
     pub fn begin(&mut self, db: &mut Db, game: Game, now: i64) {
         self.timer = Timers::new(self.config.clock, self.players.len(), now);
         self.notify_turn(db, game.turn);
@@ -238,6 +305,12 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
     let mut moves = vec![];
     let mut clients = vec![];
     for (id, room) in current.play.rooms.iter_mut() {
+        if let Some(g) = &room.event_game {
+            if !g.finished() && !room.paused && room.timer.expired(now) {
+                moves.push((id.clone(), g.turn(), None));
+            }
+            continue;
+        }
         let Some(game) = &room.game else {
             if !room.tournament {
                 if room.players.iter().any(|p| current.online.contains(&p.uid)) {
@@ -310,7 +383,20 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
             }
         } else {
             let mut room = db.play.rooms[&id].clone();
-            if room.act(db, seat, Action::Timeout, now).is_ok() {
+            if room.event_game.is_some() {
+                if room.event_step(db, seat, None, true, now).is_err()
+                    || !room.done()
+                        && room.config.clock.mode != Mode::Correspondence
+                        && room.players.iter().enumerate().all(|(i, p)| {
+                            !room.event_game.as_ref().unwrap().active(i)
+                                || (room.timer.misses[i] >= 2 && !db.online.contains(&p.uid))
+                        })
+                {
+                    room.paused = true;
+                }
+                changed = true;
+                db.play.rooms.insert(id, room);
+            } else if room.act(db, seat, Action::Timeout, now).is_ok() {
                 changed = true;
                 if !room.done() && room.abandoned(db) {
                     room.paused = true;

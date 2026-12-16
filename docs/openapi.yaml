@@ -178,6 +178,8 @@ paths:
                 id: {type: string}
                 key: {type: string}
                 spectator: {type: boolean}
+                form: {$ref: '#/components/schemas/EventInput'}
+                replayIndex: {type: integer, minimum: 0, description: TOML卓の終局後に表示する確定操作数。0は初期局面}
             result: {$ref: '#/components/schemas/Room'}
           play.templates:
             summary: 自分用の部屋テンプレートを一覧する
@@ -259,6 +261,14 @@ paths:
                 club: {type: string}
                 invite: {type: string}
                 settings: {$ref: '#/components/schemas/Settings', description: template・inviteと併用不可}
+                eventBundle:
+                  type: object
+                  description: TOMLから組み立てた人間用の非レート卓。settings・template・inviteと併用不可。
+                  required: [preset, wasm]
+                  properties:
+                    preset: {type: object}
+                    wasm: {type: string, maxLength: 140000, contentEncoding: base64}
+                clock: {$ref: '#/components/schemas/Clock'}
                 access: {$ref: '#/components/schemas/Access', description: settingsを指定したときの既定はprivate。clubならclubのIDも必要}
                 title: {type: string}
             result: {$ref: '#/components/schemas/Id'}
@@ -365,7 +375,10 @@ paths:
                 id: {type: string}
                 key: {type: string}
                 index: {type: integer, minimum: 0}
-                action: {$ref: '#/components/schemas/Action'}
+                action:
+                  oneOf:
+                    - {$ref: '#/components/schemas/Action'}
+                    - {$ref: '#/components/schemas/EventInput'}
             result: {$ref: '#/components/schemas/Id'}
           play.rematch:
             summary: 終了した対局の参加者で再戦の部屋を作る
@@ -1958,6 +1971,18 @@ components:
         factors:
           type: array
           items: {$ref: '#/components/schemas/Factor'}
+    EventInput:
+      type: object
+      required: [id]
+      additionalProperties: false
+      properties:
+        id: {type: string}
+        cards:
+          type: object
+          additionalProperties: {type: array, items: {type: integer, minimum: 0}}
+        declarations: {type: object, additionalProperties: {type: integer}}
+        rows: {type: object, additionalProperties: {type: integer, minimum: 0, maximum: 128}}
+        values: {type: object, additionalProperties: {type: integer}}
     Action:
       oneOf:
         - type: object
@@ -2247,6 +2272,21 @@ components:
             - {type: 'null'}
         delay: {type: integer, minimum: 0}
         paused: {type: boolean}
+        eventPreset: {type: object, description: TOMLの設定。Wasm・局面の内部状態を含まない}
+        eventView:
+          type: object
+          description: 参加席または観戦者向けにマスクされた局面。操作は手番の本人のみ。
+          required: [revision, turn, hands, field, actions, displays, log, ranks]
+          properties:
+            revision: {type: integer}
+            replayFrom: {type: integer, minimum: 0, description: 戻れる最初の操作番号}
+            turn: {type: integer}
+            hands: {type: array, items: {type: array, items: {type: object}}}
+            field: {type: array, items: {type: object}}
+            actions: {type: array, items: {type: object}}
+            displays: {type: array, items: {type: object}}
+            log: {type: array, items: {type: object}}
+            ranks: {type: array, items: {type: integer}}
         view:
           anyOf:
             - {$ref: '#/components/schemas/View'}

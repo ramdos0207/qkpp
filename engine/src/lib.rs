@@ -3,6 +3,7 @@
 mod advice;
 mod cards;
 mod estimate;
+pub mod events;
 mod game;
 mod rules;
 mod settings;

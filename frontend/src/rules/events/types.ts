@@ -1,0 +1,41 @@
+export type Form = {
+  id: string
+  cards: Record<string, number[]>
+  rows: Record<string, number>
+  values: Record<string, number>
+  declarations: Record<number, number>
+}
+export type Field = {
+  name: string
+  label: string
+  min?: number
+  max?: number
+  rows?: number
+  type: string
+  required?: boolean
+  fields?: Field[]
+  declaration?: { rank: number; min: number; max: number; required: boolean }
+  options?: (number | { label: string; value: number })[]
+}
+export type Controls = { id: string; label: string; enabled: boolean; inputs: Field[] }
+export type EventView = {
+  name: string
+  names: string[]
+  revision: number
+  replayFrom?: number
+  turn: number
+  turnNumber: number
+  hands: { card: string; id: number | null }[][]
+  field: { seat: number; cards: string[]; declarations: (number | null)[] }[]
+  discard: string[]
+  deck: string[]
+  displays: { position: string; seat: number; label: string; value: string }[]
+  players: { active: boolean; place: number; left: boolean }[]
+  actions: Controls[]
+  ranks: number[]
+  log: { seat: number; turn: number; text: string; joinNext: boolean }[]
+  undo?: boolean
+  redo?: boolean
+  seriesFinished?: boolean
+  seriesRanks?: number[] | null
+}

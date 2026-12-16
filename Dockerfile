@@ -36,6 +36,7 @@ WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY frontend/ ./
+COPY docs/examples/ /app/docs/examples/
 COPY rules/official.wasm /app/rules/
 COPY --from=wasm /app/target/wasm32-unknown-unknown/release/qk_math.wasm public/qk_math.wasm
 COPY --from=wasm /app/target/wasm32-unknown-unknown/release/qk_engine.wasm public/qk_engine.wasm

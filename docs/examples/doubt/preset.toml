@@ -1,0 +1,94 @@
+name = "ダウト（1枚出し・順番に確認）"
+
+[deck]
+copies = 1
+jokers = 0
+
+[[rules]]
+id = "doubt"
+rule = "ダウト"
+version = "v1"
+
+[events]
+onStart = ["doubt"]
+onPlay = ["doubt"]
+onView = ["doubt"]
+onTimeup = ["doubt"]
+OnLeave = ["doubt"]
+onResolve = ["doubt"]
+
+[[groups]]
+id = "playing"
+visible = { fn = "IsPlaying" }
+actions = ["play"]
+displays = ["nextRank"]
+
+[[groups]]
+id = "checking"
+visible = { fn = "IsChecking" }
+actions = ["doubt", "pass"]
+displays = ["claim", "question"]
+
+[[groups]]
+id = "revealing"
+visible = { fn = "IsRevealing" }
+actions = ["collect"]
+displays = ["claim", "result"]
+
+[[displays]]
+id = "nextRank"
+type = "text"
+position = "field"
+label = "次の宣言"
+value = { fn = "NextRank" }
+
+[[displays]]
+id = "claim"
+type = "text"
+position = "field"
+label = "直前の宣言"
+value = { state = "fieldState", key = "claim" }
+
+[[displays]]
+id = "question"
+type = "text"
+position = "actions"
+label = "最後の1枚を疑いますか？"
+
+[[displays]]
+id = "result"
+type = "text"
+position = "field"
+value = { state = "fieldState", key = "result" }
+
+[[actions]]
+id = "play"
+type = "button"
+label = "1枚伏せる"
+enabled = { fn = "CanPlay" }
+notation = "PlayNotation"
+
+[[actions.inputs]]
+name = "cards"
+type = "cards"
+min = 1
+max = 1
+
+[[actions]]
+id = "doubt"
+type = "button"
+label = "ダウト"
+onClick = "Doubt"
+notation = "DoubtNotation"
+
+[[actions]]
+id = "pass"
+type = "button"
+label = "見送る"
+onClick = "Pass"
+
+[[actions]]
+id = "collect"
+type = "button"
+label = "場札をすべて引き取る"
+onClick = "Collect"

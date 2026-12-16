@@ -50,6 +50,7 @@ depends = ["wasm"]
 run = [
   "npm --prefix rules test",
   "node rules/trial-check.mjs",
+  "node frontend/scripts/event-presets.mjs",
   "cargo test --locked --workspace",
   "npm --prefix frontend run check",
   "npm --prefix frontend run build",

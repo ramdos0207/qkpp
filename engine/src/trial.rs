@@ -474,6 +474,7 @@ mod abi {
         static INPUT: RefCell<Vec<u8>> = const {RefCell::new(Vec::new())};
         static OUTPUT: RefCell<String> = const {RefCell::new(String::new())};
         static TABLE: RefCell<Option<Trial>> = const {RefCell::new(None)};
+        static EVENTS: RefCell<crate::events::Trial> = RefCell::default();
     }
 
     // The worker never frees Rust pointers. The input lives through qk_run,
@@ -490,7 +491,15 @@ mod abi {
     #[unsafe(no_mangle)]
     pub extern "C" fn qk_run() -> usize {
         let result = TABLE.with(|table| {
-            INPUT.with(|bytes| Trial::execute(&mut table.borrow_mut(), &bytes.borrow()))
+            INPUT.with(|bytes| {
+                let input = bytes.borrow();
+                if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&input) {
+                    if v["op"].as_str().is_some_and(|s| s.starts_with("events.")) {
+                        return EVENTS.with(|e| e.borrow_mut().execute(v));
+                    }
+                }
+                Trial::execute(&mut table.borrow_mut(), &input)
+            })
         });
         let output = match result {
             Ok(data) => json!({"data":data}),

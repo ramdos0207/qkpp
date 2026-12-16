@@ -224,11 +224,81 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   }
   const host = await account('first1', start.cookie),
     other = await account('other1')
+  // Build the same preset as the browser, then resume the game from disk.
+  const { compile } = await import('../../frontend/src/rules/events/compile.js')
+  const source = (file) => require('node:fs').readFileSync(join(root, file), 'utf8')
+  const eventBundle = await compile(
+    source('docs/examples/doubt/preset.toml'),
+    { doubt: source('docs/examples/doubt/doubt.ts') },
+    source('frontend/src/rules/events/sdk.as'),
+  )
+  const first = await connect(host.cookie),
+    second = await connect(other.cookie)
+  const eventRoom = await first('play.create', {
+    eventBundle,
+    access: 'public',
+    clock: { mode: 'none', seconds: 0, increment: 0 },
+  })
+  await second('play.join', eventRoom)
+  await second('play.ready', { ...eventRoom, ready: true })
+  await first('play.start', eventRoom)
+  const acting = (await first('play.room', eventRoom)).eventView.turn
+  const play = acting ? second : first
+  const hand = (await play('play.room', eventRoom)).eventView.hands[acting]
+  const eventAction = {
+    ...eventRoom,
+    index: 0,
+    action: { id: 'play', cards: { cards: [hand[0].id] } },
+  }
+  await play('play.action', eventAction)
+  await first('play.room', { ...eventRoom, replayIndex: 0 }, false)
+  await first.close()
+  await second.close()
   await stopServer()
   await startServer(host.me.id)
   // Registration, friends, clubs and moderation.
   const owner = await connect(host.cookie),
     peer = await connect(other.cookie)
+  const players = [owner, peer]
+  const observer = await owner('play.room', { ...eventRoom, spectator: true })
+  assert.equal(observer.eventView.field[0].cards[0], '?')
+  assert.equal(observer.eventView.actions.length, 0)
+  assert(observer.eventView.hands.flat().every((c) => c.card === '?' && c.id === null))
+  assert.equal(
+    (await players[acting]('play.room', eventRoom)).eventView.field[0].cards[0],
+    hand[0].card,
+  )
+  const opponent = players[1 - acting]
+  await opponent('play.action', eventAction, false)
+  await players[acting]('play.action', { ...eventRoom, index: 1, action: { id: 'doubt' } }, false)
+  await opponent('play.action', { ...eventRoom, index: 1, action: { id: 'collect' } }, false)
+  await opponent('play.action', { ...eventRoom, index: 1, action: { id: 'doubt' } })
+  const revealedEvent = (await opponent('play.room', eventRoom)).eventView
+  assert.equal(revealedEvent.field[0].cards[0], hand[0].card)
+  await players[revealedEvent.turn]('play.action', {
+    ...eventRoom,
+    index: 2,
+    action: { id: 'collect' },
+  })
+  await peer('play.leave', { ...eventRoom, expectedPhase: 'playing' })
+  assert.deepEqual((await owner('play.room', eventRoom)).eventView.ranks, [1, 2])
+  const rewind = async (replayIndex) =>
+    (await owner('play.room', { ...eventRoom, spectator: true, replayIndex })).eventView
+  assert.equal((await rewind(0)).field.length, 0)
+  const covered = await rewind(1)
+  assert.equal(covered.field[0].cards[0], '?')
+  assert.equal(covered.actions.length, 0)
+  assert.equal(covered.log.length, 1)
+  assert.equal((await rewind(2)).field[0].cards[0], hand[0].card)
+  const nextEventRoom = await owner('play.rematch', eventRoom)
+  await peer('play.ready', { ...nextEventRoom, ready: true })
+  await owner('play.start', nextEventRoom)
+  const nextGame = await peer('play.room', nextEventRoom)
+  assert.equal(nextGame.round, 2)
+  assert.equal(nextGame.eventView.revision, 0)
+  assert.equal(nextGame.eventView.field.length, 0)
+  assert.equal(nextGame.eventView.hands[1].length, 26)
+  await peer('play.leave', { ...nextEventRoom, expectedPhase: 'playing' })
   await owner('me')
   await owner('users.search', { attempt: 'ot' })
   await owner('users.profile', { handle: 'other1' })

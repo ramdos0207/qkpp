@@ -23,3 +23,6 @@
 !deploy/nginx.conf
 !frontend/scripts/offline.mjs
 !frontend/scripts/sw.js
+
+!docs/
+!docs/examples/**

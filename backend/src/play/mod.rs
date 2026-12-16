@@ -151,6 +151,22 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             let viewer = if data["spectator"] == true { "" } else { uid };
             let mut out = room.view(db, viewer);
             out["restriction"] = json!(room.restriction(db, uid));
+            if let Some(bundle) = &room.event_bundle {
+                out["eventPreset"] = bundle.preset.clone();
+                if let Some(g) = &room.event_game {
+                    let mut table = g.clone();
+                    table.restore()?;
+                    let seat = room.seat(viewer);
+                    let mut view = if let Some(index) = data.get("replayIndex") {
+                        table.replay(seat, parse(index)?)?
+                    } else {
+                        let form = data.get("form").map(parse).transpose()?.unwrap_or_default();
+                        table.view(seat, form)?
+                    };
+                    view["names"] = json!(room.names(db));
+                    out["eventView"] = view;
+                }
+            }
             out["now"] = json!(now());
             Ok(out)
         }
@@ -202,7 +218,10 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             if !room.done() {
                 return Err("まだ対局中です。終局後に検討できます。".into());
             }
-            let game = room.game.as_ref().unwrap();
+            let game = room
+                .game
+                .as_ref()
+                .ok_or("この卓の数譜は対局画面から確認してください。")?;
             let index = parse(&data["index"])?;
             if index > game.log.len() {
                 return Err("指定した手がありません。手数を確認してください。".into());
@@ -403,7 +422,7 @@ fn apply_template(db: &Db, uid: &str, template: &str, room: &mut Room) -> Result
 }
 
 fn guard_waiting(room: &Room, uid: &str) -> Result<(), String> {
-    if room.game.is_some() || room.tournament || uid != room.host {
+    if room.started() || room.tournament || uid != room.host {
         return Err("この設定は待合室のホストだけが変更できます。部屋を確認してください。".into());
     }
     Ok(())
@@ -437,6 +456,19 @@ fn new_room(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
     let mut room = Room::new(uid, now);
     let template = string(data, "template");
     let invite = string(data, "invite");
+    if let Some(bundle) = data.get("eventBundle") {
+        if !template.is_empty() || !invite.is_empty() || data.get("settings").is_some() {
+            return Err("ルールの指定が重複しています。".into());
+        }
+        let bundle: qk_engine::events::Bundle = parse(bundle)?;
+        bundle.validate()?;
+        room.event_bundle = Some(bundle);
+        room.config.access = Access::Private;
+        room.config.capacity = 16;
+        if let Some(clock) = data.get("clock") {
+            room.config.clock = parse(clock)?;
+        }
+    }
     // Accept the rule editor's settings in a single transaction. Never open
     // a default public room and wait for a second request to protect it.
     if let Some(settings) = data.get("settings") {
@@ -577,7 +609,16 @@ impl Room {
         next.players = self.players.clone();
         next.round = self.round + 1;
         next.previous_id = Some(self.id.clone());
-        next.previous = self.game.as_ref().unwrap().rank.clone();
+        if let Some(g) = &self.event_game {
+            if g.series_finished() {
+                return Err("この連戦は終了しました。新しい部屋を作ってください。".into());
+            }
+            next.event_bundle = self.event_bundle.clone();
+            next.previous = (0..self.players.len()).collect();
+            next.previous.sort_by_key(|&i| g.ranks()[i]);
+        } else {
+            next.previous = self.game.as_ref().unwrap().rank.clone();
+        }
         next.validate_players(db)?;
         next.unready();
         for p in &next.players {
@@ -645,8 +686,26 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
     }
     let mut room = find(db, uid, data)?.clone();
     let mut answer = json!({"id":room.id});
+    if room.event_bundle.is_some()
+        && !matches!(
+            op,
+            "play.join"
+                | "play.start"
+                | "play.ready"
+                | "play.chat"
+                | "play.leave"
+                | "play.action"
+                | "play.resume"
+                | "play.rematch"
+                | "play.invite"
+                | "play.remove"
+                | "play.seat"
+        )
+    {
+        return Err("この卓ではその操作を使えません。".into());
+    }
     if op == "play.join" {
-        if room.game.is_some() || room.tournament {
+        if room.started() || room.tournament {
             return Err("この部屋には参加できません。観戦に切り替えてください。".into());
         }
         if room.seat(uid).is_some() {
@@ -704,6 +763,9 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
         }
         match op {
             "play.chat" => room.chat(uid, data, now)?,
+            "play.leave" if room.event_game.is_some() => {
+                room.event_step(db, me, None, false, now)?
+            }
             "play.leave" if room.game.is_some() => room.act(db, me, Action::Leave, now)?,
             "play.leave" if !room.tournament => {
                 room.remove(me);
@@ -712,7 +774,7 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                     return Ok(answer);
                 }
             }
-            "play.ready" if room.game.is_none() => {
+            "play.ready" if !room.started() => {
                 room.players[me].ready = parse(&data["ready"])?;
                 if room.tournament && room.players.iter().all(|p| p.ready) {
                     room.start(db, now)?;
@@ -720,6 +782,14 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
             }
             "play.resume" if room.paused => {
                 room.resume(now);
+            }
+            "play.action" if room.event_game.is_some() => {
+                if room.paused || room.timer.expired(now) {
+                    return Err("手番が終了しています。".into());
+                }
+                let index = parse(&data["index"])?;
+                let input = parse(&data["action"])?;
+                room.event_step(db, me, Some((index, input)), false, now)?;
             }
             "play.action" => {
                 let action: Action = parse(&data["action"])?;

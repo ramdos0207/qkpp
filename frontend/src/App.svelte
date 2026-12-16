@@ -28,6 +28,7 @@
     replay: play,
     math: numbers,
     rules: () => import('./rules/Editor.svelte'),
+    presets: () => import('./rules/events/Editor.svelte'),
     user: () => import('./User.svelte'),
     clubs: () => import('./Clubs.svelte'),
     settings: () => import('./Settings.svelte'),

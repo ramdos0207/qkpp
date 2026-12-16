@@ -91,6 +91,8 @@ export interface Outcome {
   discoveries?: string[]
 }
 export interface Room {
+  eventPreset?: object
+  eventView?: import('../rules/events/types').EventView
   id: string
   host: string
   key?: string

@@ -30,6 +30,7 @@
     "@fontsource/ibm-plex-sans-jp": "^5.3.2",
     "assemblyscript": "^0.28.9",
     "lucide-svelte": "^1.0.1",
-    "qrcode-generator": "2.0.4"
+    "qrcode-generator": "2.0.4",
+    "smol-toml": "^1.9.1"
   }
 }

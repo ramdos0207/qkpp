@@ -206,6 +206,7 @@
     <a href="#/events">大会</a>
     <a href="#/history">対局履歴・名局</a>
     <a href="#/rules">名前付きルール</a>
+    <a href="#/presets">TOMLプリセット</a>
     <a href="#/learn">学習</a>
     {#if templates.length}
       <button

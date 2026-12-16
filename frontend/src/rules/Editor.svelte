@@ -1030,6 +1030,7 @@
   <div class="page">
     <div class="spread">
       <h1>名前付きルール</h1>
+      <a href="#/presets">TOMLプリセットを編集・試し対局</a>
       <div class="row files">
         <Files
           disabled={busy}

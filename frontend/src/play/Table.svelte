@@ -5,6 +5,7 @@
   import type { Room, Active } from './api'
   import { queueRefresh } from './refresh'
   import Waiting from './Waiting.svelte'
+  import EventRoom from '../rules/events/Room.svelte'
   import Board from './Board.svelte'
   import Result from './Result.svelte'
   import Review from './Review.svelte'
@@ -152,6 +153,8 @@
   </div>
 {:else if !room}
   <p class="empty" role="status">{$online ? '部屋を確認しています。' : '再接続を待っています。'}</p>
+{:else if room.eventPreset}
+  <EventRoom {room} {send} busy={locked} {spectator} {secret} {clockOffset} />
 {:else if !active}
   {#if overlay}<p class="tag">開始待ち</p>{:else}
     {#if syncing}
