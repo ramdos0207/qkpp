@@ -7,11 +7,11 @@ mod turns;
 
 use crate::{Db, Shared, id, notify, now};
 use clock::Mode;
-use qk_engine::{Action, Field, Game, Settings};
+use qk_engine::{Action, Field, Game, Settings, events::Table};
 use room::{Access, Config, Message, Player, Room};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 type Reply = Result<Value, String>;
 
@@ -79,18 +79,18 @@ pub(crate) fn replay_context(db: &Db, uid: &str, id: &str, index: usize) -> Opti
     if !room.done() || !room.visible(db, uid, "") {
         return None;
     }
-    let log = &room.game.as_ref()?.log;
-    if index > log.len() {
+    let table = room.event_game.as_ref()?;
+    if index > table.revision() {
         return None;
     }
     let names = room.names(db);
     Some(json!({
-        "label": room.config.settings.preset_label(),
+        "label": room.label(),
         "round": room.round,
-        "total": log.len(),
+        "total": table.revision(),
         "names": names.iter().take(8).collect::<Vec<_>>(),
         "count": names.len(),
-        "player": log.get(index).and_then(|m| names.get(m.seat)),
+        "player": table.actor(index).and_then(|seat| names.get(seat)),
     }))
 }
 
@@ -108,9 +108,9 @@ pub(crate) fn checked_line(
         .rooms
         .get(id)
         .filter(|r| r.done() && r.visible(db, uid, ""))
-        .and_then(|r| r.game.as_ref())
+        .and_then(|r| r.record())
         .ok_or("この対局の手順は保存できません。")?;
-    let tested = variation(game, index, data)?.ok_or("手順を1手以上選んでください。")?;
+    let tested = variation(&game, index, data)?.ok_or("手順を1手以上選んでください。")?;
     Ok(tested
         .log
         .into_iter()
@@ -128,11 +128,12 @@ pub fn public(db: &Db, room: &str) -> bool {
 
 /// Searches receive the original moves only if this viewer can open the
 /// finished table without an invitation key. Never expose the raw game.
-pub(crate) fn finished_record<'a>(db: &'a Db, uid: &str, id: &str) -> Option<&'a Game> {
+pub(crate) fn finished_record(db: &Db, uid: &str, id: &str) -> Option<Arc<Game>> {
     let room = db.play.rooms.get(id)?;
-    room.game
-        .as_ref()
-        .filter(|game| game.finished() && room.visible(db, uid, ""))
+    if !room.done() || !room.visible(db, uid, "") {
+        return None;
+    }
+    room.record()
 }
 
 pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
@@ -187,8 +188,7 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             let room = find(db, uid, data)?;
             let index: usize = parse(&data["index"])?;
             let game = room
-                .game
-                .as_ref()
+                .record()
                 .filter(|game| {
                     room.practice
                         && !game.finished()
@@ -205,8 +205,7 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
         "play.decisions" => {
             let room = find(db, uid, data)?;
             let game = room
-                .game
-                .as_ref()
+                .record()
                 .filter(|g| g.finished())
                 .ok_or("まだ対局中です。終局後に検討できます。")?;
             let indices: Vec<usize> = parse(&data["indices"])?;
@@ -228,9 +227,9 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
                 return Err("まだ対局中です。終局後に検討できます。".into());
             }
             let game = room
-                .game
-                .as_ref()
+                .record()
                 .ok_or("この卓の数譜は対局画面から確認してください。")?;
+            let game = game.as_ref();
             let index = parse(&data["index"])?;
             if index > game.log.len() {
                 return Err("指定した手がありません。手数を確認してください。".into());
@@ -329,7 +328,8 @@ fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply
         )?;
         room.add_bots((1..count).map(|_| level))?;
         room.players.swap(0, seat);
-        room.begin(db, game, now);
+        let table = Table::practice(&game, room.names(db))?;
+        room.begin(db, table, now);
     } else {
         if let Some(settings) = data.get("settings") {
             room.config.settings = parse(settings)?;
@@ -378,12 +378,14 @@ fn branch(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
     let original = find(db, uid, data)?;
     let index: usize = parse(&data["index"])?;
     let level = parse(&data["level"])?;
-    let game = original
-        .game
-        .as_ref()
-        .filter(|game| game.finished())
+    let (game, table) = original
+        .record()
+        .zip(original.event_game.as_ref())
+        .filter(|(game, _)| game.finished())
         .ok_or("まだ終局していません。対局終了後に指し直してください。")?;
-    let game = match variation(game, index, data)? {
+    // Check the line against the score sheet first for its precise message,
+    // then continue the authoritative table from the same committed frame.
+    let game = match variation(&game, index, data)? {
         Some(alternate) => alternate,
         None => game.branch(index)?,
     };
@@ -398,6 +400,10 @@ fn branch(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
     if seat >= game.hands.len() || game.rank.contains(&seat) || game.left.contains(&seat) {
         return Err("その席は指せません。まだ対局に参加している席を選んでください。".into());
     }
+    let mut table = table.branch(index)?;
+    for record in &game.log[index..] {
+        table.play_action(record.seat, record.action.clone())?;
+    }
     let mut room = Room::new(uid, now);
     room.practice = true;
     room.practice_from = index;
@@ -407,7 +413,8 @@ fn branch(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
     room.previous = original.previous.clone();
     room.add_bots((1..game.hands.len()).map(|_| level))?;
     room.players.swap(0, seat);
-    room.begin(db, game, now);
+    table.set_names(room.names(db))?;
+    room.begin(db, table, now);
     insert(db, room)
 }
 
@@ -623,16 +630,13 @@ impl Room {
         next.players = self.players.clone();
         next.round = self.round + 1;
         next.previous_id = Some(self.id.clone());
-        if let Some(g) = &self.event_game {
-            if g.series_finished() {
-                return Err("この連戦は終了しました。新しい部屋を作ってください。".into());
-            }
-            next.event_bundle = self.event_bundle.clone();
-            next.previous = (0..self.players.len()).collect();
-            next.previous.sort_by_key(|&i| g.ranks()[i]);
-        } else {
-            next.previous = self.game.as_ref().unwrap().rank.clone();
+        let g = self.event_game.as_ref().unwrap();
+        if g.series_finished() {
+            return Err("この連戦は終了しました。新しい部屋を作ってください。".into());
         }
+        next.event_bundle = self.event_bundle.clone();
+        next.previous = (0..self.players.len()).collect();
+        next.previous.sort_by_key(|&i| g.ranks()[i]);
         next.validate_players(db)?;
         next.unready();
         for p in &next.players {
@@ -669,12 +673,10 @@ pub fn withdraw(db: &mut Db, uid: &str) {
             room.chat.retain(|message| message.uid != uid);
         }
         let Some(seat) = room.seat(uid) else { continue };
-        let leave = match &room.game {
+        let leave = match &room.event_game {
             // Tournament organizers handle pre-game forfeits.
             None => !room.tournament,
-            Some(game) => {
-                !game.finished() && !game.rank.contains(&seat) && !game.left.contains(&seat)
-            }
+            Some(game) => !game.finished() && game.active(seat),
         };
         if leave {
             rooms.push(room.id.clone());
@@ -700,27 +702,6 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
     }
     let mut room = find(db, uid, data)?.clone();
     let mut answer = json!({"id":room.id});
-    if room.event_bundle.is_some()
-        && !matches!(
-            op,
-            "play.join"
-                | "play.start"
-                | "play.ready"
-                | "play.chat"
-                | "play.leave"
-                | "play.action"
-                | "play.resume"
-                | "play.rematch"
-                | "play.saveTemplate"
-                | "play.config"
-                | "play.applyTemplate"
-                | "play.invite"
-                | "play.remove"
-                | "play.seat"
-        )
-    {
-        return Err("この卓ではその操作を使えません。".into());
-    }
     if op == "play.join" {
         if room.started() || room.tournament {
             return Err("この部屋には参加できません。観戦に切り替えてください。".into());
@@ -780,10 +761,7 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
         }
         match op {
             "play.chat" => room.chat(uid, data, now)?,
-            "play.leave" if room.event_game.is_some() => {
-                room.event_step(db, me, None, false, now)?
-            }
-            "play.leave" if room.game.is_some() => room.act(db, me, Action::Leave, now)?,
+            "play.leave" if room.started() => room.event_step(db, me, None, false, now)?,
             "play.leave" if !room.tournament => {
                 room.remove(me);
                 if !room.players.iter().any(|p| p.level == 0) {
@@ -800,34 +778,23 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
             "play.resume" if room.paused => {
                 room.resume(now);
             }
-            "play.action" if room.event_game.is_some() => {
+            "play.action" if room.started() => {
                 if room.paused || room.timer.expired(now) {
                     return Err("手番が終了しています。".into());
                 }
                 let index = parse(&data["index"])?;
-                let input = if room.game.is_some() && data["action"].get("type").is_some() {
-                    room.event_game
-                        .as_ref()
-                        .unwrap()
-                        .action_input(me, parse(&data["action"])?)?
+                // Standard tables still accept a score-sheet operation, for
+                // example from older clients; the table decides its legality.
+                let input = if room.standard() && data["action"].get("type").is_some() {
+                    let action: Action = parse(&data["action"])?;
+                    if matches!(action, Action::Timeout | Action::Leave) {
+                        return Err("無効な操作です。卓を開き直してください。".into());
+                    }
+                    room.event_game.as_ref().unwrap().action_input(me, action)?
                 } else {
                     parse(&data["action"])?
                 };
                 room.event_step(db, me, Some((index, input)), false, now)?;
-            }
-            "play.action" => {
-                let action: Action = parse(&data["action"])?;
-                if matches!(action, Action::Timeout | Action::Leave) {
-                    return Err("無効な操作です。卓を開き直してください。".into());
-                }
-                let index: usize = parse(&data["index"])?;
-                if room.game.as_ref().is_none_or(|g| g.log.len() != index) {
-                    return Err("局面が変化しました。現在の手番を確認してください。".into());
-                }
-                if room.paused || room.timer.expired(now) {
-                    return Err("持ち時間を使い切りました。次の手番をお待ちください。".into());
-                }
-                room.act(db, me, action, now)?;
             }
             "play.rematch" => answer = room.rematch(db, uid, now)?,
             "play.saveTemplate" => return save_template(db, uid, &room, data),

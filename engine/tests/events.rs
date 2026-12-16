@@ -87,7 +87,7 @@ fn packaged_games_project_the_committed_events_and_restart() {
             Some(0),
         )
         .unwrap();
-        let mut board = table.opening(settings).unwrap();
+        let mut board = table.record(settings.clone()).unwrap();
         let actor = table.turn();
         let action = if id == "classic" {
             assert!(board.hands[actor].contains(&"3d".to_string()));
@@ -102,7 +102,7 @@ fn packaged_games_project_the_committed_events_and_restart() {
         };
         let input = table.action_input(actor, action).unwrap();
         table.act(actor, 0, input, 0).unwrap();
-        table.project_move(&mut board).unwrap();
+        board = table.record(settings.clone()).unwrap();
         assert_eq!(board.turn, table.turn());
         if id == "classic" {
             assert_eq!(board.field.as_ref().unwrap().cards, ["3d"]);
@@ -120,7 +120,7 @@ fn packaged_games_project_the_committed_events_and_restart() {
         }
         for seat in 0..3 {
             table.leave(seat).unwrap();
-            table.project_move(&mut board).unwrap();
+            board = table.record(settings.clone()).unwrap();
         }
         assert_eq!(board.rank, vec![3, 2, 1, 0]);
         assert_eq!(table.ranks(), [4, 3, 2, 1]);
@@ -143,7 +143,7 @@ fn standard_keys_keep_distinct_jokers_and_commit_the_same_cut_and_foul_as_the_lo
         Some(0),
     )
     .unwrap();
-    let mut board = table.opening(settings).unwrap();
+    let mut board = table.record(settings.clone()).unwrap();
     for (index, jokers) in [vec![5, 7], vec![9, 9]].into_iter().enumerate() {
         let action = Action::Play {
             cards: vec!["X".into(), "X".into()],
@@ -153,7 +153,7 @@ fn standard_keys_keep_distinct_jokers_and_commit_the_same_cut_and_foul_as_the_lo
         let input = table.action_input(0, action).unwrap();
         assert_eq!(input.declarations.len(), 2);
         table.act(0, index, input, 0).unwrap();
-        table.project_move(&mut board).unwrap();
+        board = table.record(settings.clone()).unwrap();
         assert_eq!(board.turn, table.turn());
         assert_eq!(board.hands[0].len(), 2 + index * 2);
     }
@@ -183,10 +183,10 @@ fn official_single_card_plays_agree_with_the_hand_composer_and_analysis() {
         )
         .unwrap();
         let seat = start.turn();
-        let opening = start.opening(settings).unwrap();
+        let opening = start.record(settings.clone()).unwrap();
         for card in &opening.hands[seat] {
             let mut table = start.clone();
-            let mut board = opening.clone();
+            let mut board;
             let mut analysis = opening.clone();
             for action in [
                 Action::Play {
@@ -200,7 +200,7 @@ fn official_single_card_plays_agree_with_the_hand_composer_and_analysis() {
                 let turn = table.turn();
                 let input = table.action_input(turn, action.clone()).unwrap();
                 table.act(turn, table.revision(), input, 0).unwrap();
-                table.project_move(&mut board).unwrap();
+                board = table.record(settings.clone()).unwrap();
                 analysis.act(turn, action).unwrap();
                 assert_eq!(board.turn, analysis.turn, "{id} {card}");
                 assert_eq!(board.field, analysis.field, "{id} {card}");

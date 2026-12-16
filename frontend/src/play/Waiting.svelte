@@ -224,7 +224,7 @@
             {room.players.length}{cfg.capacity ? ' / ' + cfg.capacity : ''}人
           </span>
         </h2>
-        {#if owner && batch && !room.eventPreset}
+        {#if owner && batch}
           <div class="row">
             <select class="level" aria-label="botの強さ" bind:value={level}>
               {#each levels.slice(1) as text, i}<option value={i + 1}>{text}</option>{/each}
@@ -372,9 +372,7 @@
           {#if owner}
             <small class="muted">
               {room.players.length === 1
-                ? room.eventPreset
-                  ? '招待リンクから対局相手を招待してください。'
-                  : '対局相手を招待するか、botを追加してください。'
+                ? '対局相手を招待するか、botを追加してください。'
                 : ready
                   ? '全員の準備が整いました。'
                   : 'ほかの人の準備を待っています。'}

@@ -10,6 +10,8 @@
   export let act: (form: Form) => Promise<unknown>
   export let preview: (form: Form) => Promise<unknown>
   export let busy = false
+  /** Seats to mark as bots, for example on a rated table. */
+  export let bots: boolean[] = []
   function empty(id: string): Form {
     return { id, cards: {}, rows: {}, values: {}, declarations: {} }
   }
@@ -84,6 +86,26 @@
   }
   let target = 'cards'
   $: hand = view.hands[seat] ?? []
+  // Mark cards that reached the hand since the player's last turn ended. Card
+  // ids are physical, so equal faces from different decks stay distinct.
+  let known: Set<number> | null = null
+  let turnStart: Set<number> | null = null
+  let mine = false
+  $: track(view)
+  function track(v: EventView) {
+    if (seat < 0) return
+    const ids = new Set(v.hands[seat]?.flatMap((c) => (c.id == null ? [] : [c.id])) ?? [])
+    const now = v.turn === seat && !v.ranks.length
+    if (known === null) known = turnStart = ids
+    else if (now && !mine) turnStart = ids
+    else if (!now && mine) known = ids
+    mine = now
+  }
+  $: received = new Map(
+    hand.flatMap((c, i): [number, '引' | '受'][] =>
+      c.id == null || known?.has(c.id) ? [] : [[i, turnStart?.has(c.id) ? '受' : '引']],
+    ),
+  )
   $: used = Object.values(input.cards).flat()
   $: fields = view.actions.find((a) => a.id === input.id)?.inputs ?? []
   $: selected =
@@ -327,7 +349,7 @@
     {#each view.names as name, i}
       {@const p = view.players[i]}
       <span class:turn={!view.ranks.length && view.turn === i}>
-        {name}{i === seat ? '（自分）' : ''}　{p.place
+        {name}{i === seat ? '（自分）' : ''}{#if bots[i]}<span class="tag">bot</span>{/if}　{p.place
           ? p.place + '位'
           : p.left
             ? '退出'
@@ -336,10 +358,16 @@
         {#each view.displays.filter((d) => d.position === 'player' && d.seat === i) as d}{d.label ??
             ''}
           {d.value ?? ''}{/each}
-        {#if seat !== i}{#each view.hands[i].filter((c) => c.card !== '?') as c}<Card
-              card={c.card}
-              size={32}
-            />{/each}{/if}
+        {#if seat !== i && view.hands[i].some((c) => c.card !== '?')}<span
+            role="group"
+            aria-label={name + 'の公開手札'}
+            class="cards"
+          >
+            {#each view.hands[i].filter((c) => c.card !== '?') as c}<Card
+                card={c.card}
+                size={32}
+              />{/each}
+          </span>{/if}
       </span>
     {/each}
   </div>
@@ -390,7 +418,7 @@
           syncing={busy && !refreshing}
           indices={used.map((id) => hand.findIndex((c) => c.id === id)).filter((i) => i >= 0)}
           {reserved}
-          received={new Map()}
+          {received}
           classic={false}
           bind:sorting
           bind:sortedHand
@@ -587,7 +615,7 @@
   {#if lines.length}
     <details open>
       <summary>数譜</summary>
-      <div class="num lines">
+      <div class="num lines" role="log" aria-label="対局中の数譜">
         {#each [...lines].reverse() as line}<div>{line}</div>{/each}
       </div>
       <div class="row">

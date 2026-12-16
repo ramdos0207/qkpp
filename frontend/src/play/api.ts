@@ -107,6 +107,8 @@ export interface Room {
   setupRevision: number
   restriction?: Restriction | null
   official: boolean
+  /** A user preset. Standard presets, even with modified details, are false. */
+  custom: boolean
   label: string
   tournament: boolean
   practice: boolean

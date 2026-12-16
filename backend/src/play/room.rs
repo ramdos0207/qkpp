@@ -3,11 +3,10 @@ use super::{
     clock::{Clock, Mode, Timers},
 };
 use crate::Db;
-use qk_engine::{Game, Settings, View};
+use qk_engine::{Game, Settings};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    borrow::Cow,
     collections::{HashMap, HashSet},
     sync::{Arc, OnceLock},
 };
@@ -113,7 +112,6 @@ pub struct Room {
     pub setup_revision: u64,
     pub players: Vec<Player>,
     pub chat: Vec<Message>,
-    pub game: Option<Game>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_bundle: Option<qk_engine::events::Bundle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -135,10 +133,10 @@ pub struct Room {
     pub bot: Option<bot::Job>,
     #[serde(skip)]
     pub empty_since: Option<i64>,
-    /// Only the redacted two-move-delay spectator projection. Access checks,
-    /// profile data and all seat-specific views are rebuilt on every read.
+    /// The numeric score sheet of a finished standard table, rebuilt from the
+    /// committed positions on first use. A finished table never changes.
     #[serde(skip)]
-    pub(super) delayed: OnceLock<Arc<View>>,
+    pub(super) record: OnceLock<Option<Arc<Game>>>,
 }
 
 impl Room {
@@ -154,7 +152,6 @@ impl Room {
             setup_revision: 0,
             players: vec![Player::human(uid, true)],
             chat: Vec::new(),
-            game: None,
             event_bundle: None,
             event_game: None,
             timer: Timers::default(),
@@ -169,7 +166,7 @@ impl Room {
             previous: Vec::new(),
             bot: None,
             empty_since: None,
-            delayed: OnceLock::new(),
+            record: OnceLock::new(),
         }
     }
 
@@ -226,9 +223,6 @@ impl Room {
         let cfg = &self.config;
         if cfg.title.chars().count() > 40 || cfg.title.contains(char::is_control) {
             return Err("部屋名は改行なしで40文字以内にしてください。".into());
-        }
-        if self.event_bundle.is_some() && self.players.iter().any(|p| p.level > 0) {
-            return Err("自作卓には人間だけで参加してください。".into());
         }
         if cfg.ranked && (self.event_bundle.is_some() || !cfg.settings.official()) {
             return Err(
@@ -344,7 +338,7 @@ impl Room {
         names
     }
 
-    fn label(&self) -> String {
+    pub(super) fn label(&self) -> String {
         self.event_bundle
             .as_ref()
             .and_then(|b| b.preset["name"].as_str())
@@ -352,11 +346,31 @@ impl Room {
             .unwrap_or_else(|| self.config.settings.preset_label().to_string())
     }
     pub fn started(&self) -> bool {
-        self.game.is_some() || self.event_game.is_some()
+        self.event_game.is_some()
     }
     pub fn done(&self) -> bool {
-        self.game.as_ref().is_some_and(|g| g.finished())
-            || self.event_game.as_ref().is_some_and(|g| g.finished())
+        self.event_game.as_ref().is_some_and(|g| g.finished())
+    }
+    /// Standard presets, including modified rule details, have a numeric
+    /// score sheet for review and records. A custom preset never has one.
+    pub fn standard(&self) -> bool {
+        self.event_bundle.is_none()
+    }
+    /// Rebuild the score sheet used by review, records and learning. Cached
+    /// only once finished; a practice hint rebuilds the live position.
+    pub fn record(&self) -> Option<Arc<Game>> {
+        let table = self.event_game.as_ref().filter(|_| self.standard())?;
+        let build = || {
+            table
+                .record(self.config.settings.clone())
+                .ok()
+                .map(Arc::new)
+        };
+        if table.finished() {
+            self.record.get_or_init(build).clone()
+        } else {
+            build()
+        }
     }
 
     pub fn phase(&self) -> &'static str {
@@ -413,14 +427,14 @@ impl Room {
             "club": cfg.club,
             "clock": cfg.clock,
             "label": self.label(),
-            "official": self.event_bundle.is_none() && cfg.settings.official(),
+            "official": self.standard() && cfg.settings.official(),
             "openHands": cfg.settings.open_hands,
             "restriction": self.restriction(db, uid),
             "phase": self.phase(),
             "paused": self.paused,
             "joined": seat.is_some(),
             "invited": self.invited.iter().any(|id| id == uid),
-            "myTurn": self.game.as_ref().is_some_and(|g| !g.finished() && Some(g.turn)==seat) || self.event_game.as_ref().is_some_and(|g|!g.finished() && Some(g.turn())==seat),
+            "myTurn": self.event_game.as_ref().is_some_and(|g|!g.finished() && Some(g.turn())==seat),
             "tournament": self.tournament,
             "round": self.round,
             "created": self.created,
@@ -436,18 +450,10 @@ impl Room {
         } else {
             0
         };
-        let view = self.game.as_ref().map(|game| {
-            if delay > 0 {
-                // Computing the delayed position replays the log. Once per
-                // move suffices even when many spectators refresh at once.
-                let cached = self
-                    .delayed
-                    .get_or_init(|| Arc::new(game.view(None, delay)));
-                Cow::Borrowed(cached.as_ref())
-            } else {
-                Cow::Owned(game.view(me, 0))
-            }
-        });
+        // Play always uses the table's own view. A finished standard table
+        // also carries the score sheet used by the result and review pages.
+        let record = if self.done() { self.record() } else { None };
+        let view = record.as_ref().map(|game| game.view(me, 0));
         let names = self.names(db);
         let players: Vec<Value> = self
             .players
@@ -476,7 +482,7 @@ impl Room {
             "id": self.id, "me": me, "host": self.display_id(db,&self.host),
             "players": players, "config": self.config, "phase": self.phase(),
             "setupRevision": self.setup_revision,
-            "official": self.event_bundle.is_none() && self.config.settings.official(), "label": self.label(),
+            "official": self.standard() && self.config.settings.official(), "custom": !self.standard(), "label": self.label(),
             "tournament": self.tournament, "practice": self.practice,
             "practiceFrom": self.practice_from, "previous": self.previous,
             "round": self.round, "rematch": rematch, "delay": delay, "paused": self.paused,
@@ -507,7 +513,7 @@ impl Room {
             out["timer"] = json!(self.timer);
         }
         if self.done() {
-            if let Some(game) = &self.game {
+            if let Some(game) = &record {
                 out["score"] = json!(game.score_sheet(&names));
             }
             // The list of new encounters belongs to the player. Only rating

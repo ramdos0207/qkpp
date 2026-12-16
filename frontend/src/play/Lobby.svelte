@@ -125,7 +125,7 @@
     if (!queue.active) return
     preview = {
       title: roomName(row),
-      event: room.view ? undefined : room.eventPreset,
+      event: room.custom ? room.eventPreset : undefined,
       info: [
         accessLabels[room.config.access],
         clockLabel(room.config.clock),
@@ -303,7 +303,11 @@
               <button
                 class="link preview"
                 disabled={busy || !$online}
-                aria-label={roomName(row) + 'のルールを見る'}
+                aria-label={row.label +
+                  (row.official ? '' : '（改変あり）') +
+                  ' ・ ' +
+                  roomName(row) +
+                  'のルールを見る'}
                 on:click={() => run(() => inspect(row))}
               >
                 {row.label}{row.official ? '' : '（改変あり）'}
@@ -345,7 +349,10 @@
               <b>{t.name}</b>
               <button
                 class="link preview"
-                aria-label={t.name + 'のテンプレートを確認'}
+                aria-label={(t.eventBundle?.preset.name ?? presetLabel(t.config.settings)) +
+                  ' ・ ' +
+                  t.name +
+                  'のテンプレートを確認'}
                 on:click={() => inspectTemplate(t)}
               >
                 {t.eventBundle?.preset.name ?? presetLabel(t.config.settings)}

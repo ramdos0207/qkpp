@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { call, go, toast, route } from '../../app'
+  import { call, go, toast, route, me as user } from '../../app'
   import { clockLabel, type Room, type Send } from '../../play/api'
   import type { Form, EventView } from './types'
   import { prefs } from '../../app'
@@ -26,7 +26,11 @@
         ? v.hands.map((h) => h.map(() => ({ card: '?', id: null })))
         : v.hands,
       displays: masked ? [] : v.displays,
-      log: !masked && stream.recent ? v.log.slice(-stream.recent) : [],
+      // Custom rules may write names or cards into log text; official ones only cards.
+      log:
+        stream.recent && !stream.hideHands && (!stream.anonymous || !room.custom)
+          ? v.log.slice(-stream.recent)
+          : [],
       deck: v.deck.map(() => '?'),
       discard: masked ? [] : v.discard,
     }
@@ -49,6 +53,8 @@
   })
   $: last = room.eventView?.revision ?? 0
   $: first = room.eventView?.replayFrom ?? last
+  $: bots = room.players.map((p) => !!p.level && room.config.ranked)
+  $: botsOnly = !!view && room.players.every((p, i) => p.level || !view.players[i]?.active)
   $: accessKey = room.config.access === 'private' ? room.key || secret : ''
   let running = false
   let speed = 1500
@@ -137,11 +143,27 @@
 <svelte:window on:keydown={keys} />
 <div class="page stack">
   {#if !overlay}<div class="spread">
-      <h1>{room.me == null ? '観戦 ・ ' : ''}{room.label}</h1>
+      <div class="row">
+        <h1>{room.me == null ? '観戦 ・ ' : ''}{room.label}</h1>
+        {#if room.me == null && room.players.some((p) => p.uid === $user.id)}
+          <a href={'#/room/' + room.id}>自分の席に戻る</a>
+        {/if}
+        {#if room.practice}<span class="tag">
+            {room.practiceFrom ? room.practiceFrom + '手後から' : ''}指し直し
+          </span>{/if}
+        {#if room.tournament}<span class="tag">大会</span>{/if}
+        {#if room.config.ranked}<span class="tag">レート戦</span>{/if}
+        {#if !room.official && !room.custom}<span class="tag">改変あり</span>{/if}
+        {#if room.config.settings.openHands && !room.custom}<span class="tag">手札公開</span>{/if}
+      </div>
       <a href="#/play">ロビーへ</a>
     </div>
     <div class="row muted">
-      <span>第{room.round}局 ・ 非レート ・ {clockLabel(room.config.clock)}</span>
+      <span>
+        第{room.round}局 ・ {room.config.ranked ? 'レート戦' : '非レート'} ・ {clockLabel(
+          room.config.clock,
+        )}
+      </span>
       {#if room.phase === 'playing'}<StreamLinks
           id={room.id}
           access={room.config.access}
@@ -151,12 +173,21 @@
   {/if}
   {#if view}
     {#if syncing}<p class="warning" role="status">再接続中です。手番と時計を確認しています。</p>
-    {:else if room.paused}<button
-        disabled={busy || room.me == null}
-        on:click={() => send('resume')}
-      >
-        再開する
-      </button>
+    {:else if room.paused}
+      <div class="panel stack" role="status">
+        <p>
+          {botsOnly
+            ? '残ったbotだけで札が動かない手番が2巡続いたため、対局を休止しました。現在の手札と順位から再開できます。同じ状態が2巡続けば、再び休止します。'
+            : '対局者の切断と時間切れが続いたため、対局を休止しました。対局者が戻ると再開します。'}
+        </p>
+        {#if room.me != null}<button
+            class="primary"
+            disabled={busy}
+            on:click={() => send('resume')}
+          >
+            対局を再開
+          </button>{/if}
+      </div>
     {:else if room.timer?.deadline && $prefs.liveClock}
       {@const left = Math.max(0, room.timer.deadline - now - clockOffset)}
       <strong role="timer" class="num" class:error={left <= 10000}>残り {clockText(left)}</strong>
@@ -230,7 +261,14 @@
         </div>
       {/if}
       {#key replay?.revision ?? 'live'}
-        <Board {view} seat={room.me ?? -1} busy={busy || pending || room.paused} {preview} {act} />
+        <Board
+          {view}
+          seat={room.me ?? -1}
+          busy={busy || pending || room.paused}
+          {bots}
+          {preview}
+          {act}
+        />
       {/key}
       {#if room.me != null}
         {#if room.phase === 'finished'}

@@ -46,7 +46,6 @@
     ['dragSort', 'ドラッグで手札を並べ替える'],
     ['confirmPlay', '出す前に確認する'],
     ['confirmPass', 'パスの前に確認する'],
-    ['autoPass', '手札が場の枚数に足りない場合に自動パス'],
     ['smartHints', '場に必要な札の枚数を表示する'],
   ] as const
   const notices = [
@@ -228,9 +227,6 @@
           {#each checks as [key, label]}<label class="check">
               <input type="checkbox" bind:checked={form[key]} />{label}
             </label>{/each}
-          {#if form.confirmPass && form.autoPass}<small class="warning">
-              確認を優先するため、自動パスは無効です。
-            </small>{/if}
         </div>
         <fieldset class="stack">
           <legend>キーボード</legend>

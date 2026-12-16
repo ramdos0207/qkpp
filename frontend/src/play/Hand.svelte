@@ -53,7 +53,6 @@
   let lastHand: string[] = []
   let lastIndex = -1
   let handVersion = 0
-  let autoAt = -1
   let advising = false
   let advice: Candidate[] = []
   let advisedAt = -1
@@ -207,17 +206,6 @@
       !beatsField(made.text === 'X' ? 'X' : made.decimal, view.field.value, view.revolution))
   $: playable = made.complete && (exercise?.feedback || (!mismatched && !weak))
   $: disabled = !mine || busy || syncing || (!exercise?.offline && !localHints && !$online)
-  $: auto =
-    !exercise &&
-    !localHints &&
-    !editing &&
-    $prefs.autoPass &&
-    !$prefs.confirmPass &&
-    !disabled &&
-    !canDraw &&
-    !!required &&
-    required > hand.length
-  $: if (auto && autoAt !== view.log.length) void autoPass(view.log.length)
 
   async function hints() {
     if (disabled || advising || !room.practice) return
@@ -355,10 +343,6 @@
     const last = tokens[tokens.length - 1]
     if (numeric(last)) delete declared[last]
     tokens = tokens.slice(0, -1)
-  }
-  function autoPass(index: number) {
-    autoAt = index
-    void act('pass')
   }
   async function act(type: 'play' | 'draw' | 'pass') {
     if (

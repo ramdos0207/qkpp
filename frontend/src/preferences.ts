@@ -30,7 +30,6 @@ export type Preferences = {
   drawKey: string
   confirmPlay: boolean
   confirmPass: boolean
-  autoPass: boolean
   theme: 'system' | 'light' | 'dark'
   accent: string
   tertiary: string
@@ -80,7 +79,6 @@ export const defaults: Preferences = {
   drawKey: 'd',
   confirmPlay: false,
   confirmPass: false,
-  autoPass: false,
   theme: 'light',
   accent: '#047d2a',
   tertiary: '#ff7f27',

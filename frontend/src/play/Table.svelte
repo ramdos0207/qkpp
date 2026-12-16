@@ -1,13 +1,11 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import { call, go, online, prefs, quietNow, revision, toast, sound } from '../app'
-  import { vibrate } from './alerts'
   import type { Room, Active } from './api'
   import { queueRefresh } from './refresh'
   import ClockWarning from './ClockWarning.svelte'
   import Waiting from './Waiting.svelte'
   import EventRoom from '../rules/events/Room.svelte'
-  import Board from './Board.svelte'
   import Result from './Result.svelte'
   import Review from './Review.svelte'
   import { setupStreamDisplay } from './StreamLinks.svelte'
@@ -71,7 +69,9 @@
       if (!queue.active || !$online || request !== generation) return
       clockOffset = next.now - (start + Date.now()) / 2
       failure = ''
-      if (!spectator && !next.view && next.eventView && next.me != null) {
+      // Every table is played on the event view. A finished standard table
+      // also carries the score sheet for the result and review pages.
+      if (!spectator && next.eventView && next.me != null) {
         const current = next.eventView,
           old = room?.eventView
         if (next.phase === 'finished' && room?.phase === 'playing' && current.ranks[next.me] === 1)
@@ -83,38 +83,10 @@
           }
         } else if (old && old.revision < current.revision) sound('card')
       }
-      if (!spectator && next.view && next.me != null && !next.view.finished) {
-        const correspondence = next.config.clock.mode === 'correspondence'
-        const notifyTurn = correspondence ? $prefs.async : $prefs.turn
-        const oldCount = room?.view?.log.length ?? next.view.log.length
-        const penalty = next.view.log.slice(oldCount).some((m) => m.penalty && m.seat === next.me)
-        if (penalty) {
-          sound('error')
-          vibrate($prefs)
-        }
-        if (next.view.turn === next.me && room?.view?.turn !== next.me) {
-          if (notifyTurn) sound('turn')
-          if (notifyTurn) desktopTurn()
-        } else if (!penalty && oldCount < next.view.log.length) sound('card')
-      }
-      if (
-        room?.phase === 'playing' &&
-        next.me != null &&
-        next.view?.finished &&
-        next.view.rank.slice(0, next.view.team ? 2 : 1).includes(next.me)
-      )
-        sound('win')
       if (room && room.phase !== next.phase) window.scrollTo(0, 0)
       room = next
       synchronized = true
-      if (
-        next.paused &&
-        next.me != null &&
-        next.view &&
-        !next.view.rank.includes(next.me) &&
-        !next.view.left.includes(next.me) &&
-        !busy
-      )
+      if (next.paused && next.me != null && next.eventView?.players[next.me]?.active && !busy)
         void send('resume')
     } catch (e) {
       if (queue.active && $online && request === generation) {
@@ -153,7 +125,8 @@
       busy = false
     }
   }
-  $: active = room?.view ? (room as Active) : null
+  // The result and review pages need the score sheet of a finished table.
+  $: active = room?.phase === 'finished' && room.view && !overlay ? (room as Active) : null
 </script>
 
 <svelte:window on:pageshow={(event) => event.persisted && refreshOnReturn()} />
@@ -169,7 +142,7 @@
   </div>
 {:else if !room}
   <p class="empty" role="status">{$online ? '部屋を確認しています。' : '再接続を待っています。'}</p>
-{:else if room.eventView && !room.view}
+{:else if room.eventView && !active}
   <EventRoom {room} {overlay} {syncing} {send} busy={locked} {spectator} {secret} {clockOffset} />
 {:else if !active}
   {#if overlay}<p class="tag">開始待ち</p>{:else}
@@ -179,8 +152,6 @@
       </p>
     {/if}
     <Waiting {room} {send} busy={locked} {spectator} {secret} reload={load} />{/if}
-{:else if active.phase === 'playing' || overlay}
-  <Board room={active} busy={locked} {syncing} {send} {clockOffset} {overlay} {secret} />
 {:else if mode === 'replay'}
   <Review room={active} {secret} />
 {:else}

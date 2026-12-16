@@ -30,6 +30,7 @@ export function localTable(
     phase: view.finished ? 'finished' : 'playing',
     setupRevision: 0,
     official: false,
+    custom: false,
     practice: false,
     practiceFrom: 0,
     label: title,

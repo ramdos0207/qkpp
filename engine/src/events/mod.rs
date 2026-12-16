@@ -1,5 +1,6 @@
 //! Transactional turn engine for TOML presets. Serialize Table only to trusted
 //! storage. The only wire projection of a live game is Table::view.
+mod bot;
 mod host;
 mod standard;
 mod ui;

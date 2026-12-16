@@ -1,8 +1,8 @@
-//! A bot is an in-process client. Its input is a strict subset of the
-//! play.room JSON available to its own seat. The policy thread has no
-//! reference to the room, database, session, or authoritative game.
-use qk_engine::{Action, Game, Settings, View};
-use serde::Deserialize;
+//! A bot is an in-process client. The worker receives a sandbox copy of the
+//! table without replay frames. The policy reads only the bot seat's own view
+//! and uses the sandbox solely to learn whether a candidate is accepted, the
+//! same answer a human gets by submitting it. Never read hidden cards here.
+use qk_engine::events::Table;
 use serde_json::{Value, json};
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
@@ -14,44 +14,17 @@ pub struct Job {
     ready: Arc<OnceLock<(Value, u64)>>,
     started: i64,
 }
-
 struct Request {
-    snapshot: Value,
+    room: String,
+    table: Table,
+    seat: usize,
     level: u8,
     job: Job,
 }
 
-#[derive(Deserialize)]
-struct Observation {
-    me: usize,
-    config: Config,
-    previous: Vec<usize>,
-    view: View,
-}
-
-#[derive(Deserialize)]
-struct Config {
-    settings: Settings,
-}
-
-/// Drop chat, profile data, invitations and other unrelated metadata before
-/// crossing the thread boundary. Move fields instead of cloning long games.
-pub(super) fn snapshot(mut room: Value) -> Value {
-    let mut data = json!({"config": {}});
-    for field in ["id", "me", "previous", "view"] {
-        data[field] = room[field].take();
-    }
-    data["config"]["settings"] = room["config"]["settings"].take();
-    data
-}
-
-pub(super) fn think(snapshot: Value, level: u8) -> Result<(Action, u64), String> {
-    let view: Observation = serde_json::from_value(snapshot).map_err(|e| e.to_string())?;
-    if view.me != view.view.turn || view.view.finished {
-        return Err("botの手番ではありません。".into());
-    }
-    let position = Game::from_public(view.config.settings, view.view, &view.previous)?;
-    Ok(position.bot(level))
+fn think(table: &mut Table, seat: usize, level: u8) -> Option<Value> {
+    let input = table.bot_input(seat, level, rand::random()).ok()?;
+    serde_json::to_value(input).ok()
 }
 
 fn workers() -> &'static mpsc::SyncSender<Request> {
@@ -65,7 +38,9 @@ fn workers() -> &'static mpsc::SyncSender<Request> {
                 loop {
                     let msg = receiver.lock().unwrap().recv();
                     let Ok(Request {
-                        snapshot,
+                        room,
+                        mut table,
+                        seat,
                         level,
                         job,
                     }) = msg
@@ -74,16 +49,18 @@ fn workers() -> &'static mpsc::SyncSender<Request> {
                     };
                     // Bind the proposal to the exact revision originally seen
                     // by this client, even if play continues during search.
-                    let id = snapshot["id"].clone();
-                    let index = snapshot["view"]["log"].as_array().map(Vec::len);
-                    let (action, delay) = catch_unwind(AssertUnwindSafe(|| think(snapshot, level)))
+                    let index = table.revision();
+                    let action = catch_unwind(AssertUnwindSafe(|| think(&mut table, seat, level)))
                         .ok()
-                        .and_then(Result::ok)
-                        .unwrap_or((Action::Pass, 1000));
+                        .flatten();
+                    // A null action asks the room to end this turn as a timeout.
                     let request = json!({
-                        "id":1, "op":"play.action","data":{"id":id,"index":index,"action":action}
+                        "id":1, "op":"play.action",
+                        "data":{"id":room,"index":index,"action":action}
                     });
-                    let _ = job.ready.set((request, delay));
+                    let _ = job
+                        .ready
+                        .set((request, 600 + 200 * u64::from(level.min(5))));
                 }
             });
         }
@@ -91,16 +68,18 @@ fn workers() -> &'static mpsc::SyncSender<Request> {
     })
 }
 
-pub fn start(room: Value, level: u8, now: i64) -> Option<Job> {
+pub fn start(room: &str, table: &Table, seat: usize, level: u8, now: i64) -> Option<Job> {
     let job = Job {
         started: now,
         ready: Arc::new(OnceLock::new()),
     };
     workers()
         .try_send(Request {
-            job: job.clone(),
-            snapshot: snapshot(room),
+            room: room.into(),
+            table: table.sandbox(),
+            seat,
             level,
+            job: job.clone(),
         })
         .ok()?;
     Some(job)

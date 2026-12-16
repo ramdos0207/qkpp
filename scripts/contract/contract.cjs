@@ -239,6 +239,13 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     access: 'public',
     clock: { mode: 'none', seconds: 0, increment: 0 },
   })
+  // Every preset accepts bots.
+  const botRoom = await first('play.create', { eventBundle, access: 'private' })
+  await first('play.bot', { ...botRoom, level: 1 })
+  const withBot = await first('play.room', botRoom)
+  assert.equal(withBot.custom, true)
+  assert.equal(withBot.players[1].level, 1)
+  await first('play.leave', botRoom)
   await second('play.join', eventRoom)
   await second('play.ready', { ...eventRoom, ready: true })
   await first('play.start', eventRoom)
@@ -428,8 +435,10 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await peer('play.leave', { ...room, expectedPhase: 'waiting' }, false)
   const underway = await owner('play.room', room)
   assert.equal(underway.phase, 'playing')
-  assert.equal(underway.view.log.length, 0)
-  assert.deepEqual(underway.view.left, [])
+  assert.equal(underway.custom, false)
+  assert.equal(underway.view, null)
+  assert.equal(underway.eventView.log.length, 0)
+  assert(underway.eventView.players.every((p) => p.active))
   await owner('play.action', { ...room, index: 0, action: { type: 'draw' } })
   await owner(
     'play.action',
@@ -455,7 +464,9 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const branched = await owner('play.room',branch)
   assert.equal(branched.practiceFrom, 1)
   assert(branched.practice)
-  assert(branched.view.drew)
+  assert.equal(branched.view, null)
+  assert.equal(branched.eventView.revision, 1)
+  assert(branched.eventView.actions.some((a) => a.id === 'draw' && !a.enabled))
   await owner('play.leave',branch)
   const bookmark = { id: room.id, index: 1, state: 'later', memo: '場を取る手は？', previous: 0 }
   await owner('stats.note', bookmark)

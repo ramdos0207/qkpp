@@ -183,7 +183,7 @@ test('online team boards feed standings, support spectating and resolve unstarte
       await expect(p).toHaveURL(/#\/room\//)
       await button(p, '準備完了').click()
     }
-    await button(duel[1], '途中退出').click()
+    await button(duel[1], '投了する').click()
     await expect(boards.nth(1).getByRole('link', { name: '局後検討' })).toBeVisible()
     for (const seat of [0, 2]) {
       const table = boards.nth(seat)

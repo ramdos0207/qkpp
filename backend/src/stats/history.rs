@@ -205,7 +205,7 @@ pub(super) fn history(db: &Db, uid: &str, data: &Value) -> Reply {
         }
         let found = if let Some(query) = &search {
             let Some(result) =
-                play::finished_record(db, uid, &g.id).and_then(|game| query.find(game, g, owner))
+                play::finished_record(db, uid, &g.id).and_then(|game| query.find(&game, g, owner))
             else {
                 continue;
             };

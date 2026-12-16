@@ -125,16 +125,31 @@ impl Table {
         Ok(input)
     }
 
-    pub fn opening(&self, settings: Settings) -> Result<Game> {
+    pub(crate) fn opening(&self, settings: Settings) -> Result<Game> {
         let p = &self.pos;
         let names = |ids: &[usize]| ids.iter().map(|&i| p.cards[i].clone()).collect();
+        // A practice position may begin with cards on the field. Its value is
+        // recomputed from the cards and declared jokers, never from State.
+        let field = p.field.last().and_then(|row| {
+            Some(Field {
+                seat: row.owner?,
+                cards: names(&row.cards),
+                jokers: row
+                    .cards
+                    .iter()
+                    .filter_map(|i| p.declarations.get(i).map(|&v| v as u8))
+                    .collect(),
+                value: String::new(),
+                stair: false,
+            })
+        });
         let mut g = Game::position(
             settings,
             p.seats.iter().map(|s| names(&s.hand)).collect(),
             names(&p.deck),
-            None,
+            field,
             p.turn,
-            false,
+            p.game_state.contains_key("revolution"),
         )?;
         let mut previous = vec![];
         if let Some(prev) = self.games.last() {
@@ -145,8 +160,94 @@ impl Table {
         Ok(g)
     }
 
+    /// The committed position before operation `index`. The last index is the
+    /// current position. Frames omit the card catalogue and the history.
+    fn frame_at(&self, index: usize) -> Result<Position> {
+        let n = self.revision();
+        if index == n {
+            return Ok(self.pos.clone());
+        }
+        let frame = index
+            .checked_sub(n - self.replay.len())
+            .and_then(|i| self.replay.get(i))
+            .ok_or("古い局面が保存範囲外のため、この卓は検討できません。")?;
+        let mut p: Position = serde_json::from_str(frame).map_err(|_| "局面を復元できません。")?;
+        p.cards.clone_from(&self.pos.cards);
+        p.history = self.pos.history[..index].to_vec();
+        Ok(p)
+    }
+    fn prior_games(&self) -> Vec<Position> {
+        let n = self.games.len() - usize::from(self.finished());
+        self.games[..n].to_vec()
+    }
+
+    /// Rebuild the numeric score sheet of a server-configured preset from the
+    /// committed positions. No rule callback runs again, so a later update of
+    /// the packaged rules cannot rewrite a finished game.
+    pub fn record(&self, settings: Settings) -> Result<Game> {
+        let n = self.revision();
+        let mut t = Self {
+            bundle: Bundle {
+                preset: Value::Null,
+                wasm: String::new(),
+            },
+            names: self.names.clone(),
+            pos: self.frame_at(0)?,
+            games: self.prior_games(),
+            replay: Default::default(),
+            series: None,
+            module: None,
+        };
+        let mut g = t.opening(settings)?;
+        for i in 1..=n {
+            t.pos = self.frame_at(i)?;
+            t.project_move(&mut g)?;
+        }
+        Ok(g)
+    }
+
+    /// Continue a finished game from the committed position before
+    /// operation `index`. The prefix stays in the history, so the practice
+    /// table can still be reviewed from the original deal.
+    pub fn branch(&self, index: usize) -> Result<Self> {
+        if !self.finished() || index >= self.revision() {
+            return Err("終局した対局から、決着する前の手順を選んでください。".into());
+        }
+        let mut t = self.clone();
+        t.pos = self.frame_at(index)?;
+        t.replay
+            .truncate(index - (self.revision() - self.replay.len()));
+        t.games = self.prior_games();
+        t.series = None;
+        t.restore()?;
+        if t.finished() {
+            return Err("この局面では決着しています。前の手順を選んでください。".into());
+        }
+        Ok(t)
+    }
+
+    /// A practice table from an edited position of a standard preset.
+    pub fn practice(g: &Game, names: Vec<String>) -> Result<Self> {
+        let mut t = Self::from_board(g)?;
+        t.set_names(names)?;
+        Ok(t)
+    }
+
+    /// Apply a score-sheet operation as the authoritative input. Used for
+    /// replay branches, where each line was checked against the same rules.
+    pub fn play_action(&mut self, seat: usize, action: Action) -> Result<()> {
+        match action {
+            Action::Leave => self.leave(seat),
+            Action::Timeout => self.timeup(0),
+            action => {
+                let input = self.action_input(seat, action)?;
+                self.apply(seat, self.revision(), input, 0, None)
+            }
+        }
+    }
+
     /// Append the committed event without executing any old play rules.
-    pub fn project_move(&self, g: &mut Game) -> Result<()> {
+    pub(crate) fn project_move(&self, g: &mut Game) -> Result<()> {
         let p = &self.pos;
         let r = p.history.last().ok_or("操作履歴がありません。")?;
         g.seed = p.seed;
@@ -309,6 +410,28 @@ impl Table {
             .map(|r| r.actor)
             .collect()
     }
+    /// The seat that made operation `index` (zero-based).
+    pub fn actor(&self, index: usize) -> Option<usize> {
+        self.pos.history.get(index).map(|r| r.actor)
+    }
+    /// Consecutive latest turns in which no card moved at all. A departure
+    /// neither counts nor interrupts the run.
+    pub fn idle_turns(&self) -> usize {
+        let mut turns: Vec<usize> = vec![];
+        for r in self.pos.history.iter().rev() {
+            if r.input.id == "$leave" {
+                continue;
+            }
+            if !r.moves.is_empty() {
+                turns.retain(|&t| t != r.turn);
+                break;
+            }
+            if turns.last() != Some(&r.turn) {
+                turns.push(r.turn)
+            }
+        }
+        turns.len()
+    }
     pub fn play_count(&self) -> usize {
         self.pos
             .history
@@ -417,6 +540,10 @@ impl Table {
                 owner: Some(f.seat),
                 ..Default::default()
             };
+            let jokers = row.cards.iter().filter(|&&i| p.cards[i] == "X");
+            for (&id, &value) in jokers.zip(&f.jokers) {
+                p.declarations.insert(id, value.into());
+            }
             let classic = g.settings.is_classic();
             if classic {
                 row.state.insert(

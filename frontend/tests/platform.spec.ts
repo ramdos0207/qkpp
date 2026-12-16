@@ -356,11 +356,11 @@ test('a custom AA deck against a bot stays self-reported after guest registratio
   await operation(page, 'play.config', { ...room, config })
   await operation(page, 'play.bot', { ...room, level: 1 })
   await operation(page, 'play.start', room)
-  const { view } = await operation(page, 'play.room', room)
+  const { eventView } = await operation(page, 'play.room', room)
   await operation(page, 'play.action', {
     ...room,
     index: 0,
-    action: { type: 'play', cards: view.hands[0] },
+    action: { type: 'play', cards: eventView.hands[0].map((c: { card: string }) => c.card) },
   })
   const guest = await operation(page, 'stats.book')
   expect(guest.entries[0]).toMatchObject({ number: '11', hnp: false })
