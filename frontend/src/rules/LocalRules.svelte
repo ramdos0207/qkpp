@@ -22,17 +22,12 @@
 </script>
 
 <section class="stack">
-  <div class="spread">
-    <h2>手元のルール　{$library.length}件</h2>
-    {#if $library.length}
-      <input
-        type="search"
-        aria-label="手元のルールを検索"
-        placeholder="名前・設定・メモで検索"
-        bind:value={search}
-      />
-    {/if}
-  </div>
+  <input
+    type="search"
+    aria-label="手元のルールを検索"
+    placeholder="名前・設定・メモで検索"
+    bind:value={search}
+  />
   <small class="muted">
     ルールを試してから「手元に保存」を押すと、この端末の待合室や別のプリセットで使えます。判定処理と設定の初期値を64件まで保存します。
   </small>
@@ -105,6 +100,9 @@
 </section>
 
 <style>
+  section {
+    padding-top: 16px;
+  }
   input {
     max-width: 100%;
   }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte'
+  import { onMount } from 'svelte'
   import { call, me, toast } from '../app'
   import { drafts } from './drafts'
   import Composition from './Composition.svelte'
@@ -35,7 +35,7 @@
     type Module,
   } from './types'
   export let config: Settings = preset()
-  export let expanded = false
+  export let editingPreset = false
   export let editModule: ((m: Module) => void) | undefined = undefined
   export let editable: Set<string> = new Set()
   export let customize: ((id: SystemRule, visual?: boolean) => void) | undefined = undefined
@@ -51,17 +51,8 @@
       : [],
   )
 
-  let details = expanded
-  let parts: Composition
-  let configPanel: HTMLDetailsElement
-  let modulePanel: HTMLDivElement
-  export async function scrollTo(section: 'details' | 'modules' | 'parts') {
-    if (section === 'parts') return parts.reveal()
-    if (section === 'details') details = true
-    await tick()
-    const target = section === 'details' ? configPanel : modulePanel
-    target?.scrollIntoView({ block: 'start' })
-  }
+  const detailsLabel = editingPreset ? '配札・デッキ・基本ルールの設定' : 'ルールの詳細'
+  let details = false
   onMount(() => {
     void load()
   })
@@ -150,31 +141,31 @@
 </script>
 
 <section class="stack">
-  <div class="spread">
-    <h3>{expanded ? 'プリセット' : 'ルール'}</h3>
-    {#if changed}
-      <div class="row">
-        <span class="tag">改変あり</span>
-        <button class="link" on:click={() => reset(config.preset)}>初期値に戻す</button>
-      </div>
-    {:else}
-      <span class="tag">公式</span>
-    {/if}
-  </div>
-  <div class="form-grid">
-    <label class="field">
-      公式プリセット
-      <select
-        value={config.systemRules ? '' : config.preset}
-        on:change={(e) => reset(e.currentTarget.value as Preset)}
-      >
-        {#if config.systemRules}<option value="" disabled>組み合わせルール</option>{/if}
-        {#each Object.entries(presets) as [id, name]}
-          <option value={id}>{name}</option>
-        {/each}
-      </select>
-    </label>
-    {#if !expanded}
+  {#if !editingPreset}
+    <div class="spread">
+      <h3>ルール</h3>
+      {#if changed}
+        <div class="row">
+          <span class="tag">改変あり</span>
+          <button class="link" on:click={() => reset(config.preset)}>初期値に戻す</button>
+        </div>
+      {:else}
+        <span class="tag">公式</span>
+      {/if}
+    </div>
+    <div class="form-grid">
+      <label class="field">
+        公式プリセット
+        <select
+          value={config.systemRules ? '' : config.preset}
+          on:change={(e) => reset(e.currentTarget.value as Preset)}
+        >
+          {#if config.systemRules}<option value="" disabled>組み合わせルール</option>{/if}
+          {#each Object.entries(presets) as [id, name]}
+            <option value={id}>{name}</option>
+          {/each}
+        </select>
+      </label>
       <label class="field">
         組み合わせ例
         <select
@@ -189,44 +180,44 @@
           {#each starters as item, i}<option value={i}>{item.name}</option>{/each}
         </select>
       </label>
-    {/if}
-    {#if shared.length}
-      <label class="field">
-        共有プリセット
-        <select value={selected} on:change={(e) => use(e.currentTarget.value)}>
-          <option value="" disabled>共有された設定から選ぶ</option>
-          {#each shared as item}
-            <option value={item.id}>{item.name} / {item.author}</option>
-          {/each}
-        </select>
-      </label>
-    {/if}
-    {#if personal.length && !expanded}
-      <label class="field">
-        端末の下書き
-        <select
-          on:change={(e) => {
-            config = structuredClone(personal[Number(e.currentTarget.value)].settings)
-            selected = ''
-            e.currentTarget.value = ''
-            details = true
-          }}
-        >
-          <option value="" selected disabled>未公開のプリセットを使う</option>
-          {#each personal as item, i}<option value={i}>{item.name}</option>{/each}
-        </select>
-        <small class="muted">部屋に保存すると、参加者と観戦者も設定を確認できます。</small>
-      </label>
-    {/if}
-  </div>
+      {#if shared.length}
+        <label class="field">
+          共有プリセット
+          <select value={selected} on:change={(e) => use(e.currentTarget.value)}>
+            <option value="" disabled>共有された設定から選ぶ</option>
+            {#each shared as item}
+              <option value={item.id}>{item.name} / {item.author}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+      {#if personal.length}
+        <label class="field">
+          端末の下書き
+          <select
+            on:change={(e) => {
+              config = structuredClone(personal[Number(e.currentTarget.value)].settings)
+              selected = ''
+              e.currentTarget.value = ''
+              details = true
+            }}
+          >
+            <option value="" selected disabled>未公開のプリセットを使う</option>
+            {#each personal as item, i}<option value={i}>{item.name}</option>{/each}
+          </select>
+          <small class="muted">部屋に保存すると、参加者と観戦者も設定を確認できます。</small>
+        </label>
+      {/if}
+    </div>
+  {/if}
   {#if error}<div class="row">
       <small class="error">{error}</small><button on:click={load}>再読み込み</button>
     </div>{/if}
   <p class="muted">{description(config)}</p>
   <PresetMerge bind:config {shared} {importSources} />
-  <Composition bind:this={parts} bind:config {expanded} {customize} />
-  <details bind:this={configPanel} bind:open={details}>
-    <summary>ルールの詳細</summary>
+  <Composition bind:config {customize} />
+  <details bind:open={details}>
+    <summary>{detailsLabel}</summary>
     <div class="stack inset">
       <div class="form-grid">
         {#each numbers as p}
@@ -284,9 +275,9 @@
       </div>
     </div>
   </details>
-  {#if config.modules.length || available.length || expanded}
-    <div class="stack" bind:this={modulePanel}>
-      <h3>追加・差し替え</h3>
+  {#if config.modules.length || available.length || editingPreset}
+    <div class="stack">
+      <h3>{editingPreset ? 'ルールの追加・差し替え' : '追加・差し替え'}</h3>
       {#each config.modules as m, i}
         <div class="spread">
           <div>
@@ -357,7 +348,7 @@
           </select>
         </label>
         <PickRules bind:this={picker} {config} items={available} commit={apply} />
-        {#if $library.length && !expanded}
+        {#if $library.length && !editingPreset}
           <small>
             手元のルールも、部屋に保存した設定と処理は参加者や観戦者に公開されます。自分用のメモとソースコードは送りません。
           </small>
@@ -369,11 +360,18 @@
         </small>
       {/if}
       {#if needsOpen}
-        <small>手札の限定公開を使うには、ルールの詳細で「オープン戦」を有効にしてください。</small>
+        <small>
+          手札の限定公開を使うには、「{detailsLabel}」で「オープン戦」を有効にしてください。
+        </small>
+      {/if}
+      {#if editingPreset && parameters.length}
+        <h3>ルールのパラメータ</h3>
       {/if}
       {#each parameters as p}
         {@const owners = config.modules.filter((m) => m.params.some((item) => item.key === p.key))}
-        {#if owners.length > 1}
+        {#if editingPreset && owners.length === 1}
+          <small class="muted">{owners[0].name}</small>
+        {:else if owners.length > 1}
           <small class="muted">
             「{p.description}」は{owners.map((m) => '「' + m.name + '」').join('と')}で共通です。
           </small>

@@ -184,7 +184,6 @@
   <nav class="tabs" aria-label="学ぶ内容">
     <button class:active={tab === 'rules'} on:click={() => (tab = 'rules')}>ルールを体験</button>
     <button class:active={tab === 'tips'} on:click={() => (tab = 'tips')}>判定のコツ</button>
-    <a href="#/learn/compose">ルールを組む</a>
   </nav>
   {#if tab === 'tips'}
     <Tips />

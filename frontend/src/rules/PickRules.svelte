@@ -71,7 +71,7 @@
           <option value="">すべて</option>
           <option value="local">手元のルール</option>
           <option value="builtin">すぐに使えるルール</option>
-          <option value="shared">みんなのルール</option>
+          <option value="shared">共有ルール</option>
         </select>
         <select aria-label="差し替える場所" bind:value={scope}>
           <option value="">すべての処理</option>

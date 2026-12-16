@@ -23,9 +23,10 @@
   import type { Project } from './transfer'
   import { systemSource } from './system-source'
   import { findSource, sourcesFor, type Sources } from './sources'
-  import { description, emptyGame, ids, install, recipe, policyText } from './composition'
+  import { description, emptyGame, ids, install, policyText } from './composition'
   import { takeLaunch, type RecordTrial } from './launch'
-  import { starters, type Starter } from './starters'
+  import type { Starter } from './starters'
+  import PresetList from './PresetList.svelte'
   import { seating, ruleChanges, openHandsNotice } from '../play/setup'
   import {
     patterns,
@@ -93,8 +94,14 @@
   import Reads from './Reads.svelte'
   import { leadText } from './lead'
   import { openingText, limitText, maskText, candidates } from './table-options'
-  type Section = 'list' | 'preset' | 'code' | 'drafts' | 'builder'
-  let section: Section = 'list'
+  type Catalog = 'list' | 'named'
+  type Section = Catalog | 'preset' | 'code' | 'builder'
+  let section: Section = $route[1] === 'named' ? 'named' : 'list'
+  $: catalog = section === 'list' || section === 'named'
+  $: named = section === 'named' || creating
+  $: kind = named ? 'ルール' : 'プリセット'
+  $: localItems = local.filter((d) => (d.project.kind !== 'preset') === named)
+  $: recoveries = previous.filter((r) => (r.slot !== 'preset') === named)
   let versions: Versions
   let published: Shared | undefined
   let releaseNote = ''
@@ -168,7 +175,6 @@
     await tick()
     window.scrollTo(0, scrollTrial)
   }
-  let starter = starters[0]
   let comparison: Comparison | undefined
   let primeSuite = firstSuite()
   let classicSuite = firstSuite(true)
@@ -184,7 +190,6 @@
   let replaces: SystemRule | undefined
   let inPreset = false
   let loadedFromPlay = false
-  let rulePanel: Rules
   let saveHeading: HTMLElement
   $: editable = new Set(config.modules.filter((m) => findSource(m, sources, saved)).map(moduleKey))
   $: replacement =
@@ -193,15 +198,9 @@
   $: original = config.modules.find((m) => moduleKey(m) === editing)
 
   let name = ''
-  let presetName = ''
-  let codeName = ''
-  let visualName = patterns[0].name
+  let currentPreset: { name: string; published?: Shared; releaseNote: string } | undefined
   let visualExample = 0
   let program = structuredClone(patterns[0].program)
-  let visualHand = [patterns[0].sample, patterns[0].field]
-  let codeHand = ['KJQJ', '']
-  let visualContext = initialContext()
-  let codeContext = initialContext()
   let context = initialContext()
   let seatCount = 2
   $: deal = seating(config, seatCount, [], 16)
@@ -239,7 +238,11 @@
         : standaloneSettings(compiledModule)
       : undefined
     : config
-  $: rows = saved.filter(
+  function isRule(r: Shared) {
+    return !!r.source && r.settings.modules.length === 1
+  }
+  $: shared = saved.filter((r) => isRule(r) === named)
+  $: rows = shared.filter(
     (r) =>
       (!own || r.own) &&
       [
@@ -276,16 +279,16 @@
       }
     }
     if (!launch && $route[1] === 'compose') fromPath($route[2])
-    void refresh($route[1] === 'compose' ? undefined : $route[1])
+    void refresh(['compose', 'named'].includes($route[1]) ? undefined : $route[1])
   })
 
   $: if ($route[0] === 'rules' && !busy && lastPath !== $route.slice(1).join('/')) {
     lastPath = $route.slice(1).join('/')
     if ($route[1] === 'compose') {
       fromPath($route[2])
-    } else if ($route[1]) {
-      if (published?.id !== $route[1]) void refresh($route[1])
-    } else if (section !== 'list') show('list')
+    } else if (!$route[1] || $route[1] === 'named') {
+      show($route[1] === 'named' ? 'named' : 'list')
+    } else if (published?.id !== $route[1]) void refresh($route[1])
   }
   async function refresh(id?: string) {
     const serial = ++request
@@ -307,17 +310,8 @@
   }
   function show(next: Section) {
     if (busy) return
-    if (section === 'preset') presetName = name
-    if (section === 'code') {
-      codeName = name
-      codeHand = [sample, field]
-      codeContext = context
-    }
-    if (section === 'builder') {
-      visualName = name
-      visualHand = [sample, field]
-      visualContext = context
-    }
+    // The preset settings stay in config while a single rule is open.
+    if (section === 'preset') currentPreset = { name, published, releaseNote }
     if (section !== next) {
       published = undefined
       releaseNote = ''
@@ -326,23 +320,37 @@
     section = next
     failure = ''
     confirm = ''
-    if (next === 'preset') name = presetName
-    if (next === 'code') {
-      rawPolicy = false
-      name = codeName
-      sample = codeHand[0]
-      field = codeHand[1]
-      context = codeContext
-      if (selected === -1 && !source && !params.length && !codeName) applyExample(0)
+    if (next === 'code') rawPolicy = false
+    if (next === 'list' || next === 'named') {
+      local = drafts($me.id)
+      if (named !== (next === 'named')) {
+        search = ''
+        own = false
+      }
     }
-    if (next === 'builder') {
-      name = visualName
-      sample = visualHand[0]
-      field = visualHand[1]
-      context = visualContext
+  }
+  function browse(next: Catalog) {
+    if (busy) return
+    show(next)
+    go(next === 'named' ? '/rules/named' : '/rules')
+    window.scrollTo(0, 0)
+  }
+  function returnToPreset() {
+    show('preset')
+    name = currentPreset?.name ?? ''
+    published = currentPreset?.published
+    releaseNote = currentPreset?.releaseNote ?? ''
+    window.scrollTo(0, 0)
+  }
+  function newRule(method: 'code' | 'builder' | 'policy') {
+    inPreset = false
+    result = undefined
+    if (method === 'policy') createPolicy('penalty')
+    else {
+      show(method)
+      if (method === 'builder') usePattern(0)
+      else applyExample(0)
     }
-    if (next === 'drafts') local = drafts($me.id)
-    if (next === 'list' && $route[1]) go('/rules')
   }
   function usePattern(i: number) {
     const item = patterns[i]
@@ -378,10 +386,6 @@
     replaces = program.replaces
     source = generated.text
     params = structuredClone(generated.params)
-    name = visualName
-    sample = visualHand[0]
-    field = visualHand[1]
-    context = structuredClone(visualContext)
     selected = -1
     result = undefined
   }
@@ -476,7 +480,7 @@
       slot,
       draft: snapshot(),
       base: embedded ? presetProject() : undefined,
-      label: embedded ? presetName : undefined,
+      label: embedded ? currentPreset?.name : undefined,
       editing: editing || undefined,
     }
     clearTimeout(scheduled)
@@ -563,8 +567,8 @@
   }
   function editStored(row: Entry) {
     if (!row.maker) return
-    loadMaker(structuredClone(row.maker), row.rule.name)
     inPreset = false
+    loadMaker(structuredClone(row.maker), row.rule.name)
   }
   function includeStored(row: Entry) {
     takeStored([row])
@@ -596,6 +600,8 @@
   function resume(d: Draft) {
     const project = structuredClone(d.project)
     show(project.kind)
+    inPreset = false
+    window.scrollTo(0, 0)
     name = d.name
     if (project.kind !== 'preset') context = structuredClone(d.context ?? initialContext())
     if (project.kind === 'preset') {
@@ -652,11 +658,13 @@
   function combine(m: Module) {
     const key = moduleKey(m)
     if (config.modules.some((item) => moduleKey(item) === key && key !== editing)) {
-      show('preset')
+      returnToPreset()
       toast('同じルールが設定済みです。')
       return
     }
-    const next = incorporate(config, structuredClone(m), editing)
+    const next = currentPreset
+      ? incorporate(config, structuredClone(m), editing)
+      : standaloneSettings(structuredClone(m))
     if (next.modules.length > maxModules) {
       failure = '自作ルールは' + maxModules + '件までです。1件外してから追加してください。'
       return
@@ -678,13 +686,12 @@
     }
     config = next
     captureNewPreset = true
-    show('preset')
+    returnToPreset()
     toast(
       m.replaces
         ? systemRules[m.replaces].name + 'を差し替えました。'
         : '編集中のプリセットに反映しました。',
     )
-    window.scrollTo(0, 0)
   }
   function fromPath(value: string) {
     if (value === 'link') {
@@ -695,8 +702,8 @@
   }
   function startGame(base?: keyof typeof presets) {
     show('preset')
-    config = base ? recipe(base) : emptyGame()
-    name = ''
+    config = base ? preset(base) : emptyGame()
+    name = base ? presets[base] : ''
     seatCount = 2
     loadedFromPlay = false
     window.scrollTo(0, 0)
@@ -720,13 +727,13 @@
     name = part.name
     sample = part.sample
     field = ''
-    inPreset = true
     selected = -1
     context = initialContext(seatCount)
     result = undefined
     window.scrollTo(0, 0)
   }
   function customize(id: SystemRule, visual = false) {
+    if (section === 'preset' || section === 'named') inPreset = section === 'preset'
     if (visual && policies[id]) return createPolicy(id)
     const example = visual && conditionExample(id)
     if (example) {
@@ -736,7 +743,6 @@
       sample = example.sample
       field = example.field
       visualExample = -1
-      inPreset = true
       result = undefined
       builderEditing = ''
       context = initialContext(seatCount)
@@ -757,7 +763,9 @@
   }
   function editModule(m: Module) {
     const data = findSource(m, sources, saved)
-    if (data) loadMaker(structuredClone(data), m.name, moduleKey(m))
+    if (!data) return
+    inPreset = true
+    loadMaker(structuredClone(data), m.name, moduleKey(m))
   }
   function loadMaker(maker: Maker, label: string, key = '') {
     const decoded = readProgram(maker.source)
@@ -774,7 +782,6 @@
       replaces = maker.replaces
       selected = -1
     }
-    inPreset = true
     name = label
     result = undefined
     context = initialContext(seatCount)
@@ -790,6 +797,7 @@
     }
     show('preset')
     config = settings
+    window.scrollTo(0, 0)
     seatCount = item.seats
     name = item.name
     const suite = {
@@ -818,7 +826,7 @@
     failure = ''
   }
   function edit(r: Shared) {
-    if (r.source && r.settings.modules.length === 1) {
+    if (isRule(r)) {
       inPreset = false
       const decoded = readProgram(r.source)
       if (decoded && decoded.replaces === r.settings.modules[0].replaces) {
@@ -966,7 +974,7 @@
       dest = id
       toast('公開しました。待合室のルールから選べます。')
       busy = false
-      show('list')
+      browse(creating ? 'named' : 'list')
       own = false
       search = ''
       await refresh()
@@ -1021,7 +1029,7 @@
 {#if !trial || paused}
   <div class="page">
     <div class="spread">
-      <h1>ルール</h1>
+      <h1>名前付きルール</h1>
       <div class="row files">
         <Files
           disabled={busy}
@@ -1030,14 +1038,6 @@
           load={importProject}
           preview={({ name, settings, seats }) => (trial = { name, settings, seats })}
         />
-        <button aria-pressed={section === 'drafts'} on:click={() => show('drafts')}>
-          下書き{local.length ? ' ' + local.length : ''}
-        </button>
-        {#if $library.length && section !== 'drafts'}
-          <button class="link" on:click={() => show('drafts')}>
-            手元のルール　{$library.length}
-          </button>
-        {/if}
         <a href="#/play">ロビーへ</a>
       </div>
     </div>
@@ -1106,50 +1106,77 @@
         </div>
       </div>
     {/if}
-    <div class="tabs">
-      <button class:active={section === 'list'} on:click={() => show('list')}>
-        みんなのルール
-      </button>
-      <button class:active={section === 'preset'} on:click={() => show('preset')}>
-        プリセットを組む
-      </button>
-      <button class:active={section === 'builder'} on:click={() => show('builder')}>
-        条件で作る
+    <nav class="tabs" aria-label="名前付きルール">
+      <button
+        class:active={!named}
+        aria-pressed={!named}
+        disabled={busy}
+        on:click={() => browse('list')}
+      >
+        プリセット
       </button>
       <button
-        class:active={!!designer}
-        on:click={() => {
-          if (!designer) {
-            if (matchingPolicy(replaces, source, params)) show('code')
-            else createPolicy('penalty')
-          }
-        }}
+        class:active={named}
+        aria-pressed={named}
+        disabled={busy}
+        on:click={() => browse('named')}
       >
-        設定で作る
+        ルール
       </button>
-      <button
-        class:active={section === 'code' && !designer}
-        on:click={() => {
-          show('code')
-          rawPolicy = true
-        }}
-      >
-        ルールを作る
-      </button>
-    </div>
+    </nav>
     {#if recoveryFailed}
       <small class="error" role="status">
         このタブに自動保存できません。ファイルか下書きに保存してください。
       </small>
     {/if}
-    {#if section === 'drafts'}
-      {#if previous.length}
+    {#if catalog}
+      {#if named}
         <section class="stack">
-          <h2>このタブの自動保存</h2>
-          <small class="muted">
-            種類ごとに最後に編集した1件を残します。タブを閉じる前に、必要なものは下書きかファイルに保存してください。
-          </small>
-          {#each previous as row}
+          <div class="spread">
+            <h2>ルールを作る</h2>
+            <button class="primary" on:click={() => newRule('code')}>AssemblyScriptで書く</button>
+          </div>
+          <p>
+            公式ルールも自作ルールも、すべてAssemblyScriptで書けます。条件や設定を選んでコードを生成し、あとから直接編集することもできます。
+          </p>
+          <div class="row">
+            <button on:click={() => newRule('builder')}>条件で作る</button>
+            <small class="muted">出す札や場に応じて、判定や効果を決める</small>
+          </div>
+          <div class="row">
+            <button on:click={() => newRule('policy')}>設定で作る</button>
+            <small class="muted">配札や進行、組の作り方をひな形から変える</small>
+          </div>
+          <label class="field official-code">
+            公式ルールのコードを開く
+            <select on:change={(e) => customize(e.currentTarget.value as SystemRule)}>
+              <option value="" selected disabled>編集するルールを選ぶ</option>
+              {#each ids as id}
+                <option value={id}>{systemRules[id].name}</option>
+              {/each}
+            </select>
+          </label>
+          {#if currentPreset}
+            <div class="row">
+              <small>追加先　{currentPreset.name || '名前なし'}</small>
+              <button class="link" on:click={returnToPreset}>編集中のプリセットに戻る</button>
+            </div>
+          {/if}
+        </section>
+        {#if $library.length}
+          <details>
+            <summary>手元のルール　{$library.length}件</summary>
+            <LocalRules edit={editStored} combine={includeStored} tryRule={tryStored} />
+          </details>
+        {/if}
+      {:else}
+        <PresetList {startExample} />
+      {/if}
+      {#if recoveries.length}
+        <section class="stack">
+          <h2>編集中の{kind}</h2>
+          <small class="muted">このブラウザタブを閉じるまで自動保存されます。</small>
+          {#each recoveries as row}
             <div class="spread">
               <div>
                 <b>{row.draft.name || '名前なし'}</b>　<small class="muted">
@@ -1164,179 +1191,147 @@
           {/each}
         </section>
       {/if}
-      <LocalRules edit={editStored} combine={includeStored} tryRule={tryStored} />
-      <h2>この端末の下書き</h2>
-      <p class="muted">下書きは公開されません。待合室では、保存したプリセットを直接選べます。</p>
-      {#if failure}<p class="error" role="alert">{failure}</p>{/if}
-      {#each local as d}
-        <article>
-          <div class="spread">
-            <h3>{d.name}</h3>
-            <small class="muted">
-              {d.project.kind === 'preset'
-                ? 'プリセット'
-                : d.project.kind === 'builder'
-                  ? '条件で作ったルール'
-                  : '名前付きルール'}　{dateText(d.at)}
-            </small>
-          </div>
-          <div class="row">
-            <button on:click={() => resume(d)}>編集を再開</button>
-            {#if confirm === d.name}
-              <button class="danger" on:click={() => discard(d)}>削除を確定</button>
-              <button on:click={() => (confirm = '')}>キャンセル</button>
-            {:else}
-              <button on:click={() => (confirm = d.name)}>削除</button>
-            {/if}
-          </div>
-        </article>
-      {:else}
-        <p>下書きはまだありません。編集中に名前を入力し、「下書き保存」を押してください。</p>
-      {/each}
-    {:else if section === 'list'}
-      {#if previous.length}
-        <div class="row">
-          <button class="link" on:click={() => recover(previous[0])}>
-            「{previous[0].draft.name || '名前なし'}」の編集を再開
-          </button>
-          <small class="muted">このタブに自動保存 ・ {slotLabels[previous[0].slot]}</small>
-          {#if previous.length > 1}<button class="link" on:click={() => show('drafts')}>
-              ほかの自動保存
-            </button>{/if}
-        </div>
-      {/if}
-      <section class="stack">
-        <div class="spread">
-          <h2>名前付きルールを組み合わせる</h2>
-          <button class="primary" on:click={() => startGame()}>空のゲームから組む</button>
-        </div>
-        <div class="row">
-          <span class="muted">公式の構成をコピー</span>
-          {#each Object.entries(presets) as [id, label]}
-            <button on:click={() => startGame(id as keyof typeof presets)}>{label}</button>
-          {/each}
-          <a href="#/learn/compose">課題を解いて組み方を覚える</a>
-        </div>
-      </section>
-      <section class="panel stack">
-        <div class="spread">
-          <h2>組み合わせて遊ぶ</h2>
-          <select aria-label="組み合わせ例" bind:value={starter}>
-            {#each starters as item}
-              <option value={item}>{item.name}</option>
-            {/each}
-          </select>
-        </div>
-        <p>{starter.description}</p>
-        <small class="muted">
-          {presets[starter.settings.preset]}　{starter.settings.modules
-            .map((m) => m.name)
-            .join(' ＋ ')}
-        </small>
-        <div class="row">
-          <button class="primary" disabled={busy} on:click={() => startExample(starter, true)}>
-            {starter.seats}人で試し対局
-          </button>
-          <button disabled={busy} on:click={() => startExample(starter, false)}>
-            設定と試験局面をコピーして編集
-          </button>
-        </div>
-      </section>
-      <div class="spread">
-        <input
-          class="search"
-          type="search"
-          aria-label="ルールを検索"
-          placeholder="名前・作者・ルールで検索"
-          bind:value={search}
-        />
-        <label class="check"><input type="checkbox" bind:checked={own} />自分の作品</label>
-      </div>
-      {#if loading}
-        <p class="muted">ルールを読み込んでいます。</p>
-      {:else if failure}
-        <div class="row">
-          <p class="error" role="alert">{failure}</p>
-          <button on:click={() => refresh()}>再読み込み</button>
-        </div>
-      {:else if !rows.length}
-        <div class="panel stack">
-          {#if !saved.length}
-            <h2>共有ルールはまだありません</h2>
-            <p>公式ルールの配札や特殊役を変更して、対局に使えるプリセットを公開できます。</p>
-            <div class="row">
-              <button class="primary" on:click={() => show('preset')}>プリセットを組む</button>
-              <button on:click={() => show('builder')}>札と効果を選んで作る</button>
-            </div>
-          {:else}
-            <p>条件に合う作品がありません。検索条件を変更してください。</p>
-          {/if}
-        </div>
-      {:else}
-        <div aria-live="polite">
-          {#each rows as r (r.id)}
-            <article class:recent={r.id === dest}>
+      {#if localItems.length}
+        <section class="stack">
+          <h2>下書きの{kind}</h2>
+          {#each localItems as d}
+            <article>
               <div class="spread">
-                <div class="row">
-                  <h2><a href={'#/rules/' + r.id} on:click={() => openVersion(r)}>{r.name}</a></h2>
-                  <span class="tag">{r.source ? '名前付きルール' : 'プリセット'}</span>
+                <div>
+                  <b>{d.name}</b>　<small class="muted">{dateText(d.at)}</small>
                 </div>
-                <small class="muted">{r.author}</small>
-              </div>
-              {#if r.summary}<p>{r.summary}</p>{/if}
-              <div class="spread">
-                <p>{presetLabel(r.settings)} / {description(r.settings)}</p>
-                <small class="muted">
-                  第{r.version || 1}版{r.at ? ' ・ ' + dateText(r.at) : ''}
-                </small>
-              </div>
-              {#each r.settings.modules as m}
-                <small class="muted">
-                  {m.name}　<span class="number">{m.hash.slice(0, 12)}</span>
-                </small>
-              {/each}
-              <div class="row">
-                <button on:click={() => openVersion(r)}>
-                  {r.source
-                    ? readProgram(r.source)
-                      ? '条件を見る'
-                      : 'ソースを見る'
-                    : '詳細を見る'}
-                </button>
-                {#if r.source && r.settings.modules.length === 1}<button
-                    on:click={() => combine(r.settings.modules[0])}
-                  >
-                    組み込む
-                  </button>{/if}
-                {#if r.settings.modules.some((m) => !pinned.has(moduleKey(m)))}
-                  <button on:click={() => saveRules(r.settings.modules, false)}>
-                    ルールを手元に保存
-                  </button>
-                {/if}
-                <button disabled={busy} on:click={() => preview(r)}>試し対局</button>
-                <button on:click={() => copy(r.id)}>リンクをコピー</button>
-                {#if r.versions > 1}
-                  <button on:click={() => versions.open(r)}>公開履歴　{r.versions}版</button>
-                {/if}
-                {#if r.own}
-                  {#if confirm === r.id}
-                    <small class="error">公開中の全版を削除します。対局記録は残ります。</small>
-                    <button disabled={busy} class="danger" on:click={() => remove(r.id)}>
-                      削除を確定
-                    </button>
+                <div class="row">
+                  <button on:click={() => resume(d)}>編集を再開</button>
+                  {#if confirm === d.name}
+                    <button class="danger" on:click={() => discard(d)}>削除を確定</button>
                     <button on:click={() => (confirm = '')}>キャンセル</button>
                   {:else}
-                    <button on:click={() => (confirm = r.id)}>削除</button>
+                    <button on:click={() => (confirm = d.name)}>削除</button>
                   {/if}
-                {/if}
+                </div>
               </div>
             </article>
           {/each}
-        </div>
+        </section>
       {/if}
+      <section class="stack">
+        <h2>みんなの{kind}</h2>
+        {#if shared.length}
+          <div class="spread">
+            <input
+              class="search"
+              type="search"
+              aria-label={kind + 'を検索'}
+              placeholder="名前・作者・ルールで検索"
+              bind:value={search}
+            />
+            <label class="check"><input type="checkbox" bind:checked={own} />自分の作品</label>
+          </div>
+        {/if}
+        {#if loading}
+          <p class="muted">{kind}を読み込んでいます。</p>
+        {:else if failure}
+          <div class="row">
+            <p class="error" role="alert">{failure}</p>
+            <button on:click={() => refresh()}>再読み込み</button>
+          </div>
+        {:else if !rows.length}
+          <p class="muted">
+            {shared.length
+              ? '条件に合う作品がありません。'
+              : '公開された' + kind + 'はまだありません。'}
+          </p>
+        {:else}
+          <div aria-live="polite">
+            {#each rows as r (r.id)}
+              {@const canPin = r.settings.modules.some((m) => !pinned.has(moduleKey(m)))}
+              <article class:recent={r.id === dest}>
+                <div class="spread">
+                  <h3><a href={'#/rules/' + r.id}>{r.name}</a></h3>
+                  <small class="muted">{r.author}</small>
+                </div>
+                {#if r.summary}<p>{r.summary}</p>{/if}
+                <div class="spread">
+                  {#if named}
+                    {@const m = r.settings.modules[0]}
+                    <p>
+                      {m.replaces ? systemRules[m.replaces].name + 'の差し替え' : '追加ルール'}{m
+                        .params.length
+                        ? ' ・ ' + m.params.map((p) => p.description).join('、')
+                        : ''}
+                    </p>
+                  {:else}
+                    <p>{presetLabel(r.settings)} / {description(r.settings)}</p>
+                  {/if}
+                  <small class="muted">
+                    第{r.version || 1}版{r.at ? ' ・ ' + dateText(r.at) : ''}
+                  </small>
+                </div>
+                {#if !named && r.settings.modules.length}
+                  <small class="muted">{r.settings.modules.map((m) => m.name).join('、')}</small>
+                {/if}
+                <div class="row">
+                  <button on:click={() => openVersion(r)}>{kind}を開く</button>
+                  {#if named}
+                    <button on:click={() => combine(r.settings.modules[0])}>
+                      プリセットに追加
+                    </button>
+                  {/if}
+                  <button disabled={busy} on:click={() => preview(r)}>試し対局</button>
+                  <button on:click={() => copy(r.id)}>リンクをコピー</button>
+                </div>
+                {#if r.own || r.versions > 1 || canPin}
+                  <details>
+                    <summary>その他の操作</summary>
+                    <div class="row">
+                      {#if canPin}
+                        <button on:click={() => saveRules(r.settings.modules, false)}>
+                          ルールを手元に保存
+                        </button>
+                      {/if}
+                      {#if r.versions > 1}
+                        <button on:click={() => versions.open(r)}>公開履歴　{r.versions}版</button>
+                      {/if}
+                      {#if r.own}
+                        {#if confirm === r.id}
+                          <small class="error">
+                            公開中の全版を削除します。対局記録は残ります。
+                          </small>
+                          <button disabled={busy} class="danger" on:click={() => remove(r.id)}>
+                            削除を確定
+                          </button>
+                          <button on:click={() => (confirm = '')}>キャンセル</button>
+                        {:else}
+                          <button on:click={() => (confirm = r.id)}>削除</button>
+                        {/if}
+                      {/if}
+                    </div>
+                  </details>
+                {/if}
+              </article>
+            {/each}
+          </div>
+        {/if}
+      </section>
     {:else}
+      <div class="spread">
+        <h2>{kind}を編集</h2>
+        <div class="row">
+          {#if creating && currentPreset}
+            <button class="link" disabled={busy} on:click={returnToPreset}>
+              編集中のプリセットに戻る
+            </button>
+          {/if}
+          <button class="link" disabled={busy} on:click={() => browse(named ? 'named' : 'list')}>
+            {kind}一覧へ戻る
+          </button>
+        </div>
+      </div>
       <div class="layout">
         <div class="stack">
+          <label class="field">
+            {kind}名<input maxlength="40" bind:value={name} />
+          </label>
           {#if sameSource}
             {@const item = sameSource}
             <div class="panel stack origin">
@@ -1383,14 +1378,14 @@
                 aria-label="局面を並べて判定する"
                 on:click={() => comparison?.reveal()}
               >
-                <span class="full">局面を並べて判定する</span><span class="short">比較</span>
+                <span class="full">局面を並べて判定する</span><span class="short">判定</span>
               </button>
               <button
                 class="link"
-                aria-label="名前と保存"
+                aria-label="保存と公開"
                 on:click={() => saveHeading?.scrollIntoView({ block: 'start' })}
               >
-                <span class="full">名前と保存</span><span class="short">保存</span>
+                <span class="full">保存と公開</span><span class="short">保存</span>
               </button>
             </div>
             {#if loadedFromPlay}
@@ -1446,19 +1441,9 @@
               bind:history={series}
               replay={openBots}
             />
-            <div class="row quick">
-              <button class="link" on:click={() => rulePanel.scrollTo('details')}>
-                配札・設定
-              </button>
-              <button class="link" on:click={() => rulePanel.scrollTo('modules')}>
-                自作ルール
-              </button>
-              <button class="link" on:click={() => rulePanel.scrollTo('parts')}>基本ルール</button>
-            </div>
             <Rules
-              bind:this={rulePanel}
               bind:config
-              expanded
+              editingPreset
               {customize}
               {editModule}
               {editable}
@@ -1478,6 +1463,17 @@
               </div>
             {/if}
           {:else}
+            {#if section === 'builder' || designer}
+              <div class="spread">
+                <strong>{designer ? '設定' : '条件'}からAssemblyScriptを生成</strong>
+                <button
+                  disabled={busy || (section === 'builder' && !!generated.error)}
+                  on:click={() => (designer ? (rawPolicy = true) : convertToCode())}
+                >
+                  コードを直接編集
+                </button>
+              </div>
+            {/if}
             {#if section === 'builder'}
               <label class="field">
                 条件のひな形
@@ -1498,7 +1494,6 @@
                 bind:params
                 {busy}
                 select={createPolicy}
-                edit={() => (rawPolicy = true)}
               />
             {:else}
               <label class="field">
@@ -1599,12 +1594,12 @@
             <PastPlays players={context.players} bind:history={context.history} />
             {#if original}
               <small class="muted">編集中の「{original.name}」をこのルールに更新します。</small>
-            {:else}
+            {:else if currentPreset}
               <label class="check">
                 <input
                   type="checkbox"
                   bind:checked={inPreset}
-                />局面比較と試し対局で、編集中のプリセットに組み込む
+                />局面比較と試し対局で「{currentPreset.name || '編集中のプリセット'}」に組み込む
               </label>
             {/if}
             <div>
@@ -1716,9 +1711,7 @@
             </p>
             <hr />
           {/if}
-          <label class="field" bind:this={saveHeading}>
-            {creating ? 'ルール名' : 'プリセット名'}<input maxlength="40" bind:value={name} />
-          </label>
+          <h2 bind:this={saveHeading}>保存と公開</h2>
           <label class="field">
             説明・変更点（公開時のみ、任意）
             <input
@@ -1789,7 +1782,9 @@
                     : 'プリセットに追加'}
               </button>
             {/if}
-            <button disabled={busy} on:click={() => show('list')}>一覧へ戻る</button>
+            <button disabled={busy} on:click={() => browse(named ? 'named' : 'list')}>
+              一覧へ戻る
+            </button>
           </div>
         </div>
         <aside class="panel stack">
@@ -1838,7 +1833,7 @@
             {#if program.mask}<p>{maskText(program.mask)}</p>{/if}
             {#if program.suggestions}<p>候補　{candidates(program.suggestions).join('・')}</p>{/if}
             <hr />
-            <p>「条件を試す」で判定後に、公開せずに編集中のプリセットへ追加できます。</p>
+            <p>「条件を試す」で判定後に、公開せずにプリセットへ追加できます。</p>
             <p class="muted">
               対局中の判定には、ここで選んだ条件から生成するAssemblyScriptを使います。
             </p>
@@ -1846,8 +1841,6 @@
               <details>
                 <summary>生成したコード</summary>
                 <pre>{generated.text}</pre>
-                <p>コードで編集する場合は、編集中のコードを先に下書きに保存してください。</p>
-                <button disabled={busy} on:click={convertToCode}>コードの編集欄にコピー</button>
               </details>
             {/if}
           {:else if designer}
@@ -2097,9 +2090,11 @@
   .actions ~ :global(* .stack) {
     scroll-margin-top: 72px;
   }
-  .quick {
+  article summary {
     font-size: var(--sm);
+    color: var(--muted);
   }
+  .official-code,
   .search {
     max-width: 420px;
   }
@@ -2118,7 +2113,7 @@
   article {
     display: grid;
     gap: 8px;
-    padding: 24px 0;
+    padding: 16px 0;
     border-bottom: 2px solid var(--line);
   }
   article:first-child {
@@ -2149,11 +2144,9 @@
       display: none;
     }
     .files,
-    .files button,
     .actions button {
       font-size: var(--sm);
     }
-    .files button,
     .actions button {
       padding-inline: 8px;
     }

@@ -6,7 +6,6 @@
   export let params: Param[]
   export let busy: boolean
   export let select: (id: SystemRule) => void
-  export let edit: () => void
 
   $: defaults = params.map((p) => p.default)
   $: summary = examples(id, defaults)
@@ -100,7 +99,6 @@
     <summary>編集用のコードと共有キー</summary>
     <pre>{part.source}</pre>
     {#each params as p}<div><code>{p.key}</code>　{p.description}</div>{/each}
-    <button disabled={busy} on:click={edit}>コードを直接編集</button>
   </details>
 </div>
 

@@ -22,7 +22,7 @@ const sections: Record<string, string[][]> = {
     ['rules/compose/semiprime', '半素数大富豪を編集', '組み合わせ 公式 素因数'],
     ['rules/compose/extended', '拡張ルールを編集', '組み合わせ 公式 デッキ 合成数 進数 札の枚数'],
     ['rules/compose/classic', '普通の大富豪を編集', '階段 革命 交換 8切り'],
-    ['learn/compose', 'ルールの作り方', 'チュートリアル 入門 組み合わせ ひな形'],
+    ['rules/named', 'ルールを作る', '名前付き AssemblyScript 条件 設定 ひな形'],
   ],
   素数判定: [
     ['math', '素数判定', '素因数分解 調べる 計算 合成数 判定ツール'],

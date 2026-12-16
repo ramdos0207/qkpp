@@ -18,15 +18,9 @@
   import { conditionTargets } from './conditions'
   import { Undo2, Redo2 } from 'lucide-svelte'
   export let config: Settings
-  export let expanded = false
   export let customize: ((id: SystemRule, visual?: boolean) => void) | undefined = undefined
-  let panel: HTMLDetailsElement
   let last = structuredClone(config)
-  let open = expanded
-  export function reveal() {
-    open = true
-    panel?.scrollIntoView({ block: 'start' })
-  }
+  let open = false
   let group = ''
   let query = ''
   let using = false
@@ -155,7 +149,7 @@
       {/if}
     </details>
   {/if}
-  <details bind:this={panel} bind:open>
+  <details bind:open>
     <summary>{open ? '基本ルールを選ぶ' : '基本ルールを確認・変更'}　{modeLabel(config)}</summary>
     <div class="stack inner">
       <div class="panel stack">

@@ -220,7 +220,7 @@
       <p>
         自分で試すなら「配って試す」、対局履歴や図鑑に残すなら「プレイで使う」を選びます。自作ルールの卓は非レートです。
       </p>
-      <a href="#/learn/compose">ルールを組む練習</a>
+      <a href="#/rules/named">名前付きルールを作る</a>
     </section>
   {:else}
     <section class="stack">

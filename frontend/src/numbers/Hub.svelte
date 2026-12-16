@@ -68,7 +68,6 @@
       <p>絵札の使い方や合成数出しを10問で体験できます。</p>
       <div class="row">
         <a href="#/learn/tutorial">遊び方を学ぶ</a>
-        <a href="#/learn/compose">ルールを組む練習</a>
       </div>
     </section>
     <section class="stack">

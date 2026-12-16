@@ -163,6 +163,80 @@ test('Rule drafts combine numeric input, restore the last valid state and drop b
   )
 })
 
+test('Preset catalog opens editable presets and keeps rule parameters in drafts and published versions', async ({
+  page,
+}) => {
+  const name = '組み合わせ' + Date.now()
+  await page.goto('/#/rules')
+  const tabs = page.getByRole('navigation', { name: '名前付きルール' })
+  await expect(tabs.getByRole('button')).toHaveText(['プリセット', 'ルール'])
+  await expect(button(page, 'プリセット')).toHaveAttribute('aria-pressed', 'true')
+  const title = page.getByLabel('プリセット名', { exact: true })
+  await expect(title).toHaveCount(0)
+  await button(page, 'プリセットを新規作成').click()
+  await title.fill(name)
+  await page.getByText('基本ルールを確認・変更', { exact: false }).click()
+  await page.getByRole('checkbox', { name: '同じ枚数で返す', exact: true }).check()
+  await page.getByText('基本ルールを選ぶ', { exact: false }).click()
+  await page.getByLabel('ルールを追加', { exact: true }).selectOption({ label: '出す枚数の上限' })
+  const limit = page.getByLabel('1回に出せる枚数', { exact: true })
+  await limit.fill('5')
+  await button(page, '下書き保存').click()
+  await button(page, 'プリセット一覧へ戻る').click()
+  await button(page, 'ルール').click()
+  await expect(page.getByText(name, { exact: true })).toHaveCount(0)
+  await button(page, 'プリセット').click()
+  await button(page, '編集を再開').click()
+  await expect(limit).toHaveValue('5')
+  await button(page, '公開する').click()
+  const item = page.getByRole('link', { name, exact: true })
+  await item.click()
+  await expect(title).toHaveValue(name)
+  await expect(limit).toHaveValue('5')
+  await page.reload()
+  await expect(limit).toHaveValue('5')
+  await button(page, 'ルール').click()
+  await expect(item).toHaveCount(0)
+  await button(page, '条件で作る').click()
+  await button(page, '条件を試す').click()
+  await button(page, 'プリセットに追加').click()
+  await expect(title).toHaveValue(name)
+  await expect(limit).toHaveValue('5')
+  await expect(button(page, 'QKで場を流すを編集')).toBeVisible()
+  await button(page, 'プリセット一覧へ戻る').click()
+  const published = page.locator('article').filter({ has: item })
+  await published.getByText('その他の操作').click()
+  await published.getByRole('button', { name: '削除', exact: true }).click()
+  await published.getByRole('button', { name: '削除を確定' }).click()
+  await expect(item).toHaveCount(0)
+})
+
+test('Rule catalogs offer editable AssemblyScript for both conditions and settings', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 })
+  await page.goto('/#/rules/named')
+  await expect(button(page, 'ルール')).toHaveAttribute('aria-pressed', 'true')
+  await noOverflow(page)
+  await page.getByLabel('公式ルールのコードを開く').selectOption('cut57')
+  await expect(page.getByLabel('AssemblyScript', { exact: true })).toHaveValue(
+    /export function rule/,
+  )
+  await button(page, 'ルール一覧へ戻る').click()
+  for (const method of ['条件で作る', '設定で作る']) {
+    await button(page, method).click()
+    const name = page.getByLabel('ルール名', { exact: true })
+    const original = await name.inputValue()
+    await button(page, 'コードを直接編集').click()
+    await expect(name).toHaveValue(original)
+    await expect(page.getByLabel('AssemblyScript', { exact: true })).toHaveValue(
+      method === '条件で作る' ? /export function rule/ : /export function policy/,
+    )
+    await noOverflow(page)
+    await button(page, 'ルール一覧へ戻る').click()
+  }
+})
+
 test('Unsaved rules reach a private room, a reviewed host draft and a real bot match', async ({
   page,
 }) => {
@@ -170,8 +244,7 @@ test('Unsaved rules reach a private room, a reviewed host draft and a real bot m
   const secret = 'private-' + randomUUID().slice(0, 8)
   async function bring(blank = true) {
     await page.goto('/#/rules')
-    await button(page, 'プリセットを組む').first().click()
-    if (blank) await button(page, '空のゲームから組む').click()
+    await button(page, blank ? 'プリセットを新規作成' : '素数大富豪').click()
     await page.getByLabel('プリセット名', { exact: true }).fill(secret)
     await button(page, 'プレイで使う').click()
     await expect(page.getByRole('heading', { name: '作成したルールで対局' })).toBeVisible()
@@ -1121,13 +1194,20 @@ test('A shared AssemblyScript rule adds single-card actions to a live game', asy
 }) => {
   const name = '札の移動' + Date.now()
   await page.goto('/#/rules')
-  await button(page, 'ルールを作る').click()
+  await button(page, 'ルール').click()
+  await button(page, 'AssemblyScriptで書く').click()
   await page.getByLabel('ひな形').selectOption({ label: '1枚渡す・捨てる' })
   await page.getByLabel('ルール名', { exact: true }).fill(name)
   await button(page, 'ビルドして判定').click()
   await button(page, '公開する').click({ timeout: 25000 })
   const rule = page.locator('article').filter({ hasText: name })
   await expect(rule).toBeVisible()
+  await button(page, 'プリセット').click()
+  await expect(rule).toHaveCount(0)
+  await button(page, 'ルール').click()
+  await rule.getByRole('button', { name: 'ルールを開く' }).click()
+  await expect(page.getByLabel('ルール名', { exact: true })).toHaveValue(name)
+  await button(page, 'ルール一覧へ戻る').click()
   const host = await page.context().newPage()
   const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
   try {
@@ -1163,6 +1243,7 @@ test('A shared AssemblyScript rule adds single-card actions to a live game', asy
   } finally {
     await other.close()
     await host.close()
+    await rule.getByText('その他の操作').click()
     await rule.getByRole('button', { name: '削除', exact: true }).click()
     await rule.getByRole('button', { name: '削除を確定' }).click()
     await expect(rule).toHaveCount(0)
