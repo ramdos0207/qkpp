@@ -49,9 +49,7 @@ export async function loadQuestion(t: Target, level: number): Promise<Trial> {
     throw new Error('この操作は手番の人の着手ではないため、復習を省略できます。')
   const visible =
     position.visibleSeats ??
-    (source.config.settings.openHands && !source.config.settings.modules.length
-      ? source.players.map((_, i) => i)
-      : [player])
+    (source.config.settings.openHands ? source.players.map((_, i) => i) : [player])
   const hands = view.hands.map((h, i) =>
     visible.includes(i) || i === player ? h : h.map(() => '?'),
   )

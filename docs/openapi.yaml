@@ -261,7 +261,7 @@ paths:
                 club: {type: string}
                 invite: {type: string}
                 settings: {$ref: '#/components/schemas/Settings', description: template・inviteと併用不可}
-                eventBundle:
+                eventBundle: &eventBundle
                   type: object
                   description: TOMLから組み立てた人間用の非レート卓。settings・template・inviteと併用不可。
                   required: [preset, wasm]
@@ -419,6 +419,8 @@ paths:
                 id: {type: string}
                 key: {type: string}
                 config: {$ref: '#/components/schemas/Config'}
+                keepPreset: {type: boolean, description: プリセットを維持して卓の設定だけを変更する}
+                eventBundle: *eventBundle
                 setupRevision: {type: integer, minimum: 0, description: 編集開始時の設定の版。現在と異なると上書きを拒否します。}
             result: {$ref: '#/components/schemas/Id'}
           play.applyTemplate:
@@ -519,16 +521,16 @@ paths:
             request: {$ref: '#/components/schemas/Id'}
             result: {$ref: '#/components/schemas/SharedRule'}
           rules.save:
-            summary: ルールを設定値とともに共有する。同名の作品は新しい10版まで。設定は160KiB、ソースは8192バイト以内
+            summary: TOMLとAssemblyScriptを合わせて160KiB以内で共有する。同名の作品は新しい10版まで
             access: 全員
             effect: write
             request:
               type: object
-              required: [name, settings]
+              required: [name, project]
+              additionalProperties: false
               properties:
                 name: {type: string, maxLength: 40, minLength: 1}
-                settings: {$ref: '#/components/schemas/Settings'}
-                source: {type: string}
+                project: {$ref: '#/components/schemas/RuleProject'}
                 previous: {type: string, description: 編集時点での最新版ID。新規は空文字}
                 summary: {type: string, maxLength: 160, description: 説明・変更点。改行不可}
             result: {$ref: '#/components/schemas/Id'}
@@ -1795,63 +1797,18 @@ components:
       type: string
       pattern: ^(?:[A2-9TJQK][shdc]?|X)$
       description: 対局には As・2h・Td・Kc のようにスートを添えます。ジョーカーは X です。
-    RuleParameter:
-      type: object
-      required: [key, description, kind, default]
-      properties:
-        key: {type: string}
-        description: {type: string}
-        kind: {type: string, enum: [integer, boolean, choice, multiple, cards, list]}
-        list:
-          type: string
-          description: kind=list の札の並びの初期値。例は 4*A,2,T,X です。default は0にします。
-        default: {type: integer}
-        min:
-          anyOf:
-            - {type: integer}
-            - {type: 'null'}
-        max:
-          anyOf:
-            - {type: integer}
-            - {type: 'null'}
-        options:
-          type: array
-          items: {type: string}
-    SystemRule:
-      type: string
-      description: 公式の名前付きルール。選択した機能を組み合わせ、各機能は同じ名前の枠に指定したWasmで差し替えられます。
-      enum: [dealAll, diamondStart, exchange, exchangeOrder, draw, refill, passLock, penalty, firstWin, give, discard, sameCount, jokerCut, numberOrder, numberKind,
-        factors, cut57, revolution1729, classicGroups, stairs, classicOrder, spade3, cut8, classicRevolution]
-    RuleModule:
-      type: object
-      required: [name, wasm, hash, params]
-      properties:
-        name: {type: string}
-        wasm:
-          type: string
-          description: ブラウザでビルドしたWasmのBase64。
-        hash: {type: string}
-        replaces: {$ref: '#/components/schemas/SystemRule', description: 指定した基本ルールを差し替える。重複と未選択の枠は不可。省略時は判定の後に追加}
-        params:
-          type: array
-          maxItems: 8
-          items: {$ref: '#/components/schemas/RuleParameter'}
     Settings:
       type: object
+      additionalProperties: false
       description: 省略フィールドには標準ルールの値を補います。公式の別プリセットを使う場合は設定値を一式送ってください。
       properties:
         preset: {$ref: '#/components/schemas/Preset'}
-        systemRules:
-          type: array
-          uniqueItems: true
-          description: 完全な構成。[]は札をそのまま出す空のゲームです。指定時はpresetの種類やfactors・cut57・revolution1729・lockPassの代わりにこの選択を使用し、レートの対象外です。省略時のみ従来の構成を使用します。従来のfirstWinがtrueならfirstWinも有効です。
-          items: {$ref: '#/components/schemas/SystemRule'}
         base: {type: integer, minimum: 2, maximum: 36}
         handSize: {type: integer, minimum: 1, maximum: 54}
         decks:
           type: integer
           minimum: 0
-          maximum: 64
+          maximum: 16
           description: 0で自動設定。
         jokers: {type: integer, minimum: 0, maximum: 54}
         deck:
@@ -1871,27 +1828,26 @@ components:
         factors: {type: boolean}
         cut57: {type: boolean}
         revolution1729: {type: boolean}
-        lockPass: {type: boolean}
-        firstWin: {type: boolean}
         openHands: {type: boolean}
-        modules:
-          type: array
-          maxItems: 24
-          items: {$ref: '#/components/schemas/RuleModule'}
-        params:
+    RuleProject:
+      type: object
+      required: [toml, sources]
+      additionalProperties: false
+      properties:
+        toml: {type: string, minLength: 1}
+        sources:
           type: object
-          additionalProperties: {type: integer}
-        lists:
-          type: object
+          minProperties: 1
+          maxProperties: 32
           additionalProperties: {type: string}
     SharedRule:
       type: object
-      required: [id, name, settings, source, author, own]
+      required: [id, name, author, own]
       properties:
         id: {type: string}
         name: {type: string}
-        settings: {$ref: '#/components/schemas/Settings'}
-        source: {type: string}
+        format: {const: toml, description: TOML作品の一覧に付く。編集用の内容はrules.getで取得}
+        project: {$ref: '#/components/schemas/RuleProject'}
         author: {type: string}
         own: {type: boolean}
         at: {type: integer, minimum: 0, description: 公開日時。記録がない旧データは0}
@@ -1925,7 +1881,7 @@ components:
       description: titleは40文字まで。capacity=0で定員を固定せず、first=nullで先手をランダムに決めます。
       properties:
         title: {type: string}
-        capacity: {type: integer, minimum: 0}
+        capacity: {type: integer, minimum: 0, maximum: 16, not: {const: 1}}
         ranked: {type: boolean}
         access: {$ref: '#/components/schemas/Access'}
         club: {type: string}
@@ -1942,6 +1898,7 @@ components:
         id: {type: string}
         name: {type: string}
         config: {$ref: '#/components/schemas/Config'}
+        eventBundle: *eventBundle
         bots:
           type: array
           items: {$ref: '#/components/schemas/Level'}
@@ -2171,7 +2128,7 @@ components:
         isHost: {type: boolean}
         title: {type: string}
         seats: {type: integer, minimum: 0}
-        capacity: {type: integer, minimum: 0}
+        capacity: {type: integer, minimum: 0, maximum: 16, not: {const: 1}}
         ranked: {type: boolean}
         access: {$ref: '#/components/schemas/Access'}
         club: {type: string}
@@ -2681,7 +2638,7 @@ components:
           type: array
           items: {$ref: '#/components/schemas/Identity'}
         label: {type: string}
-        preset: {$ref: '#/components/schemas/Preset'}
+        preset: {type: string, enum: [standard, beginner, extended, semiprime, classic, custom]}
         ranked: {type: boolean}
         official: {type: boolean}
         delta:

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { cached, me as user, online, prefs, remember, sound } from '../app'
-  import { timeToWarn, vibrate } from './alerts'
+  import { me as user, prefs } from '../app'
+
   import { hasRule, isClassic } from '../rules/types'
-  import { moduleName, ruleNames } from './setup'
+
   import { opening } from './mode'
   import type { Active, Send } from './api'
   import { clockLabel } from './api'
@@ -25,7 +25,7 @@
   export let send: Send
 
   let now = Date.now()
-  let warned = 0
+
   onMount(() => {
     const interval = window.setInterval(() => (now = Date.now()), 200)
     return () => clearInterval(interval)
@@ -42,33 +42,6 @@
   $: latest = room.view.log.at(-1)
   $: solo = room.players.filter((p) => !p.level).length === 1
   $: settings = config.settings
-  $: deadline = room.timer?.deadline
-  $: if (
-    $online &&
-    !syncing &&
-    playing &&
-    me === room.view.turn &&
-    !room.paused &&
-    !overlay &&
-    timeToWarn(deadline, now + clockOffset, $prefs.countdown, warned)
-  )
-    warn(deadline)
-
-  function warn(until: number) {
-    warned = until
-    // Drawing a card, reloading the tab and reconnecting must not repeat a
-    // warning for the same turn. Retain only recent warning keys.
-    const key = room.id + '.' + me
-    const recent = cached<Record<string, number>>('turnWarnings', {})
-    if (recent[key] === until) return
-    const entries = Object.entries(recent)
-      .filter(([name]) => name !== key)
-      .slice(-31)
-    remember('turnWarnings', { ...Object.fromEntries(entries), [key]: until })
-    sound('clock')
-    vibrate($prefs)
-  }
-
   async function resign() {
     if (confirm('途中退出すると負けになります。退出しますか？'))
       await send('leave', { expectedPhase: 'playing' })
@@ -138,13 +111,10 @@
         <Score {room} />
         {#if room.chat && !solo}
           <Chat {room} {send} {busy} messages={room.chat} />
-        {:else if !settings.modules.length}
+        {:else}
           <section class="rules">
             <h2>この卓のルール</h2>
-            {#if settings.systemRules}
-              <p>{opening(settings)}。</p>
-              <p>{ruleNames(settings) || '場の枚数や強さに制限はありません。'}</p>
-            {:else if isClassic(settings)}
+            {#if isClassic(settings)}
               <p>同じ数字の組か、同じスートで3枚以上続く階段を出します。</p>
               <p>8切り・3スペ返し・階段革命があります。</p>
             {:else}
@@ -173,15 +143,7 @@
             {/if}
           </section>
         {/if}
-        {#if settings.modules.length}
-          <div class="rules">
-            <h2>追加ルール</h2>
-            {#each settings.modules as mod}<b>{moduleName(mod)}</b>{/each}
-            <RuleDetails {settings} />
-          </div>
-        {:else}
-          <RuleDetails {settings} />
-        {/if}
+        <RuleDetails {settings} />
         <StreamLinks id={room.id} access={config.access} accessKey={key} />
         <div class="spread">
           <a href="#/play">ロビーに戻る</a>

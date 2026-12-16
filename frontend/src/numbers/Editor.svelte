@@ -152,10 +152,7 @@
     launchError = error = ''
   }
   function selectPreset(id: string) {
-    if (id === 'blank') {
-      changeRules({ ...preset(), systemRules: [] })
-      ruleChoices = true
-    } else if (Object.hasOwn(presets, id)) changeRules(preset(id as Preset))
+    if (Object.hasOwn(presets, id)) changeRules(preset(id as Preset))
   }
   function analyze(verifiedLine?: Plan) {
     launchError = ''
@@ -395,38 +392,28 @@
           <label class="field">
             ルール
             <select
-              value={current.settings.systemRules ? 'combined' : current.settings.preset}
+              value={current.settings.preset}
               on:change={(e) => selectPreset(e.currentTarget.value)}
             >
-              {#if current.settings.systemRules}
-                <option value="combined" disabled>{presetLabel(current.settings)}</option>
-              {/if}
               {#each Object.entries(presets) as [name, label]}<option value={name}>
                   {label}
                 </option>{/each}
-              <option value="blank">空のゲームから組む</option>
             </select>
           </label>
           {#if custom}
             <div class="row">
               <b>改変あり</b>
-              {#if current.settings.systemRules}
-                <span class="tag">基本のルール　{current.settings.systemRules.length}件</span>
-              {/if}
-              {#each current.settings.modules as mod}<span class="tag">{mod.name}</span>{/each}
             </div>
             <RuleDetails settings={current.settings} />
           {/if}
         {/if}
         <div class="row">
           <button aria-expanded={ruleChoices} on:click={showRules}>
-            {ruleChoices ? '設定を閉じる' : '共有・自作ルールを使う'}
+            {ruleChoices ? '設定を閉じる' : '配札・判定を変更'}
           </button>
           {#if custom}
             <button class="link" on:click={() => changeRules(preset(current.settings.preset))}>
-              {current.settings.systemRules
-                ? '公式の' + presets[current.settings.preset] + 'に戻す'
-                : '公式に戻す'}
+              公式に戻す
             </button>
           {/if}
           {#if ruleChoices || custom}
@@ -505,7 +492,7 @@
           </small>
           {#if issues.length}
             <p>検証には、{issues.join('、')}が必要です。今の局面も下書きに保存できます。</p>
-            {#key JSON.stringify( [current.hands, current.field, current.seat, current.turn, current.deck, current.settings.preset, current.settings.systemRules] )}
+            {#key JSON.stringify( [current.hands, current.field, current.seat, current.turn, current.deck, current.settings.preset] )}
               <PositionCut value={current} accept={cut} />
             {/key}
           {/if}

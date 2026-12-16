@@ -397,7 +397,7 @@ fn invoke(mut c: Caller<'_, Host>, key: i32, a: i32, b: i32, d: i32) -> Vm<i32> 
             p.deck.shuffle(&mut rng);
             Ok(0)
         }
-        "integer" | "+" | "-" | "*" | "/" | "%" | "pow" | "prime" | "gcd" | "cmp" => {
+        "integer" | "+" | "-" | "*" | "/" | "%" | "pow" | "prime" | "semiprime" | "gcd" | "cmp" => {
             let number = |ptr| {
                 let v = s(ptr)?;
                 require(v.len() <= 512)?;
@@ -405,6 +405,12 @@ fn invoke(mut c: Caller<'_, Host>, key: i32, a: i32, b: i32, d: i32) -> Vm<i32> 
             };
             let mut x = number(a)?;
             let out = match key.as_str() {
+                "semiprime" => {
+                    r.primes += 127;
+                    require(r.primes <= 128 && x.bits() <= 1024)?;
+                    return Ok(qk_math::check_semiprime(&x.to_biguint().ok_or_else(bad)?)
+                        .ok_or_else(bad)? as i32);
+                }
                 "prime" => {
                     r.primes += 1;
                     require(r.primes <= 128 && x.bits() <= 1024)?;

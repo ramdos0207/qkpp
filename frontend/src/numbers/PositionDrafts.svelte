@@ -1,6 +1,6 @@
 <script lang="ts">
   import { dateText } from '../app'
-  import { modified, presetLabel, systemRules } from '../rules/types'
+  import { modified, presetLabel } from '../rules/types'
   import { countCards, type Draft } from './position'
 
   export let entries: Draft[]
@@ -19,13 +19,7 @@
     const d = entry.data
     if (group === 'custom' && !modified(d.settings)) return false
     if (group === 'official' && modified(d.settings)) return false
-    return [
-      d.title || '無題',
-      d.collection,
-      presetLabel(d.settings),
-      ...(d.settings.systemRules ?? []).map((id) => systemRules[id]?.name || ''),
-      ...d.settings.modules.map((m) => m.name),
-    ]
+    return [d.title || '無題', d.collection, presetLabel(d.settings)]
       .join(' ')
       .normalize('NFKC')
       .toLowerCase()

@@ -1,10 +1,10 @@
 //! Short arithmetic and comparisons for explicitly chosen bases and number
 //! classes. No primality or factor oracle is used to generate wildcard values.
 
-use super::{named_number, param};
+use super::named_number;
 use crate::{
     cards::{assemble, letter, rank},
-    Action, Game, SystemRule,
+    Action, Game,
 };
 
 const PRIMES: [u32; 25] = [
@@ -93,29 +93,19 @@ pub(super) fn special(g: &Game, value: u32, out: &mut Vec<Action>) {
 pub(in crate::advice) fn recipes(g: &Game, level: u8) -> Vec<Action> {
     let s = &g.settings;
     let hand = &g.hands[g.turn];
-    let override_numbers = s
-        .modules
-        .iter()
-        .any(|m| m.replaces == Some(SystemRule::NumberKind));
-    if s.base == 10 && !override_numbers && s.allow == ["prime"] {
+    if s.base == 10 && s.allow == ["prime"] {
         return vec![];
     }
-    let override_mask = if override_numbers {
-        param(s, "partNumbers").unwrap_or(0)
-    } else {
-        0
-    };
-    let allowed =
-        |kind: &str, mask: i32| s.allow.iter().any(|k| k == kind) || override_mask & mask != 0;
+    let allowed = |kind: &str, _: i32| s.allow.iter().any(|k| k == kind);
     let mut out = Vec::new();
     if s.base != 10 {
-        if s.has_rule(SystemRule::Cut57) {
+        if s.cut57 {
             special(g, 57, &mut out);
         }
-        if s.has_rule(SystemRule::Revolution1729) {
+        if s.revolution1729 {
             special(g, 1729, &mut out);
         }
-        if s.has_rule(SystemRule::Factors) {
+        if s.factors {
             // A single rank represents a value unchanged in every base.
             for expression in [
                 "4=2^2", "6=2*3", "8=2^3", "T=2*5", "Q=2*2*3", "9=3^2", "Q=2^2*3",
@@ -126,7 +116,7 @@ pub(in crate::advice) fn recipes(g: &Game, level: u8) -> Vec<Action> {
             }
         }
     }
-    if hand.len() < 2 || !hand.iter().any(|c| c == "X") && !override_numbers {
+    if hand.len() < 2 || !hand.iter().any(|c| c == "X") {
         return out;
     }
     let mut table = Vec::new();
@@ -185,7 +175,7 @@ pub(in crate::advice) fn ordered(g: &Game) -> Vec<Action> {
     let Some(field) = &g.field else { return vec![] };
     let hand = &g.hands[g.turn];
     let n = field.cards.len();
-    if !g.settings.has_rule(SystemRule::NumberOrder) || n < 2 || n > hand.len() || n > 128 {
+    if g.settings.is_classic() || n < 2 || n > hand.len() || n > 128 {
         return vec![];
     }
     let mut out = Vec::new();

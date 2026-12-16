@@ -1,5 +1,6 @@
 import { get } from 'svelte/store'
 import { go, me } from '../app'
+import { modified } from './types'
 import type { Settings, View, MoveRecord } from './types'
 import type { Scenario } from './samples'
 
@@ -35,6 +36,10 @@ export function openRuleEditor(
   sample?: Scenario | Scenario[],
   match?: RecordTrial,
 ) {
+  if (!sample && !match && !modified(settings)) {
+    go('/rules/' + mode + '/' + settings.preset + '/' + seats)
+    return
+  }
   pending = {
     owner: get(me).id,
     mode,
@@ -44,7 +49,7 @@ export function openRuleEditor(
     sample: sample && structuredClone(sample),
     match: match && structuredClone(match),
   }
-  go('/rules')
+  go('/rules/position')
 }
 
 export function takeLaunch() {

@@ -228,8 +228,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const { compile } = await import('../../frontend/src/rules/events/compile.js')
   const source = (file) => require('node:fs').readFileSync(join(root, file), 'utf8')
   const eventBundle = await compile(
-    source('docs/examples/doubt/preset.toml'),
-    { doubt: source('docs/examples/doubt/doubt.ts') },
+    source('rules/presets/doubt/preset.toml'),
+    { doubt: source('rules/presets/doubt/doubt.ts') },
     source('frontend/src/rules/events/sdk.as'),
   )
   const first = await connect(host.cookie),
@@ -350,18 +350,34 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const [report] = await owner('reports.list')
   await owner('reports.resolve', { id: report.report.id })
   // Room templates and a human match, including a rejected stale action.
-  const rule = await owner('rules.save', { name: 'sample', settings: {} })
-  const revision = await owner('rules.save', { name: 'sample', previous: rule.id, settings: { handSize: 8 }, summary: '配札を調整' })
+  const project = {
+    toml: source('rules/presets/doubt/preset.toml'),
+    sources: { doubt: source('rules/presets/doubt/doubt.ts') },
+  }
+  const created = await owner('rules.save', { name: 'bluff', project, previous: '' })
+  const listing = (await owner('rules.list')).find(r => r.id === created.id)
+  assert.equal(listing.format, 'toml')
+  assert(!listing.project)
+  const edited = { ...project, toml: project.toml + '\n# v2' }
+  const updated = await owner('rules.save', { name: 'bluff', project: edited, previous: created.id })
+  await owner('rules.save', { name: 'bluff', project, previous: created.id }, false)
+  const published = await owner('rules.get', created)
+  assert.deepEqual(published.project, project)
+  assert.equal(published.latest, updated.id)
+  assert.equal(published.history.length, 2)
+  await owner('rules.delete', updated)
+  const rule = await owner('rules.save', { name: 'sample', project })
+  const revision = await owner('rules.save', { name: 'sample', previous: rule.id, project: edited, summary: '配札を調整' })
   const beforeUpdate = await peer('rules.get', rule)
-  assert.equal(beforeUpdate.settings.handSize, 11)
+  assert.equal(beforeUpdate.project.toml, project.toml)
   assert.equal(beforeUpdate.latest, revision.id)
   assert.equal(beforeUpdate.own, false)
   assert.equal(beforeUpdate.history.length, 2)
   assert.equal(beforeUpdate.history[0].summary, '配札を調整')
   const catalog = await owner('rules.list')
-  assert.equal(catalog.find(r => r.id === revision.id).settings.handSize, 8)
+  assert.equal(catalog.find(r => r.id === revision.id).format, 'toml')
   assert(!catalog.some(r => r.id === rule.id))
-  await owner('rules.save', { name: 'sample', settings: {}, previous: rule.id }, false)
+  await owner('rules.save', { name: 'sample', project, previous: rule.id }, false)
   await peer('rules.delete', { ...rule, latest: revision.id }, false)
   await owner('rules.delete', { ...rule, latest: revision.id })
   await owner('rules.get', rule, false)

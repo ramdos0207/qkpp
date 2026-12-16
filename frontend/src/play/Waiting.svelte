@@ -24,17 +24,8 @@
   import FirstSeat from './FirstSeat.svelte'
   import { openRuleEditor } from '../rules/launch'
   import { hasRule, presetLabel } from '../rules/types'
-  import {
-    closing,
-    exchangeLabel,
-    extraActions,
-    moduleName,
-    openHandsNotice,
-    ruleNames,
-    seating,
-    usesDeck,
-  } from './setup'
-  import { penaltyText, replaced } from './mode'
+  import { closing, exchangeLabel, openHandsNotice, seating, usesDeck } from './setup'
+  import { penaltyText } from './mode'
   import { clearPlay, receivedPlay } from './launch'
 
   export let room: Room
@@ -67,7 +58,6 @@
   $: alone = room.players.every((p) => p.level || p.uid === room.host)
   $: if (owner && templatePanel) void fetchTemplates()
   $: selected = templates.find((t) => t.id === chosen)
-  $: extra = extraActions(room.config.settings)
   async function fetchTemplates() {
     try {
       templates = await call<Template[]>('play.templates')
@@ -100,14 +90,14 @@
   $: mine = room.me === null ? null : room.players[room.me]
   $: owner = mine?.uid === room.host && !room.tournament
   $: cfg = room.config
-  $: full = cfg.capacity > 0 && room.players.length >= cfg.capacity
+  $: full = room.players.length >= (cfg.capacity || 16)
   $: ready = room.players.every((p) => p.ready) && room.players.length >= 2
   $: choices = $me.friends.filter((f) => !room.players.some((p) => p.uid === f.id))
   $: key = cfg.access === 'private' ? room.key || secret : ''
   $: path = '/room/' + room.id + (key ? '/' + key : '')
   $: settings = cfg.settings
   $: plan = seating(settings, room.players.length, room.previous, cfg.capacity)
-  $: openSeats = cfg.capacity ? Math.max(0, cfg.capacity - room.players.length) : 15
+  $: openSeats = Math.max(0, (cfg.capacity || 16) - room.players.length)
   $: batch = Math.min(15, openSeats, plan.team ? Math.max(0, 4 - room.players.length) : 15)
   $: if (count > Math.max(batch, 1) || !count) count = 1
   $: prior = new Map(room.previous.map((seat, i) => [seat, i + 1]))
@@ -133,7 +123,12 @@
   async function save(config: Config, setupRevision: number) {
     if (busy) throw new Error('部屋の更新が終わってから、もう一度保存してください。')
     try {
-      await call('play.config', { id: room.id, config, setupRevision })
+      await call('play.config', {
+        id: room.id,
+        config,
+        setupRevision,
+        keepPreset: !!room.eventPreset,
+      })
     } finally {
       await reload()
     }
@@ -177,11 +172,20 @@
         {/if}
       </div>
       <h1>{cfg.title || host.name + 'の部屋'}</h1>
-      {#if !room.official}<RuleLink {room} />{/if}
+      {#if !room.official && !room.eventPreset}<RuleLink {room} />{/if}
     </div>
     {#if mine && !room.tournament}<Share {path} share label="招待リンクをコピー" />{/if}
   </div>
-  {#if settings.openHands}
+  {#if room.eventPreset && mine}
+    <label class="field">
+      招待リンク<input
+        readonly
+        value={location.origin + location.pathname + '#' + path}
+        on:focus={(e) => e.currentTarget.select()}
+      />
+    </label>
+  {/if}
+  {#if settings.openHands && !room.eventPreset}
     <p class="warning" role="status">
       <b> オープン戦 </b>　{openHandsNotice(settings)}
     </p>
@@ -220,7 +224,7 @@
             {room.players.length}{cfg.capacity ? ' / ' + cfg.capacity : ''}人
           </span>
         </h2>
-        {#if owner && batch}
+        {#if owner && batch && !room.eventPreset}
           <div class="row">
             <select class="level" aria-label="botの強さ" bind:value={level}>
               {#each levels.slice(1) as text, i}<option value={i + 1}>{text}</option>{/each}
@@ -340,7 +344,9 @@
                   </button>
                 </div>
                 <small class="muted">
-                  {room.round > 1 ? '席順と通算勝数はそのままです。' : '席順は変わりません。'}
+                  {room.round > 1
+                    ? '席順は変わりません。連戦は終了し、通算勝数はリセットされます。'
+                    : '席順は変わりません。'}
                   {#if !alone}ほかの参加者の準備を解除します。{/if}
                 </small>
               </form>
@@ -348,7 +354,7 @@
           </li>
         {/each}
       </ol>
-      {#if plan.warning}
+      {#if plan.warning && !room.eventPreset}
         <p class="warning" role="status">{plan.warning}</p>
       {/if}
       {#if mine && !owner && !room.tournament}
@@ -366,13 +372,15 @@
           {#if owner}
             <small class="muted">
               {room.players.length === 1
-                ? '対局相手を招待するか、botを追加してください。'
+                ? room.eventPreset
+                  ? '招待リンクから対局相手を招待してください。'
+                  : '対局相手を招待するか、botを追加してください。'
                 : ready
                   ? '全員の準備が整いました。'
                   : 'ほかの人の準備を待っています。'}
             </small>
             <button class="primary start" disabled={busy || !ready} on:click={() => send('start')}>
-              対局開始
+              {room.eventPreset ? '対局を始める' : '対局開始'}
             </button>
           {:else}
             <small class="muted">
@@ -422,14 +430,6 @@
         <div>
           <strong>{room.label}</strong>
           {#if !room.official}<small class="warning">改変あり</small>{/if}
-          {#if settings.systemRules}
-            <p class="modules">
-              {ruleNames(settings) || (settings.modules.length ? '' : '空のゲーム')}
-            </p>
-          {/if}
-          {#if settings.modules.length}
-            <p class="modules">{settings.modules.map(moduleName).join(' ＋ ')}</p>
-          {/if}
         </div>
         <dl>
           <dt>時計</dt>
@@ -438,53 +438,54 @@
           <dd>{cfg.ranked ? 'あり' : 'なし'}</dd>
           <dt>先手</dt>
           <dd>
-            {#if replaced(settings, 'diamondStart')}差し替えあり<br /><small>
-                基本は{cfg.first === null ? 'ランダム' : room.players[cfg.first]?.name}
-              </small>
-            {:else if hasRule(settings, 'diamondStart')}ダイヤの3<br /><small>
+            {#if hasRule(settings, 'diamondStart')}ダイヤの3<br /><small>
                 なければ{cfg.first === null ? 'ランダム' : room.players[cfg.first]?.name}
               </small>
             {:else}{cfg.first === null ? 'ランダム' : room.players[cfg.first]?.name}{/if}
           </dd>
-          <dt>配札</dt>
-          {#if replaced(settings, 'dealAll')}
-            <dd>差し替えあり</dd>
-          {:else if hasRule(settings, 'dealAll')}
-            <dd>全札配り</dd>
+          {#if room.eventPreset}
+            <dt>操作</dt>
+            <dd>
+              {room.eventPreset.actions
+                .map((a) => (typeof a.label === 'string' ? a.label : a.id))
+                .join('・')}
+            </dd>
           {:else}
-            <dd>{settings.handSize}枚{plan.uncertain || plan.extra.size ? '（基本）' : ''}</dd>
-          {/if}
-          {#if hasRule(settings, 'penalty')}
-            <dt>誤宣言</dt>
-            <dd>{penaltyText(settings)}</dd>
-          {/if}
-          {#if extra}
-            <dt>追加操作</dt>
-            <dd>{extra}</dd>
-          {/if}
-          {#if hasRule(settings, 'firstWin') || plan.team}
-            <dt>終局</dt>
-            <dd>{closing(settings)}</dd>
-          {/if}
-          {#if hasRule(settings, 'exchange') && room.previous.length}
-            <dt>札交換</dt>
-            <dd>{exchangeLabel(settings)}</dd>
-          {/if}
-          {#if !plan.uncertain && room.players.length >= 2 && !plan.warning && (!room.official || room.round > 1)}
-            <dt>使用する札</dt>
-            <dd>{plan.perDeck}枚 × {plan.copies}組</dd>
-            {#if !hasRule(settings, 'dealAll') && usesDeck(settings)}
-              <dt>開始時の山札</dt>
-              <dd>{plan.remaining}枚</dd>
+            <dt>配札</dt>
+            {#if hasRule(settings, 'dealAll')}
+              <dd>全札配り</dd>
+            {:else}
+              <dd>{settings.handSize}枚{plan.uncertain || plan.extra.size ? '（基本）' : ''}</dd>
+            {/if}
+            {#if hasRule(settings, 'penalty')}
+              <dt>誤宣言</dt>
+              <dd>{penaltyText(settings)}</dd>
+            {/if}
+            {#if hasRule(settings, 'exchange') && room.previous.length}
+              <dt>札交換</dt>
+              <dd>{exchangeLabel(settings)}</dd>
+            {/if}
+            {#if !plan.uncertain && room.players.length >= 2 && !plan.warning && (!room.official || room.round > 1)}
+              <dt>使用する札</dt>
+              <dd>{plan.perDeck}枚 × {plan.copies}組</dd>
+              {#if !hasRule(settings, 'dealAll') && usesDeck(settings)}
+                <dt>開始時の山札</dt>
+                <dd>{plan.remaining}枚</dd>
+              {/if}
             {/if}
           {/if}
         </dl>
-        <RuleDetails {settings} />
+        {#if !room.eventPreset}<RuleDetails {settings} />{/if}
         <div class="row rules">
-          <button disabled={busy} on:click={() => openRules('trial')}>試し対局</button>
-          <button disabled={busy} on:click={() => openRules('edit')}>複製して編集</button>
+          {#if owner && !room.players.some((p) => p.level)}<a href={'#/rules/table/' + room.id}>
+              プリセットを選ぶ
+            </a>{/if}
+          {#if !room.eventPreset}<button disabled={busy} on:click={() => openRules('trial')}>
+              試し対局
+            </button>
+            <button disabled={busy} on:click={() => openRules('edit')}>複製して編集</button>{/if}
         </div>
-        {#if !room.official}
+        {#if !room.official && !room.eventPreset}
           <small class="muted">
             ルール画面でコピーを開きます。待合室の設定や参加者は変わりません。
           </small>
@@ -503,23 +504,27 @@
                 </select>
                 {#if selected}
                   <div>
-                    <b>{presetLabel(selected.config.settings)}</b>
+                    <b>
+                      {selected.eventBundle?.preset.name ?? presetLabel(selected.config.settings)}
+                    </b>
                     <p class="muted">
                       {accessLabels[selected.config.access]} ・ {clockLabel(selected.config.clock)} ・
                       bot {selected.bots.length}人
                     </p>
-                    <RuleDetails settings={selected.config.settings} />
+                    {#if !selected.eventBundle}<RuleDetails
+                        settings={selected.config.settings}
+                      />{/if}
                   </div>
                   <div class="row">
-                    <button
-                      disabled={busy}
-                      on:click={() => {
-                        incoming = selected?.config.settings
-                        configuring = true
-                      }}
-                    >
-                      ルールだけ読み込む
-                    </button>
+                    {#if !selected.eventBundle && !room.eventPreset}<button
+                        disabled={busy}
+                        on:click={() => {
+                          incoming = selected?.config.settings
+                          configuring = true
+                        }}
+                      >
+                        ルールだけ読み込む
+                      </button>{/if}
                     {#if alone}<button disabled={busy} on:click={apply}>すべて適用</button>{/if}
                   </div>
                   <small class="muted">
@@ -580,10 +585,6 @@
   }
   .details {
     grid-area: 1/2/3/3;
-  }
-  .modules {
-    margin-top: 4px;
-    font-size: var(--sm);
   }
   .rules button {
     flex: 1 0 auto;

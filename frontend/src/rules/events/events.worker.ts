@@ -7,8 +7,11 @@ self.onmessage = async ({ data }) => {
   try {
     if (data.project) {
       const bundle = await compile(data.project.toml, data.project.sources, sdk)
-      if (data.op === 'build') return self.postMessage({ result: bundle })
-      engine = await loadEngine()
+      engine ??= await loadEngine()
+      if (data.op === 'build') {
+        engine({ op: 'events.validate', bundle })
+        return self.postMessage({ result: bundle })
+      }
       data.bundle = bundle
       delete data.project
     }

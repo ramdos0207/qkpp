@@ -314,7 +314,10 @@ struct Budget {
 impl Budget {
     fn tick(&mut self) -> Result<(), String> {
         self.checks += 1;
-        if self.checks > MAX_NODES || self.start.elapsed() > Duration::from_millis(1200) {
+        if self.checks > MAX_NODES
+            || self.start.elapsed()
+                > Duration::from_millis(if cfg!(debug_assertions) { 12000 } else { 1200 })
+        {
             Err(LIMIT.into())
         } else {
             Ok(())

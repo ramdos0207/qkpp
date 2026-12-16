@@ -11,7 +11,8 @@
 !Cargo.toml
 !Cargo.lock
 !rules/
-!rules/official.wasm
+!rules/events.json
+!rules/presets/**
 !frontend/
 !frontend/package*.json
 !frontend/tsconfig.json
@@ -23,6 +24,3 @@
 !deploy/nginx.conf
 !frontend/scripts/offline.mjs
 !frontend/scripts/sw.js
-
-!docs/
-!docs/examples/**

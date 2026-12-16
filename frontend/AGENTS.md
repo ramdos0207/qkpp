@@ -4,7 +4,7 @@
 - 見た目に関わる操作をする際は必ず [docs/design.md](../docs/design.md) を全文読み、そのルールに従ってください。
 - Svelte 5 と TypeScript を使います。ハッシュルーティングは `src/App.svelte`、通信は `src/app.ts`、環境設定は `src/preferences.ts` を確認してください。
 - 色・文字サイズ・角丸には `src/base.css` の CSS 変数を使い、共通のボタンやフォーカス表示を再利用してください。札は `src/Card.svelte` を使い、画面上の用語は「札」「場」「卓」に揃えます。
-- ルールの `src/rules/builtins.json` と `src/rules/system-parts.json` は生成物です。変更元と再生成手順は [rules のガイド](../rules/AGENTS.md) を参照してください。
+- 公式プリセットの生成元は `rules/presets/` と `src/rules/events/` です。生成物 `rules/events.json` の更新方法は [rules のガイド](../rules/AGENTS.md) を参照してください。
 
 ## 確認
 

@@ -29,7 +29,7 @@
           ? 'bot' + machines.length + '人'
           : ''
     const name = [
-      setting.modules[0]?.name || source.label,
+      source.label,
       source.config.capacity ? '定員' + source.config.capacity + '人' : '',
       level,
     ]

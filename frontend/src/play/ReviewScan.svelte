@@ -51,7 +51,7 @@
     running = true
     issue = ''
     const todo = indices.filter((i) => !decisions.has(i))
-    const size = room.config.settings.modules.length ? 2 : 8
+    const size = 8
     try {
       for (let first = 0; first < todo.length; first += size) {
         const group = todo.slice(first, first + size)

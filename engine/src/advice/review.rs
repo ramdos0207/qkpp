@@ -54,11 +54,6 @@ pub(super) fn candidates(g: &Game, level: u8) -> Vec<Candidate> {
         .take(MAX_CHOICES)
         .map(|(_, c)| c)
         .collect::<Vec<_>>();
-    // Guest continuations have a separate, much smaller budget shared
-    // with the bot. They have already been checked in rank_options.
-    if !g.settings.modules.is_empty() {
-        return choices;
-    }
     for c in &mut choices {
         if c.action.used().len() < hand {
             c.line = line(g, level, &c.action).unwrap_or_default();

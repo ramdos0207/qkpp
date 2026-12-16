@@ -30,9 +30,6 @@ impl Game {
         let options = ranked(self, level);
         let can_draw = !self.drew && self.remaining() > 0 && !self.no_draw() && !self.finished();
         let n = self.hands[self.turn].len();
-        if let Some(action) = variants::transfer::choose(self, options.first()) {
-            return (action, 750 + rng.gen_range(0..430));
-        }
         // A draw before the first speculative play both fixes multiples of
         // three and offers twelve more cards on a failed declaration.
         let faces = self.hands[self.turn].iter().filter(|c| rank(c) > 9).count();

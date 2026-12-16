@@ -23,7 +23,7 @@ function request(op, data = {}) {
 const act = (view, id, input = {}) =>
   request('act', { revision: view.revision, input: { id, ...input } })
 async function example(id) {
-  const dir = '../../docs/examples/' + id + '/'
+  const dir = '../../rules/presets/' + id + '/'
   const sources = Object.fromEntries(
     readdirSync(new URL(dir, import.meta.url))
       .filter((f) => f.endsWith('.ts'))

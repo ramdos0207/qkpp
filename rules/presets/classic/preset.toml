@@ -1,0 +1,43 @@
+name = "普通の大富豪"
+[deck]
+copies = { playersPerCopy = 4 }
+jokers = 1
+
+[params]
+openHands = false
+
+[[rules]]
+id = "classic"
+rule = "組・階段・8切り・革命"
+version = "v1"
+
+[[rules]]
+id = "ranking"
+rule = "手札を使い切った順に上がる"
+version = "v1"
+
+[events]
+onStart = ["classic"]
+onView = ["classic"]
+onPlay = ["classic"]
+onTimeup = ["classic"]
+OnLeave = ["ranking"]
+onResolve = ["ranking", "classic"]
+
+[[actions]]
+id = "play"
+type = "button"
+label = "出す"
+
+[[actions]]
+id = "pass"
+type = "button"
+label = "パス"
+onClick = "Pass"
+
+[[displays]]
+id = "revolution"
+type = "text"
+position = "game"
+label = "革命中"
+visible = { fn = "Revolution" }

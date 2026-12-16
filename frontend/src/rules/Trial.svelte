@@ -29,7 +29,6 @@
   } from './types'
   import { declaration, describeResult, type Result, type Scenario } from './samples'
   import { fromGame } from './from-game'
-  import Trace from './Trace.svelte'
   import { prepareLayout, currentLayout, openPosition } from './trial-position'
   import TrialPosition from './TrialPosition.svelte'
   import type { RecordTrial } from './launch'
@@ -691,9 +690,7 @@
                   </strong>
                 </div>
                 {#if result.reason}<small>{result.reason}</small>{/if}
-                {#if result.trace}
-                  <Trace expanded steps={result.trace} modules={activeSettings.modules} />
-                {/if}
+                {#if result.trace?.length}<p>onPlay の実行順　{result.trace.join(' → ')}</p>{/if}
                 {#if addCase && example}
                   <div>
                     <button

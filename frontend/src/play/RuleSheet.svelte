@@ -9,18 +9,10 @@
 
   let open = false
   let short = false
-  let includeNames = false
-  let agreed = ''
   let feedback = ''
   let lastText = ''
   let preview: HTMLTextAreaElement
-  $: names = open ? JSON.stringify(settings.modules.map((mod) => mod.name)) : ''
-  $: if (names !== agreed) {
-    includeNames = false
-    agreed = names
-  }
-  $: sheet =
-    open && !validateDraft(settings) ? ruleSheet(settings, short, includeNames, against) : undefined
+  $: sheet = open && !validateDraft(settings) ? ruleSheet(settings, short, against) : undefined
   $: if (lastText !== sheet?.text) feedback = ''
 
   async function copy(text: string) {
@@ -53,23 +45,7 @@
     <div class="stack sheet">
       <div class="row">
         <label class="check"><input type="checkbox" bind:checked={short} />概要と変更点だけ</label>
-        {#if sheet.custom}
-          <label class="check">
-            <input type="checkbox" bind:checked={includeNames} />自作ルール名を含める
-          </label>
-        {/if}
       </div>
-      {#if sheet.custom}
-        <small class="muted">
-          {#if includeNames && sheet.hidden}
-            リンクや識別子に見える名前などは伏せました。
-          {:else if includeNames}
-            名前に個人情報が含まれていないか、共有前に確認してください。
-          {:else}
-            組み込み以外の名前と設定の説明は番号で表示します。
-          {/if}
-        </small>
-      {/if}
       <textarea
         aria-label="ルール説明のプレビュー"
         bind:this={preview}

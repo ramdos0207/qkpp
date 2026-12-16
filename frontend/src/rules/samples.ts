@@ -1,6 +1,5 @@
 import { extraDrawLabel, draft, readPlay } from '../play/draft'
-import { describe, type PartStep } from './compiler'
-import { isClassic, isRaw, type DrawEffect, type Field, type Settings } from './types'
+import { isClassic, type DrawEffect, type Field, type Settings } from './types'
 
 export type Prior = { text: string; seat: number; clear: boolean; revolution: boolean }
 export type Scenario = {
@@ -29,7 +28,7 @@ export interface Suite {
 }
 
 export type Result = DrawEffect & {
-  trace?: PartStep[]
+  trace?: string[]
   flags: number
   error?: string
   reason?: string
@@ -154,7 +153,7 @@ export function declaration(input: string, settings: Settings) {
   const [body, ...assignments] = normalize(input).replace(/#$/, '').split('|')
   const hand = body.split(/[=*^]/).flatMap(parseCards)
   const text = [body.replace(/[SHDC]/g, ''), ...assignments].join('|')
-  const classic = isClassic(settings) || isRaw(settings)
+  const classic = isClassic(settings)
   const { tokens, declared } = readPlay(
     text,
     hand,
@@ -270,4 +269,24 @@ export async function compare(settings: Settings, input: Suite) {
     }
     worker.postMessage({ op: 'compare', trace: true, settings, players: input.players, samples })
   })
+}
+export function describe(code: number): string {
+  const verdict = code & 255
+  if (verdict === 2) {
+    const penalty = (code >>> 21) & 255
+    return penalty ? '誤宣言・' + (penalty - 1) + '枚' : '誤宣言'
+  }
+  if (verdict !== 1) return '出せません'
+  const effects = ['受理']
+  for (const [i, effect] of [
+    '場流し',
+    '革命',
+    '逆回り',
+    '1人飛ばす',
+    '連続手番',
+    '終局',
+  ].entries()) {
+    if (code & (256 << i)) effects.push(effect)
+  }
+  return effects.join('・')
 }

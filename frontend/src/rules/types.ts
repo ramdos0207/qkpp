@@ -7,7 +7,7 @@ export const presets = {
   classic: '普通の大富豪',
 }
 export type Preset = keyof typeof presets
-export const systemRules = {
+export const featureDescriptions = {
   dealAll: {
     name: '全札配り',
     description: '配札枚数の指定を使わず、全員に山札を配り切ります。',
@@ -43,26 +43,6 @@ export const systemRules = {
     name: '誤宣言で札を引く',
     description: '誤宣言で指定枚数を引きます。外すと手番だけを消費します。',
     group: '進行',
-  },
-  firstWin: {
-    name: '1人上がったら終局',
-    description: '最初の人が上がると終局します。残りの人は手札が少ない順に並びます。',
-    group: '進行',
-  },
-  give: {
-    name: '1枚渡す',
-    description: '手札が2枚以上なら次の人に1枚渡せます。捨てる操作と合わせて手番に1回です。',
-    group: '追加操作',
-  },
-  discard: {
-    name: '1枚捨てる',
-    description: '手札が2枚以上なら1枚捨てられます。渡す操作と合わせて手番に1回です。',
-    group: '追加操作',
-  },
-  exchangeOrder: {
-    name: '数字順で交換',
-    description: '「前局の順位で札を交換」で、弱い順にA、2、3、…、K、Xとして札を選びます。',
-    group: '配札',
   },
   sameCount: {
     name: '同じ枚数で返す',
@@ -130,16 +110,8 @@ export const systemRules = {
     group: '普通の大富豪',
   },
 }
-export type SystemRule = keyof typeof systemRules
-export const maxModules = 24
-export const numberRules: SystemRule[] = [
-  'numberOrder',
-  'numberKind',
-  'factors',
-  'cut57',
-  'revolution1729',
-]
-export const classicRules: SystemRule[] = [
+export type PresetFeature = keyof typeof featureDescriptions
+export const classicRules: PresetFeature[] = [
   'classicGroups',
   'stairs',
   'classicOrder',
@@ -148,17 +120,12 @@ export const classicRules: SystemRule[] = [
   'classicRevolution',
 ]
 
-export function activeRules(cfg: Settings): SystemRule[] {
-  if (cfg.systemRules)
-    return cfg.firstWin && !cfg.systemRules.includes('firstWin')
-      ? [...cfg.systemRules, 'firstWin']
-      : cfg.systemRules
+export function presetFeatures(cfg: Settings): PresetFeature[] {
   const classic = cfg.preset === 'classic'
-  const rules: SystemRule[] = classic
+  const rules: PresetFeature[] = classic
     ? ['dealAll', 'diamondStart', 'exchange', 'sameCount', ...classicRules]
     : ['draw', 'refill', 'sameCount', 'numberOrder', 'numberKind', 'jokerCut', 'penalty']
-  if (cfg.lockPass) rules.push('passLock')
-  if (cfg.firstWin) rules.push('firstWin')
+  if (classic) rules.push('passLock')
   if (!classic) {
     if (cfg.factors) rules.push('factors')
     if (cfg.cut57) rules.push('cut57')
@@ -166,38 +133,17 @@ export function activeRules(cfg: Settings): SystemRule[] {
   }
   return rules
 }
-export function hasRule(cfg: Settings, id: SystemRule) {
-  return activeRules(cfg).includes(id)
+export function hasRule(cfg: Settings, id: PresetFeature) {
+  return presetFeatures(cfg).includes(id)
 }
 export function isClassic(cfg: Settings) {
   return hasRule(cfg, 'classicGroups')
 }
-export function isRaw(cfg: Settings) {
-  return !isClassic(cfg) && !numberRules.some((id) => hasRule(cfg, id))
-}
 export function presetLabel(cfg: Settings) {
-  return cfg.systemRules ? '組み合わせルール' : presets[cfg.preset]
-}
-export type Param = {
-  key: string
-  description: string
-  kind: 'integer' | 'boolean' | 'choice' | 'multiple' | 'cards' | 'list'
-  list?: string
-  default: number
-  min?: number
-  max?: number
-  options?: string[]
-}
-export type Module = {
-  name: string
-  hash: string
-  wasm: string
-  params: Param[]
-  replaces?: SystemRule
+  return presets[cfg.preset]
 }
 export interface Settings {
   preset: Preset
-  systemRules?: SystemRule[]
   base: number
   handSize: number
   decks: number // 0 = automatic
@@ -209,12 +155,7 @@ export interface Settings {
   factors: boolean
   cut57: boolean
   revolution1729: boolean
-  lockPass: boolean
-  firstWin: boolean
   openHands: boolean
-  modules: Module[]
-  params: Record<string, number>
-  lists: Record<string, string>
 }
 export function preset(id: Preset = 'standard'): Settings {
   const classic = id === 'classic',
@@ -232,12 +173,7 @@ export function preset(id: Preset = 'standard'): Settings {
     factors: !classic,
     cut57: !classic,
     revolution1729: !classic,
-    lockPass: classic,
-    firstWin: false,
     openHands: false,
-    modules: [],
-    params: {},
-    lists: {},
   }
 }
 export type Factor = { cards: string[]; exponent: string[] }
@@ -308,89 +244,10 @@ export interface Review {
   winRates: number[] // 0 to 100 for each seat
   mistake: boolean // next actual move considered a blunder
 }
-export type Edition = {
-  id: string
-  version: number
-  at: number
-  summary: string
-}
-
-export type Shared = Edition & {
-  latest: string
-  versions: number
-  history?: Edition[]
-  name: string
-  settings: Settings
-  author: string
-  source: string
-  own: boolean
-}
-
 export function modified(cfg: Settings) {
-  if (cfg.systemRules) return true
   return Object.entries(preset(cfg.preset)).some(
     ([key, v]) => JSON.stringify(cfg[key as keyof Settings]) !== JSON.stringify(v),
   )
-}
-
-export function parameterList(cfg: Settings): Param[] {
-  const map = new Map<string, Param>()
-  for (const rule of cfg.modules) {
-    for (const p of rule.params) if (!map.has(p.key)) map.set(p.key, p)
-  }
-  return Array.from(map.values())
-}
-
-/** Keep overrides for shared keys in use, and drop the rest on removal. */
-export function withModules(cfg: Settings, modules: Module[]): Settings {
-  const parameters = parameterList({ ...cfg, modules })
-  // A replacement always has a slot. Preserve all other part selections.
-  const ids = [...activeRules(cfg)]
-  let changed = false
-  for (const m of modules) {
-    if (m.replaces && !ids.includes(m.replaces)) {
-      ids.push(m.replaces)
-      changed = true
-    }
-  }
-  return {
-    ...cfg,
-    ...(changed ? { systemRules: ids } : {}),
-    modules,
-    params: Object.fromEntries(
-      parameters
-        .filter((p) => p.kind !== 'list')
-        .map((p) => [p.key, Object.hasOwn(cfg.params, p.key) ? cfg.params[p.key] : p.default]),
-    ),
-    lists: Object.fromEntries(
-      parameters
-        .filter((p) => p.kind === 'list' && p.key !== 'deck')
-        .map((p) => [
-          p.key,
-          Object.hasOwn(cfg.lists ?? {}, p.key) ? cfg.lists[p.key] : (p.list ?? ''),
-        ]),
-    ),
-  }
-}
-
-/** A standalone replacement needs a matching slot and a compatible table. */
-export function standaloneSettings(m: Module): Settings {
-  const id = m.replaces
-  const classic =
-    id &&
-    (classicRules.includes(id) ||
-      ['dealAll', 'exchange', 'exchangeOrder', 'diamondStart', 'passLock'].includes(id))
-  const cfg = preset(classic ? 'classic' : 'standard')
-  if (id) cfg.systemRules = activeRules(cfg)
-  return withModules(cfg, [m])
-}
-
-export function moduleKey(m: Module) {
-  return JSON.stringify([
-    m.hash,
-    m.replaces,
-    m.params.map((p) => [p.key, p.kind, p.min, p.max, p.default, p.options ?? [], p.list]),
-  ])
 }
 
 export const numbers = [
@@ -404,7 +261,7 @@ export const numbers = [
     unit: '枚',
     note: '-1で出した枚数と同じ',
   },
-  { key: 'decks', label: 'デッキ数', min: 0, max: 64, unit: '組', note: '0で人数に応じて自動調整' },
+  { key: 'decks', label: 'デッキ数', min: 0, max: 16, unit: '組', note: '0で人数に応じて自動調整' },
   {
     key: 'jokers',
     label: '1組のジョーカー',
@@ -418,26 +275,10 @@ export const switches = [
   ['factors', '合成数出し'],
   ['cut57', '57で場を流す'],
   ['revolution1729', '1729で革命'],
-  ['lockPass', 'パスしたら場が流れるまで休み'],
-  ['firstWin', '1人上がったら終局'],
   ['openHands', 'オープン戦（全員の手札を公開）'],
 ] as const
 
 export function validateDraft(cfg: Settings): string {
-  const ids = activeRules(cfg)
-  if (ids.some((id) => !Object.hasOwn(systemRules, id)) || new Set(ids).size !== ids.length)
-    return '基本ルールの種類と重複を確認してください。'
-  const replaced = new Set<SystemRule>()
-  for (const m of cfg.modules) {
-    if (!m.replaces) continue
-    if (!ids.includes(m.replaces) || replaced.has(m.replaces))
-      return '「' + m.name + '」の差し替え先が未指定か、他のルールと重複しています。'
-    replaced.add(m.replaces)
-  }
-  if (cfg.modules.length > maxModules || parameterList(cfg).length > 64)
-    return '名前付きルールは24個、設定項目は64個までです。'
-  if (cfg.modules.reduce((size, m) => size + m.wasm.length, 0) > 128 * 1024)
-    return '追加するWasmの合計は96KiB以内にしてください。'
   for (const p of numbers) {
     const v = cfg[p.key]
     if (!Number.isInteger(v) || v < p.min || v > p.max)
@@ -447,8 +288,14 @@ export function validateDraft(cfg: Settings): string {
   const cards = cardList(cfg.deck)
   if (!cards.length || (!cards.includes(14) && cards.length + cfg.jokers > 216))
     return '1組の枚数を216枚以内にし、札のリストを確認してください。例　4*A,2,3,X'
-  const entries = cfg.modules.flatMap((m) => m.params)
-  return validateParams(entries, cfg)
+  if (
+    Array.from({ length: 13 }, (_, i) => cards.filter((c) => c === i + 1).length).some(
+      (n) => n > 64,
+    ) ||
+    cards.filter((c) => c === 14).length > 54
+  )
+    return '1組につき各数字は64枚、Xは54枚までです。'
+  return ''
 }
 
 export function cardList(input: string) {
@@ -463,43 +310,4 @@ export function cardList(input: string) {
     for (let i = 0; i < count; i++) list.push(rank)
   }
   return list
-}
-
-export function validateParams(entries: Param[], cfg?: Settings) {
-  for (const p of entries) {
-    if (
-      !/^[a-zA-Z0-9_]{1,48}$/.test(p.key) ||
-      ['constructor', 'prototype', '__proto__'].includes(p.key)
-    )
-      return '共有キーは英数字と下線を使い、48文字以内にしてください。'
-    const same = entries.find((e) => e.key === p.key)!
-    if (
-      same.kind !== p.kind ||
-      JSON.stringify(same.options ?? []) !== JSON.stringify(p.options ?? [])
-    )
-      return '共有キー「' + p.key + '」の型と選択肢を揃えてください。'
-    if (p.kind === 'list') {
-      const list =
-        cfg && p.key === 'deck'
-          ? cfg.deck
-          : cfg && Object.hasOwn(cfg.lists ?? {}, p.key)
-            ? cfg.lists[p.key]
-            : same.list
-      if (!cardList(p.list ?? '').length || !cardList(list ?? '').length)
-        return '「' + p.description + '」に216枚以内の札を指定してください。例　4*A,2,3,X'
-    } else if (p.kind === 'integer') {
-      const value = cfg && Object.hasOwn(cfg.params, p.key) ? cfg.params[p.key] : same.default
-      if (
-        ![p.default, value, p.min ?? 0, p.max ?? 0].every(
-          (n) => Number.isInteger(n) && n >= -2147483648 && n <= 2147483647,
-        ) ||
-        [value, p.default].some((n) => n < (p.min ?? -2147483648) || n > (p.max ?? 2147483647))
-      )
-        return '「' + p.description + '」の範囲と値を確認してください。'
-    } else if (p.kind === 'choice' || p.kind === 'multiple') {
-      if (!p.options?.length || p.options.length > 16 || p.options.some((label) => !label.trim()))
-        return '「' + p.description + '」には選択肢を1〜16個指定してください。'
-    }
-  }
-  return ''
 }

@@ -52,9 +52,6 @@
         {#if extra}<option value="extra">追加ドローを発動した手</option>{/if}
         {#if lead}<option value="lead">次の場の先手が変わった手</option>{/if}
         <option value="pass">パス・時間切れ</option>
-        {#if room.config.settings.modules.length || hasRule(room.config.settings, 'give') || hasRule(room.config.settings, 'discard')}
-          <option value="transfer">渡す・捨てる</option>
-        {/if}
         <option value="penalty">誤宣言</option>
         <option value="flag">見直し・誤宣言・時間切れ</option>
         <option value="effect">場流し・革命</option>

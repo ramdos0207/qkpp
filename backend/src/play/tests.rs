@@ -126,7 +126,7 @@ fn adding_bots_is_atomic_and_respects_current_seats() {
 }
 
 #[test]
-fn changing_bot_strength_preserves_the_series_and_checks_the_seat() {
+fn changing_bot_strength_starts_a_new_series_and_checks_the_seat() {
     let (mut db, id) = setup();
     let room = json!({"id": id});
     write(&mut db, "alice", "play.bot", &json!({"id":id,"level":1})).unwrap();
@@ -157,10 +157,10 @@ fn changing_bot_strength_preserves_the_series_and_checks_the_seat() {
     let next = &db.play.rooms[key];
     assert_eq!(next.players.len(), 2);
     assert_eq!(next.players[1].level, 4);
-    assert_eq!(next.players[1].wins, 1);
+    assert_eq!(next.players[1].wins, 0);
     assert_eq!(next.config.first, Some(1));
-    assert_eq!(next.previous, vec![1, 0]);
-    assert_eq!(next.round, 2);
+    assert!(next.previous.is_empty());
+    assert_eq!(next.round, 1);
     let table = db.play.rooms.get_mut(key).unwrap();
     table.config.ranked = true;
     assert!(table.change_bot(1, 5).is_err());
@@ -543,6 +543,8 @@ fn ranked_viewers_have_a_delay_and_rematch_preserves_immutable_replay() {
     }
     let watcher = read(&db, "eve", "play.room", &room).unwrap();
     assert_eq!(watcher["view"]["log"].as_array().unwrap().len(), 1);
+    assert_eq!(watcher["eventView"]["revision"], 1);
+    assert_eq!(watcher["eventView"]["hands"][0][0]["card"], "?");
     assert!(watcher.get("timer").is_none());
     write(&mut db, "alice", "play.leave", &room).unwrap();
     let result = read(&db, "eve", "play.room", &room).unwrap();
@@ -576,7 +578,11 @@ fn ranked_viewers_have_a_delay_and_rematch_preserves_immutable_replay() {
         &json!({"id":next,"from":1,"to":0}),
     )
     .unwrap();
-    assert_eq!(db.play.rooms[next].previous, [0, 1]);
+    let swapped = &db.play.rooms[next];
+    assert!(swapped.previous.is_empty());
+    assert!(swapped.previous_id.is_none());
+    assert_eq!(swapped.round, 1);
+    assert!(swapped.players.iter().all(|player| player.wins == 0));
     write(
         &mut db,
         "alice",
@@ -993,68 +999,6 @@ fn a_bot_only_stalemate_pauses_every_two_laps_and_keeps_the_same_cards() {
 }
 
 #[test]
-fn bots_cannot_keep_a_game_running_by_transferring_the_same_cards() {
-    let rules: Vec<Value> =
-        serde_json::from_str(include_str!("../../../frontend/src/rules/builtins.json")).unwrap();
-    let transfer = rules
-        .iter()
-        .find(|m| m["name"] == "1枚渡す・捨てる")
-        .unwrap();
-    for give in [true, false] {
-        let (mut db, id) = setup();
-        let config = json!({
-            "first":0,"settings":{
-                "handSize":2,"decks":1,"deck":"6*4","jokers":0,
-                "modules":[transfer],"params":{"give":i32::from(give)}
-            }
-        });
-        let request = json!({"id":id});
-        write(
-            &mut db,
-            "alice",
-            "play.config",
-            &json!({"id":id,"config":config}),
-        )
-        .unwrap();
-        for _ in 0..2 {
-            write(&mut db, "alice", "play.bot", &json!({"id":id,"level":2})).unwrap();
-        }
-        write(&mut db, "alice", "play.start", &request).unwrap();
-        write(&mut db, "alice", "play.leave", &request).unwrap();
-        let expected: &[&str] = if give {
-            &["give", "pass"]
-        } else {
-            &["discard", "draw", "pass"]
-        };
-        for _ in 0..2 {
-            for _ in 0..4 {
-                for &kind in expected {
-                    let room = &db.play.rooms[&id];
-                    assert!(!room.paused);
-                    let game = room.game.as_ref().unwrap();
-                    let index = game.log.len();
-                    let uid = room.players[game.turn].uid.clone();
-                    let view = read(&db, &uid, "play.room", &request).unwrap();
-                    let (proposal, _) = bot::think(bot::snapshot(view), 2).unwrap();
-                    assert_eq!(json!(proposal)["type"], kind);
-                    play(&mut db, &id, &uid, index, json!(proposal)).unwrap();
-                }
-            }
-            let room = &db.play.rooms[&id];
-            assert!(room.paused);
-            let game = room.game.as_ref().unwrap();
-            assert!(game.rank.is_empty() && !game.finished());
-            assert_eq!(
-                game.hands.iter().map(Vec::len).collect::<Vec<_>>(),
-                [2, 2, 2]
-            );
-            assert!(!tick_at(&mut db, now() + 1_000_000));
-            write(&mut db, "alice", "play.resume", &request).unwrap();
-        }
-    }
-}
-
-#[test]
 fn drawing_new_cards_gives_the_remaining_bots_more_time_to_find_a_play() {
     let (mut db, _) = setup();
     let data = json!({
@@ -1248,4 +1192,69 @@ fn online_seats_get_turn_notices_outside_the_table_and_only_until_the_turn_ends(
     assert_eq!(list(&db, "bob")[0]["kind"], "turn");
     write(&mut db, "alice", "play.leave", &json!({"id":id})).unwrap();
     assert_eq!(list(&db, "bob"), json!([]));
+}
+
+#[test]
+fn waiting_room_enforces_table_capacity_and_rejects_retired_rule_slots() {
+    let (mut db, id) = setup();
+    for config in [
+        json!({"capacity":17}),
+        json!({"settings":{"modules":[]}}),
+        json!({"settings":{"systemRules":{}}}),
+    ] {
+        let data = json!({"id":id,"config":config});
+        assert!(write(&mut db, "alice", "play.config", &data).is_err());
+    }
+    let full = json!({"id":id,"config":{"capacity":16}});
+    write(&mut db, "alice", "play.config", &full).unwrap();
+    assert_eq!(db.play.rooms[&id].config.capacity, 16);
+}
+
+#[test]
+fn a_user_bundle_with_official_code_stays_custom_through_templates_and_history() {
+    let (mut db, id) = setup();
+    let bundle = qk_engine::events::Bundle::builtin("standard").unwrap();
+    let request = json!({"id":id,"config":{"ranked":true,"first":0},"eventBundle":bundle});
+    write(&mut db, "alice", "play.config", &request).unwrap();
+    let room = json!({"id":id});
+    let waiting = read(&db, "alice", "play.room", &room).unwrap();
+    assert_eq!(waiting["official"], false);
+    assert_eq!(waiting["config"]["ranked"], false);
+    let change = json!({"id":id,"config":{"title":"別名","first":0},"keepPreset":true});
+    write(&mut db, "alice", "play.config", &change).unwrap();
+    let changed = read(&db, "alice", "play.room", &room).unwrap();
+    assert_eq!(changed["eventPreset"], waiting["eventPreset"]);
+    assert!(!changed["eventPreset"].is_null());
+    let conflict = json!({"id":id,"config":{},"eventBundle":bundle,"keepPreset":true});
+    assert!(write(&mut db, "alice", "play.config", &conflict).is_err());
+    write(
+        &mut db,
+        "alice",
+        "play.saveTemplate",
+        &json!({"id":id,"name":"自作"}),
+    )
+    .unwrap();
+    let saved = read(&db, "alice", "play.templates", &json!({})).unwrap();
+    let copy = write(
+        &mut db,
+        "alice",
+        "play.create",
+        &json!({"template":saved[0]["id"]}),
+    )
+    .unwrap();
+    let restored = read(&db, "alice", "play.room", &copy).unwrap();
+    assert_eq!(restored["official"], false);
+    assert_eq!(restored["eventPreset"], waiting["eventPreset"]);
+    write(&mut db, "bob", "play.join", &room).unwrap();
+    write(&mut db, "bob", "play.ready", &json!({"id":id,"ready":true})).unwrap();
+    write(&mut db, "alice", "play.start", &room).unwrap();
+    play(&mut db, &id, "alice", 0, json!({"id":"draw"})).unwrap();
+    assert!(play(&mut db, &id, "alice", 1, json!({"id":"draw"})).is_err());
+    write(&mut db, "bob", "play.leave", &room).unwrap();
+    let history = crate::stats::read(&db, "alice", "stats.history", &json!({})).unwrap();
+    assert_eq!(history[0]["id"], id);
+    assert_eq!(history[0]["rank"], 1);
+    assert_eq!(history[0]["preset"], "custom");
+    assert_eq!(history[0]["official"], false);
+    assert!(history[0]["delta"].is_null());
 }

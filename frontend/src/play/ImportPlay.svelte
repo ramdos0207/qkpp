@@ -13,7 +13,7 @@
     type Summary,
   } from './api'
   import { useInRoom, type RuleLaunch } from './launch'
-  import { moduleName, ruleNames, seating } from './setup'
+  import { seating } from './setup'
   import RuleDetails from './RuleDetails.svelte'
 
   export let value: RuleLaunch
@@ -59,8 +59,7 @@
       <p class="error">{error}</p>
     {:else}
       <p class="muted">
-        {settings.systemRules ? ruleNames(settings) || '空のゲーム' : presetLabel(settings)}
-        {#if settings.modules.length}　＋ {settings.modules.map(moduleName).join(' ＋ ')}{/if}
+        {presetLabel(settings)}
       </p>
       <RuleDetails {settings} />
     {/if}

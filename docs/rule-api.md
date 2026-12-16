@@ -186,9 +186,10 @@ export function onPlay(): void {
 | `==`、`!=`、`<`、`>`、`<=`、`>=` | 値の比較 |
 | `n.pow(e)` | 非負整数乗 |
 | `isPrime(n)` | 素数なら真 |
+| `isSemiprime(n)` | 重複を含め素数2個の積なら真。計算量の上限に達して判定できなければ実行エラー |
 | `gcd(a, b)` | 最大公約数 |
 
-入力桁数、計算量、中間結果の大きさに上限を設ける。札の列を十進数で読む [Digits](examples/prime/numbers.ts) や[因数式の検算](examples/prime/factors.ts)は AssemblyScript の実装例を参照。
+入力桁数、計算量、中間結果の大きさに上限を設ける。札の列を十進数で読む [Digits](../rules/presets/prime/numbers.ts) や[因数式の検算](../rules/presets/prime/factors.ts)は AssemblyScript の実装例を参照。
 
 ### 乱数
 

@@ -308,6 +308,7 @@
     {@const target = destination === i && picked !== undefined && i !== picked}
     <button
       class="bare card-btn"
+      data-rank={hand[i][0]}
       class:picked={picked === i}
       class:target
       class:after={target && pos > sortedHand.indexOf(picked!)}

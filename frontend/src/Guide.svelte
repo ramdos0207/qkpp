@@ -1,6 +1,6 @@
 <script lang="ts">
   import { route } from './app'
-  import { activeRules, systemRules, preset, presets, type Preset } from './rules/types'
+  import { titles } from './rules/events/catalog.js'
   import Card from './Card.svelte'
   const topics = [
     ['start', '対局を始める'],
@@ -10,9 +10,7 @@
     ['book', '記録の違い'],
   ]
   $: topic = topics.find(([slug]) => slug === $route[1])?.[0] ?? 'start'
-  let base: Preset = 'standard'
-  $: config = preset(base)
-  $: parts = activeRules(config)
+  let base = 'standard'
   const modes = [
     [
       'ホームのbot対局',
@@ -22,9 +20,9 @@
     ],
     [
       '自作ルールの部屋',
-      '「プレイで使う」から実際に対局した場合、指定デッキやbot戦でも対象です。数を宣言しないゲームは対象外です。',
+      '十進数の記録を有効にした卓では、自分の出した数が自己申告として残ります。HNPや新種発見には含めません。',
       '/rules',
-      '名前付きルール',
+      'ルールとプリセット',
     ],
     [
       '学習・指し直し',
@@ -34,7 +32,7 @@
     ],
     [
       'ルールの試し対局',
-      '「配って試す」と「bot同士で試す」は端末内の試行です。対局履歴や図鑑、成績には入りません。',
+      '「試し対局を始める」は端末内の試行です。対局履歴や図鑑、成績には入りません。',
       '/rules/compose/standard',
       '試し対局の設定',
     ],
@@ -178,49 +176,29 @@
     </section>
   {:else if topic === 'rules'}
     <section class="stack">
-      <h2>空のゲームに何を足すか</h2>
+      <h2>お手本からゲームを作る</h2>
       <p>
-        <a href="#/rules/compose/empty">
-          空のゲーム
-        </a>では好きな札を好きな枚数だけ出せます。まずは「同じ枚数で返す」だけを加えて配ってみましょう。
+        「基本設定」で山札や配札を、「イベント」で判定の順番を調整できます。「ボタン・表示」では、手番の操作や場に表示する情報を決めます。「コード」でTOMLとAssemblyScriptを編集できます。
       </p>
-      <div class="stack panel">
-        <label class="field">
-          お手本を選ぶ<select bind:value={base}>
-            {#each Object.entries(presets) as [id, label]}<option value={id}>{label}</option>{/each}
-          </select>
-        </label>
-        <h3>基本ルール {parts.length}件</h3>
-        {#each parts as id}
-          <details>
-            <summary>{systemRules[id].name}</summary>
-            <p>{systemRules[id].description}</p>
-          </details>
-        {/each}
-        <small>
-          1組のXは{config.jokers}枚。{base === 'classic'
-            ? '全員に配り切ります。'
-            : base === 'beginner'
-              ? '偶数札を半分に減らし、誤宣言では1枚引きます。'
-              : base === 'semiprime'
-                ? '出せる数の種類に半素数を指定します。'
-                : '11枚ずつ配り、誤宣言では使った札の枚数だけ引きます。'}
-        </small>
-        <a href={'#/rules/compose/' + base}>この構成を編集する</a>
-      </div>
+      <label class="field">
+        お手本を選ぶ<select bind:value={base}>
+          {#each Object.entries(titles) as [id, label]}<option value={id}>{label}</option>{/each}
+        </select>
+      </label>
+      <a href={'#/rules/compose/' + base}>この構成を編集する</a>
+      <h2>同じ配札で比べる</h2>
       <p>
-        不足分だけを加えると、現在の設定値が残ります。デッキや設定値もお手本とそろえるには「この構成で組み直す」を選びます。
-      </p>
-    </section>
-    <section class="stack">
-      <h2>1か所ずつ変えて試す</h2>
-      <p>
-        「条件例」「設定例」で処理を差し替えるか、「コード」からAssemblyScriptを編集できます。変更前と後の両方で「bot同士で試す」を開き、人数、強さ、配札番号を同じにすると、手順が変わったところから指せます。
+        標準の素数大富豪で「コード」を開き、「編集するファイル」から cut.ts
+        を選び、57を別の数に変更します。「試し対局を始める」を押し、同じ人数と配札番号で変更前後を比べてください。
       </p>
       <p>
-        自分で試すなら「配って試す」、対局履歴や図鑑に残すなら「プレイで使う」を選びます。自作ルールの卓は非レートです。
+        ダウトでは、札を伏せる処理と公開する処理を doubt.ts
+        に書いています。視点を切り替えると、相手や観戦者に何が見えるか確認できます。
       </p>
-      <a href="#/rules/named">名前付きルールを作る</a>
+      <h2>仲間と遊ぶ</h2>
+      <p>
+        「オンラインで遊ぶ」で部屋を作るか、待合室の「プリセットを選ぶ」で適用します。「プリセットを公開する」でソースも含めて共有できます。自作プリセットは人間同士の非レート戦です。
+      </p>
     </section>
   {:else}
     <section class="stack">
@@ -282,8 +260,5 @@
   }
   select {
     max-width: 100%;
-  }
-  details p {
-    margin-top: 4px;
   }
 </style>

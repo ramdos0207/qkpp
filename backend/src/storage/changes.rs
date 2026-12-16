@@ -105,13 +105,43 @@ pub(super) fn restore(
         return Err("Missing rows in match history".into());
     }
     root["stats"]["games"] = Value::Array(games.into_values().collect());
-    Ok(serde_json::from_value(root)?)
+    super::decode_snapshot(root)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{User, encounter, play};
+
+    #[test]
+    fn stored_stock_tables_need_no_extension_slots() {
+        let mut db = Db::default();
+        let uid = "example";
+        db.users.insert(
+            uid.into(),
+            User {
+                id: uid.into(),
+                handle: uid.into(),
+                ..Default::default()
+            },
+        );
+        let id = db.write(uid, "play.create", &json!({})).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let mut data = json!(db);
+        let settings = &mut data["play"]["rooms"][&id]["config"]["settings"];
+        settings["modules"] = json!([]);
+        settings["firstWin"] = json!(false);
+        settings["lockPass"] = json!(false);
+        settings["lists"] = json!({});
+        settings["params"] = json!({});
+        assert!(serde_json::from_value::<qk_engine::Settings>(settings.clone()).is_err());
+        assert_eq!(
+            json!(super::super::decode_snapshot(data).unwrap()),
+            json!(db)
+        );
+    }
 
     #[test]
     fn rollback_does_not_touch_old_records_and_reconstruction_matches_full_snapshot() {

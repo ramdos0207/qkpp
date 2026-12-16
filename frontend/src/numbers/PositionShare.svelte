@@ -1,6 +1,6 @@
 <script lang="ts">
   import { route, toast } from '../app'
-  import { modified, presetLabel, systemRules } from '../rules/types'
+  import { modified, presetLabel } from '../rules/types'
   import { type Content, zones, zoneName, raw } from './position'
   import { shareLink, portable, importSetup, type Incoming, maxSize } from './position-share'
   export let current: Content
@@ -107,16 +107,10 @@
           <span>{zoneName(d.turn)}の手番</span>
           {#if d.revolution}<span>革命中</span>{/if}
         </div>
-        {#if d.settings.systemRules}
-          <p>
-            {d.settings.systemRules.map((id) => systemRules[id].name).join('・') ||
-              '基本のルールなし'}
-          </p>
-        {/if}
         {#if d.settings.base !== 10}<small>{d.settings.base}進数</small>{/if}
         {#if pending.custom}
           <p>
-            元の局面にはルールの変更があります。基本のルールの組み合わせと進数を引き継ぎます。独自モジュールによる追加や差し替え、配札などの詳細設定は再現されません。
+            元の局面にはルールの変更があります。プリセットと進数を引き継ぎます。その他の詳細設定は再現されません。
           </p>
         {/if}
         <dl>

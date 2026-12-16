@@ -2,7 +2,7 @@ mod official;
 mod review;
 
 use crate::{Db, Reply, day, encounter, field, id, now, registered, text};
-use qk_engine::{Action, Field, Game, Settings, Solution, SystemRule};
+use qk_engine::{Action, Field, Game, Settings, Solution};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -324,9 +324,7 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             let game = position.game()?;
             // A single joker clears immediately. Older saved games still
             // need to reopen, but no new work may start on that field.
-            if game.settings.has_rule(SystemRule::JokerCut)
-                && game.field.as_ref().is_some_and(|f| f.value == "X")
-            {
+            if !game.settings.is_classic() && game.field.as_ref().is_some_and(|f| f.value == "X") {
                 return Err(
                     "Xの1枚出しはすぐに場が流れます。場を空にして手番を選び直してください。".into(),
                 );
@@ -460,7 +458,6 @@ pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
             for mv in &run.game.log[start..] {
                 // Classic records encode a strength index, not a played number.
                 if !run.game.settings.is_classic()
-                    && !run.game.settings.is_raw()
                     && mv.seat == 0
                     && !mv.penalty
                     && mv.value.bytes().all(|c| c.is_ascii_digit())

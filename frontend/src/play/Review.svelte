@@ -127,10 +127,7 @@
   $: masked = challenge && !revealed
   $: visibleSeats =
     masked && pos
-      ? (pos.visibleSeats ??
-        (room.config.settings.openHands && !room.config.settings.modules.length
-          ? null
-          : [pos.view.turn]))
+      ? (pos.visibleSeats ?? (room.config.settings.openHands ? null : [pos.view.turn]))
       : null
   const queue = queueRefresh(async () => {
     if (index !== cursor || error || loadedLevel !== repertoire) await load(index)

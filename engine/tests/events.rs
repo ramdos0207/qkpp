@@ -74,3 +74,144 @@ fn seeded_moves_and_saved_snapshots_agree_after_restart() {
     }
     assert!(b.replay(None, 3).is_err());
 }
+
+#[test]
+fn packaged_games_project_the_committed_events_and_restart() {
+    use qk_engine::{Action, Settings};
+    for id in ["standard", "beginner", "extended", "semiprime", "classic"] {
+        let settings = Settings::preset(id);
+        let mut table = Table::new(
+            Bundle::configured(&settings).unwrap(),
+            (0..4).map(|i| i.to_string()).collect(),
+            57,
+            Some(0),
+        )
+        .unwrap();
+        let mut board = table.opening(settings).unwrap();
+        let actor = table.turn();
+        let action = if id == "classic" {
+            assert!(board.hands[actor].contains(&"3d".to_string()));
+            Action::Play {
+                cards: vec!["3d".into()],
+                factors: vec![],
+                jokers: vec![],
+            }
+        } else {
+            assert_eq!(board.hands[actor].len(), 11);
+            Action::Draw
+        };
+        let input = table.action_input(actor, action).unwrap();
+        table.act(actor, 0, input, 0).unwrap();
+        table.project_move(&mut board).unwrap();
+        assert_eq!(board.turn, table.turn());
+        if id == "classic" {
+            assert_eq!(board.field.as_ref().unwrap().cards, ["3d"]);
+        } else {
+            assert_eq!(board.hands[actor].len(), 12);
+            assert!(board.drew);
+            assert!(table
+                .act(
+                    actor,
+                    1,
+                    table.action_input(actor, Action::Draw).unwrap(),
+                    0
+                )
+                .is_err());
+        }
+        for seat in 0..3 {
+            table.leave(seat).unwrap();
+            table.project_move(&mut board).unwrap();
+        }
+        assert_eq!(board.rank, vec![3, 2, 1, 0]);
+        assert_eq!(table.ranks(), [4, 3, 2, 1]);
+        table.rematch(58, None).unwrap();
+        assert_eq!(table.revision(), 0);
+    }
+}
+
+#[test]
+fn standard_keys_keep_distinct_jokers_and_commit_the_same_cut_and_foul_as_the_log() {
+    use qk_engine::{Action, Settings};
+    let mut settings = Settings::preset("standard");
+    settings.deck = "12*X".into();
+    settings.jokers = 12;
+    settings.hand_size = 4;
+    let mut table = Table::new(
+        Bundle::configured(&settings).unwrap(),
+        vec!["A".into(), "B".into()],
+        57,
+        Some(0),
+    )
+    .unwrap();
+    let mut board = table.opening(settings).unwrap();
+    for (index, jokers) in [vec![5, 7], vec![9, 9]].into_iter().enumerate() {
+        let action = Action::Play {
+            cards: vec!["X".into(), "X".into()],
+            jokers,
+            factors: vec![],
+        };
+        let input = table.action_input(0, action).unwrap();
+        assert_eq!(input.declarations.len(), 2);
+        table.act(0, index, input, 0).unwrap();
+        table.project_move(&mut board).unwrap();
+        assert_eq!(board.turn, table.turn());
+        assert_eq!(board.hands[0].len(), 2 + index * 2);
+    }
+    assert_eq!(board.log[0].value, "57");
+    assert!(board.log[0].clear);
+    assert_eq!(board.log[1].value, "99");
+    assert!(board.log[1].penalty);
+    assert_eq!(board.log[1].drawn.len(), 2);
+    assert_eq!(board.turn, 1);
+    table.leave(1).unwrap();
+    assert_eq!(
+        table.declarations().collect::<Vec<_>>(),
+        [(0, 1, "57".into(), "XX".into())]
+    );
+}
+
+#[test]
+fn official_single_card_plays_agree_with_the_hand_composer_and_analysis() {
+    use qk_engine::{Action, Settings};
+    for id in ["standard", "beginner", "extended", "semiprime", "classic"] {
+        let settings = Settings::preset(id);
+        let start = Table::new(
+            Bundle::configured(&settings).unwrap(),
+            vec!["A".into(), "B".into(), "C".into()],
+            1729,
+            Some(0),
+        )
+        .unwrap();
+        let seat = start.turn();
+        let opening = start.opening(settings).unwrap();
+        for card in &opening.hands[seat] {
+            let mut table = start.clone();
+            let mut board = opening.clone();
+            let mut analysis = opening.clone();
+            for action in [
+                Action::Play {
+                    cards: vec![card.clone()],
+                    jokers: vec![],
+                    factors: vec![],
+                },
+                Action::Pass,
+                Action::Pass,
+            ] {
+                let turn = table.turn();
+                let input = table.action_input(turn, action.clone()).unwrap();
+                table.act(turn, table.revision(), input, 0).unwrap();
+                table.project_move(&mut board).unwrap();
+                analysis.act(turn, action).unwrap();
+                assert_eq!(board.turn, analysis.turn, "{id} {card}");
+                assert_eq!(board.field, analysis.field, "{id} {card}");
+                assert_eq!(board.hands, analysis.hands, "{id} {card}");
+                assert_eq!(board.discard, analysis.discard, "{id} {card}");
+                assert_eq!(
+                    board.log.last().unwrap().penalty,
+                    analysis.log.last().unwrap().penalty,
+                    "{id} {card}"
+                );
+            }
+        }
+    }
+}

@@ -349,6 +349,9 @@ export class BigInt {
     return new BigInt(text("pow", ptr(this.s), n))
   }
 }
+export function isSemiprime(n: BigInt): bool {
+  return op("semiprime", ptr(n.toString())) != 0
+}
 export function isPrime(n: BigInt): bool {
   return op("prime", ptr(n.toString())) != 0
 }

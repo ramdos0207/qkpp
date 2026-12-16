@@ -2,7 +2,7 @@
 //! independently of any hand by the repertoire example.
 use crate::{
     cards::{assemble, rank, suit},
-    Action, Game, SystemRule,
+    Action, Game,
 };
 use std::sync::OnceLock;
 
@@ -208,10 +208,8 @@ pub(super) fn endings(g: &Game, level: u8) -> Vec<Action> {
     if !super::variants::follows_preset(&g.settings) {
         super::variants::extend_endings(g, &mut moves);
     }
-    let simple = level == 1
-        && !g.settings.is_classic()
-        && g.settings.has_rule(SystemRule::NumberKind)
-        && g.settings.base == 10;
+    let simple =
+        level == 1 && !g.settings.is_classic() && !g.settings.is_classic() && g.settings.base == 10;
     moves.retain(|a| a.used().len() == n && (!simple || introductory(a)));
     moves
 }
@@ -221,7 +219,7 @@ fn recall_matching(g: &Game, level: u8, field: Option<&crate::Field>, whole: boo
     if g.settings.is_classic() {
         return classic_moves(hand, g.field.as_ref().map_or(0, |f| f.cards.len()));
     }
-    if !g.settings.has_rule(SystemRule::NumberKind) {
+    if g.settings.is_classic() {
         return unrestricted(g, hand);
     }
     let mut moves = super::variants::arithmetic::recipes(g, level);
@@ -234,10 +232,7 @@ fn recall_matching(g: &Game, level: u8, field: Option<&crate::Field>, whole: boo
         available[rank(c) as usize] += 1;
     }
     let mut offer = |pattern: &str| {
-        if pattern.contains('=')
-            && !g.settings.has_rule(SystemRule::Factors)
-            && g.settings.modules.is_empty()
-        {
+        if pattern.contains('=') && !g.settings.factors {
             return;
         }
         if whole && pattern.bytes().filter(u8::is_ascii_alphanumeric).count() != hand.len() {
@@ -365,10 +360,9 @@ fn recall_matching(g: &Game, level: u8, field: Option<&crate::Field>, whole: boo
 /// This also supplies hands for tables using only ordering or special parts.
 fn unrestricted(g: &Game, hand: &[String]) -> Vec<Action> {
     let mut moves = super::variants::arithmetic::ordered(g);
-    let raw = g.settings.is_raw();
     let mut add = |cards: &[String]| {
         if !cards.is_empty() && cards.len() <= 128 {
-            let jokers = if raw || cards.len() == 1 {
+            let jokers = if cards.len() == 1 {
                 vec![]
             } else {
                 vec![if g.revolution { 1 } else { 13 }; cards.iter().filter(|s| *s == "X").count()]

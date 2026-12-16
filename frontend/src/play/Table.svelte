@@ -4,6 +4,7 @@
   import { vibrate } from './alerts'
   import type { Room, Active } from './api'
   import { queueRefresh } from './refresh'
+  import ClockWarning from './ClockWarning.svelte'
   import Waiting from './Waiting.svelte'
   import EventRoom from '../rules/events/Room.svelte'
   import Board from './Board.svelte'
@@ -45,6 +46,22 @@
     invalidate()
     if ($online) void load()
   }
+  function desktopTurn() {
+    if (
+      !$prefs.desktop ||
+      quietNow($prefs) ||
+      !document.hidden ||
+      !('Notification' in window) ||
+      Notification.permission !== 'granted'
+    )
+      return
+    try {
+      const n = new Notification('QK++', { body: 'あなたの手番です。', tag: 'turn-' + id })
+      n.onclick = () => window.focus()
+    } catch {
+      /* Some browsers require a notification worker. */
+    }
+  }
   async function fetchTable() {
     if (!$online) return
     const request = generation
@@ -54,6 +71,18 @@
       if (!queue.active || !$online || request !== generation) return
       clockOffset = next.now - (start + Date.now()) / 2
       failure = ''
+      if (!spectator && !next.view && next.eventView && next.me != null) {
+        const current = next.eventView,
+          old = room?.eventView
+        if (next.phase === 'finished' && room?.phase === 'playing' && current.ranks[next.me] === 1)
+          sound('win')
+        else if (next.phase === 'playing' && current.turn === next.me && old?.turn !== next.me) {
+          if (next.config.clock.mode === 'correspondence' ? $prefs.async : $prefs.turn) {
+            sound('turn')
+            desktopTurn()
+          }
+        } else if (old && old.revision < current.revision) sound('card')
+      }
       if (!spectator && next.view && next.me != null && !next.view.finished) {
         const correspondence = next.config.clock.mode === 'correspondence'
         const notifyTurn = correspondence ? $prefs.async : $prefs.turn
@@ -65,21 +94,7 @@
         }
         if (next.view.turn === next.me && room?.view?.turn !== next.me) {
           if (notifyTurn) sound('turn')
-          if (
-            notifyTurn &&
-            $prefs.desktop &&
-            !quietNow($prefs) &&
-            document.hidden &&
-            'Notification' in window &&
-            Notification.permission === 'granted'
-          ) {
-            try {
-              const n = new Notification('QK++', { body: 'あなたの手番です。', tag: 'turn-' + id })
-              n.onclick = () => window.focus()
-            } catch {
-              /* Some browsers require notification delivery through a worker. */
-            }
-          }
+          if (notifyTurn) desktopTurn()
         } else if (!penalty && oldCount < next.view.log.length) sound('card')
       }
       if (
@@ -144,6 +159,7 @@
 <svelte:window on:pageshow={(event) => event.persisted && refreshOnReturn()} />
 <svelte:document on:visibilitychange={refreshOnReturn} />
 
+{#if room?.phase === 'playing'}<ClockWarning {room} {syncing} {overlay} {clockOffset} />{/if}
 {#if failure}
   <div class="stack">
     <p class="error">{failure}</p>
@@ -153,8 +169,8 @@
   </div>
 {:else if !room}
   <p class="empty" role="status">{$online ? '部屋を確認しています。' : '再接続を待っています。'}</p>
-{:else if room.eventPreset}
-  <EventRoom {room} {send} busy={locked} {spectator} {secret} {clockOffset} />
+{:else if room.eventView && !room.view}
+  <EventRoom {room} {overlay} {syncing} {send} busy={locked} {spectator} {secret} {clockOffset} />
 {:else if !active}
   {#if overlay}<p class="tag">開始待ち</p>{:else}
     {#if syncing}

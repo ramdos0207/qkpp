@@ -8,6 +8,7 @@ export async function compile(toml, sources, sdk) {
   const files = new Map([['sdk.ts', sdk]])
   const ids = new Map()
   const exports = new Map()
+  const locations = new Map()
   const events = new Set([
     'onStart',
     'onTurnStart',
@@ -39,6 +40,7 @@ export async function compile(toml, sources, sdk) {
     const common = functions
       .filter(([name, provider]) => provider !== id && !exports.get(name)?.includes(id))
       .map(([name, provider]) => 'import { ' + name + ' } from "./' + ids.get(provider) + '"')
+    locations.set(file, { id, offset: common.length + 2 })
     files.set(
       file + '.ts',
       [
@@ -133,7 +135,17 @@ export async function compile(toml, sources, sdk) {
       },
     },
   )
-  if (result.error || !bytes) throw Error(result.stderr.toString().slice(0, 3000))
+  if (result.error || !bytes) {
+    const message = result.stderr
+      .toString()
+      .replace(/\b(r\d+)\.ts:(\d+):/g, (match, file, line) => {
+        const origin = locations.get(file)
+        return origin && +line > origin.offset
+          ? origin.id + '.ts:' + (+line - origin.offset) + ':'
+          : match
+      })
+    throw Error(message.slice(0, 3000))
+  }
   let data = ''
   for (const byte of bytes) data += String.fromCharCode(byte)
   return { preset, wasm: btoa(data) }

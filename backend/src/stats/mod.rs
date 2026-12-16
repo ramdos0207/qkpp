@@ -3,7 +3,7 @@ mod notes;
 mod rating;
 mod views;
 use crate::{Db, Reply, Shared, User, day, events, field, now, play, registered, social};
-use qk_engine::{Action, Game, SystemRule};
+use qk_engine::{Action, Game};
 use rating::Rating;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -26,6 +26,8 @@ struct Match {
     id: String,
     at: i64,
     players: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    places: Vec<usize>,
     preset: String,
     label: String,
     ranked: bool,
@@ -51,6 +53,13 @@ impl Match {
         self.ranked && self.players.len() == 2 && short && self.left.iter().any(|u| u == uid)
     }
     fn won(&self, uid: &str) -> bool {
+        if !self.places.is_empty() {
+            return self
+                .players
+                .iter()
+                .zip(&self.places)
+                .any(|(u, &p)| u == uid && p == 1);
+        }
         self.players
             .iter()
             .take(if self.team { 2 } else { 1 })
@@ -293,6 +302,45 @@ pub fn profile(db: &Db, uid: &str) -> Value {
         "awards":db.stats.awards.get(uid),"ratings":ratings,"standard":club_rating(db,uid)})
 }
 
+pub(crate) fn finish_events(
+    db: &mut Db,
+    room: &str,
+    table: &qk_engine::events::Table,
+    players: &[String],
+) -> Value {
+    if table.ranks().len() != players.len() || db.stats.games.iter().any(|g| g.id == room) {
+        return json!({});
+    }
+    let mut order: Vec<_> = (0..players.len()).collect();
+    order.sort_by_key(|&i| table.ranks()[i]);
+    for (seat, step, n, cards) in table.declarations() {
+        encounter(
+            db,
+            &players[seat],
+            "import",
+            &n,
+            &cards,
+            &format!("/replay/{room}/{step}"),
+        );
+    }
+    db.stats.games.push(Shared::from(Match {
+        id: room.into(),
+        at: now(),
+        players: order.iter().map(|&i| players[i].clone()).collect(),
+        places: order.iter().map(|&i| table.ranks()[i]).collect(),
+        preset: "custom".into(),
+        label: table.preset()["name"].as_str().unwrap_or_default().into(),
+        ranked: false,
+        official: false,
+        team: false,
+        deltas: HashMap::new(),
+        points: HashMap::new(),
+        hands: vec![],
+        plays: Some(table.play_count()),
+        left: table.left().iter().map(|&i| players[i].clone()).collect(),
+    }));
+    json!({})
+}
 pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: bool) -> Value {
     if game.rank.len() != players.len() || db.stats.games.iter().any(|g| g.id == room) {
         return json!({});
@@ -350,7 +398,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
             continue;
         };
         plays += 1;
-        if game.settings.is_classic() || game.settings.is_raw() || m.value.is_empty() {
+        if game.settings.is_classic() || m.value.is_empty() {
             continue;
         }
         let uid = &players[m.seat];
@@ -368,10 +416,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
             factors: !factors.is_empty(),
             used_joker: !jokers.is_empty() || m.value == "X",
             revolution: m.revolution != revolution && m.value == "1729",
-            cut: m.clear
-                && m.value == "57"
-                && factors.is_empty()
-                && game.settings.has_rule(SystemRule::Cut57),
+            cut: m.clear && m.value == "57" && factors.is_empty() && game.settings.cut57,
             after_draw: i > 0
                 && game.log[i - 1].seat == m.seat
                 && matches!(game.log[i - 1].action, Action::Draw),
@@ -379,6 +424,12 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
         });
         revolution = m.revolution;
         if m.value == "X" {
+            continue;
+        }
+        if !game.settings.official() {
+            if !m.penalty {
+                encounter(db, uid, "import", &m.value, &recipe, &link);
+            }
             continue;
         }
         for (value, cards) in m.declared_factors(game.settings.base) {
@@ -418,6 +469,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
         id: room.into(),
         at: now(),
         players: ordered.clone(),
+        places: vec![],
         preset: game.settings.preset.clone(),
         label: game.settings.preset_label(),
         ranked,
@@ -675,7 +727,7 @@ mod tests {
     }
 
     #[test]
-    fn custom_decks_and_bots_discover_without_changing_ratings() {
+    fn custom_decks_are_self_reported_without_discovery_or_rating() {
         let mut db = Db::default();
         add(&mut db, "member");
         let settings = Settings {
@@ -722,8 +774,10 @@ mod tests {
                 read(&db, "member", "stats.numbers", &json!({"matchType":kind})).unwrap();
             assert_eq!(filtered["games"], 0);
         }
-        assert_eq!(result["member"]["hnp"], json!(["1213"]));
-        assert_eq!(result["member"]["discoveries"], json!(["1213"]));
+        assert_eq!(result["member"]["hnp"], json!([]));
+        assert_eq!(result["member"]["discoveries"], json!([]));
+        assert_eq!(db.stats.logs["member"][0].kind, "import");
+        assert!(!db.stats.first.contains_key("1213"));
         assert_eq!(profile(&db, "member")["ratedGames"], 0);
         assert!(!db.stats.logs.contains_key("bot:入門bot"));
     }

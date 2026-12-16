@@ -2,7 +2,6 @@
 //! settings outside the lobby response so an old link keeps its meaning.
 use super::*;
 use crate::Shared;
-use qk_engine::Settings;
 
 const MAX_REVISIONS: usize = 10;
 
@@ -23,8 +22,7 @@ fn initial_version() -> u32 {
 #[derive(Clone, Serialize, Deserialize)]
 struct Version {
     id: String,
-    settings: Settings,
-    source: String,
+    project: Value,
     // Rules from the first storage format have no publication timestamp.
     #[serde(default)]
     at: i64,
@@ -55,7 +53,12 @@ pub(super) fn list(db: &Db, uid: &str) -> Value {
             .rules
             .iter()
             .rev()
-            .map(|rule| rule.view(db, uid, &rule.current))
+            .map(|rule| {
+                let mut row = rule.view(db, uid, &rule.current);
+                row.as_object_mut().unwrap().remove("project");
+                row["format"] = json!("toml");
+                row
+            })
             .collect(),
     )
 }
@@ -81,15 +84,33 @@ pub(super) fn get(db: &Db, uid: &str, key: &str) -> Reply {
 
 pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
     let name = text(data, "name", 40)?;
-    let source = field(data, "source");
+
     let summary = field(data, "summary");
     if summary.chars().count() > 160 || summary.chars().any(char::is_control) {
         return Err("説明・変更点は改行せず160文字以内で入力してください。".into());
     }
-    let settings: Settings = serde_json::from_value(data["settings"].clone())
-        .map_err(|_| "ルールの設定を確認してください。")?;
-    if source.len() > 8192 || data["settings"].to_string().len() > 160 * 1024 {
-        return Err("ルールが大きすぎます。内容を短くしてください。".into());
+    // The editable project is the whole publication. Clients compile the
+    // exact revision locally, so a second, unrelated binary cannot be attached.
+    let project = data["project"].clone();
+    let p = &project;
+    let sources = p["sources"]
+        .as_object()
+        .ok_or("ルールのファイルを確認してください。")?;
+    if data.get("settings").is_some()
+        || data.get("source").is_some()
+        || p.to_string().len() > 160 * 1024
+        || p.as_object().is_none_or(|o| o.len() != 2)
+        || field(p, "toml").trim().is_empty()
+        || !(1..=32).contains(&sources.len())
+        || sources.iter().any(|(key, value)| {
+            key.is_empty()
+                || key.len() > 64
+                || key == "__proto__"
+                || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                || !value.is_string()
+        })
+    {
+        return Err("TOMLと配置ごとのソースを160KiB以内で指定してください。".into());
     }
     let rules = &db.social.rules;
     let prior = rules.iter().find(|r| r.owner == uid && r.name == name);
@@ -102,12 +123,11 @@ pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
     if prior.is_none() && rules.iter().filter(|r| r.owner == uid).count() >= 30 {
         return Err("共有は30件までです。不要なルールを削除してください。".into());
     }
-    settings.validate()?;
     let mut earlier = Vec::new();
     let mut version = 1;
     if let Some(rule) = prior {
         let old = &rule.current;
-        if old.settings == settings && old.source == source && old.summary == summary {
+        if old.project == project && old.summary == summary {
             return Ok(json!({"id":old.id}));
         }
         version = old
@@ -124,8 +144,8 @@ pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
     let current = Version {
         id: id.clone(),
         at: now(),
-        settings,
-        source: source.into(),
+        project,
+
         version,
         summary: summary.into(),
     };

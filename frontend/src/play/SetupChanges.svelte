@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { replaced, ruleLabel } from './mode'
+  import { ruleLabel } from './mode'
   import { accessLabels, clockLabel, levels, type Room } from './api'
   import { proposalChanges } from './setup'
 
@@ -17,14 +17,13 @@
       club: cfg.club,
       settings: cfg.settings,
       fields: {
+        プリセット: state.label,
         公開範囲: accessLabels[cfg.access],
         レート戦: cfg.ranked ? 'あり' : 'なし',
         時計: clockLabel(cfg.clock),
-        定員: cfg.capacity ? cfg.capacity + '人' : '制限なし',
+        定員: cfg.capacity ? cfg.capacity + '人' : '最大16人',
         先手:
-          (replaced(cfg.settings, 'diamondStart')
-            ? '差し替え・基本は'
-            : ruleLabel(cfg.settings, 'diamondStart', 'ダイヤの3を優先・', '')) +
+          ruleLabel(cfg.settings, 'diamondStart', 'ダイヤの3を優先・', '') +
           (cfg.first === null ? 'ランダム' : cfg.first + 1 + '席'),
         自分の席: (state.me ?? 0) + 1 + '席',
       },

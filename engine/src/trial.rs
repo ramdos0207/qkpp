@@ -46,7 +46,7 @@ impl Sample {
         if self.turn >= players {
             return Err("指定した人数に含まれる手番の席を選んでください。".into());
         }
-        if self.history.len() > crate::rules::HISTORY
+        if self.history.len() > 8
             || self.history.iter().any(|p| {
                 p.seat >= players
                     || !(1..=128).contains(&p.cards.len())
@@ -106,31 +106,17 @@ impl Sample {
 }
 
 fn judgment(game: &Game, action: &Action, trace: bool) -> Value {
-    // Use the live evaluator, including terminal rejections by earlier
-    // modules and any custom penalty. Only one column can fail at a time.
-    let (judged, steps) = if trace {
-        game.traced(action, false)
-    } else {
-        (game.evaluate(game.turn, action), vec![])
-    };
-    let mut result = match judged {
-        Ok(v) => {
-            let mut result = json!({
-                "flags":v.flags,
-                "value":v.field.value,
-                "penalty":if v.penalty {
-                    crate::rules::penalty_size(&game.settings, v.flags, action.used().len())
-                } else {0},
-            });
-            if let Some(d) = v.draw_for {
-                d.write(&mut result);
-            }
-            result
+    let mut next = game.clone();
+    let mut steps = vec![];
+    let mut result = match next.act_with_trace(game.turn, action.clone(), &mut steps) {
+        Ok(()) => {
+            let m = next.log.last().unwrap();
+            json!({"flags":if m.penalty{2}else{1}|(if m.clear{256}else{0})|(if m.revolution!=game.revolution{512}else{0}),"value":m.value,"penalty":if m.penalty {m.drawn.len()}else{0}})
         }
         Err(reason) => json!({"flags":128,"reason":reason}),
     };
     if trace {
-        result["trace"] = Value::Array(steps);
+        result["trace"] = json!(steps);
     }
     result
 }
@@ -145,22 +131,7 @@ fn compare(
         return Err("人数は2〜16人、判定する局面は1〜12件を指定してください。".into());
     }
     settings.validate()?;
-    let mut variants = vec![Settings::preset(&settings.preset)];
-    // Each column starts afresh. A refusal or unavailable setup in one
-    // version does not prevent viewing another version's result.
-    for end in 0..=settings.modules.len() {
-        let mut current = settings.clone();
-        current.modules.truncate(end);
-        let has = |key: &String| {
-            current
-                .modules
-                .iter()
-                .any(|m| m.params.iter().any(|p| &p.key == key))
-        };
-        current.params.retain(|k, _| has(k));
-        current.lists.retain(|k, _| has(k));
-        variants.push(current);
-    }
+    let variants = [Settings::preset(&settings.preset), settings];
     let rows = samples
         .iter()
         .map(|sample| {
@@ -183,18 +154,6 @@ fn compare(
 enum Command {
     Validate {
         settings: Box<Settings>,
-    },
-    Inspect {
-        module: Box<crate::Module>,
-        cards: Vec<u8>,
-        field: Vec<u8>,
-    },
-    InspectTurn {
-        module: Box<crate::Module>,
-        sample: Box<Sample>,
-        players: usize,
-        #[serde(default)]
-        trace: bool,
     },
     Compare {
         settings: Box<Settings>,
@@ -272,25 +231,6 @@ impl Trial {
             settings.validate()?;
             return Ok(json!(settings));
         }
-        if let Command::Inspect {
-            module,
-            cards,
-            field,
-        } = op
-        {
-            return crate::rules::inspect(*module, cards, field);
-        }
-        if let Command::InspectTurn {
-            module,
-            sample,
-            players,
-            trace,
-        } = op
-        {
-            let position =
-                sample.position(&crate::SystemRule::example_settings(&module), players)?;
-            return crate::rules::inspect_turn(*module, position, &sample.action, trace);
-        }
         if let Command::Compare {
             settings,
             players,
@@ -348,8 +288,6 @@ impl Trial {
             match op {
                 Command::Start { .. }
                 | Command::Validate { .. }
-                | Command::Inspect { .. }
-                | Command::InspectTurn { .. }
                 | Command::Position { .. }
                 | Command::Compare { .. } => unreachable!(),
                 Command::Next { seed } => {
@@ -526,68 +464,13 @@ mod tests {
     }
 
     #[test]
-    fn validate_normalizes_settings_without_opening_a_trial() {
-        let mut table = None;
-        let settings = send(
-            &mut table,
-            json!({"op":"validate","settings":{"systemRules":[],"unknown":"extra"}}),
-        )
-        .unwrap();
-        assert_eq!(settings["systemRules"], json!([]));
-        assert_eq!(settings["base"], 10);
-        assert!(settings.get("unknown").is_none());
-        assert!(send(&mut table, json!({"op":"validate","settings":{"base":1}})).is_err());
-        assert!(table.is_none());
-    }
-
-    #[test]
-    fn inspect_includes_the_official_and_extension_results() {
-        let modules: Vec<crate::Module> =
-            serde_json::from_str(include_str!("../../frontend/src/rules/builtins.json")).unwrap();
-        let result = send(
-            &mut None,
-            json!({"op":"inspect","cards":[13,11,12,11],"field":[],"module":modules[0]}),
-        )
-        .unwrap();
-        assert_eq!(result["prior"], 1);
-        assert_eq!(result["flags"], 128);
-        let mut bad = modules[0].clone();
-        bad.hash = "0".repeat(64);
-        assert!(send(
-            &mut None,
-            json!({"op":"inspect","cards":[2],"field":[],"module":bad})
-        )
-        .is_err());
-    }
-
-    #[test]
-    fn trace_shows_the_reversal_from_foul_to_57_cut_without_changing_the_decision() {
-        let mut command = json!({
-            "op":"compare","players":2,"settings":{},"samples":[{
-                "action":{"type":"play","cards":["5s","7h"]},
-                "hand":5,"remaining":10,"drew":false,"revolution":false
-            }]
-        });
-        let plain = send(&mut None, command.clone()).unwrap();
-        command["trace"] = json!(true);
-        let mut detail = send(&mut None, command).unwrap();
-        let trace = detail[0][1]
-            .as_object_mut()
-            .unwrap()
-            .remove("trace")
-            .unwrap();
-        assert_eq!(plain, detail);
-        let step = |id: &str| {
-            trace
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|s| s["id"] == id)
-                .unwrap()
-        };
-        assert_eq!(step("numberKind")["after"], 2);
-        assert_eq!(step("cut57")["before"], 2);
-        assert_eq!(step("cut57")["after"], 257);
+    fn legacy_commands_are_rejected() {
+        for v in [
+            json!({"op":"validate","settings":{"systemRules":[]}}),
+            json!({"op":"inspect","module":{}}),
+        ] {
+            assert!(send(&mut None, v).is_err());
+        }
     }
 
     #[test]

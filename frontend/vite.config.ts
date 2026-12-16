@@ -8,7 +8,7 @@ export default defineConfig({
   // Prebundle the on-demand compiler to keep Vite from reloading the
   // rules editor (and dropping the current source) on its first build.
   optimizeDeps: { include: ['assemblyscript/asc'] },
-  server: { proxy, fs: { allow: ['.', '../docs/examples'] } },
+  server: { proxy, fs: { allow: ['.', '../rules/presets'] } },
   preview: { proxy },
   build: { target: 'es2022' },
 })

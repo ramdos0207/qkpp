@@ -3,7 +3,7 @@
 use crate::{
     cards::{rank, suit},
     rules::{Verdict, CLEAR, END, FLIP},
-    Game, SystemRule,
+    Game,
 };
 
 pub(in crate::advice) fn classic(g: &Game, verdict: &Verdict, jokers: i32) -> i32 {
@@ -24,7 +24,7 @@ pub(in crate::advice) fn classic(g: &Game, verdict: &Verdict, jokers: i32) -> i3
         });
     let mut score = cards.len() as i32 * 120 + power * if next_out { 9 } else { -5 } - jokers * 45;
     if cards.iter().any(|c| c == "3s")
-        && g.settings.has_rule(SystemRule::Spade3)
+        && g.settings.is_classic()
         && g.field.as_ref().is_none_or(|f| f.value != "X")
     {
         score -= 27;
@@ -44,8 +44,8 @@ pub(in crate::advice) fn classic(g: &Game, verdict: &Verdict, jokers: i32) -> i3
     }
     // With house rules these are useful shapes to preserve, not a claim
     // that the next move will necessarily satisfy the custom conditions.
-    if left.len() <= 13 && (group(&left) || g.settings.has_rule(SystemRule::Stairs) && run(&left)) {
-        score += if verdict.flags & (CLEAR | 4096) != 0 && !g.has_custom_lead() {
+    if left.len() <= 13 && (group(&left) || g.settings.is_classic() && run(&left)) {
+        score += if verdict.flags & (CLEAR | 4096) != 0 {
             1450
         } else {
             170
@@ -118,13 +118,6 @@ pub(in crate::advice) fn explain(g: &Game, verdict: &Verdict, used: usize) -> St
             .into(),
         );
     }
-    if let Some(d) = verdict.draw_for {
-        if d.count > 0 {
-            reasons.push(format!("席{}が山から{}枚引きます。", d.seat + 1, d.count));
-        } else {
-            reasons.push("山に引ける札がないため、追加のドローはありません。".into());
-        }
-    }
     if left == 0 {
         reasons.push("手札をすべて出して上がれます。".into());
     } else if flags & END != 0 {
@@ -134,14 +127,7 @@ pub(in crate::advice) fn explain(g: &Game, verdict: &Verdict, used: usize) -> St
             reasons.push("進行方向が逆になります。".into());
         }
         if flags & (CLEAR | 4096) != 0 {
-            reasons.push(
-                if g.has_custom_lead() {
-                    "場を流します。次の先手は設定したルールで決まります。"
-                } else {
-                    "場を流して続けて出せます。"
-                }
-                .into(),
-            );
+            reasons.push("場を流して続けて出せます。".into());
         } else if flags & 2048 != 0 {
             reasons.push("次の人を1人飛ばします。".into());
         }

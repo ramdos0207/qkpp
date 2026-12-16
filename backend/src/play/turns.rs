@@ -4,7 +4,7 @@ use super::{
     room::Room,
 };
 use crate::{Db, encounter, finish, notify, now};
-use qk_engine::{Action, Game, SystemRule};
+use qk_engine::{Action, Game};
 
 impl Room {
     pub fn start(&mut self, db: &mut Db, now: i64) -> Result<(), String> {
@@ -12,41 +12,43 @@ impl Room {
             return Err("2人以上で全員の準備が整ってから開始してください。".into());
         }
         self.validate(db)?;
-        if let Some(bundle) = &self.event_bundle {
-            let names = self.names(db);
-            let mut game = if let Some(previous) = self
-                .previous_id
-                .as_ref()
-                .and_then(|k| db.play.rooms.get(k))
-                .and_then(|room| room.event_game.as_ref())
-            {
-                let mut game = previous.clone();
-                game.restore()?;
-                game.rematch(rand::random(), self.config.first)?;
-                game
-            } else {
-                qk_engine::events::Table::new(
-                    bundle.clone(),
-                    names.clone(),
-                    rand::random(),
-                    self.config.first,
-                )?
-            };
-            game.set_names(names)?;
-            game.view(Some(game.turn()), Default::default())?;
-            self.timer = Timers::new(self.config.clock, self.players.len(), now);
-            self.notify_turn(db, game.turn());
-            self.event_game = Some(game);
-            return Ok(());
+        let settings = &self.config.settings;
+        let custom = self.event_bundle.is_some();
+        let bundle = match &self.event_bundle {
+            Some(bundle) => bundle.clone(),
+            None => qk_engine::events::Bundle::configured(settings)?,
+        };
+        let names = self.names(db);
+        let mut game = if let Some(previous) = self
+            .previous_id
+            .as_ref()
+            .and_then(|k| db.play.rooms.get(k))
+            .filter(|room| {
+                room.config.settings == *settings
+                    && room.event_bundle == self.event_bundle
+                    && room
+                        .players
+                        .iter()
+                        .map(|p| &p.uid)
+                        .eq(self.players.iter().map(|p| &p.uid))
+            })
+            .and_then(|room| room.event_game.as_ref())
+        {
+            let mut game = previous.clone();
+            game.restore()?;
+            game.rematch(rand::random(), self.config.first)?;
+            game
+        } else {
+            qk_engine::events::Table::new(bundle, names.clone(), rand::random(), self.config.first)?
+        };
+        game.set_names(names)?;
+        game.view(Some(game.turn()), Default::default())?;
+        self.timer = Timers::new(self.config.clock, self.players.len(), now);
+        self.notify_turn(db, game.turn());
+        if !custom {
+            self.game = Some(game.opening(settings.clone())?);
         }
-        let cfg = &self.config;
-        let game = Game::new_round(
-            cfg.settings.clone(),
-            self.players.len(),
-            cfg.first,
-            &self.previous,
-        )?;
-        self.begin(db, game, now);
+        self.event_game = Some(game);
         Ok(())
     }
 
@@ -70,22 +72,40 @@ impl Room {
         } else {
             game.leave(seat)?
         }
+        if let Some(projection) = &mut self.game {
+            game.project_move(projection)?;
+        }
+        self.delayed.take();
+        self.bot = None;
         self.modified = now;
         if game.finished() || game.turn_number() != turn {
             crate::social::clear_turn(db, &self.players[from].uid, &self.id);
             if game.finished() {
-                for (p, &rank) in self.players.iter_mut().zip(game.ranks()) {
-                    if rank == 1 {
-                        p.wins += 1
-                    }
-                }
                 self.timer.deadline = None;
                 self.paused = false;
+                if self.game.is_some() {
+                    self.conclude(db);
+                } else {
+                    for (p, &rank) in self.players.iter_mut().zip(game.ranks()) {
+                        if rank == 1 {
+                            p.wins += 1
+                        }
+                    }
+                    let players = self
+                        .players
+                        .iter()
+                        .map(|p| p.uid.clone())
+                        .collect::<Vec<_>>();
+                    self.result = crate::stats::finish_events(db, &self.id, game, &players);
+                }
             } else {
                 let to = game.turn();
                 self.timer
                     .advance(self.config.clock, from, to, now, timeout);
                 self.notify_turn(db, to);
+                if self.game.is_some() && self.stalled_bots() {
+                    self.paused = true;
+                }
             }
         }
         Ok(())
@@ -127,7 +147,7 @@ impl Room {
             self.players[winner].wins += 1;
         }
         if self.practice {
-            if self.config.settings.is_classic() || self.config.settings.is_raw() {
+            if self.config.settings.is_classic() {
                 return;
             }
             for (i, m) in game.log.iter().enumerate().skip(self.practice_from) {
@@ -161,6 +181,15 @@ impl Room {
         action: Action,
         now: i64,
     ) -> Result<(), String> {
+        if let Some(table) = &self.event_game {
+            let timeout = action == Action::Timeout;
+            let input = if timeout || action == Action::Leave {
+                None
+            } else {
+                Some((table.revision(), table.action_input(seat, action)?))
+            };
+            return self.event_step(db, seat, input, timeout, now);
+        }
         let game = self
             .game
             .as_mut()
@@ -242,9 +271,7 @@ impl Room {
                 discarded |= matches!(extra.action, Action::Discard { .. });
             }
             if drew != discarded
-                || (discarded
-                    && (!game.settings.has_rule(SystemRule::Refill)
-                        || game.settings.refill == "none"))
+                || (discarded && (game.settings.is_classic() || game.settings.refill == "none"))
             {
                 break;
             }
@@ -305,7 +332,9 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
     let mut moves = vec![];
     let mut clients = vec![];
     for (id, room) in current.play.rooms.iter_mut() {
-        if let Some(g) = &room.event_game {
+        if let Some(g) = &room.event_game
+            && room.game.is_none()
+        {
             if !g.finished() && !room.paused && room.timer.expired(now) {
                 moves.push((id.clone(), g.turn(), None));
             }
@@ -383,7 +412,7 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
             }
         } else {
             let mut room = db.play.rooms[&id].clone();
-            if room.event_game.is_some() {
+            if room.event_game.is_some() && room.game.is_none() {
                 if room.event_step(db, seat, None, true, now).is_err()
                     || !room.done()
                         && room.config.clock.mode != Mode::Correspondence

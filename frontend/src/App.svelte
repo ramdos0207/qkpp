@@ -27,7 +27,7 @@
     overlay: play,
     replay: play,
     math: numbers,
-    rules: () => import('./rules/Editor.svelte'),
+    rules: () => import('./rules/events/Editor.svelte'),
     presets: () => import('./rules/events/Editor.svelte'),
     user: () => import('./User.svelte'),
     clubs: () => import('./Clubs.svelte'),
@@ -48,7 +48,7 @@
     ['guide', '使い方'],
     ['history', '対局履歴'],
     ['events', '大会'],
-    ['rules', '名前付きルール'],
+    ['rules', 'ルールとプリセット'],
     ['clubs', 'クラブ'],
     ['user', 'ユーザー'],
     ['settings', '設定'],
@@ -184,7 +184,9 @@
       {#await page}
         <p class="empty" role="status">読み込み中…</p>
       {:then component}
-        {#key $identityVersion}<svelte:component this={component.default} />{/key}
+        {#key $identityVersion + (section === 'rules' || section === 'presets' ? $route.join('/') : '')}<svelte:component
+            this={component.default}
+          />{/key}
       {:catch}
         <p class="error">画面を読み込めませんでした。接続を確認してください。</p>
         <button on:click={() => location.reload()}>再読み込み</button>
@@ -208,7 +210,7 @@
         <a href="#/guide">使い方</a>
         <a href="#/events">大会</a>
         <a href="#/history">対局履歴</a>
-        <a href="#/rules">名前付きルール</a>
+        <a href="#/rules">ルールとプリセット</a>
         <a href="#/clubs">クラブ</a>
         <a href="#/user">ユーザー</a>
       </nav>

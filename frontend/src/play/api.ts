@@ -26,6 +26,7 @@ export interface Config {
   clock: Clock
 }
 export interface Template {
+  eventBundle?: { preset: EventPreset }
   id: string
   name: string
   config: Config
@@ -90,8 +91,9 @@ export interface Outcome {
   hnp?: string[]
   discoveries?: string[]
 }
+export type EventPreset = { name: string; actions: { id: string; label?: string }[] }
 export interface Room {
-  eventPreset?: object
+  eventPreset?: EventPreset
   eventView?: import('../rules/events/types').EventView
   id: string
   host: string
@@ -167,11 +169,7 @@ export function roomEntry(room: Summary): RoomEntry {
   if (room.phase === 'playing') return { action: 'watch', label: '観戦', reason: '' }
   const restriction =
     room.restriction ??
-    (room.tournament
-      ? 'tournament'
-      : room.capacity > 0 && room.seats >= room.capacity
-        ? 'full'
-        : null)
+    (room.tournament ? 'tournament' : room.seats >= (room.capacity || 16) ? 'full' : null)
   if (restriction) return { action: 'watch', label: '観戦', reason: limits[restriction] }
   return { action: 'join', label: '参加', reason: '' }
 }

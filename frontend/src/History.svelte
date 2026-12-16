@@ -163,6 +163,7 @@
       />
       <select bind:value={filters.preset} aria-label="ルール">
         <option value="">すべてのルール</option>
+        <option value="custom">自作プリセット</option>
         {#each Object.entries(presets) as [k, v]}<option value={k}>{v}</option>{/each}
       </select>
       <label class="check">

@@ -1,6 +1,6 @@
 //! Score known legal moves and look for a route through the remaining cards.
 use super::{repertoire::recall, FINISH};
-use crate::{cards::rank, Action, Candidate, Game, SystemRule};
+use crate::{cards::rank, Action, Candidate, Game};
 use std::collections::HashMap;
 
 // Keep the evaluated effects until scoring is complete. The same number
@@ -16,21 +16,17 @@ pub(super) fn unanswerable(g: &Game, action: &Action) -> bool {
     };
     // A module may replace the width comparison. In FIFO or shuffle mode
     // the right side of an accepted equation is immediately drawable.
-    if cards.len() <= 1
-        || !g.settings.modules.is_empty()
-        || !g.settings.has_rule(SystemRule::SameCount)
-    {
+    if cards.len() <= 1 {
         return false;
     }
     let draw = usize::from(
-        g.settings.has_rule(SystemRule::Draw)
-            && (g.remaining() > 0 || !factors.is_empty() && g.refill() != 0),
+        !g.settings.is_classic() && (g.remaining() > 0 || !factors.is_empty() && g.refill() != 0),
     );
     g.hands.iter().enumerate().all(|(i, h)| {
         i == g.turn
             || g.left.contains(&i)
             || g.rank.contains(&i)
-            || g.settings.has_rule(SystemRule::PassLock) && g.passed.contains(&i)
+            || g.settings.is_classic() && g.passed.contains(&i)
             || h.len() + draw < cards.len()
     })
 }
@@ -38,7 +34,7 @@ pub(super) fn unanswerable(g: &Game, action: &Action) -> bool {
 pub(super) fn playable_alone(g: &Game, r: u8) -> bool {
     r == 14
         || g.settings.is_classic()
-        || !g.settings.has_rule(SystemRule::NumberKind)
+        || g.settings.is_classic()
         || g.settings.allow.iter().any(|kind| match kind.as_str() {
             "prime" => matches!(r, 2 | 3 | 5 | 7 | 11 | 13),
             "semiprime" => matches!(r, 4 | 6 | 9 | 10),
@@ -71,30 +67,22 @@ fn evaluate_move(g: &Game, a: Action, official: bool) -> Option<(i32, Candidate,
     let flips = verdict.flags & crate::rules::FLIP != 0;
     let after_revolution = g.revolution ^ flips;
     let trump = !classic
-        && g.settings.has_rule(SystemRule::SameCount)
-        && g.settings.has_rule(SystemRule::NumberOrder)
-        && g.settings.has_rule(SystemRule::NumberKind)
+        && !g.settings.is_classic()
+        && !g.settings.is_classic()
         && !after_revolution
         && g.settings.base == 10
-        && g.settings.modules.is_empty()
         && high(verdict.field.value.parse().unwrap_or_default(), width);
     let can_block = unanswerable(g, &a);
     let mut score = used.len() as i32 * 90 + evens * 13 - faces * 24 - jokers * 70;
     if classic {
         score = super::variants::score::classic(g, &verdict, jokers);
-    } else if !g.settings.has_rule(SystemRule::NumberKind) {
+    } else if g.settings.is_classic() {
         score = used.len() as i32 * 110;
     }
     if !official && verdict.flags & 2048 != 0 && !cut {
         score += 72;
     }
-    if let Some(d) = verdict.draw_for {
-        let partner = g.team() && d.seat % 2 == g.turn % 2;
-        score += d.count as i32 * if partner { -70 } else { 45 };
-    }
-    // A custom lead may hand the turn to another seat. The bounded
-    // follow-up search still awards verified wins through a cut.
-    if cut && !g.has_custom_lead() {
+    if cut {
         score += 240;
     }
     if trump {
@@ -106,7 +94,7 @@ fn evaluate_move(g: &Game, a: Action, official: bool) -> Option<(i32, Candidate,
     if left == 0 || ends {
         score = FINISH + if official { score } else { score.max(0) };
     }
-    if left == 1 && !ends && g.settings.modules.is_empty() {
+    if left == 1 && !ends {
         let mut spare = hand.iter().collect::<Vec<_>>();
         for c in used {
             if let Some(i) = spare.iter().position(|x| c == *x) {
@@ -413,16 +401,13 @@ fn rank_options(g: &Game, level: u8, live: bool) -> Vec<(i32, Candidate)> {
     } else {
         level
     };
-    let custom = !g.settings.modules.is_empty();
+    let custom = !g.settings.official();
     let official = super::variants::follows_preset(&g.settings);
     // Custom comparators can reverse or replace both number and size order.
     let mut list = recall(
         g,
         recall_level,
-        if custom
-            || !g.settings.has_rule(SystemRule::SameCount)
-            || !g.settings.has_rule(SystemRule::NumberOrder)
-        {
+        if custom || g.settings.is_classic() {
             None
         } else {
             g.field.as_ref()
@@ -431,11 +416,7 @@ fn rank_options(g: &Game, level: u8, live: bool) -> Vec<(i32, Candidate)> {
     if live && list.is_empty() && level <= 2 && g.field.is_none() && g.log.len() > 12 && official {
         list = recall(g, 3, None);
     }
-    if !live
-        && level == 1
-        && !g.settings.is_classic()
-        && g.settings.has_rule(SystemRule::NumberKind)
-    {
+    if !live && level == 1 && !g.settings.is_classic() && !g.settings.is_classic() {
         list.retain(super::repertoire::introductory);
     }
     if !official || g.settings.is_classic() {

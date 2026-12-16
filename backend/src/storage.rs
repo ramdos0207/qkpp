@@ -71,7 +71,7 @@ async fn initialize(client: &mut Client) -> Result<Db, Failure> {
         {
             return Err("Conflicting storage versions, refusing to overwrite existing data".into());
         }
-        let old: Db = serde_json::from_value(row.get(0))?;
+        let old = decode_snapshot(row.get(0))?;
         apply(&tx, Changes::between(&Db::default(), &old)?).await?;
         tx.execute("DELETE FROM qk_state WHERE id=1", &[]).await?;
     }
@@ -99,7 +99,7 @@ impl Store {
         }
         let path = PathBuf::from(env::var_os("QK_DATA").unwrap_or_else(|| "data/qk.json".into()));
         let db = match fs::read(&path).await {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Ok(bytes) => decode_snapshot(serde_json::from_slice(&bytes)?)?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Db::default(),
             Err(e) => return Err(e.into()),
         };
@@ -131,4 +131,42 @@ impl Store {
         }
         Ok(())
     }
+}
+
+// Earlier builds serialized empty extension slots even on stock tables.
+// Strip only inert storage fields. Never accept old executables over the
+// wire or silently turn a modified game into a rated official one.
+fn decode_snapshot(mut root: serde_json::Value) -> Result<Db, Failure> {
+    fn visit(v: &mut serde_json::Value) {
+        use serde_json::Value;
+        match v {
+            Value::Array(rows) => rows.iter_mut().for_each(visit),
+            Value::Object(row) => {
+                if let Some(s) = row.get_mut("settings").and_then(Value::as_object_mut)
+                    && s.contains_key("preset")
+                    && s.contains_key("handSize")
+                    && s.get("modules")
+                        .and_then(Value::as_array)
+                        .is_some_and(Vec::is_empty)
+                    && s.get("firstWin") == Some(&Value::Bool(false))
+                    && !s.contains_key("systemRules")
+                    && ["params", "lists"].iter().all(|&k| {
+                        s.get(k)
+                            .and_then(Value::as_object)
+                            .is_some_and(|o| o.is_empty())
+                    })
+                    && s.get("lockPass").and_then(Value::as_bool)
+                        == Some(s.get("preset").and_then(Value::as_str) == Some("classic"))
+                {
+                    for k in ["firstWin", "modules", "params", "lists", "lockPass"] {
+                        s.remove(k);
+                    }
+                }
+                row.values_mut().for_each(visit)
+            }
+            _ => (),
+        }
+    }
+    visit(&mut root);
+    Ok(serde_json::from_value(root)?)
 }

@@ -218,7 +218,7 @@ pub(super) fn history(db: &Db, uid: &str, data: &Value) -> Reply {
             .iter()
             .map(|u| at_match(db, u, g.at))
             .collect::<Vec<_>>();
-        result.push(json!({"id":g.id,"at":g.at,"rank":g.players.iter().position(|u|u==owner).map(|v|v+1),
+        result.push(json!({"id":g.id,"at":g.at,"rank":g.players.iter().position(|u|u==owner).map(|v|g.places.get(v).copied().unwrap_or(v+1)),
             "team":g.team,"won":g.won(owner),"players":names,"label":g.label,"preset":g.preset,"ranked":g.ranked,"official":g.official,
             "delta":g.deltas.get(owner),"rating":g.points.get(owner),"public":public,"hall":hall,"votes":votes,
             "bot":g.players.iter().any(|p|p.starts_with("bot:")),"search":found,

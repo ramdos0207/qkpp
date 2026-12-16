@@ -231,10 +231,5 @@ export function position(value: Content): Position {
 
 export function clearsOnJoker(value: Content) {
   const cards = parse(value.field)
-  return (
-    hasRule(value.settings, 'jokerCut') &&
-    !value.settings.modules.length &&
-    cards.length === 1 &&
-    cards[0] === 'X'
-  )
+  return hasRule(value.settings, 'jokerCut') && cards.length === 1 && cards[0] === 'X'
 }

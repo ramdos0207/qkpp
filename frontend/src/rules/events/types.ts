@@ -39,3 +39,4 @@ export type EventView = {
   seriesFinished?: boolean
   seriesRanks?: number[] | null
 }
+export type Project = { toml: string; sources: Record<string, string> }

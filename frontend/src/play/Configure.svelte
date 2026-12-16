@@ -9,7 +9,6 @@
   import ClockPicker from './ClockPicker.svelte'
   import { RuleHistory, settingsKey } from './ruleHistory'
   import { proposalChanges, seating, usesDeck } from './setup'
-  import { replaced } from './mode'
 
   export let room: Room
   export let busy: boolean
@@ -46,7 +45,7 @@
   $: changingAudience =
     draft.access !== room.config.access ||
     (draft.access === 'club' && draft.club !== room.config.club)
-  $: canRank = !modified(draft.settings) && room.players.every((p) => !p.guest)
+  $: canRank = !room.eventPreset && !modified(draft.settings) && room.players.every((p) => !p.guest)
   $: if (!canRank) draft.ranked = false
   $: friendsOnly =
     !$me.guest &&
@@ -146,8 +145,13 @@
     if (saving || stale || busy) return
     failure = validateDraft(draft.settings)
     if (failure) return
-    if (!Number.isSafeInteger(draft.capacity) || draft.capacity < 0 || draft.capacity === 1) {
-      failure = '定員は2以上の整数、または0にしてください。'
+    if (
+      !Number.isSafeInteger(draft.capacity) ||
+      draft.capacity < 0 ||
+      draft.capacity > 16 ||
+      draft.capacity === 1
+    ) {
+      failure = '定員は2〜16の整数、または0にしてください。'
       return
     }
     if (draft.capacity && draft.capacity < room.players.length) {
@@ -211,26 +215,26 @@
     <div class="spread header" bind:clientHeight={headerHeight}>
       <h2 id="config-title">部屋の設定</h2>
       <div class="row edits">
-        <button class="link" on:click={showRules}>ルールへ</button>
-        <button
-          class="icon"
-          disabled={saving || stale || !actions.undo}
-          aria-label="ルールを1つ戻す"
-          title="ルールを1つ戻す"
-          on:click={() => restoreRules(-1)}
-        >
-          <Undo2 size={18} />
-        </button>
-        <button
-          class="icon"
-          disabled={saving || stale || !actions.redo}
-          aria-label="ルールの変更をやり直す"
-          title="ルールの変更をやり直す"
-          on:click={() => restoreRules(1)}
-        >
-          <Redo2 size={18} />
-        </button>
-        <button class="icon" aria-label="閉じる" on:click={close}><X size={20} /></button>
+        {#if !room.eventPreset}<button class="link" on:click={showRules}>ルールへ</button>
+          <button
+            class="icon"
+            disabled={saving || stale || !actions.undo}
+            aria-label="ルールを1つ戻す"
+            title="ルールを1つ戻す"
+            on:click={() => restoreRules(-1)}
+          >
+            <Undo2 size={18} />
+          </button>
+          <button
+            class="icon"
+            disabled={saving || stale || !actions.redo}
+            aria-label="ルールの変更をやり直す"
+            title="ルールの変更をやり直す"
+            on:click={() => restoreRules(1)}
+          >
+            <Redo2 size={18} />
+          </button>
+        {/if}<button class="icon" aria-label="閉じる" on:click={close}><X size={20} /></button>
       </div>
     </div>
     {#if notice && !stale}<p class="warning" role="status">{notice}</p>{/if}
@@ -243,7 +247,13 @@
         />
       </label>
       <label class="field">
-        定員（0で制限なし）<input type="number" min="0" step="1" bind:value={draft.capacity} />
+        定員（0で最大16人）<input
+          type="number"
+          min="0"
+          max="16"
+          step="1"
+          bind:value={draft.capacity}
+        />
       </label>
       <label class="field">
         公開範囲
@@ -263,11 +273,7 @@
         </label>
       {/if}
       <label class="field">
-        {replaced(draft.settings, 'diamondStart')
-          ? '差し替え前の先手'
-          : hasRule(draft.settings, 'diamondStart')
-            ? 'ダイヤの3がないときの先手'
-            : '先手'}
+        {hasRule(draft.settings, 'diamondStart') ? 'ダイヤの3がないときの先手' : '先手'}
         <select bind:value={draft.first}>
           <option value={null}>ランダム</option>
           {#each seats as p, i}<option value={i}>{i + 1}. {p.name}</option>{/each}
@@ -288,21 +294,31 @@
       {#if restored && plan && restoredAt === actions.revision}
         <small class="accent" role="status">{restored}</small>
       {/if}
-      {#key formVersion}
-        <Rules bind:config={draft.settings} />
-      {/key}
+      {#if !room.players.some((p) => p.level)}
+        <a href={'#/rules/table/' + room.id}>TOML・AssemblyScript のプリセットを選ぶ</a>
+        <small class="muted">
+          保存済みの部屋設定を引き継ぎます。自作プリセットで対局するときは非レートになります。
+        </small>
+      {/if}
+      {#if room.eventPreset}<b>{room.label}</b><small>
+          この画面で保存してもプリセットは変わりません。
+        </small>{:else}{#key formVersion}
+          <Rules bind:config={draft.settings} />
+        {/key}{/if}
     </section>
-    {#if plan?.warning}
-      <p class="warning" role="status">{plan.warning}</p>
-    {:else if plan && !plan.uncertain && !hasRule(draft.settings, 'dealAll')}
-      <small class="muted">
-        {plan.seats}人で開始した場合　{plan.perDeck}枚 × {plan.copies}組　{usesDeck(draft.settings)
-          ? '配札後の山札'
-          : '配らない札'}
-        {plan.remaining}枚
-      </small>
-    {/if}
-    {#if plan?.team && draft.capacity !== 4 && room.players.length <= 4}
+    {#if !room.eventPreset}{#if plan?.warning}
+        <p class="warning" role="status">{plan.warning}</p>
+      {:else if plan && !plan.uncertain && !hasRule(draft.settings, 'dealAll')}
+        <small class="muted">
+          {plan.seats}人で開始した場合　{plan.perDeck}枚 × {plan.copies}組　{usesDeck(
+            draft.settings,
+          )
+            ? '配札後の山札'
+            : '配らない札'}
+          {plan.remaining}枚
+        </small>
+      {/if}
+    {/if}{#if plan?.team && draft.capacity !== 4 && room.players.length <= 4}
       <div class="row">
         <button on:click={() => (draft.capacity = 4)}>定員を4人に合わせる</button>
       </div>
@@ -354,7 +370,7 @@
           <small class="muted">変更すると、参加者の準備が解除されます。</small>
         {/if}
         <div class="row buttons">
-          {#if !stale}
+          {#if !stale && !room.eventPreset}
             <button disabled={saving} on:click={beginTrial} bind:this={testButton}>
               保存前に試す
             </button>

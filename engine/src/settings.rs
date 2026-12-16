@@ -1,37 +1,10 @@
-use crate::{cards::letter, rules, SystemRule};
+use crate::cards::letter;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-pub struct Param {
-    pub key: String,
-    pub description: String,
-    pub kind: String,
-    pub default: i32,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub list: String,
-    pub min: Option<i32>,
-    pub max: Option<i32>,
-    #[serde(default)]
-    pub options: Vec<String>,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-pub struct Module {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub replaces: Option<SystemRule>,
-    pub name: String,
-    pub wasm: String,
-    pub hash: String,
-    pub params: Vec<Param>,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
     pub preset: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub system_rules: Option<Vec<SystemRule>>,
     pub base: u32,
     pub hand_size: usize,
     pub decks: usize,
@@ -43,12 +16,7 @@ pub struct Settings {
     pub factors: bool,
     pub cut57: bool,
     pub revolution1729: bool,
-    pub lock_pass: bool,
-    pub first_win: bool,
     pub open_hands: bool,
-    pub modules: Vec<Module>,
-    pub params: BTreeMap<String, i32>,
-    pub lists: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -82,7 +50,6 @@ impl Settings {
             "prime"
         };
         Self {
-            system_rules: None,
             preset: PRESETS
                 .iter()
                 .find(|p| p.0 == id)
@@ -100,19 +67,11 @@ impl Settings {
             factors: !classic,
             cut57: !classic,
             revolution1729: !classic,
-            lock_pass: classic,
-            first_win: false,
             open_hands: false,
-            modules: vec![],
-            params: BTreeMap::new(),
-            lists: BTreeMap::new(),
         }
     }
 
     pub fn preset_label(&self) -> String {
-        if self.system_rules.is_some() {
-            return "組み合わせルール".into();
-        }
         PRESETS
             .iter()
             .find(|p| p.0 == self.preset)
@@ -126,19 +85,12 @@ impl Settings {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        self.validate_and_leads().map(|_| ())
-    }
-
-    // A bot building a position from public input has no private Setup.
-    // Detect lead hooks during the existing signature check. Do not run
-    // setup() a second time or guess that every module can change a lead.
-    pub(crate) fn validate_and_leads(&self) -> Result<u32, String> {
         if !PRESETS.iter().any(|p| p.0 == self.preset) {
             return Err("プリセットが不明です。公式プリセットから選んでください。".into());
         }
         if !(2..=36).contains(&self.base)
             || !(1..=54).contains(&self.hand_size)
-            || self.decks > 64
+            || self.decks > 16
             || self.jokers > 54
             || !(-1..=54).contains(&self.penalty)
             || !matches!(self.refill.as_str(), "fifo" | "shuffle" | "none")
@@ -154,130 +106,12 @@ impl Settings {
         {
             return Err("出せる数の条件を1つ以上選んでください。".into());
         }
-        if let Some(ids) = &self.system_rules {
-            if ids.len() != ids.iter().collect::<HashSet<_>>().len() {
-                return Err("同じ基本ルールは1回だけ指定できます。".into());
-            }
-        }
         self.make_deck()?;
-        if self.modules.len() > 24 || self.params.len() + self.lists.len() > 64 {
-            return Err("名前付きルールは24個、設定項目は64個までです。".into());
-        }
-        if self.modules.iter().map(|m| m.wasm.len()).sum::<usize>() > 128 * 1024 {
-            return Err("追加するWasmの合計は96KiB以内にしてください。".into());
-        }
-        let mut keys = HashSet::new();
-        let mut lists = HashSet::new();
-        let mut replaced = HashSet::new();
-        let mut leads = 0;
-        for (index, m) in self.modules.iter().enumerate() {
-            if let Some(id) = m.replaces {
-                if !self.has_rule(id) || !replaced.insert(id) {
-                    return Err(format!(
-                        "「{}」の差し替え先が未指定か、他のルールと重複しています。",
-                        m.name
-                    ));
-                }
-            }
-            if m.name.trim().is_empty() || m.name.chars().count() > 40 || m.params.len() > 8 {
-                return Err("ルール名は1〜40文字、設定項目は1ルール8個までにしてください。".into());
-            }
-            for p in &m.params {
-                let first = self.first_param(p);
-                if p.kind != first.kind || p.options != first.options {
-                    return Err(format!(
-                        "共有キー「{}」の型と選択肢を揃えてください。",
-                        p.key
-                    ));
-                }
-                let value = *self.params.get(&p.key).unwrap_or(&first.default);
-                let options = p.options.len();
-                if p.key.is_empty()
-                    || matches!(p.key.as_str(), "__proto__" | "constructor" | "prototype")
-                    || (p.kind != "list" && !p.list.is_empty())
-                    || p.key.len() > 48
-                    || !p
-                        .key
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || c == b'_')
-                    || p.description.len() > 240
-                    || options > 16
-                    || p.options.iter().any(|o| o.len() > 80)
-                    || ![value, p.default].iter().all(|v| match p.kind.as_str() {
-                        "integer" => {
-                            *v >= p.min.unwrap_or(i32::MIN) && *v <= p.max.unwrap_or(i32::MAX)
-                        }
-                        "boolean" => (0..=1).contains(v),
-                        "choice" => (0..options as i32).contains(v),
-                        "multiple" => options > 0 && (0..(1 << options)).contains(v),
-                        "cards" => (0..(1 << 14)).contains(v),
-                        "list" => *v == 0,
-                        _ => false,
-                    })
-                {
-                    return Err(
-                        "パラメータが不正です。型、選択肢、値の範囲を確認してください。".into(),
-                    );
-                }
-                if p.kind == "list" {
-                    parse_card_list(&p.list)?;
-                    if p.key != "deck" {
-                        if let Some(list) = self.lists.get(&p.key) {
-                            parse_card_list(list)?;
-                        }
-                        lists.insert(&p.key);
-                    }
-                } else {
-                    keys.insert(&p.key);
-                }
-            }
-            if rules::validate(m)? {
-                leads |= 1 << index;
-            }
-        }
-        if self.params.keys().any(|k| !keys.contains(k))
-            || self.lists.keys().any(|k| !lists.contains(k))
-        {
-            return Err("未定義の設定項目があります。ルールを選び直してください。".into());
-        }
-        Ok(leads)
+        Ok(())
     }
 
-    fn first_param<'a>(&'a self, p: &'a Param) -> &'a Param {
-        self.modules
-            .iter()
-            .flat_map(|m| &m.params)
-            .find(|q| q.key == p.key)
-            .unwrap_or(p)
-    }
-
-    pub(crate) fn arguments(&self, m: &Module) -> (Vec<i32>, Vec<Vec<u8>>) {
-        m.params
-            .iter()
-            .map(|p| {
-                let first = self.first_param(p);
-                if p.kind == "list" {
-                    // Input lists have already been validated. Preserve their order
-                    // except for the shared deck, whose joker override is applied.
-                    let ranks = if p.key == "deck" {
-                        self.make_deck()
-                            .unwrap_or_default()
-                            .iter()
-                            .map(|c| crate::cards::rank(c))
-                            .collect()
-                    } else {
-                        parse_card_list(self.lists.get(&p.key).unwrap_or(&first.list))
-                            .unwrap_or_default()
-                    };
-                    (ranks.len() as i32, ranks)
-                } else {
-                    (
-                        self.params.get(&p.key).copied().unwrap_or(first.default),
-                        vec![],
-                    )
-                }
-            })
-            .unzip()
+    pub fn is_classic(&self) -> bool {
+        self.preset == "classic"
     }
 
     // One list per deck, suits allocated cyclically per rank. An explicit X
@@ -287,8 +121,13 @@ impl Settings {
         for value in parse_card_list(&self.deck)? {
             counts[value as usize - 1] += 1;
         }
-        counts[13] = rules::decide(self, rules::Policy::Jokers, &[counts[13] as i32]) as usize;
-        if counts.iter().sum::<usize>() > 216 {
+        if counts[13] == 0 {
+            counts[13] = self.jokers;
+        }
+        if counts.iter().sum::<usize>() > 216
+            || counts[13] > 54
+            || counts[..13].iter().any(|&n| n > 64)
+        {
             return Err(LIST_ERROR.into());
         }
         let mut cards = Vec::new();

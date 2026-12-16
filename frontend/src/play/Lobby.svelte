@@ -27,7 +27,13 @@
 
   let state: Lobby = { online: 0, rooms: [] }
   let imported = receivedPlay()
-  type Preview = { title: string; info: string; settings: Settings; seats: number }
+  type Preview = {
+    event?: Room['eventPreset']
+    title: string
+    info: string
+    settings: Settings
+    seats: number
+  }
   let preview: Preview | undefined
   $: if (imported && imported.owner !== $me.id) dismiss()
   function dismiss() {
@@ -41,8 +47,7 @@
     [
       t.name,
       t.config.title,
-      presetLabel(t.config.settings),
-      ...t.config.settings.modules.map((m) => m.name),
+      t.eventBundle?.preset.name ?? presetLabel(t.config.settings),
       clockLabel(t.config.clock),
       accessLabels[t.config.access],
       ...t.bots.map((n) => levels[n] + 'bot'),
@@ -120,6 +125,7 @@
     if (!queue.active) return
     preview = {
       title: roomName(row),
+      event: room.view ? undefined : room.eventPreset,
       info: [
         accessLabels[room.config.access],
         clockLabel(room.config.clock),
@@ -136,6 +142,7 @@
     })
     preview = {
       title: t.name,
+      event: t.eventBundle?.preset,
       info: [
         accessLabels[t.config.access],
         clockLabel(t.config.clock),
@@ -205,8 +212,7 @@
   <nav class="row" aria-label="プレイ">
     <a href="#/events">大会</a>
     <a href="#/history">対局履歴・名局</a>
-    <a href="#/rules">名前付きルール</a>
-    <a href="#/presets">TOMLプリセット</a>
+    <a href="#/rules">ルールとプリセット</a>
     <a href="#/learn">学習</a>
     {#if templates.length}
       <button
@@ -342,7 +348,7 @@
                 aria-label={t.name + 'のテンプレートを確認'}
                 on:click={() => inspectTemplate(t)}
               >
-                {presetLabel(t.config.settings)}
+                {t.eventBundle?.preset.name ?? presetLabel(t.config.settings)}
               </button>
             </div>
             <small class="muted">
@@ -401,7 +407,18 @@
   {/if}
 </div>
 
-{#if preview}
+{#if preview?.event}
+  <dialog open class="stack" aria-label="プリセット">
+    <h2>{preview.event.name}</h2>
+    <p>{preview.info}</p>
+    <p>
+      操作　{preview.event.actions
+        .map((a) => (typeof a.label === 'string' ? a.label : a.id))
+        .join(' ・ ')}
+    </p>
+    <button on:click={() => (preview = undefined)}>閉じる</button>
+  </dialog>
+{:else if preview}
   {@const item = preview}
   <RuleGuide settings={item.settings} title={item.title} close={() => (preview = undefined)}>
     <small slot="context" class="muted">{item.info}</small>

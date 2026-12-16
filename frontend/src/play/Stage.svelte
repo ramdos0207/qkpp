@@ -43,8 +43,7 @@
     ),
   )
   $: shown = field && !symbolsOnly ? renderBase(field.value, base) : ''
-  $: guidance =
-    hint || fieldHint(config.settings, view, $prefs.smartHints, $prefs.notation === 'numbers')
+  $: guidance = hint || fieldHint(config.settings, view, $prefs.smartHints)
 </script>
 
 <div

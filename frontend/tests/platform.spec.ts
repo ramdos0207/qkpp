@@ -338,7 +338,7 @@ test('credential changes invalidate open devices and withdrawal requires separat
   }
 })
 
-test('a custom AA deck against a bot fills the two-card chart after guest registration', async ({
+test('a custom AA deck against a bot stays self-reported after guest registration', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 760 })
@@ -366,6 +366,9 @@ test('a custom AA deck against a bot fills the two-card chart after guest regist
   expect(guest.entries[0]).toMatchObject({ number: '11', hnp: false })
   expect(guest.missing).toContain('11')
   await register(page)
+  const registered = await operation(page, 'stats.book')
+  expect(registered.entries[0]).toMatchObject({ number: '11', hnp: false })
+  expect(registered.missing).toContain('11')
   const practice = await operation(page, 'play.practice', {
     position: { hands: [['A', 'K'], ['3']], deck: [], turn: 0, settings: {}, revolution: false },
     level: 1,
@@ -377,16 +380,17 @@ test('a custom AA deck against a bot fills the two-card chart after guest regist
     action: { type: 'play', cards: ['A', 'K'] },
   })
   await page.goto('/#/stats/pairs')
-  await expect(chart.getByRole('button', { name: 'AとAで11 達成' })).toBeVisible()
+  await expect(chart.getByRole('button', { name: 'AとAで11 未達成' })).toBeVisible()
   await expect(chart.getByRole('button', { name: 'AとKで113 未達成' })).toBeVisible()
   await expect(page.getByRole('progressbar', { name: '数の種類' })).toHaveAttribute('max', '38')
-  await expect(page.getByRole('progressbar', { name: '数の種類' })).toHaveAttribute('value', '1')
-  await expect(page.getByRole('progressbar', { name: '札の並び' })).toHaveAttribute('value', '1')
+  await expect(page.getByRole('progressbar', { name: '数の種類' })).toHaveAttribute('value', '0')
+  await expect(page.getByRole('progressbar', { name: '札の並び' })).toHaveAttribute('value', '0')
   await page.getByRole('combobox', { name: '使う札で絞り込み' }).selectOption('Q')
   await expect(button(page, 'Q・K')).toBeVisible()
   await expect(button(page, 'J・3')).not.toBeVisible()
-  await chart.getByRole('button', { name: 'AとAで11 達成' }).click()
-  await expect(page.getByRole('dialog')).toContainText('HNP')
+  await chart.getByRole('button', { name: 'AとAで11 未達成' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.getByRole('dialog')).not.toContainText('HNP')
   await page.keyboard.press('Escape')
   await fits(page)
 })

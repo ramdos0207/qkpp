@@ -15,12 +15,7 @@ export function settingsKey(value: unknown) {
 }
 
 function fingerprint(s: Settings) {
-  // The hash identifies the Wasm. Do not serialize its bytes for every
-  // keystroke. Also compare names and parameters shown in the editor.
-  return settingsKey({
-    ...s,
-    modules: s.modules.map((m) => [m.name, m.hash, m.replaces, m.params]),
-  })
+  return settingsKey(s)
 }
 
 // A room may get a new clock or new participants during editing. Keep only

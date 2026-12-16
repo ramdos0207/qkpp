@@ -190,6 +190,9 @@ impl Room {
 
     pub fn validate_players(&self, db: &Db) -> Result<(), String> {
         let cfg = &self.config;
+        if cfg.capacity > 16 || self.players.len() > 16 {
+            return Err("1卓の参加人数は16人までです。".into());
+        }
         if cfg.capacity == 1 || cfg.capacity != 0 && cfg.capacity < self.players.len() {
             return Err("定員を参加人数以上、かつ2人以上にしてください。".into());
         }
@@ -224,7 +227,10 @@ impl Room {
         if cfg.title.chars().count() > 40 || cfg.title.contains(char::is_control) {
             return Err("部屋名は改行なしで40文字以内にしてください。".into());
         }
-        if cfg.ranked && !cfg.settings.official() {
+        if self.event_bundle.is_some() && self.players.iter().any(|p| p.level > 0) {
+            return Err("自作卓には人間だけで参加してください。".into());
+        }
+        if cfg.ranked && (self.event_bundle.is_some() || !cfg.settings.official()) {
             return Err(
                 "ルールが変更されています。レート戦は公式プリセットを選んでください。".into(),
             );
@@ -268,12 +274,10 @@ impl Room {
             return Err("強さを変更するbotの席を確認してください。".into());
         };
         if bot.level != level {
-            // Reuse the normal level and unique-name checks. Move the new bot
-            // into this seat without disturbing the opener or prior ranking.
+            // Keep the designated opener, but this bot has a new identity.
             self.add_bots([level])?;
-            let old = self.players.swap_remove(seat);
-            self.players[seat].wins = old.wins;
-            self.unready();
+            self.players.swap_remove(seat);
+            self.reset_series();
         }
         Ok(())
     }
@@ -375,7 +379,8 @@ impl Room {
         let guest = db.users.get(uid).is_none_or(|user| user.handle.is_empty());
         if self.tournament {
             Some("tournament")
-        } else if cfg.capacity > 0 && self.players.len() >= cfg.capacity {
+        } else if self.players.len() >= 16 || cfg.capacity > 0 && self.players.len() >= cfg.capacity
+        {
             Some("full")
         } else if cfg.ranked && guest {
             Some("rated")
@@ -501,8 +506,10 @@ impl Room {
         if delay == 0 {
             out["timer"] = json!(self.timer);
         }
-        if let Some(game) = self.game.as_ref().filter(|g| g.finished()) {
-            out["score"] = json!(game.score_sheet(&names));
+        if self.done() {
+            if let Some(game) = &self.game {
+                out["score"] = json!(game.score_sheet(&names));
+            }
             // The list of new encounters belongs to the player. Only rating
             // deltas, already public for ranked games, are shared with others.
             let mut result = json!({});

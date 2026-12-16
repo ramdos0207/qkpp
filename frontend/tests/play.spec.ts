@@ -1,9 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { beatsField, draft, eventLabel, readPlay, remapOrder, writePlay } from '../src/play/draft'
-import { preset, type Module, type MoveRecord, type View } from '../src/rules/types'
-import builtins from '../src/rules/builtins.json' with { type: 'json' }
-import { fieldHint, selectionHint } from '../src/play/conditions'
+import { preset, type MoveRecord, type View } from '../src/rules/types'
 import { handFlow } from '../src/play/flow'
 import { arrivals } from '../src/play/arrivals'
 import { RuleHistory, settingsKey } from '../src/play/ruleHistory'
@@ -59,63 +57,6 @@ test('Extra draws keep the original move, credit seat zero and count only dealt 
   expect(arrivals(recent, 0, 0, 6).size).toBe(0)
 })
 
-test('Temporary table limits track accepted plays, pass clears and a finishing equation', () => {
-  const cfg = preset()
-  function rule(name: string) {
-    cfg.modules = [(builtins as Module[]).find((m) => m.name === name)!]
-  }
-  const play: MoveRecord = {
-    seat: 1,
-    action: { type: 'play', cards: ['Jh'] },
-    value: '11',
-    text: 'J',
-    clear: false,
-    penalty: false,
-    out: false,
-    revolution: false,
-    drawn: [],
-  }
-  const pass: MoveRecord = { ...play, seat: 0, action: { type: 'pass' }, text: 'P' }
-  const view: View = {
-    turn: 0,
-    rank: [],
-    left: [],
-    passed: [],
-    hands: [['Jh', '2c', '3h'], ['?']],
-    field: { seat: 1, cards: ['Jh'], jokers: [], value: '11', stair: false },
-    revolution: false,
-    drew: false,
-    remaining: 1,
-    finished: false,
-    log: [
-      { ...play, action: { type: 'play', cards: ['7h'] } },
-      pass,
-      play,
-      { ...play, penalty: true, action: { type: 'play', cards: ['4s'] } },
-    ],
-  }
-  rule('同じマークで縛り')
-  expect(fieldHint(cfg, view, true, false)).toContain('先頭は♥')
-  expect(selectionHint(cfg, view, ['2c'], '2')).toContain('先頭は♥')
-  expect(selectionHint(cfg, view, ['X'], 'X')).toBe('')
-  cfg.params.lockMark = 1
-  expect(selectionHint(cfg, view, ['3d'], '3')).toBe('')
-  rule('一手だけ札を禁止')
-  expect(selectionHint(cfg, view, ['Jh'], '11')).toContain('J・Q・K')
-  view.log.push({ ...pass, clear: true })
-  view.field = null
-  expect(selectionHint(cfg, view, ['Jh'], '11')).toBe('')
-  rule('前の場の札を封じる')
-  expect(selectionHint(cfg, view, ['Jh'], '11')).toContain('Jは不可')
-  view.hands[0] = ['6h', '2c', '3h']
-  view.log.push({ ...play, action: { type: 'play', cards: ['6c'] }, clear: true })
-  expect(selectionHint(cfg, view, ['6h'], '6=2*3', 3)).toBe('')
-  rule('次の人が2枚引く')
-  expect(selectionHint(cfg, view, ['2c'], '2')).toContain('次の席に追加ドロー1枚（山札不足）')
-  cfg.params.drawSeat = 2
-  expect(selectionHint(cfg, view, ['2c'], '2')).toContain('対象がいません')
-})
-
 test('A burst of room revisions results in one pending refresh', async () => {
   let updates = 0
   let resolve!: () => void
@@ -163,157 +104,6 @@ test('Rule drafts combine numeric input, restore the last valid state and drop b
   )
 })
 
-test('Preset catalog opens editable presets and keeps rule parameters in drafts and published versions', async ({
-  page,
-}) => {
-  const name = '組み合わせ' + Date.now()
-  await page.goto('/#/rules')
-  const tabs = page.getByRole('navigation', { name: '名前付きルール' })
-  await expect(tabs.getByRole('button')).toHaveText(['プリセット', 'ルール'])
-  await expect(button(page, 'プリセット')).toHaveAttribute('aria-pressed', 'true')
-  const title = page.getByLabel('プリセット名', { exact: true })
-  await expect(title).toHaveCount(0)
-  await button(page, 'プリセットを新規作成').click()
-  await title.fill(name)
-  await page.getByText('基本ルールを確認・変更', { exact: false }).click()
-  await page.getByRole('checkbox', { name: '同じ枚数で返す', exact: true }).check()
-  await page.getByText('基本ルールを選ぶ', { exact: false }).click()
-  await page.getByLabel('ルールを追加', { exact: true }).selectOption({ label: '出す枚数の上限' })
-  const limit = page.getByLabel('1回に出せる枚数', { exact: true })
-  await limit.fill('5')
-  await button(page, '下書き保存').click()
-  await button(page, 'プリセット一覧へ戻る').click()
-  await button(page, 'ルール').click()
-  await expect(page.getByText(name, { exact: true })).toHaveCount(0)
-  await button(page, 'プリセット').click()
-  await button(page, '編集を再開').click()
-  await expect(limit).toHaveValue('5')
-  await button(page, '公開する').click()
-  const item = page.getByRole('link', { name, exact: true })
-  await item.click()
-  await expect(title).toHaveValue(name)
-  await expect(limit).toHaveValue('5')
-  await page.reload()
-  await expect(limit).toHaveValue('5')
-  await button(page, 'ルール').click()
-  await expect(item).toHaveCount(0)
-  await button(page, '条件で作る').click()
-  await button(page, '条件を試す').click()
-  await button(page, 'プリセットに追加').click()
-  await expect(title).toHaveValue(name)
-  await expect(limit).toHaveValue('5')
-  await expect(button(page, 'QKで場を流すを編集')).toBeVisible()
-  await button(page, 'プリセット一覧へ戻る').click()
-  const published = page.locator('article').filter({ has: item })
-  await published.getByText('その他の操作').click()
-  await published.getByRole('button', { name: '削除', exact: true }).click()
-  await published.getByRole('button', { name: '削除を確定' }).click()
-  await expect(item).toHaveCount(0)
-})
-
-test('Rule catalogs offer editable AssemblyScript for both conditions and settings', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 360, height: 780 })
-  await page.goto('/#/rules/named')
-  await expect(button(page, 'ルール')).toHaveAttribute('aria-pressed', 'true')
-  await noOverflow(page)
-  await page.getByLabel('公式ルールのコードを開く').selectOption('cut57')
-  await expect(page.getByLabel('AssemblyScript', { exact: true })).toHaveValue(
-    /export function rule/,
-  )
-  await button(page, 'ルール一覧へ戻る').click()
-  for (const method of ['条件で作る', '設定で作る']) {
-    await button(page, method).click()
-    const name = page.getByLabel('ルール名', { exact: true })
-    const original = await name.inputValue()
-    await button(page, 'コードを直接編集').click()
-    await expect(name).toHaveValue(original)
-    await expect(page.getByLabel('AssemblyScript', { exact: true })).toHaveValue(
-      method === '条件で作る' ? /export function rule/ : /export function policy/,
-    )
-    await noOverflow(page)
-    await button(page, 'ルール一覧へ戻る').click()
-  }
-})
-
-test('Unsaved rules reach a private room, a reviewed host draft and a real bot match', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 360, height: 780 })
-  const secret = 'private-' + randomUUID().slice(0, 8)
-  async function bring(blank = true) {
-    await page.goto('/#/rules')
-    await button(page, blank ? 'プリセットを新規作成' : '素数大富豪').click()
-    await page.getByLabel('プリセット名', { exact: true }).fill(secret)
-    await button(page, 'プレイで使う').click()
-    await expect(page.getByRole('heading', { name: '作成したルールで対局' })).toBeVisible()
-  }
-  await bring()
-  await expect(page.getByLabel('公開範囲')).toHaveValue('private')
-  await expect(page.getByLabel('部屋名', { exact: true })).toHaveValue('')
-  await noOverflow(page)
-  await button(page, 'このルールで部屋を作る').click()
-  await expect(button(page, '設定を変更')).toBeVisible()
-  await expect(page.getByText('空のゲーム', { exact: true })).toBeVisible()
-  await expect(page.locator('body')).not.toContainText(secret)
-  const code = page.getByRole('dialog', { name: '招待リンクのQRコード' })
-  await expect(code).toHaveCount(0)
-  await button(page, '招待リンクのQRコードを表示').click()
-  await expect(code).toContainText('招待鍵を含みます')
-  await expect(code.getByRole('img')).toHaveAttribute('src', /^data:image\/png;/)
-  await noOverflow(page)
-  await code.getByRole('button', { name: '閉じる' }).click()
-  await expect(code).toHaveCount(0)
-  const url = page.url()
-  await bring(false)
-  await button(page, '今の待合室').click()
-  await button(page, '待合室で設定を確認').click()
-  await expect(page).toHaveURL(url)
-  const modal = page.getByRole('dialog', { name: '部屋の設定' })
-  await expect(modal.getByLabel('公式プリセット')).toHaveValue('standard')
-  const seconds = modal.getByLabel('持ち時間（秒）')
-  const clock = modal.getByRole('combobox', { name: '時計', exact: true })
-  await modal.getByRole('button', { name: '30秒', exact: true }).click()
-  await expect(seconds).toHaveValue('30')
-  await clock.selectOption('fischer')
-  await modal.getByRole('button', { name: '3分＋5秒' }).click()
-  await expect(seconds).toHaveValue('180')
-  await modal.getByLabel('1手ごとの加算（秒）').fill('8')
-  await clock.selectOption('perTurn')
-  await expect(seconds).toHaveValue('30')
-  await clock.selectOption('fischer')
-  await expect(modal.getByLabel('1手ごとの加算（秒）')).toHaveValue('8')
-  await noOverflow(page)
-  await modal.getByRole('button', { name: '閉じる', exact: true }).click()
-  await expect(page.getByText('空のゲーム', { exact: true })).toBeVisible()
-  await bring()
-  await button(page, 'botと対局').click()
-  await button(page, 'このルールでbotと対局').click()
-  await expect(button(page, '選んだ札を編集')).toBeVisible()
-  await expect(button(page, '引く')).toHaveCount(0)
-  await expect(button(page, '分解する')).toHaveCount(0)
-  await button(page, '選んだ札を編集').click()
-  await button(page, 'まとめて追加').click()
-  await button(page, '選択に反映').click()
-  await button(page, '出す').click()
-  await expect(page.getByRole('heading', { name: '対局結果' })).toBeVisible()
-  await page.getByText('手札の推移と行動の内訳').click()
-  await expect(page.getByRole('slider', { name: '手札の推移で手を選ぶ' })).toBeVisible()
-  await page.getByRole('button', { name: /最多.*枚を出した手/ }).click()
-  await expect(page.getByRole('link', { name: 'この手の直前から検討' })).toBeVisible()
-  await noOverflow(page)
-  await button(page, 'すぐに再戦').click()
-  await expect(page.getByText('第2局', { exact: true })).toBeVisible()
-  await expect(button(page, '選んだ札を編集')).toBeVisible()
-  await leave(page)
-  await expect(page.getByRole('link', { name: '第1局の結果' })).toBeVisible()
-  await button(page, 'ルールを確認・再利用').click()
-  await page.getByLabel('比較する公式プリセット').selectOption('classic')
-  await button(page, 'このルールで対局').click()
-  await expect(button(page, 'このルールで部屋を作る')).toBeVisible()
-  await expect(page.getByLabel('部屋名', { exact: true })).toHaveValue('')
-})
 async function leave(page: Page) {
   page.once('dialog', (dialog) => dialog.accept())
   await button(page, '途中退出').click()
@@ -620,51 +410,6 @@ test('A delayed waiting-room exit does not turn into a resignation', async ({ pa
   }
 })
 
-test('A host can try a team rule and retain the draft after the intended opener leaves', async ({
-  page,
-  browser,
-}) => {
-  const guest = await browser.newPage()
-  try {
-    const settings = await room(page)
-    await button(page, '設定を保存').click()
-    await guest.goto(page.url())
-    await button(guest, '参加する').click()
-    await expect(button(guest, '準備完了')).toBeVisible()
-    await expect(page.getByRole('heading', { name: /参加者.*2人/ })).toBeVisible()
-    await button(page, '設定を変更').click()
-    await settings.getByLabel('先手').selectOption({ index: 2 })
-    await settings.getByLabel('部屋名').fill('ハンデありの団体戦')
-    for (const label of ['2対2のチーム戦', 'ハンデ戦'])
-      await settings.getByLabel('ルールを追加').selectOption({ label })
-    await button(page, '定員を4人に合わせる').click()
-    await button(page, '保存前に試す').click()
-    await expect(settings.getByRole('combobox', { name: '人数' })).toHaveValue('4')
-    await settings.getByRole('combobox', { name: '先手' }).selectOption({ index: 1 })
-    await settings.getByRole('spinbutton', { name: '配札番号' }).fill('1729')
-    await button(page, '開始する').click()
-    await expect(button(page, '札と式を編集')).toBeVisible()
-    await settings.getByRole('combobox', { name: 'botの強さ' }).selectOption('2')
-    await button(page, '編集に戻る').click()
-    await button(page, '保存前に試す').click()
-    await button(page, '前の配札条件で開始').click()
-    await expect(page.getByText('席1の手札', { exact: true })).toBeVisible()
-    await expect(settings.getByRole('combobox', { name: 'botの強さ' })).toHaveValue('2')
-    await button(page, '配札の設定').click()
-    await expect(settings.getByRole('spinbutton', { name: '配札番号' })).toHaveValue('1729')
-    await button(guest, '退室').click()
-    await button(page, '編集に戻る').click()
-    await button(page, '入力を残して席を更新').click()
-    await expect(settings.getByText(/先手に指定した人が退室/)).toBeVisible()
-    await expect(settings.getByLabel('部屋名')).toHaveValue('ハンデありの団体戦')
-    await button(page, '設定を保存').click()
-    await expect(page.getByText('配札＋2枚')).toBeVisible()
-    await button(page, '退室').click()
-  } finally {
-    await guest.close()
-  }
-})
-
 test('New audiences cannot see earlier chat or receive stale drafts', async ({ page, browser }) => {
   const guest = await browser.newPage()
   const later = await browser.newPage()
@@ -940,31 +685,6 @@ test('A rated game identifies the bot in the waiting room, on the table, and at 
   await expect(label).toBeVisible()
 })
 
-test('A bot can transfer one card when the client projection permits that custom action', async ({
-  page,
-}) => {
-  await page.goto('/#/play')
-  await button(page, '部屋を作る').click()
-  await button(page, 'botを追加').click()
-  await button(page, '設定を変更').click()
-  const settings = page.getByRole('dialog')
-  await settings.getByLabel('先手').selectOption({ index: 2 })
-  await settings.getByText('ルールの詳細').click()
-  await settings.getByLabel(/配札/).fill('2')
-  await settings.getByLabel(/デッキ数/).fill('1')
-  await settings.getByLabel(/1組のジョーカー/).fill('0')
-  await settings.getByLabel(/1組の札のリスト/).fill('4*4')
-  await settings.getByLabel('ルールを追加').selectOption({ label: '1枚渡す・捨てる' })
-  await button(page, '設定を保存').click()
-  await button(page, '対局開始').click()
-  await expect(page.getByRole('log', { name: '対局中の数譜' })).toContainText(
-    /(次の人|1席（.+?）)に渡す/,
-  )
-  await expect(page.locator('.card-btn')).toHaveCount(3)
-  await expect(button(page, 'パス')).toBeEnabled()
-  await leave(page)
-})
-
 test('Personal chat, drag, timer, vibration and replay preferences survive reload', async ({
   page,
   browser,
@@ -1072,18 +792,21 @@ test('A full lobby table offers live watching instead of an invalid join', async
       /#\/watch\//,
     )
     await page.setViewportSize({ width: 360, height: 780 })
-    await button(page, '初級bot 1の強さを変更').click()
-    await page.getByLabel('初級bot 1の次の強さ').selectOption({ label: '中級' })
-    await noOverflow(page)
-    await button(page, '変更する').click()
-    await expect(other.getByText('中級bot 1', { exact: true })).toBeVisible()
     await expect(other.getByText('第2局')).toBeVisible()
     await expect(other.getByText('通算1勝')).toBeVisible()
     await page.getByText(/^先手を選ぶ/).click()
     await button(page, '前局の1位').click()
     await noOverflow(page)
     await button(page, '先手を変更').click()
+    await expect(other.getByRole('listitem').filter({ hasText: '初級bot 1' })).toContainText('先手')
+    await button(page, '初級bot 1の強さを変更').click()
+    await page.getByLabel('初級bot 1の次の強さ').selectOption({ label: '中級' })
+    await noOverflow(page)
+    await button(page, '変更する').click()
     await expect(other.getByRole('listitem').filter({ hasText: '中級bot 1' })).toContainText('先手')
+    await expect(other.getByText('第2局')).toHaveCount(0)
+    await expect(other.getByText('通算1勝')).toHaveCount(0)
+    await expect(other.getByRole('link', { name: '第1局の結果（別タブ）' })).toHaveCount(0)
     await button(page, '退室').click()
   } finally {
     await other.close()
@@ -1166,87 +889,91 @@ test('A stalled bot-only game stays paused on reload and restarts by request', a
   await expect(button(page, '対局を再開')).toBeVisible()
 })
 
-test('A bot-only exchange loop pauses after two laps', async ({ page }) => {
-  const settings = await room(page)
-  await settings.getByText('ルールの詳細').click()
-  await settings.getByLabel(/配札/).fill('2')
-  await settings.getByLabel(/デッキ数/).fill('1')
-  await settings.getByLabel(/1組のジョーカー/).fill('0')
-  await settings.getByLabel(/1組の札のリスト/).fill('6*4')
-  await settings.getByLabel('ルールを追加').selectOption({ label: '1枚渡す・捨てる' })
-  await button(page, '設定を保存').click()
-  await expect(settings).toBeHidden()
-  await button(page, 'botを追加').click()
-  await button(page, 'botを追加').click()
-  await button(page, '対局開始').click()
-  page.once('dialog', (dialog) => dialog.accept())
-  await button(page, '途中退出').click()
-  await expect(button(page, '対局を再開')).toBeVisible({ timeout: 25000 })
-  await expect(page.getByText('9手', { exact: true })).toBeVisible()
-  const log = page.getByRole('log', { name: '対局中の数譜' })
-  await expect(log.getByText(/^(次の人|[23]席（.+?）)に渡す$/)).toHaveCount(4)
-  await expect(log.getByText('パス', { exact: true })).toHaveCount(4)
-})
-
 test('A shared AssemblyScript rule adds single-card actions to a live game', async ({
   page,
   browser,
 }) => {
   const name = '札の移動' + Date.now()
   await page.goto('/#/rules')
-  await button(page, 'ルール').click()
-  await button(page, 'AssemblyScriptで書く').click()
-  await page.getByLabel('ひな形').selectOption({ label: '1枚渡す・捨てる' })
-  await page.getByLabel('ルール名', { exact: true }).fill(name)
-  await button(page, 'ビルドして判定').click()
-  await button(page, '公開する').click({ timeout: 25000 })
-  const rule = page.locator('article').filter({ hasText: name })
-  await expect(rule).toBeVisible()
-  await button(page, 'プリセット').click()
-  await expect(rule).toHaveCount(0)
-  await button(page, 'ルール').click()
-  await rule.getByRole('button', { name: 'ルールを開く' }).click()
-  await expect(page.getByLabel('ルール名', { exact: true })).toHaveValue(name)
-  await button(page, 'ルール一覧へ戻る').click()
+  await button(page, 'コード').click()
+  await page.getByLabel('新しい配置ID').fill('transfer')
+  await button(page, 'ルールを追加').click()
+  await page.getByLabel('AssemblyScript').fill(`
+export function Available(): bool { return turnState["moved"] == "" }
+export function One(): bool { return form.cards.length == 1 }
+export function Give(): void {
+  action.cards[0].move(players[(currentPlayer.seat+1)%players.length])
+  turnState["moved"] = "1"
+}
+export function Drop(): void {
+  action.cards[0].move(discard)
+  turnState["moved"] = "1"
+}
+`)
+  await page.getByLabel('編集するファイル').selectOption('')
+  const toml = page.getByLabel('プリセットのTOML')
+  await toml.fill(
+    (await toml.inputValue()) +
+      ['Give', 'Drop']
+        .map(
+          (fn) => `
+[[actions]]
+id="${fn.toLowerCase()}"
+label="${fn === 'Give' ? '次の席に渡す' : '捨てる'}"
+type="button"
+onClick="${fn}"
+visible={fn="Available"}
+enabled={fn="One"}
+inputs=[{name="cards",type="cards",label="対象",min=1,max=1}]
+`,
+        )
+        .join(''),
+  )
+  await page.getByText('プリセットを公開する', { exact: true }).click()
+  await page.getByLabel('作品名').fill(name)
+  await button(page, 'この版を公開').click()
+  await expect(page.getByRole('link', { name: 'この版の共有リンク' })).toBeVisible({
+    timeout: 25000,
+  })
   const host = await page.context().newPage()
   const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
   try {
-    const config = await room(host)
-    const shared = config.getByLabel('共有プリセット')
-    const id = await shared.getByRole('option', { name: new RegExp(name) }).getAttribute('value')
-    await shared.selectOption(id!)
-    await expect(config.getByLabel('次の席に1枚渡せる')).toBeChecked()
+    await room(host)
     await button(host, '設定を保存').click()
-    await expect(config).toBeHidden()
-    await other.goto(host.url())
-    await other.getByLabel('ゲスト名').fill('対戦相手')
+    await host.getByRole('link', { name: 'プリセットを選ぶ', exact: true }).click()
+    await host.getByText('公開プリセットを開く', { exact: true }).click()
+    await button(host, name + ' v1').click()
+    await expect(host.getByLabel('版を選択')).toBeVisible()
+    await button(host, '待合室に適用（非レート）').click()
+    await expect(host.getByLabel('招待リンク', { exact: true })).toBeVisible({ timeout: 25000 })
+    await other.goto(await host.getByLabel('招待リンク', { exact: true }).inputValue())
     await button(other, '参加する').click()
     await button(other, '準備完了').click()
-    await button(host, '対局開始').click()
+    await button(host, '対局を始める').click()
     await expect(button(host, '捨てる')).toBeDisabled()
     await expect(host.locator('.card-btn')).toHaveCount(11)
+    await button(host, '次の席に渡すの入力').click()
     await host.locator('.card-btn').first().click()
-    await button(host, '対戦相手に渡す').click()
+    await button(host, '次の席に渡す').click()
     await expect(host.locator('.card-btn')).toHaveCount(10)
-    await expect(other.locator('.card-btn')).toHaveCount(12)
     await expect(button(host, '捨てる')).toHaveCount(0)
     await button(host, 'パス').click()
-    await button(other, '引く').click()
+    await expect(other.locator('.card-btn')).toHaveCount(12)
+    await button(other, '1枚引く').click()
     await expect(other.locator('.card-btn')).toHaveCount(13)
+    await button(other, '捨てるの入力').click()
     await other.locator('.card-btn').first().click()
     await button(other, '捨てる').click()
     await expect(other.locator('.card-btn')).toHaveCount(12)
-    await expect(button(other, 'ドロー済み')).toBeDisabled()
+    await expect(button(other, '1枚引く')).toBeDisabled()
     await expect(button(other, 'パス')).toBeEnabled()
     await noOverflow(other)
-    await leave(other)
+    other.once('dialog', (d) => d.accept())
+    await button(other, '投了する').click()
+    await expect(host.getByText('終局', { exact: true })).toBeVisible()
   } finally {
     await other.close()
     await host.close()
-    await rule.getByText('その他の操作').click()
-    await rule.getByRole('button', { name: '削除', exact: true }).click()
-    await rule.getByRole('button', { name: '削除を確定' }).click()
-    await expect(rule).toHaveCount(0)
   }
 })
 

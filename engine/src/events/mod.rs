@@ -1,6 +1,7 @@
 //! Transactional turn engine for TOML presets. Serialize Table only to trusted
 //! storage. The only wire projection of a live game is Table::view.
 mod host;
+mod standard;
 mod ui;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
@@ -15,7 +16,7 @@ type Cards = Vec<usize>;
 const MAX_PLAYERS: usize = 16;
 const MAX_CARDS: usize = 864;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bundle {
     pub preset: Value,
     pub wasm: String,
@@ -155,6 +156,7 @@ struct Run<'a> {
     series: Option<Vec<usize>>,
     budget: u64,
     primes: usize,
+    play_steps: usize,
 }
 
 fn items(v: &Value) -> &[Value] {
@@ -241,7 +243,7 @@ impl Table {
             seats: vec![Seat::default(); n],
             ..Default::default()
         };
-        for _ in 0..copies {
+        {
             for rank in "A23456789TJQK".chars() {
                 for suit in "shdc".chars() {
                     let name = format!("{rank}{suit}");
@@ -259,8 +261,19 @@ impl Table {
                 p.cards.push("X".into())
             }
         }
-        if p.cards.is_empty() || p.cards.len() > MAX_CARDS {
+        let minimum = deck
+            .get("copies")
+            .and_then(|v| v.get("minCardsPerPlayer"))
+            .map_or(Some(0), Value::as_u64)
+            .filter(|&x| x <= MAX_CARDS as u64)
+            .ok_or("札の最低枚数が不正です。")? as usize;
+        let copies = copies.max((minimum * n).div_ceil(p.cards.len().max(1)));
+        if p.cards.is_empty() || copies > 16 || p.cards.len() * copies > MAX_CARDS {
             return Err("札の総数を確認してください。".into());
+        }
+        let size = p.cards.len();
+        for _ in 1..copies {
+            p.cards.extend_from_within(..size);
         }
         let mut rng = p.rng();
         p.cards.shuffle(&mut rng);
@@ -297,6 +310,7 @@ impl Table {
             series: None,
             budget: 16_000_000,
             primes: 0,
+            play_steps: 0,
         })
     }
     pub fn restore(&mut self) -> Result<()> {
@@ -350,6 +364,12 @@ impl Table {
         if !self.finished() || viewer.is_some_and(|i| i >= self.names.len()) {
             return Err("終局した卓を指定してください。".into());
         }
+        self.frame(viewer, index)
+    }
+    pub fn delayed(&self) -> Result<Value> {
+        self.frame(None, self.revision().saturating_sub(2))
+    }
+    fn frame(&self, viewer: Option<usize>, index: usize) -> Result<Value> {
         if index == self.revision() {
             return self.view(viewer, Input::default());
         }
@@ -362,7 +382,9 @@ impl Table {
         p.history = self.pos.history[..index].to_vec();
         let mut r = self.run(p)?;
         // The current result was not yet known at this point.
-        r.games = &self.games[..self.games.len() - 1];
+        if self.finished() {
+            r.games = &self.games[..self.games.len() - 1];
+        }
         let mut view = r.project(viewer, Input::default(), true)?;
         view["seriesFinished"] = json!(false);
         view["seriesRanks"] = Value::Null;
@@ -385,10 +407,10 @@ impl Table {
         }
     }
     pub fn act(&mut self, seat: usize, revision: usize, input: Input, elapsed: u32) -> Result<()> {
-        if seat != self.turn() || input.id.starts_with('$') {
+        if input.id.starts_with('$') {
             return Err("手番と操作を確認してください。".into());
         }
-        self.apply(seat, revision, input, elapsed)
+        self.apply(seat, revision, input, elapsed, None)
     }
     pub fn timeup(&mut self, elapsed: u32) -> Result<()> {
         self.system_action(self.turn(), "$timeout", elapsed)
@@ -407,7 +429,7 @@ impl Table {
             ..Default::default()
         };
         if self
-            .apply(seat, self.revision(), input.clone(), elapsed)
+            .apply(seat, self.revision(), input.clone(), elapsed, None)
             .is_ok()
         {
             return Ok(());
@@ -454,11 +476,22 @@ impl Table {
         }
         Ok(())
     }
-    fn apply(&mut self, seat: usize, revision: usize, input: Input, elapsed: u32) -> Result<()> {
+    fn apply(
+        &mut self,
+        seat: usize,
+        revision: usize,
+        input: Input,
+        elapsed: u32,
+        analysis: Option<&mut Vec<String>>,
+    ) -> Result<()> {
         if self.finished() || !self.active(seat) || revision != self.revision() || revision >= 2048
         {
             return Err("局面が変わりました。最新の手番を確認してください。".into());
         }
+        if seat != self.turn() && input.id != "$leave" {
+            return Err("自分の手番をお待ちください。".into());
+        }
+        let simulation = analysis.is_some();
         let mut r = self.run(self.pos.clone())?;
         r.pending = Record {
             actor: seat,
@@ -488,6 +521,14 @@ impl Table {
                 r.pending.join_next = action["joinNext"] == true;
                 if id == "play" {
                     r.events("onPlay", Phase::Play)?;
+                    if let Some(trace) = analysis {
+                        trace.extend(
+                            items(&r.preset["events"]["onPlay"])
+                                .iter()
+                                .take(r.play_steps)
+                                .map(|v| string(v).to_owned()),
+                        );
+                    }
                     if r.verdict.is_none() {
                         return Err("この出し方は受理されませんでした。".into());
                     }
@@ -527,23 +568,28 @@ impl Table {
             return Err("この局の操作数が上限に達しました。".into());
         }
         r.p.history.push(r.pending.clone());
-        let mut lines = vec![];
-        for i in 0..=self.names.len() {
-            r.mask(if i == self.names.len() { None } else { Some(i) })?;
-            r.phase = Phase::Notation;
-            let line = if !notation.is_empty() && r.call(&format!("ui_{notation}"), seat).is_ok() {
-                r.output.clone()
-            } else {
-                r.fallback()
-            };
-            lines.push(line.replace(['\r', '\n'], " "))
+        if !simulation {
+            let mut lines = vec![];
+            for i in 0..=self.names.len() {
+                r.mask(if i == self.names.len() { None } else { Some(i) })?;
+                r.phase = Phase::Notation;
+                let line =
+                    if !notation.is_empty() && r.call(&format!("ui_{notation}"), seat).is_ok() {
+                        r.output.clone()
+                    } else {
+                        r.fallback()
+                    };
+                lines.push(line.replace(['\r', '\n'], " "))
+            }
+            r.p.history.last_mut().unwrap().lines = lines;
         }
-        r.p.history.last_mut().unwrap().lines = lines;
         if !r.p.ranks.is_empty() {
             r.events("onGameEnd", Phase::End)?;
         }
         let (p, series) = (r.p, r.series);
-        self.remember();
+        if !simulation {
+            self.remember();
+        }
         if !p.ranks.is_empty() {
             self.games.push(p.clone());
             self.series = if self.games.len() >= 32 {
@@ -571,6 +617,7 @@ impl Run<'_> {
             });
             self.call(&format!("{key}_{i}"), self.pending.actor)?;
             if let Some((p, record, next, generations)) = before {
+                self.play_steps = i + 1;
                 if self.verdict.is_some() {
                     break;
                 }
@@ -646,6 +693,12 @@ impl Trial {
         let input: Input =
             serde_json::from_value(cmd.get("input").cloned().unwrap_or_else(|| json!({})))
                 .map_err(|e| e.to_string())?;
+        if op == "events.validate" {
+            let bundle: Bundle =
+                serde_json::from_value(cmd["bundle"].clone()).map_err(|e| e.to_string())?;
+            bundle.validate()?;
+            return Ok(json!(true));
+        }
         if op == "events.start" {
             let bundle =
                 serde_json::from_value(cmd["bundle"].clone()).map_err(|e| e.to_string())?;

@@ -27,6 +27,12 @@ struct Template {
     id: String,
     name: String,
     config: Config,
+    #[serde(
+        default,
+        rename = "eventBundle",
+        skip_serializing_if = "Option::is_none"
+    )]
+    event_bundle: Option<qk_engine::events::Bundle>,
     bots: Vec<u8>,
 }
 
@@ -151,13 +157,20 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             let viewer = if data["spectator"] == true { "" } else { uid };
             let mut out = room.view(db, viewer);
             out["restriction"] = json!(room.restriction(db, uid));
-            if let Some(bundle) = &room.event_bundle {
-                out["eventPreset"] = bundle.preset.clone();
+            if let Some(preset) = room
+                .event_game
+                .as_ref()
+                .map(|g| g.preset())
+                .or_else(|| room.event_bundle.as_ref().map(|b| &b.preset))
+            {
+                out["eventPreset"] = preset.clone();
                 if let Some(g) = &room.event_game {
                     let mut table = g.clone();
                     table.restore()?;
                     let seat = room.seat(viewer);
-                    let mut view = if let Some(index) = data.get("replayIndex") {
+                    let mut view = if out["delay"] == 2 {
+                        table.delayed()?
+                    } else if let Some(index) = data.get("replayIndex") {
                         table.replay(seat, parse(index)?)?
                     } else {
                         let form = data.get("form").map(parse).transpose()?.unwrap_or_default();
@@ -197,11 +210,7 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
                 .filter(|g| g.finished())
                 .ok_or("まだ対局中です。終局後に検討できます。")?;
             let indices: Vec<usize> = parse(&data["indices"])?;
-            let limit = if game.settings.modules.is_empty() {
-                8
-            } else {
-                2
-            };
+            let limit = 8;
             if indices.is_empty()
                 || indices.len() > limit
                 || indices.windows(2).any(|pair| pair[0] >= pair[1])
@@ -253,7 +262,7 @@ fn waiting_tournament<'a>(db: &'a mut Db, room: &str) -> Result<&'a mut Room, St
         .rooms
         .get_mut(room)
         .ok_or("大会卓が見つかりません。組み合わせを確認してください。")?;
-    if !target.tournament || target.game.is_some() {
+    if !target.tournament || target.started() {
         return Err("待合室にいる大会卓だけが対象です。卓の状態を確認してください。".into());
     }
     Ok(target)
@@ -413,6 +422,7 @@ fn apply_template(db: &Db, uid: &str, template: &str, room: &mut Room) -> Result
         return Err("ほかの参加者がいます。テンプレートは1人のときに適用してください。".into());
     }
     room.config = t.config.clone();
+    room.event_bundle = t.event_bundle.clone();
     room.players.retain(|p| p.level == 0);
     room.add_bots(t.bots.iter().copied())?;
     if room.config.first.is_some_and(|i| i >= room.players.len()) {
@@ -442,6 +452,7 @@ fn save_template(db: &mut Db, uid: &str, room: &Room, data: &Value) -> Reply {
         id: id(),
         name: name.into(),
         config: room.config.clone(),
+        event_bundle: room.event_bundle.clone(),
         bots: room
             .players
             .iter()
@@ -478,6 +489,9 @@ fn new_room(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
             );
         }
         room.config.settings = parse(settings)?;
+        if let Some(clock) = data.get("clock") {
+            room.config.clock = parse(clock)?;
+        }
         room.config.access = Access::Private;
     }
     if !template.is_empty() {
@@ -697,6 +711,9 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                 | "play.action"
                 | "play.resume"
                 | "play.rematch"
+                | "play.saveTemplate"
+                | "play.config"
+                | "play.applyTemplate"
                 | "play.invite"
                 | "play.remove"
                 | "play.seat"
@@ -788,7 +805,14 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                     return Err("手番が終了しています。".into());
                 }
                 let index = parse(&data["index"])?;
-                let input = parse(&data["action"])?;
+                let input = if room.game.is_some() && data["action"].get("type").is_some() {
+                    room.event_game
+                        .as_ref()
+                        .unwrap()
+                        .action_input(me, parse(&data["action"])?)?
+                } else {
+                    parse(&data["action"])?
+                };
                 room.event_step(db, me, Some((index, input)), false, now)?;
             }
             "play.action" => {
@@ -817,13 +841,37 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                         {
                             room.reset_audience();
                         }
+                        let bundle: Option<qk_engine::events::Bundle> = if data["keepPreset"]
+                            == true
+                        {
+                            if data.get("eventBundle").is_some()
+                                || config.settings != room.config.settings
+                            {
+                                return Err(
+                                    "プリセットを保持する場合、ルールの変更はできません。".into()
+                                );
+                            }
+                            room.event_bundle.clone()
+                        } else {
+                            data.get("eventBundle").map(parse).transpose()?
+                        };
+                        if let Some(b) = &bundle {
+                            b.validate()?;
+                        }
+                        let changed =
+                            room.event_bundle != bundle || room.config.settings != config.settings;
+                        room.event_bundle = bundle;
                         room.config = config;
                         room.config.title = room.config.title.trim().to_owned();
-                        if !room.config.settings.official() {
+                        if room.event_bundle.is_some() || !room.config.settings.official() {
                             room.config.ranked = false;
                         }
                         room.validate(db)?;
-                        room.unready();
+                        if changed {
+                            room.reset_series()
+                        } else {
+                            room.unready()
+                        }
                     }
                     "play.applyTemplate" => {
                         apply_template(db, uid, string(data, "template"), &mut room)?;
@@ -865,14 +913,16 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                             return Err("席が見つかりません。席順を確認してください。".into());
                         }
                         room.players.swap(from, to);
-                        for seat in room.previous.iter_mut().chain(&mut room.config.first) {
+                        if let Some(seat) = &mut room.config.first {
                             if *seat == from {
                                 *seat = to;
                             } else if *seat == to {
                                 *seat = from;
                             }
                         }
-                        room.unready();
+                        if from != to {
+                            room.reset_series();
+                        }
                     }
                     "play.start" => room.start(db, now)?,
                     _ => return Err("今は操作できません。卓の状態を確認してください。".into()),

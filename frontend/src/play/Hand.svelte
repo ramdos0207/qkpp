@@ -1,11 +1,11 @@
 <script lang="ts">
   import { BookmarkPlus, CornerUpLeft, CornerUpRight, Keyboard, X } from 'lucide-svelte'
   import { onMount, tick } from 'svelte'
+  import { rankKey } from './keys'
   import HandCards from './HandCards.svelte'
   import { call, online, prefs, sound, toast } from '../app'
   import { hasRule, isClassic, type Action, type Candidate, type View } from '../rules/types'
   import { cardsOnly } from './mode'
-  import { selectionHint } from './conditions'
   import { arrivals } from './arrivals'
   import type { Exercise } from './local'
   import type { Active, Send } from './api'
@@ -174,17 +174,6 @@
   $: canDraw = drawEnabled && !view.noDraw && !view.drew && view.remaining > 0
   $: checkHand(view, seat)
   $: made = draft(tokens, hand, declared, settings.base, symbolsOnly)
-  $: guidance =
-    !exercise && mine && made.complete
-      ? selectionHint(
-          settings,
-          view,
-          made.action.cards ?? [],
-          made.text,
-          indices.length,
-          $prefs.notation === 'numbers',
-        )
-      : ''
   $: preview = made.text
   $: if (summary && preview) void revealEnd(preview)
   $: factors = tokens.includes('=')
@@ -206,11 +195,10 @@
   $: planKey = $prefs.keys && !assigned.includes('b')
   $: jokerKey = $prefs.keys && !assigned.includes('v')
   $: required = hasRule(settings, 'sameCount') ? view.field?.cards.length : undefined
-  $: mismatched = !!required && required !== made.count && !settings.modules.length
+  $: mismatched = !!required && required !== made.count
   $: unbeatableJoker = view.field?.value === 'X' && !hasRule(settings, 'jokerCut')
   $: weak =
     !!view.field &&
-    !settings.modules.length &&
     !symbolsOnly &&
     hasRule(settings, 'numberOrder') &&
     made.complete &&
@@ -228,8 +216,7 @@
     !disabled &&
     !canDraw &&
     !!required &&
-    required > hand.length &&
-    !settings.modules.length
+    required > hand.length
   $: if (auto && autoAt !== view.log.length) void autoPass(view.log.length)
 
   async function hints() {
@@ -452,8 +439,8 @@
     } else if (key === 'escape') cancelSelection()
     else if (key === 'backspace') backspace()
     else if (allowFactors && (key === '=' || key === '*' || key === '^')) op(key)
-    else if (/^[0-9atjqkx]$/.test(key)) {
-      const rank = key === '1' ? 'A' : key === '0' ? 'T' : key.toUpperCase()
+    else if (rankKey(key)) {
+      const rank = rankKey(key)
       const next = preferred.find((i) => hand[i][0] === rank && !indices.includes(i))
       if (next !== undefined) select(next)
       else toast('その札は残っていません。手札を確認してください。', true)
@@ -502,12 +489,11 @@
                 : view.revolution
                   ? '場より小さく'
                   : '場より大きく'}
-            {:else if guidance}{guidance}
-            {:else if $prefs.smartHints && hasRule(settings, 'jokerCut') && made.text === 'X' && !settings.modules.length}出すとすぐ場が流れます。{/if}
+            {:else if $prefs.smartHints && hasRule(settings, 'jokerCut') && made.text === 'X'}出すとすぐ場が流れます。{/if}
           </small>
         {:else}
           <small class="muted">
-            {#if $prefs.smartHints && mine && required && required > hand.length && !settings.modules.length}
+            {#if $prefs.smartHints && mine && required && required > hand.length}
               場は{required}枚です。{canDraw
                 ? '1枚引くかパスできます。'
                 : '枚数が足りません。パスしてください。'}
@@ -878,7 +864,7 @@
               </b>。4桁ですが、場には2枚として出します。{:else}各札を{settings.base}進数で表して、その順につなぎます。{/if}
           </p>
           <p>
-            {#if hasRule(settings, 'jokerCut') && !settings.modules.length}Xを1枚で出すと、相手の手番を挟まずに場が流れます。{/if}Xをほかの札と使うときは0〜13を宣言します。数の先頭に0は使えません。
+            {#if hasRule(settings, 'jokerCut')}Xを1枚で出すと、相手の手番を挟まずに場が流れます。{/if}Xをほかの札と使うときは0〜13を宣言します。数の先頭に0は使えません。
           </p>
           {#if allowFactors && settings.base === 10}
             <p>

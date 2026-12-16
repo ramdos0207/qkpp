@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { onDestroy, tick } from 'svelte'
+  import { prefs, toast } from '../../app'
+  import { rankKey } from '../../play/keys'
+  import HandCards from '../../play/HandCards.svelte'
   import Card from '../../Card.svelte'
   import type { EventView, Form, Field } from './types'
   export let view: EventView
@@ -10,6 +14,74 @@
     return { id, cards: {}, rows: {}, values: {}, declarations: {} }
   }
   let input = empty(view.actions.find((a) => a.inputs.length)?.id ?? 'play')
+  let sorting = false,
+    help: HTMLDialogElement,
+    sortedHand: number[] = []
+  let cardPointer = false
+  let saved: Form[] = []
+  let cycle = -1
+  let turn = view.turnNumber
+  function keep() {
+    if (
+      !used.length ||
+      saved.length >= 3 ||
+      saved.some((p) => JSON.stringify(p) === JSON.stringify(input))
+    )
+      return
+    saved = [...saved, structuredClone(input)]
+    cycle = -1
+    clear()
+  }
+  function recall(i: number) {
+    if (!saved[i] || !view.actions.some((a) => a.id === saved[i].id)) return
+    cycle = i
+    input = structuredClone(saved[i])
+    target = Object.keys(input.cards).at(-1) ?? 'cards'
+    update()
+  }
+  function reservations(plans: Form[], cards: EventView['hands'][number]) {
+    const result = new Map<number, number[]>()
+    for (const [i, p] of plans.entries())
+      for (const id of Object.values(p.cards).flat()) {
+        const j = cards.findIndex((c) => c.id === id)
+        if (j >= 0) result.set(j, [...(result.get(j) ?? []), i + 1])
+      }
+    return result
+  }
+  $: reserved = reservations(saved, hand)
+  let revision = view.revision
+  $: if (revision !== view.revision) sync(view)
+  function sync(next: EventView) {
+    const forward = next.revision > revision
+    const changed = turn !== next.turnNumber
+    turn = next.turnNumber
+    revision = next.revision
+    saved = forward
+      ? saved.filter((p) =>
+          Object.values(p.cards)
+            .flat()
+            .every((id) => next.hands[seat]?.some((c) => c.id === id)),
+        )
+      : []
+    cycle = -1
+    // A draw keeps the same turn and the same physical cards. A replay,
+    // changed action or loss of a selected card invalidates the draft.
+    undo = []
+    redo = []
+    submit = ''
+    if (
+      !forward ||
+      changed ||
+      !next.actions.some((a) => a.id === input.id) ||
+      Object.values(input.cards)
+        .flat()
+        .some((id) => !next.hands[seat]?.some((c) => c.id === id))
+    ) {
+      input = empty(next.actions.find((a) => a.inputs.length)?.id ?? 'play')
+      target = 'cards'
+      last = structuredClone(input)
+    } else if (Object.keys(input.cards).length) void tick().then(refresh)
+  }
   let target = 'cards'
   $: hand = view.hands[seat] ?? []
   $: used = Object.values(input.cards).flat()
@@ -26,22 +98,63 @@
       ? f.declaration
       : null
   }
-  function update() {
+  let last = structuredClone(input)
+  let undo: Form[] = [],
+    redo: Form[] = []
+  let refreshing = false,
+    queued = false,
+    disposed = false,
+    submit = ''
+  let board: HTMLElement
+  onDestroy(() => {
+    disposed = true
+  })
+
+  // Edits are local. Serialize previews and coalesce edits made in flight.
+  // Only dispatch a shortcut against the enabled actions of the final form.
+  async function refresh() {
+    queued = true
+    if (refreshing) return
+    refreshing = true
+    try {
+      while (queued && !disposed) {
+        queued = false
+        await preview(structuredClone(input))
+        await tick()
+      }
+    } finally {
+      refreshing = false
+    }
+    if (!disposed && submit) trigger(submit)
+  }
+  function update(record = true) {
     input = { ...input }
     for (const id of Object.keys(input.declarations))
       if (!Object.values(input.cards).flat().includes(+id)) delete input.declarations[+id]
-    void preview(input)
+    if (record) {
+      undo = [...undo.slice(-99), last]
+      redo = []
+    }
+    last = structuredClone(input)
+    submit = ''
+    void refresh()
   }
   function choose(id: number | null) {
-    if (id == null || !selected) return
+    if (id == null || !selected || (busy && !refreshing)) return
     const existing = Object.keys(input.cards).find((k) => input.cards[k].includes(id))
     if (existing) input.cards[existing] = input.cards[existing].filter((c) => c !== id)
     else {
-      const arr = input.cards[selected.name] ?? []
-      if (arr.length >= (selected.max ?? 128)) return
-      input.cards[selected.name] = [...arr, id]
+      // A new factor row may still be in flight when its first digit arrives.
+      const key = queuedTarget() ?? selected.name
+      const arr = input.cards[key] ?? []
+      if (key === selected.name && arr.length >= (selected.max ?? 128)) return
+      input.cards[key] = [...arr, id]
     }
     update()
+  }
+  function queuedTarget() {
+    const match = /^factors\.(\d+)\.(base|exponent)$/.exec(target)
+    return match && +match[1] < input.rows.factors && refreshing ? target : undefined
   }
   function row(f: Field, n: number) {
     const k = f.name
@@ -55,6 +168,94 @@
       target =
         k + '.' + (n - 1) + '.' + (f.fields?.find((field) => field.type === 'cards')?.name ?? '')
     update()
+  }
+  function restore(forward: boolean) {
+    const previous = (forward ? redo : undo).pop()
+    if (!previous) return
+    if (forward) undo = [...undo, last]
+    else redo = [...redo, last]
+    input = previous
+    target = Object.keys(input.cards).at(-1) ?? 'cards'
+    update(false)
+  }
+  function clear() {
+    input = empty(input.id)
+    target = 'cards'
+    update()
+  }
+  function trigger(id: string) {
+    if (refreshing) {
+      submit = id
+      return
+    }
+    submit = ''
+    if (busy || !view.actions.some((a) => a.id === id && a.enabled)) return
+    if (id === 'play' && !input.cards.cards?.length) return
+    send(id)
+  }
+  function keydown(e: KeyboardEvent) {
+    if (
+      !$prefs.keys ||
+      e.defaultPrevented ||
+      e.repeat ||
+      e.isComposing ||
+      e.altKey ||
+      (busy && !refreshing) ||
+      seat < 0 ||
+      !view.actions.length ||
+      document.querySelector('dialog[open]')
+    )
+      return
+    if (sorting) {
+      if (e.key === 'Escape') sorting = false
+      return
+    }
+    if (e.key === 'Tab' || e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End')
+      cardPointer = false
+    const node = e.target as HTMLElement
+    if (node?.closest('input,select,textarea,[contenteditable="true"],summary')) return
+    const key = e.key.toLowerCase()
+    if (e.ctrlKey || e.metaKey) {
+      if (key !== 'z' && key !== 'y') return
+      restore(e.shiftKey || key === 'y')
+    } else if (
+      (key === 'enter' || key === ' ') &&
+      node?.closest('button,a') &&
+      !(key === 'enter' && cardPointer && node.closest('.card-btn'))
+    )
+      return
+    else if (key === $prefs.playKey.toLowerCase()) trigger(input.id)
+    else if (key === $prefs.passKey.toLowerCase()) trigger('pass')
+    else if (key === $prefs.drawKey.toLowerCase()) trigger('draw')
+    else if (key === 'b') {
+      if (e.shiftKey && saved.length) recall((cycle + 1) % saved.length)
+      else if (!e.shiftKey) keep()
+    } else if (key === 'escape') clear()
+    else if (key === 'backspace') {
+      const ids = selected && input.cards[selected.name]
+      const id = ids?.at(-1) ?? used.at(-1)
+      if (id != null) choose(id)
+    } else if (key === 'v') board.querySelector<HTMLSelectElement>('select.declaration')?.focus()
+    else if (key === '=' || key === '*' || key === '^') {
+      const f = fields.find((f) => f.name === 'factors' && f.type === 'repeat')
+      if (!f) return
+      const n = input.rows.factors ?? f.rows ?? 0
+      if (key === '^') {
+        if (n) target = 'factors.' + (n - 1) + '.exponent'
+      } else if (n < (f.max ?? 128)) row(f, n + 1)
+    } else {
+      const rank = rankKey(key)
+      if (!rank || !selected) return
+      const card = [
+        ...sortedHand.filter((i) => !reserved.has(i)),
+        ...sortedHand.filter((i) => reserved.has(i)),
+      ]
+        .map((i) => hand[i])
+        .find((c) => c?.id != null && c.card[0] === rank && !used.includes(c.id))
+      if (card) choose(card.id)
+      else toast('その札は残っていません。手札を確認してください。', true)
+    }
+    e.preventDefault()
   }
   function options(f: Field) {
     if (f.type === 'player')
@@ -82,6 +283,8 @@
       if (!fields.some((f) => payload.cards[f.name]?.includes(+key) && decl(f, +key)))
         delete payload.declarations[+key]
     }
+    if (id === 'pass' && $prefs.confirmPass && !confirm('この手番をパスしますか？')) return
+    if (id === 'play' && $prefs.confirmPlay && !confirm('選んだ札を出しますか？')) return
     void act(payload)
   }
   $: lines = view.log.reduce((lines: string[], m, i) => {
@@ -103,7 +306,12 @@
   }
 </script>
 
-<div class="stack">
+<svelte:window
+  on:keydown={keydown}
+  on:pointerdown={(e) =>
+    (cardPointer = e.target instanceof Element && !!e.target.closest('.card-btn'))}
+/>
+<div class="stack" bind:this={board}>
   <div class="spread">
     <strong aria-live="polite">
       {view.ranks.length ? '終局' : view.names[view.turn] + 'の手番'}
@@ -170,25 +378,50 @@
     </details>
   {/if}
   {#if seat >= 0}
-    <section aria-label="手札" class="stack">
+    <section aria-label="手札と操作" class="stack">
       {#each view.displays.filter((d) => d.position === 'hand') as d}<strong>
           {d.label ?? ''}
           {d.value ?? ''}
         </strong>{/each}
-      <div class="cards hand">
-        {#each hand as c}
-          {#if selected}
-            <button
-              class="pick"
-              disabled={busy}
-              aria-pressed={used.includes(c.id!)}
-              on:click={() => choose(c.id)}
-            >
-              <Card card={c.card} size={44} selected={used.includes(c.id!)} />
-            </button>
-          {:else}<Card card={c.card} size={44} />{/if}
-        {/each}
-      </div>
+      {#if !view.ranks.length && hand.every((c) => c.id != null)}
+        <HandCards
+          hand={hand.map((c) => c.card)}
+          handVersion={view.revision}
+          syncing={busy && !refreshing}
+          indices={used.map((id) => hand.findIndex((c) => c.id === id)).filter((i) => i >= 0)}
+          {reserved}
+          received={new Map()}
+          classic={false}
+          bind:sorting
+          bind:sortedHand
+          select={(i) => choose(hand[i].id)}
+          help={() => help.showModal()}
+        />
+        <dialog bind:this={help} aria-label="手札の操作">
+          <h2>手札の操作</h2>
+          <p>
+            札を選ぶと順番が付きます。もう一度選ぶと外れます。複数の入力欄があるときは先に欄を選んでください。
+          </p>
+          {#if $prefs.keys}
+            <p>
+              数字・A T J Q K X で選択。1 は A、0 は T です。Backspace で末尾を外し、Esc
+              で選び直せます。Ctrl+Z で戻し、Ctrl+Shift+Z で進めます。
+            </p>
+            <p>
+              Bで手を3つまで控え、Shift＋Bで順に戻せます。札が手元に残っていれば次の手番にも使えます。
+            </p>
+            <p>
+              {$prefs.playKey} で確定。{#if view.actions.some((a) => a.id === 'draw')}{$prefs.drawKey}
+                でドロー。{/if}{#if view.actions.some((a) => a.id === 'pass')}{$prefs.passKey} でパス。{/if}
+            </p>
+          {/if}
+          <button on:click={() => help.close()}>閉じる</button>
+        </dialog>
+      {:else}
+        <div class="cards">
+          {#each hand as c}<Card card={c.card} size={44} />{/each}
+        </div>
+      {/if}
     </section>
   {/if}
   {#if controls.length > 1}
@@ -239,6 +472,7 @@
           {#if declare}
             <label>
               宣言<select
+                class="declaration"
                 disabled={busy}
                 value={input.declarations[id] ?? ''}
                 on:change={(e) => {
@@ -315,24 +549,62 @@
         {a.label ?? a.id}
       </button>
     {/each}
-    {#if used.length}<button
-        disabled={busy}
-        on:click={() => {
-          input = empty(input.id)
-          target = 'cards'
-          update()
-        }}
-      >
-        選び直す
-      </button>{/if}
+    {#if controls.length}
+      <button disabled={!undo.length || (busy && !refreshing)} on:click={() => restore(false)}>
+        選択を戻す
+      </button>
+      <button disabled={!redo.length || (busy && !refreshing)} on:click={() => restore(true)}>
+        選択を進める
+      </button>
+    {/if}
+    {#if used.length}
+      <button disabled={(busy && !refreshing) || saved.length >= 3} on:click={keep}>
+        手を控える
+      </button>
+    {/if}
+    {#if used.length}<button disabled={busy} on:click={clear}> 選び直す </button>{/if}
   </div>
+  {#if saved.length && !view.ranks.length}
+    <div role="group" aria-label="控えた手" class="row">
+      {#each saved as plan, i}
+        <button
+          disabled={(busy && !refreshing) || !view.actions.some((a) => a.id === plan.id)}
+          on:click={() => recall(i)}
+        >
+          控え{i + 1}　{Object.values(plan.cards)
+            .map((ids) => ids.map((id) => symbol(id)[0]).join(''))
+            .join(' ')}
+        </button>
+        <button
+          aria-label={'控え' + (i + 1) + 'を削除'}
+          on:click={() => (saved = saved.filter((_, j) => j !== i))}
+        >
+          ×
+        </button>
+      {/each}
+    </div>
+  {/if}
   {#if lines.length}
     <details open>
       <summary>数譜</summary>
       <div class="num lines">
         {#each [...lines].reverse() as line}<div>{line}</div>{/each}
       </div>
-      <button on:click={downloadLog}>数譜を書き出す</button>
+      <div class="row">
+        <button
+          on:click={async () => {
+            try {
+              await navigator.clipboard.writeText(lines.join('\n'))
+              toast('数譜をコピーしました。')
+            } catch {
+              toast('コピーできません。数譜を書き出してください。', true)
+            }
+          }}
+        >
+          数譜をコピー
+        </button>
+        <button on:click={downloadLog}>数譜を書き出す</button>
+      </div>
     </details>
   {/if}
 </div>
@@ -343,9 +615,6 @@
     flex-wrap: wrap;
     gap: 4px;
     align-items: center;
-  }
-  .hand {
-    padding-block: 8px;
   }
   .pile {
     background: var(--accent-fill);

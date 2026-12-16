@@ -3,7 +3,7 @@
   import { X } from 'lucide-svelte'
   import { presetLabel, presets, type Settings } from '../rules/types'
   import { differences, overview, reference } from './guide'
-  import { moduleName, openHandsNotice, parameter, ruleDescription } from './setup'
+  import { openHandsNotice } from './setup'
   import RuleDetails from './RuleDetails.svelte'
 
   export let settings: Settings
@@ -53,24 +53,7 @@
       {:else}
         <p>基本ルールと設定値に違いはありません。</p>
       {/if}
-      {#if settings.systemRules}
-        <small class="muted">組み合わせて作ったルールはレート戦の対象外です。</small>
-      {/if}
     </section>
-    {#if settings.modules.length}
-      <section class="stack additions">
-        <h3>追加・差し替えの内容</h3>
-        {#each settings.modules as mod}
-          <div>
-            <b>{moduleName(mod)}</b>
-            {#if ruleDescription(mod)}<p>{ruleDescription(mod)}</p>{/if}
-            {#each mod.params as param}
-              <p>{param.description}　<b class="number">{parameter(settings, param)}</b></p>
-            {/each}
-          </div>
-        {/each}
-      </section>
-    {/if}
     <RuleDetails {settings} {against} showChanges={false} />
     <slot />
   </div>
@@ -90,8 +73,7 @@
     margin-bottom: -12px;
     z-index: 1;
   }
-  .compare,
-  .additions {
+  .compare {
     gap: 8px;
   }
   h3 {
