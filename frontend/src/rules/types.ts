@@ -236,6 +236,7 @@ export interface Candidate {
 }
 export interface Review {
   visibleSeats?: number[]
+  visibleHands?: string[][]
   estimate?: string
   comment?: string
   view: View // position after index actions

@@ -285,7 +285,11 @@ export function onPlay(): void {
 }
 ```
 
-誤宣言では選んだ札を手札に残し、次の関数で罰札を引いて手番を消費する。`"foul"` は `onResolve` から `action.tag` で読める任意のタグで、タグ自体に罰札を引く効果はない。
+標準の素数大富豪では、誤宣言で提示した札を手札に残したまま、全員に公開する。式の左辺、底、指数、Xの宣言が対象になる。罰札と、それまで見えていなかったほかの手札は伏せる。手番や場が変わっても公開は続く。その札が手札を離れたら公開の印を消す。入力の拒否では公開しない。
+
+[table.ts](../rules/presets/prime/table.ts) が `onResolve` で誤宣言を検出し、`action.allCards` と手札を `sameAs` で照合する。同じ札を持つときも選択した実物だけに印を付け、位置ごとの印を `playerState["revealed"]` に保存する。正しい宣言のときは手札から取り除く位置の印を詰め直す。[stock.ts](../rules/presets/prime/stock.ts) の `onView` で該当する札を表にする。
+
+誤宣言では次の関数で罰札を引いて手番を消費する。`"foul"` は `onResolve` から `action.tag` で読める任意のタグで、タグ自体に罰札を引く効果はない。
 
 ```ts
 export function Penalty(): void {

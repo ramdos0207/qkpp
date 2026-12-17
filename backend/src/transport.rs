@@ -24,6 +24,7 @@ pub fn router(state: App) -> Router {
         .route("/api/session", post(auth::session))
         .route("/api/ws", get(upgrade))
         .route("/api/math", post(math))
+        .route("/api/bot", post(bot))
         .layer(DefaultBodyLimit::max(32 * 1024))
         .with_state(state)
 }
@@ -75,6 +76,32 @@ pub fn response(id: u64, result: Reply) -> Value {
         Ok(data) => json!({"id":id,"ok":true,"data":data}),
         Err(error) => json!({"id":id,"ok":false,"error":error}),
     }
+}
+
+async fn bot(
+    State(server): State<App>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(data): Json<Value>,
+) -> Json<Value> {
+    if !server.limiter.allow(remote(peer, &headers), "bot", 600) {
+        return Json(response(0, Err("接続の間隔を空けてください。".into())));
+    }
+    if data.get("action").is_none() {
+        let current = server.db.read().await;
+        return Json(response(0, crate::play::remote_view(&current, &data)));
+    }
+    let result = async {
+        let mut current = server.db.write().await;
+        let mut next = current.clone();
+        let reply = crate::play::remote_action(&mut next, &data)?;
+        if reply["status"] == "accepted" {
+            server.commit(&mut current, next, None).await?
+        }
+        Ok(reply)
+    }
+    .await;
+    Json(response(0, result))
 }
 
 async fn math(State(state): State<App>, Json(data): Json<Value>) -> Json<Value> {

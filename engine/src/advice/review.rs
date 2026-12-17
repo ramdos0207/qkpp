@@ -16,6 +16,10 @@ const MAX_LINE: usize = 32;
 
 pub(super) fn candidates(g: &Game, level: u8) -> Vec<Candidate> {
     let mut ranked = known(g, level);
+    let i = crate::events::bot::preferred(g, level, &ranked).unwrap_or_default();
+    if i != 0 {
+        ranked[..=i].rotate_right(1)
+    }
     let official = super::variants::follows_preset(&g.settings);
     let hand = g.hands[g.turn].len();
     if !official && ranked.len() > MAX_CHOICES {

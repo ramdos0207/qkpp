@@ -72,6 +72,10 @@ export class Card {
   ) {
     this.generation = op("generation", id)
   }
+  // Identity within this deal, including duplicate cards and jokers.
+  sameAs(other: Card): bool {
+    return this.id == other.id && (max(0, this.record) >> 12) == (max(0, other.record) >> 12)
+  }
   get rank(): i32 {
     return op("rank", this.id, this.record)
   }

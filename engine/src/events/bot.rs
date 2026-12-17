@@ -1,13 +1,64 @@
-//! Provisional bot for every preset. It builds candidates only from the
-//! seat's own view (its hand, the visible actions and their input fields).
-//! The authoritative table answers nothing but "accepted or rejected", the
-//! same feedback a human receives when submitting an operation.
+//! Each policy gets a fresh Wasm store. No rule imports, live position,
+//! original shuffle seed, credentials or replay frames cross this boundary.
+mod forms;
+mod prime;
+mod simulation;
+mod vm;
 use super::*;
+use crate::{Action, Candidate, Game, Settings};
+use simulation::Simulation;
 
-const MAX_SUBSET: usize = 4;
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Policy {
+    #[default]
+    Auto,
+    General,
+    Family,
+    Prime,
+    Custom(String),
+}
+
+impl Policy {
+    pub fn resolve(&self, settings: Option<&Settings>) -> Self {
+        match self {
+            Self::Auto => match settings {
+                None => Self::General,
+                Some(s) if s.official() && !s.is_classic() && s.allow == ["prime"] => Self::Prime,
+                Some(_) => Self::Family,
+            },
+            other => other.clone(),
+        }
+    }
+
+    pub fn validate(&self, settings: Option<&Settings>) -> Result<()> {
+        match self {
+            Self::Prime if Self::Auto.resolve(settings) != Self::Prime => {
+                Err("素数大富豪botは公式の素数大富豪で使えます。".into())
+            }
+            Self::Custom(wasm) => vm::validate(wasm),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Choice {
+    input: Input,
+    number: String,
+    plan: i32,
+    replies: i32,
+    guess: bool,
+}
+struct Search {
+    view: Value,
+    choices: Vec<Choice>,
+    simulation: Option<Simulation>,
+    delay: u64,
+    submitted: Option<Input>,
+}
 
 impl Table {
-    /// A sandbox for trying candidate operations. Replay frames are dropped.
     pub fn sandbox(&self) -> Self {
         Self {
             bundle: self.bundle.clone(),
@@ -20,208 +71,153 @@ impl Table {
         }
     }
 
-    /// Choose an operation for `seat`. Higher levels try more candidates and
-    /// prefer getting rid of more cards at once.
+    // Convenience for standalone engine callers. Room code supplies the
+    // server's own settings explicitly (None for uploaded presets).
     pub fn bot_input(&mut self, seat: usize, level: u8, seed: u64) -> Result<Input> {
-        if self.finished() || self.turn() != seat {
-            return Err("botの手番ではありません。".into());
+        let settings = ["standard", "beginner", "extended", "semiprime", "classic"]
+            .into_iter()
+            .find(|id| Bundle::builtin(id).is_ok_and(|b| b == self.bundle))
+            .map(Settings::preset);
+        self.bot_turn(seat, level, seed, &Policy::Auto, settings.as_ref())
+            .map(|v| v.0)
+    }
+
+    pub fn bot_turn(
+        &mut self,
+        seat: usize,
+        level: u8,
+        seed: u64,
+        policy: &Policy,
+        settings: Option<&Settings>,
+    ) -> Result<(Input, u64)> {
+        if self.finished() || self.turn() != seat || !(1..=5).contains(&level) {
+            return Err("botの手番と強さを確認してください。".into());
         }
         self.restore()?;
         let view = self.view(Some(seat), Input::default())?;
+        let policy = policy.resolve(settings);
         let mut rng = StdRng::seed_from_u64(seed);
-        let hand: Vec<(usize, String)> = items(&view["hands"][seat])
-            .iter()
-            .filter_map(|c| Some((c["id"].as_u64()? as usize, string(&c["card"]).to_owned())))
-            .collect();
-        let active: Vec<usize> = items(&view["players"])
-            .iter()
-            .enumerate()
-            .filter(|(i, p)| *i != seat && p["active"] == true)
-            .map(|(i, _)| i)
-            .collect();
-        let mut plays = vec![];
-        let mut others = vec![];
-        for action in items(&view["actions"]) {
-            if action["enabled"] != true {
-                continue;
-            }
-            let id = string(&action["id"]);
-            if id == "play" {
-                for cards in subsets(&hand, level, &mut rng) {
-                    // Some fields, such as a joker's declared value, appear
-                    // only after the cards are selected. Ask the form again.
-                    let joker = hand.iter().any(|(i, c)| c == "X" && cards.contains(i));
-                    let refreshed = if joker {
-                        let form = Input {
-                            id: "play".into(),
-                            cards: [("cards".to_owned(), cards.clone())].into(),
+        let prime = Policy::Auto.resolve(settings) == Policy::Prime;
+        let choices = if policy == Policy::Prime || prime && matches!(policy, Policy::Custom(_)) {
+            Policy::Prime.validate(settings)?;
+            let game = prime::position(&view, settings.unwrap().clone())?;
+            prime::choices(self, &game, &view, level, &mut rng)?
+        } else {
+            let mut moves = forms::choices(self, &view, settings, level, &mut rng);
+            if let Some(s) = settings.filter(|s| {
+                s.official() && s.preset == "semiprime" && items(&view["hands"][seat]).len() <= 16
+            }) {
+                let g = prime::position(&view, s.clone())?;
+                // Include special roles, equations and wildcards as well as
+                // the general permutations. The actual preset checks each.
+                for (plan, c) in crate::advice::strategy::known(&g, level)
+                    .into_iter()
+                    .take(6)
+                    .rev()
+                {
+                    moves.insert(
+                        0,
+                        Choice {
+                            input: self.action_input(seat, c.action)?,
+                            number: c.value,
+                            plan,
                             ..Default::default()
-                        };
-                        self.view(Some(seat), form).ok().and_then(|v| {
-                            items(&v["actions"])
-                                .iter()
-                                .find(|a| a["id"] == "play")
-                                .cloned()
-                        })
-                    } else {
-                        None
-                    };
-                    let action = refreshed.as_ref().unwrap_or(action);
-                    if let Some(input) = fill(action, Some(&cards), &hand, &active, &mut rng) {
-                        plays.push(input)
-                    }
+                        },
+                    );
                 }
-            } else if let Some(input) = fill(action, None, &hand, &active, &mut rng) {
-                others.push(input)
             }
+            moves
+        };
+        let simulation = if policy == Policy::Prime {
+            None
+        } else {
+            Some(Simulation::new(self, &view, settings, level, rng)?)
+        };
+        let mut search = Search {
+            view,
+            choices,
+            simulation,
+            delay: 750,
+            submitted: None,
+        };
+        let index = vm::choose(&policy, &mut search, level, seed)?;
+        let input = if index == -2 {
+            search.submitted
+        } else {
+            search.choices.get(index as usize).map(|c| c.input.clone())
         }
-        // Draw before giving up the turn. Other buttons, such as pass or a
-        // challenge, are tried in random order so no choice repeats forever.
-        others.shuffle(&mut rng);
-        others.sort_by_key(|i: &Input| i.id != "draw");
-        let limit = 24 + 24 * level.min(8) as usize;
-        let revision = self.revision();
-        let before = self.pos.seats[seat].hand.len();
-        for input in plays.into_iter().take(limit).chain(others) {
-            let mut trial = self.sandbox();
-            if trial
-                .apply(seat, revision, input.clone(), 0, Some(&mut vec![]))
-                .is_err()
-            {
-                continue;
-            }
-            // A play that leaves the hand no smaller is a penalty, for example
-            // a composite number declared as a prime. Never choose one.
-            if input.id == "play" && trial.pos.seats[seat].hand.len() >= before {
-                continue;
-            }
-            return Ok(input);
+        .ok_or("botが選べる操作がありません。")?;
+        if input.id.starts_with('$') {
+            return Err("無効なbotの操作です。".into());
         }
-        Err("botが選べる操作がありません。".into())
+        Ok((input, search.delay))
     }
 }
 
-/// Card groups to try for the main selection: same-rank groups, singles and
-/// a few random combinations, larger groups first for stronger levels.
-fn subsets(hand: &[(usize, String)], level: u8, rng: &mut StdRng) -> Vec<Vec<usize>> {
-    let mut out: Vec<Vec<usize>> = vec![];
-    let mut by_rank: BTreeMap<u8, Vec<usize>> = BTreeMap::new();
-    for (id, card) in hand {
-        by_rank
-            .entry(crate::cards::rank(card))
-            .or_default()
-            .push(*id);
-    }
-    for ids in by_rank.values() {
-        for k in 2..=ids.len().min(MAX_SUBSET) {
-            out.push(ids[..k].to_vec());
+// The local position editor and the paired tournament use the same Wasm
+// policy as the online room. Project the chosen move only after selection.
+pub(crate) fn play(g: &Game, level: u8, seed: u64) -> Result<(Action, u64)> {
+    let mut public = g.bot_position();
+    // The stock and other hands stay masked. The cards played to the field
+    // and discard pile in the numeric games are public.
+    public.pile.clone_from(&g.pile);
+    public.discard.clone_from(&g.discard);
+    public.deck.truncate(g.deck.len());
+    let mut table = Table::from_board(&public)?;
+    table.pos.history = public
+        .log
+        .iter()
+        .map(|row| {
+            let mut lines = vec![String::new(); g.hands.len() + 1];
+            lines[g.turn] = row.text.clone();
+            Record {
+                actor: row.seat,
+                lines,
+                ..Default::default()
+            }
+        })
+        .collect();
+    if let Some(card) = crate::advice::tactics::recycled(g) {
+        if let Some(&id) = table.pos.deck.first() {
+            // A masked local trial may know just the top of the recycled stock.
+            table.pos.cards[id] = card;
+            table.pos.game_state.insert("recycled".into(), "1".into());
         }
     }
-    out.extend(hand.iter().map(|(id, _)| vec![*id]));
-    for _ in 0..8 * (1 + level as usize) {
-        if hand.len() < 2 {
-            break;
-        }
-        let k = rng.gen_range(2..=hand.len().min(MAX_SUBSET));
-        let mut ids: Vec<usize> = hand.iter().map(|(id, _)| *id).collect();
-        ids.shuffle(rng);
-        ids.truncate(k);
-        out.push(ids);
-    }
-    out.shuffle(rng);
-    if level >= 2 {
-        out.sort_by_key(|ids| std::cmp::Reverse(ids.len()));
-    }
-    out.dedup();
-    out
-}
-
-fn bound(v: &Value, default: i64) -> i64 {
-    v.as_i64().unwrap_or(default)
-}
-
-/// Fill the action's fields with the smallest acceptable values. Returns None
-/// when a required card field cannot be satisfied from the hand.
-fn fill(
-    action: &Value,
-    main: Option<&[usize]>,
-    hand: &[(usize, String)],
-    active: &[usize],
-    rng: &mut StdRng,
-) -> Option<Input> {
-    let mut input = Input {
-        id: string(&action["id"]).into(),
-        ..Default::default()
+    let (input, delay) = table.bot_turn(g.turn, level, seed, &Policy::Auto, Some(&g.settings))?;
+    let action = match input.id.as_str() {
+        "pass" => Action::Pass,
+        "draw" => Action::Draw,
+        "play" => table.numeric_play(&input)?,
+        _ => return Err("未対応の操作です。".into()),
     };
-    let mut used: BTreeSet<usize> = main.into_iter().flatten().copied().collect();
-    for f in items(&action["inputs"]) {
-        let name = string(&f["name"]).to_owned();
-        let required = f["required"] == true;
-        let min = bound(&f["min"], 0);
-        match string(&f["type"]) {
-            "cards" => {
-                let ids: Vec<usize> = if name == "cards" {
-                    main?.to_vec()
-                } else {
-                    let need = min.max(i64::from(required)) as usize;
-                    let free: Vec<usize> = hand
-                        .iter()
-                        .map(|(id, _)| *id)
-                        .filter(|id| !used.contains(id))
-                        .take(need)
-                        .collect();
-                    if free.len() < need {
-                        return None;
-                    }
-                    free
-                };
-                let decl = &f["declaration"];
-                if decl.is_object() {
-                    for id in &ids {
-                        let card = &hand.iter().find(|(i, _)| i == id)?.1;
-                        if decl["rank"] == crate::cards::rank(card) {
-                            let lo = bound(&decl["min"], 0) as i32;
-                            let hi = bound(&decl["max"], 13) as i32;
-                            input
-                                .declarations
-                                .insert(*id, rng.gen_range(lo..=hi.max(lo)));
-                        }
-                    }
-                }
-                used.extend(&ids);
-                if !ids.is_empty() {
-                    input.cards.insert(name, ids);
-                }
-            }
-            "repeat" => {
-                if min > 0 {
-                    return None;
-                }
-            }
-            "select" => {
-                if required {
-                    let o = items(&f["options"]).first()?;
-                    let v = o.as_i64().or_else(|| o["value"].as_i64())?;
-                    input.values.insert(name, v as i32);
-                }
-            }
-            "player" => {
-                if required {
-                    input.values.insert(name, *active.first()? as i32);
-                }
-            }
-            "checkbox" => {
-                if required {
-                    input.values.insert(name, 0);
-                }
-            }
-            "integer" => {
-                if required {
-                    input.values.insert(name, min as i32);
-                }
-            }
-            _ => return None,
-        }
+    Ok((action, delay))
+}
+
+// Review excludes speculative declarations. Use a stable seed for both
+// batch and single-position suggestions, independent of the real deal.
+pub(crate) fn preferred(g: &Game, level: u8, plans: &[(i32, Candidate)]) -> Result<usize> {
+    if plans.len() < 2 || !g.settings.official() {
+        return Ok(0);
     }
-    Some(input)
+    let table = Table::from_board(g)?;
+    let view = table.view(Some(g.turn), Input::default())?;
+    let seed = 1729;
+    let mut rng = StdRng::seed_from_u64(seed);
+    let policy = Policy::Auto.resolve(Some(&g.settings));
+    let choices = prime::evaluate(&table, g, &view, level, &mut rng, plans)?;
+    let simulation = if policy == Policy::Family {
+        Some(Simulation::new(&table, &view, Some(&g.settings), 1, rng)?)
+    } else {
+        None
+    };
+    let mut search = Search {
+        view,
+        choices,
+        simulation,
+        delay: 750,
+        submitted: None,
+    };
+    let i = vm::choose(&policy, &mut search, level, seed)? as usize;
+    Ok(if i < plans.len() { i } else { 0 })
 }

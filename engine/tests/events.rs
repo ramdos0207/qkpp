@@ -215,3 +215,84 @@ fn official_single_card_plays_agree_with_the_hand_composer_and_analysis() {
         }
     }
 }
+
+#[test]
+fn a_bad_equation_reveals_the_selected_copies_but_never_penalty_draws() {
+    use qk_engine::{Action, Factor, Game, Settings};
+    let cards = |names: &[&str]| names.iter().map(|c| c.to_string()).collect::<Vec<_>>();
+    let game = Game::position(
+        Settings::default(),
+        vec![cards(&["4s", "2h", "2c", "3c", "9s"]), cards(&["Kd", "Jh"])],
+        cards(&["2d", "Kh", "X"]),
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    let mut t = Table::practice(&game, vec!["A".into(), "B".into()]).unwrap();
+    let equation = |exponent: &str| Action::Play {
+        cards: cards(&["4s"]),
+        jokers: vec![],
+        factors: vec![Factor {
+            cards: cards(&["2h"]),
+            exponent: cards(&[exponent]),
+        }],
+    };
+    t.play_action(0, equation("3c")).unwrap();
+    let shown = |v: &serde_json::Value| {
+        v["hands"][0]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["card"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    let masked = cards(&["4s", "2h", "?", "3c", "?", "?", "?", "?"]);
+    for viewer in [Some(1), None] {
+        let v = t.view(viewer, Input::default()).unwrap();
+        assert_eq!(v["log"][0]["text"], "4=2^3,P(???)");
+        assert_eq!(shown(&v), masked);
+        assert!(v["hands"][0]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["id"].is_null()));
+    }
+    assert_eq!(
+        t.view(Some(0), Input::default()).unwrap()["log"][0]["text"],
+        "4=2^3,P(2KX)"
+    );
+    let g = t.record(Settings::default()).unwrap();
+    assert_eq!(g.bot_position().hands[0], masked);
+    let review = g.review(1);
+    assert_eq!(review.visible_seats, [1]);
+    assert_eq!(review.visible_hands.unwrap()[0], masked);
+    t.play_action(1, Action::Pass).unwrap();
+    t.play_action(
+        0,
+        Action::Play {
+            cards: cards(&["2c"]),
+            jokers: vec![],
+            factors: vec![],
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        shown(&t.view(None, Input::default()).unwrap()),
+        cards(&["4s", "2h", "3c", "?", "?", "?", "?"])
+    );
+    t.play_action(1, Action::Pass).unwrap();
+    t.play_action(0, equation("2d")).unwrap();
+    assert_eq!(
+        shown(&t.view(None, Input::default()).unwrap()),
+        cards(&["3c", "?", "?", "?"])
+    );
+    t.leave(1).unwrap();
+    assert_eq!(shown(&t.replay(None, 0).unwrap()), cards(&["?"; 5]));
+    assert_eq!(shown(&t.replay(None, 1).unwrap()), masked);
+    let branch = t.branch(1).unwrap();
+    assert_eq!(
+        shown(&branch.view(Some(1), Input::default()).unwrap()),
+        masked
+    );
+}

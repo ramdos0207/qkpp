@@ -56,7 +56,11 @@ pub(super) fn list(db: &Db, uid: &str) -> Value {
             .map(|rule| {
                 let mut row = rule.view(db, uid, &rule.current);
                 row.as_object_mut().unwrap().remove("project");
-                row["format"] = json!("toml");
+                row["format"] = json!(if rule.current.project.get("bot").is_some() {
+                    "bot"
+                } else {
+                    "toml"
+                });
                 row
             })
             .collect(),
@@ -93,27 +97,41 @@ pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
     // exact revision locally, so a second, unrelated binary cannot be attached.
     let project = data["project"].clone();
     let p = &project;
-    let sources = p["sources"]
-        .as_object()
-        .ok_or("ルールのファイルを確認してください。")?;
-    if data.get("settings").is_some()
-        || data.get("source").is_some()
-        || p.to_string().len() > 160 * 1024
-        || p.as_object().is_none_or(|o| o.len() != 2)
-        || field(p, "toml").trim().is_empty()
-        || !(1..=32).contains(&sources.len())
-        || sources.iter().any(|(key, value)| {
-            key.is_empty()
-                || key.len() > 64
-                || key == "__proto__"
-                || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                || !value.is_string()
-        })
-    {
-        return Err("TOMLと配置ごとのソースを160KiB以内で指定してください。".into());
+    let bot = p.get("bot").is_some();
+    if bot {
+        if data.get("settings").is_some()
+            || data.get("source").is_some()
+            || p.as_object().is_none_or(|o| o.len() != 1)
+            || field(p, "bot").is_empty()
+            || p.to_string().len() > 96 * 1024
+        {
+            return Err("botのソースを96KiB以内で指定してください。".into());
+        }
+    } else {
+        let sources = p["sources"]
+            .as_object()
+            .ok_or("ルールのファイルを確認してください。")?;
+        if data.get("settings").is_some()
+            || data.get("source").is_some()
+            || p.to_string().len() > 160 * 1024
+            || p.as_object().is_none_or(|o| o.len() != 2)
+            || field(p, "toml").trim().is_empty()
+            || !(1..=32).contains(&sources.len())
+            || sources.iter().any(|(key, value)| {
+                key.is_empty()
+                    || key.len() > 64
+                    || key == "__proto__"
+                    || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    || !value.is_string()
+            })
+        {
+            return Err("TOMLと配置ごとのソースを160KiB以内で指定してください。".into());
+        }
     }
     let rules = &db.social.rules;
-    let prior = rules.iter().find(|r| r.owner == uid && r.name == name);
+    let prior = rules.iter().find(|r| {
+        r.owner == uid && r.name == name && r.current.project.get("bot").is_some() == bot
+    });
     let latest = prior.map_or("", |r| r.current.id.as_str());
     if let Some(id) = data.get("previous")
         && id.as_str() != Some(latest)
@@ -150,7 +168,9 @@ pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
         summary: summary.into(),
     };
     let rules = &mut db.social.rules;
-    rules.retain(|r| r.name != name || r.owner != uid);
+    rules.retain(|r| {
+        r.name != name || r.owner != uid || r.current.project.get("bot").is_some() != bot
+    });
     rules.push(
         Rule {
             owner: uid.into(),

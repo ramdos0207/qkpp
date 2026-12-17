@@ -80,9 +80,9 @@
               </small>
             {/if}
           </div>
-          {#if config.settings.openHands && !inspect && i !== me && view.hands[i].length && view.hands[i][0] !== '?'}
+          {#if !inspect && i !== me && view.hands[i].some((c) => c !== '?')}
             <div class="public-hand scroll" role="group" aria-label={p.name + 'の公開手札'}>
-              {#each view.hands[i] as card}
+              {#each view.hands[i].filter((c) => c !== '?') as card}
                 <Card {card} size={28} />
               {/each}
             </div>

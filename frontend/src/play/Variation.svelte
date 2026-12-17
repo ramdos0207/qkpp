@@ -388,11 +388,14 @@
         <section class="panel stack">
           <h2>次の1手</h2>
           <p>本譜の手を伏せています。手番の人の立場で考えてください。</p>
-          {#each position.visibleSeats ?? [] as i}
-            {#if i !== hand}
+          {#each view.hands as cards, i}
+            {@const shown = position.visibleSeats?.includes(i)
+              ? cards
+              : position.visibleHands?.[i]?.filter((c) => c !== '?')}
+            {#if i !== hand && shown?.length}
               <small>{room.players[i].name}の公開手札</small>
               <div class="cards">
-                {#each view.hands[i] as card}<Card {card} size={36} />{/each}
+                {#each shown as card}<Card {card} size={36} />{/each}
               </div>
             {/if}
           {/each}

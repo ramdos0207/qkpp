@@ -63,6 +63,45 @@ paths:
       security:
         - {}
         - sessionCookie: []
+  /api/bot:
+    post:
+      summary: 外部botの手番を問い合わせるか、局面番号と手を送る
+      description: 非レート専用。play.bot で発行された1卓1席の接続鍵を使用。手番は卓の時計と30秒の短い方まで。同じIPから毎分600回まで。
+      operationId: botTurn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, token]
+              properties:
+                id: {type: string}
+                token: {type: string}
+                form: {$ref: '#/components/schemas/EventInput', description: 入力に応じた操作欄を再取得する}
+                index: {type: integer, minimum: 0}
+                action: {$ref: '#/components/schemas/EventInput'}
+              dependentRequired:
+                action: [index]
+      responses:
+        '200':
+          description: 手番中の問い合わせに限り、その席の表示を返す。
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: '#/components/schemas/Failure'}
+                  - type: object
+                    required: [id, ok, data]
+                    properties:
+                      id: {const: 0}
+                      ok: {const: true}
+                      data:
+                        type: object
+                        required: [status]
+                        properties:
+                          status: {enum: [waiting, turn, accepted, finished]}
+                          view: {type: object}
   /api/math:
     post:
       summary: 数・札・式を調べる
@@ -263,7 +302,7 @@ paths:
                 settings: {$ref: '#/components/schemas/Settings', description: template・inviteと併用不可}
                 eventBundle: &eventBundle
                   type: object
-                  description: TOMLから組み立てた人間用の非レート卓。settings・template・inviteと併用不可。
+                  description: TOMLから組み立てた非レート卓。settings・template・inviteと併用不可。
                   required: [preset, wasm]
                   properties:
                     preset: {type: object}
@@ -280,6 +319,7 @@ paths:
               type: object
               required: [level]
               properties:
+                policy: {$ref: '#/components/schemas/BotPolicy'}
                 level: {$ref: '#/components/schemas/Level'}
                 settings: {$ref: '#/components/schemas/Settings'}
                 seats: {type: integer, minimum: 2, maximum: 16, default: 2, description: 自分を含む人数}
@@ -292,6 +332,7 @@ paths:
               type: object
               required: [level, position, seat]
               properties:
+                policy: {$ref: '#/components/schemas/BotPolicy'}
                 level: {$ref: '#/components/schemas/Level'}
                 position: {$ref: '#/components/schemas/Position'}
                 seat: {type: integer, minimum: 0}
@@ -307,6 +348,7 @@ paths:
                 id: {type: string}
                 key: {type: string}
                 index: {type: integer, minimum: 0, description: 分岐する前の手数。終局時点は指定できません。}
+                policy: {$ref: '#/components/schemas/BotPolicy'}
                 level: {$ref: '#/components/schemas/Level'}
                 seat: {type: integer, minimum: 0, description: 自分の席。省略時は手番の席。}
                 line: {$ref: '#/components/schemas/Variation'}
@@ -446,7 +488,9 @@ paths:
               properties:
                 id: {type: string}
                 key: {type: string}
+                policy: {$ref: '#/components/schemas/BotPolicy'}
                 level: {$ref: '#/components/schemas/Level'}
+                remote: {type: boolean, description: 非レート卓に外部HTTP botを1席追加。policyと併用不可}
                 count: {type: integer, minimum: 1, maximum: 15, default: 1}
                 seat: {type: integer, minimum: 0, description: 強さを変える既存botの席（0始まり）。省略時は全員が入れる場合だけ追加}
                 setupRevision: {type: integer, minimum: 0}
@@ -454,7 +498,12 @@ paths:
                 seat: [setupRevision]
               if: {required: [seat]}
               then: {properties: {count: {const: 1}}}
-            result: {$ref: '#/components/schemas/Id'}
+            result:
+              type: object
+              required: [id]
+              properties:
+                id: {type: string}
+                botToken: {type: string, description: 外部bot追加時にのみ返す接続鍵}
           play.invite:
             summary: フレンドに招待を送る
             access: 待合室のホスト
@@ -507,7 +556,7 @@ paths:
                 setupRevision: {type: integer, minimum: 0}
             result: {$ref: '#/components/schemas/Id'}
           rules.list:
-            summary: 共有された名前付きルールの組み合わせを取得する
+            summary: 共有された名前付きルールとbotを取得する
             access: 全員
             effect: read
             request: {$ref: '#/components/schemas/Empty'}
@@ -521,7 +570,7 @@ paths:
             request: {$ref: '#/components/schemas/Id'}
             result: {$ref: '#/components/schemas/SharedRule'}
           rules.save:
-            summary: TOMLとAssemblyScriptを合わせて160KiB以内で共有する。同名の作品は新しい10版まで
+            summary: ルールは160KiB以内、botは96KiB以内でソースを共有する。同名の作品は新しい10版まで
             access: 全員
             effect: write
             request:
@@ -1791,6 +1840,15 @@ components:
             data: {$ref: '#/components/schemas/MathData'}
         - {$ref: '#/components/schemas/Failure'}
     Preset: {type: string, enum: [standard, beginner, extended, semiprime, classic]}
+    BotPolicy:
+      description: 省略時とレート戦はauto。primeは公式の素数大富豪専用。customはコンパイル済みWasm。
+      oneOf:
+        - {type: string, enum: [auto, general, family, prime]}
+        - type: object
+          required: [custom]
+          additionalProperties: false
+          properties:
+            custom: {type: string, contentEncoding: base64, maxLength: 98304}
     Level: {type: integer, minimum: 1, maximum: 5}
     Card:
       type: string
@@ -1830,9 +1888,14 @@ components:
         openHands: {type: boolean}
     RuleProject:
       type: object
-      required: [toml, sources]
+      oneOf:
+        - required: [toml, sources]
+          not: {required: [bot]}
+        - required: [bot]
+          maxProperties: 1
       additionalProperties: false
       properties:
+        bot: {type: string, minLength: 1, description: AssemblyScriptのbotソース}
         toml: {type: string, minLength: 1}
         sources:
           type: object
@@ -1845,7 +1908,7 @@ components:
       properties:
         id: {type: string}
         name: {type: string}
-        format: {const: toml, description: TOML作品の一覧に付く。編集用の内容はrules.getで取得}
+        format: {enum: [toml, bot], description: 作品の一覧に付く。編集用の内容はrules.getで取得}
         project: {$ref: '#/components/schemas/RuleProject'}
         author: {type: string}
         own: {type: boolean}
@@ -2097,6 +2160,12 @@ components:
             items: {type: number}
         estimate: {type: string}
         comment: {type: string}
+        visibleHands:
+          description: 当時の手番席から一部だけ見えた手札がある場合の全席の表示。伏せ札は「?」で返す。
+          type: array
+          items:
+            type: array
+            items: {type: string}
         visibleSeats:
           type: array
           items: {type: integer, minimum: 0}
@@ -2110,6 +2179,8 @@ components:
         handle: {type: string}
         icon: {type: string}
         guest: {type: boolean}
+        botKind: {enum: [general, family, prime, custom, http]}
+        botRating: {type: integer}
         level: {type: integer, minimum: 0}
         ready: {type: boolean}
         wins: {type: integer, minimum: 0}

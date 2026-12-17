@@ -30,3 +30,14 @@ if (process.argv.includes("--check"))
     JSON.stringify(catalog, null, 2) + "\n",
   );
 else writeFileSync(output, JSON.stringify(catalog, null, 2) + "\n");
+
+const { compileBot } = await import("../frontend/src/rules/events/compile-bot.js");
+const botSource = (id) => readFileSync(new URL("bots/" + id + ".ts", import.meta.url), "utf8");
+const bots = {};
+for (const id of ["general", "family", "prime"])
+  bots[id] = await compileBot(botSource(id), botSource("sdk"));
+const botFile = new URL("bots.json", import.meta.url);
+const built = JSON.stringify(bots, null, 2) + "\n";
+if (process.argv.includes("--check"))
+  deepStrictEqual(readFileSync(botFile, "utf8"), built);
+else writeFileSync(botFile, built);

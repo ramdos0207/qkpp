@@ -1,18 +1,17 @@
 //! A limited repertoire, current hand and public facts are sufficient
 //! for bot decisions and post-game review. The bot request additionally
 //! masks private data at the boundary.
-mod repertoire;
+pub(crate) mod repertoire;
 mod review;
-mod strategy;
-mod tactics;
+pub(crate) mod strategy;
+pub(crate) mod tactics;
 #[cfg(test)]
 mod tests;
 mod variants;
 
-use crate::{cards::rank, Action, Game, Review};
+use crate::{Action, Game, Review};
 use rand::Rng;
 use strategy::ranked;
-use tactics::{challenge, recover, replenish, speculative};
 
 const FINISH: i32 = 100_000;
 
@@ -26,104 +25,7 @@ impl Game {
 
     /// Deterministic policy testing when supplied with a seeded RNG.
     pub fn bot_with_rng(&self, level: u8, rng: &mut impl Rng) -> (Action, u64) {
-        let level = level.clamp(1, 5);
-        let options = ranked(self, level);
-        let can_draw = !self.drew && self.remaining() > 0 && !self.no_draw() && !self.finished();
-        let n = self.hands[self.turn].len();
-        // A draw before the first speculative play both fixes multiples of
-        // three and offers twelve more cards on a failed declaration.
-        let faces = self.hands[self.turn].iter().filter(|c| rank(c) > 9).count();
-        let pressure = self
-            .hands
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| *i != self.turn)
-            .map(|(_, h)| h.len())
-            .max()
-            .unwrap_or(0);
-        let threshold = if level >= 5 && (11..=12).contains(&n) && pressure >= 10 {
-            if pressure >= 20 {
-                1750
-            } else if faces < 4 {
-                1350
-            } else {
-                970
-            }
-        } else if level == 4 && pressure >= 10 {
-            705
-        } else {
-            450
-        };
-        let prepare = level >= 4
-            && can_draw
-            && n == 11
-            && self.field.is_none()
-            && options.first().is_none_or(|o| o.0 < threshold)
-            && variants::follows_preset(&self.settings)
-            && matches!(self.settings.preset.as_str(), "standard" | "extended")
-            && !self
-                .log
-                .iter()
-                .any(|m| m.seat == self.turn && matches!(m.action, Action::Play { .. }));
-        let prepare = prepare
-            || (level == 5
-                && can_draw
-                && self.field.is_some()
-                && n == 11
-                && variants::follows_preset(&self.settings)
-                && matches!(self.settings.preset.as_str(), "standard" | "extended")
-                && options.first().is_none_or(|o| o.0 < 1050));
-        let all = if !prepare
-            && options.first().is_none_or(|o| o.0 < threshold)
-            && rng.gen_ratio(if level == 5 { 4 } else { 2 }, 4)
-        {
-            speculative(self, level, rng)
-        } else {
-            None
-        };
-        let response = if options.is_empty() && !can_draw {
-            challenge(self, level, rng)
-        } else {
-            None
-        };
-        let speculative = all.is_some() || response.is_some();
-        let replenish = replenish(self, level, options.first().map_or(0, |o| o.0));
-        let a = if prepare
-            || (level == 5 && can_draw && recover(self, options.first().map_or(0, |o| o.0)))
-        {
-            Action::Draw
-        } else if let Some(a) = replenish {
-            a
-        } else if let Some(a) = response {
-            a
-        } else if let Some(a) = all {
-            a
-        } else if let Some(best) = options.first() {
-            let similar = options
-                .iter()
-                .take(6)
-                .take_while(|(score, _)| best.0 - score <= i32::from(5 - level) * 18)
-                .count();
-            options[rng.gen_range(0..similar)].1.action.clone()
-        } else if can_draw {
-            Action::Draw
-        } else {
-            Action::Pass
-        };
-        let digits = a
-            .used()
-            .iter()
-            .map(|c| if rank(c) >= 10 { 2 } else { 1 })
-            .sum::<u64>();
-        let extra = if speculative && a != Action::Draw {
-            720
-        } else if matches!(&a,Action::Play{factors,..} if !factors.is_empty()) {
-            440
-        } else {
-            0
-        };
-        let ms = 550 + digits.min(18) * 125 + extra + rng.gen_range(0..430);
-        (a, ms)
+        crate::events::bot::play(self, level.clamp(1, 5), rng.gen()).unwrap_or((Action::Pass, 750))
     }
 
     pub fn review(&self, index: usize) -> Review {
@@ -141,7 +43,7 @@ impl Game {
             .iter()
             .enumerate()
             .filter_map(|(seat, h)| {
-                (seat == g.turn || h.first().is_some_and(|c| c != "?")).then_some(seat)
+                (seat == g.turn || !h.is_empty() && h.iter().all(|c| c != "?")).then_some(seat)
             })
             .collect();
         let candidates = review::candidates(&public, level);
@@ -163,8 +65,13 @@ impl Game {
             .take(g.remaining())
             .cloned()
             .collect();
+        let partial = public
+            .hands
+            .iter()
+            .any(|h| h.iter().any(|c| c == "?") && h.iter().any(|c| c != "?"));
         Review {
             visible_seats,
+            visible_hands: partial.then_some(public.hands),
             view: g.redact(None, true),
             deck,
             win_rates,

@@ -20,6 +20,21 @@ pub(crate) fn classification(s: &Settings) -> (bool, bool) {
 }
 impl Game {
     pub(crate) fn evaluate(&self, seat: usize, action: &Action) -> Result<Verdict, String> {
+        self.evaluate_inner(seat, action, false)
+    }
+
+    // Only for a finite, precomputed prime repertoire. Still check width,
+    // joker syntax, ordering and special roles. Never use for a guessed play.
+    pub(crate) fn recalled(&self, action: &Action) -> Result<Verdict, String> {
+        self.evaluate_inner(self.turn, action, true)
+    }
+
+    fn evaluate_inner(
+        &self,
+        seat: usize,
+        action: &Action,
+        memorized: bool,
+    ) -> Result<Verdict, String> {
         let Action::Play {
             cards,
             jokers,
@@ -106,7 +121,7 @@ impl Game {
                 flags |= CLEAR
             } else if s.revolution1729 && n == 1729u32.into() {
                 flags |= FLIP
-            } else {
+            } else if !memorized {
                 let prime = qk_math::is_prime(&n);
                 penalty = !s.allow.iter().any(|kind| match kind.as_str() {
                     "prime" => prime,

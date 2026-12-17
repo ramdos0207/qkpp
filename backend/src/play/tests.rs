@@ -1292,3 +1292,86 @@ fn bots_finish_every_preset_and_only_standard_tables_keep_a_score_sheet() {
         }
     }
 }
+
+#[test]
+fn external_seat_never_runs_a_local_job_and_cannot_become_ranked() {
+    let (mut db, id) = setup();
+    let res = write(
+        &mut db,
+        "alice",
+        "play.bot",
+        &json!({"id":id,"level":2,"remote":true}),
+    )
+    .unwrap();
+    let data = json!({"id":id,"token":res["botToken"]});
+    let view = read(&db, "alice", "play.room", &json!({"id":id})).unwrap();
+    assert_eq!(view["players"][1]["botKind"], "http");
+    assert!(!view.to_string().contains(res["botToken"].as_str().unwrap()));
+    assert!(
+        write(
+            &mut db,
+            "alice",
+            "play.config",
+            &json!({"id":id,"config":{"ranked":true}})
+        )
+        .is_err()
+    );
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":{"first":1}}),
+    )
+    .unwrap();
+    write(&mut db, "alice", "play.start", &json!({"id":id})).unwrap();
+    let at = db.play.rooms[&id].timer.since;
+    assert_eq!(remote_view(&db, &data).unwrap()["status"], "turn");
+    assert!(!tick_at(&mut db, at + 29_999));
+    assert!(db.play.rooms[&id].bot.is_none());
+    assert!(tick_at(&mut db, at + 30_000));
+    assert_eq!(game(&db, &id).log[0].action, Action::Timeout);
+    assert_eq!(remote_view(&db, &data).unwrap()["status"], "waiting");
+}
+
+#[test]
+fn human_rating_uses_the_disclosed_fixed_bot_strength() {
+    let loss = |level| {
+        let (mut db, id) = setup();
+        let data = json!({"id":id});
+        write(
+            &mut db,
+            "alice",
+            "play.config",
+            &json!({"id":id,"config":{"ranked":true}}),
+        )
+        .unwrap();
+        assert!(
+            write(
+                &mut db,
+                "alice",
+                "play.bot",
+                &json!({"id":id,"level":level,"policy":"general"})
+            )
+            .is_err()
+        );
+        write(
+            &mut db,
+            "alice",
+            "play.bot",
+            &json!({"id":id,"level":level}),
+        )
+        .unwrap();
+        let view = read(&db, "alice", "play.room", &data).unwrap();
+        assert_eq!(
+            view["players"][1]["botRating"],
+            crate::stats::bot_rating(level)
+        );
+        write(&mut db, "alice", "play.start", &data).unwrap();
+        write(&mut db, "alice", "play.leave", &data).unwrap();
+        let room = &db.play.rooms[&id];
+        assert_eq!(room.result[&room.players[1].uid]["delta"], 0);
+        room.result["alice"]["delta"].as_i64().unwrap()
+    };
+    assert_eq!(crate::stats::bot_rating(3), 1500);
+    assert!(loss(1) < loss(5));
+}

@@ -48,7 +48,12 @@ fn evaluate_move(g: &Game, a: Action, official: bool) -> Option<(i32, Candidate,
     let Action::Play { cards, factors, .. } = &a else {
         return None;
     };
-    let verdict = g.evaluate(g.turn, &a).ok()?;
+    let verdict = if official && super::variants::prime_playbook(&g.settings) {
+        g.recalled(&a)
+    } else {
+        g.evaluate(g.turn, &a)
+    }
+    .ok()?;
     if verdict.penalty {
         return None;
     }
@@ -341,7 +346,7 @@ pub(super) fn ranked(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
     rank_options(g, level, true)
 }
 
-pub(super) fn known(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
+pub(crate) fn known(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
     rank_options(g, level, false)
 }
 

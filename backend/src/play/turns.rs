@@ -262,16 +262,17 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
         }
         let turn = game.turn();
         let level = room.players[turn].level;
-        if room.timer.expired(now) {
+        let remote = room.players[turn].remote.is_some();
+        if room.timer.expired(now) || remote && now - room.timer.since >= 30_000 {
             moves.push((id.clone(), turn, None));
-        } else if level > 0 {
+        } else if level > 0 && !remote {
             if let Some(job) = &room.bot {
                 if let Some(request) = job.poll(now) {
                     moves.push((id.clone(), turn, Some(request)));
                     room.bot = None;
                 }
             } else {
-                room.bot = bot::start(id, game, turn, level, now);
+                room.bot = bot::start(room, now);
             }
         }
     }

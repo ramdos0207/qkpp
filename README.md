@@ -66,4 +66,4 @@ mise run --skip-tools verify
 - [機能仕様](docs/specification.md)・[デザイン](docs/design.md)
 - [重要な仕様判断](check-important.md)・[細部と追加機能](check-normal.md)
 - [構成・運用・テスト](docs/dev.md)・[HTTP / WebSocket API](docs/openapi.yaml)
-- [ルールとbot](docs/engine-notes.md)・[対局](docs/play-notes.md)・[数と学習](docs/numbers-notes.md)・[大会](docs/events-notes.md)
+- [ルール](docs/engine-notes.md)・[botの利用と開発](docs/bot.md)・[対局](docs/play-notes.md)・[数と学習](docs/numbers-notes.md)・[大会](docs/events-notes.md)

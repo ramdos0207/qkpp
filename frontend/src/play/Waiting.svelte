@@ -11,6 +11,7 @@
     type Send,
     type Template,
   } from './api'
+  import BotEditor from './BotEditor.svelte'
   import Chat from './Chat.svelte'
   import Avatar from '../Avatar.svelte'
   import Configure from './Configure.svelte'
@@ -36,6 +37,19 @@
   export let busy: boolean
   let incoming = receivedPlay(room.id)?.settings
   let configuring = !!incoming
+  const kinds = {
+    general: '汎用',
+    family: '素数大富豪系',
+    prime: '素数大富豪',
+    custom: '自作',
+    http: '外部HTTP',
+  }
+  let kind = 'auto',
+    wasm = '',
+    token = '',
+    connecting = false
+  $: if (kind !== 'custom') wasm = ''
+  $: if (kind === 'http') count = 1
   let level = 2
   let count = 1
   let editSeat = -1
@@ -96,6 +110,9 @@
   $: key = cfg.access === 'private' ? room.key || secret : ''
   $: path = '/room/' + room.id + (key ? '/' + key : '')
   $: settings = cfg.settings
+  $: canUsePrime = room.official && !['classic', 'semiprime'].includes(settings.preset)
+  $: if (cfg.ranked || (kind === 'prime' && !canUsePrime)) kind = 'auto'
+  $: if (!owner || !room.players.some((p) => p.botKind === 'http')) token = ''
   $: plan = seating(settings, room.players.length, room.previous, cfg.capacity)
   $: openSeats = Math.max(0, (cfg.capacity || 16) - room.players.length)
   $: batch = Math.min(15, openSeats, plan.team ? Math.max(0, 4 - room.players.length) : 15)
@@ -108,7 +125,26 @@
       !confirm('参加者を追加すると連戦が終了し、通算成績がリセットされます。続けますか？')
     )
       return
-    if (await send('bot', { level, count })) count = 1
+    if (kind === 'http') {
+      connecting = true
+      try {
+        const result = await call<{ botToken: string }>('play.bot', {
+          id: room.id,
+          setupRevision: room.setupRevision,
+          level,
+          remote: true,
+        })
+        token = result.botToken
+        await reload()
+      } catch (e) {
+        toast((e as Error).message, true)
+      } finally {
+        connecting = false
+      }
+      return
+    }
+    const policy = kind === 'custom' ? { custom: wasm } : kind
+    if (await send('bot', { level, count, policy })) count = 1
   }
   function openRules(mode: 'edit' | 'trial') {
     if (busy) return
@@ -226,18 +262,54 @@
         </h2>
         {#if owner && batch}
           <div class="row">
+            {#if !cfg.ranked}
+              <select
+                class="level"
+                aria-label="botの種類"
+                bind:value={kind}
+                disabled={busy || connecting}
+              >
+                <option value="auto">自動選択</option>
+                {#each Object.entries(kinds) as [id, label]}
+                  <option value={id} disabled={id === 'prime' && !canUsePrime}>
+                    {label}
+                  </option>
+                {/each}
+              </select>
+            {/if}
             <select class="level" aria-label="botの強さ" bind:value={level}>
               {#each levels.slice(1) as text, i}<option value={i + 1}>{text}</option>{/each}
             </select>
-            {#if batch > 1}
+            {#if batch > 1 && kind !== 'http'}
               <select class="level" aria-label="追加するbotの人数" bind:value={count}>
                 {#each Array(batch) as _, i}<option value={i + 1}>{i + 1}人</option>{/each}
               </select>
             {/if}
-            <button disabled={busy} on:click={addBots}>botを追加</button>
+            <button
+              disabled={busy || connecting || (kind === 'custom' && !wasm)}
+              on:click={addBots}
+            >
+              botを追加
+            </button>
           </div>
         {/if}
       </div>
+      {#if owner && kind === 'custom' && !cfg.ranked}<BotEditor bind:wasm />{/if}
+      {#if owner && kind === 'http' && !cfg.ranked}
+        <small>
+          追加後に表示される接続鍵で /api/bot
+          に接続します。手番は最長30秒です。再戦やテンプレートでは自動選択に戻ります。
+        </small>
+      {/if}
+      {#if owner && token}
+        <div class="panel stack">
+          <label class="field">外部botの接続鍵<input readonly value={token} /></label>
+          <small>
+            部屋IDは {room.id} です。鍵はこの画面でのみ確認できます。ほかの人に渡さないでください。
+          </small>
+          <button on:click={() => (token = '')}>鍵を隠す</button>
+        </div>
+      {/if}
       {#if owner && room.players.length > 1}
         {#key room.setupRevision}<FirstSeat {room} {busy} {send} />{/key}
       {/if}
@@ -251,6 +323,9 @@
             <div class="row">
               {#if !p.level && !p.guest}<Avatar user={p} size={32} />{/if}
               <b>{p.name}</b>
+              {#if p.botKind}<small>
+                  {kinds[p.botKind]}{p.botRating ? '・レート ' + p.botRating : ''}
+                </small>{/if}
               {#if p.level && cfg.ranked}<span class="tag">bot</span>{/if}
               {#if owner && p.level && !cfg.ranked}
                 <button

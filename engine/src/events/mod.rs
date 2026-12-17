@@ -1,6 +1,6 @@
 //! Transactional turn engine for TOML presets. Serialize Table only to trusted
 //! storage. The only wire projection of a live game is Table::view.
-mod bot;
+pub mod bot;
 mod host;
 mod standard;
 mod ui;
@@ -218,8 +218,7 @@ impl Table {
         t.start(seed, first)?;
         Ok(t)
     }
-    fn start(&mut self, seed: u64, first: Option<usize>) -> Result<()> {
-        let n = self.names.len();
+    fn undealt(&self, n: usize, seed: u64) -> Result<Position> {
         let deck = &self.bundle.preset["deck"];
         let copies = match deck.get("copies") {
             None => 1,
@@ -276,6 +275,11 @@ impl Table {
         for _ in 1..copies {
             p.cards.extend_from_within(..size);
         }
+        Ok(p)
+    }
+    fn start(&mut self, seed: u64, first: Option<usize>) -> Result<()> {
+        let n = self.names.len();
+        let mut p = self.undealt(n, seed)?;
         let mut rng = p.rng();
         p.cards.shuffle(&mut rng);
         p.deck = (0..p.cards.len()).collect();

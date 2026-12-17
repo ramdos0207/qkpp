@@ -10,7 +10,7 @@ COPY math/src ./math/src
 
 FROM rust AS server-build
 COPY engine/src ./engine/src
-COPY rules/events.json ./rules/
+COPY rules/events.json rules/bots.json ./rules/
 COPY backend/src ./backend/src
 # An archive or a checkout of an earlier commit can have older mtimes than
 # the previous build in the shared target cache. Refresh local dependencies
@@ -28,7 +28,7 @@ CMD ["qk-server"]
 
 FROM rust AS wasm
 COPY engine/src ./engine/src
-COPY rules/events.json ./rules/
+COPY rules/events.json rules/bots.json ./rules/
 RUN rustup target add wasm32-unknown-unknown && cargo build --release --locked --target wasm32-unknown-unknown -p qk-math -p qk-engine -j 1
 
 FROM node:24.21.0-bookworm-slim AS ui
@@ -37,6 +37,7 @@ COPY frontend/package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY frontend/ ./
 COPY rules/presets/ /app/rules/presets/
+COPY rules/bots/ /app/rules/bots/
 COPY --from=wasm /app/target/wasm32-unknown-unknown/release/qk_math.wasm public/qk_math.wasm
 COPY --from=wasm /app/target/wasm32-unknown-unknown/release/qk_engine.wasm public/qk_engine.wasm
 # Vite preserves the source mode of public assets. nginx workers must be

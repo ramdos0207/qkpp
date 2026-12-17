@@ -1,6 +1,6 @@
 use super::repertoire::book;
 use super::strategy::signature;
-use super::tactics::{plausible, recycled};
+use super::tactics::{recycled, replenish};
 use super::*;
 use crate::Settings;
 use rand::{rngs::StdRng, SeedableRng};
@@ -112,13 +112,16 @@ fn long_response_uses_small_divisor_tests_but_accepts_the_risk() {
     .unwrap();
     g.act(0, play(lead)).unwrap();
     let mut rng = StdRng::seed_from_u64(1729);
-    assert!(challenge(&g, 3, &mut rng).is_none());
+
     let mut correct = 0;
     let mut misses = 0;
     for _ in 0..100 {
-        if let Some(a) = challenge(&g, 5, &mut rng) {
+        let (a, ms) = g.bot_with_rng(5, &mut rng);
+        if matches!(a, Action::Play { .. }) {
+            assert!(ms >= 2000);
             let v = g.evaluate(1, &a).unwrap();
-            assert!(plausible(v.field.value.parse().unwrap(), 5));
+            let n = v.field.value.parse::<u128>().unwrap();
+            assert!([2, 3, 5, 7, 11, 13, 17, 19, 23].iter().all(|d| n % d != 0));
             if v.penalty {
                 misses += 1
             } else {

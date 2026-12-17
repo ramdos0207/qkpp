@@ -22,6 +22,13 @@ impl Default for Rating {
 }
 
 impl Rating {
+    pub(super) fn anchor(value: i32) -> Self {
+        Self {
+            rating: f64::from(value),
+            deviation: 60.,
+            ..Self::default()
+        }
+    }
     fn glicko(self, opponents: &[(Rating, f64)]) -> Self {
         const SCALE: f64 = 173.7178;
         const TAU: f64 = 0.5;

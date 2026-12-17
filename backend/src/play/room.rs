@@ -3,7 +3,7 @@ use super::{
     clock::{Clock, Mode, Timers},
 };
 use crate::Db;
-use qk_engine::{Game, Settings};
+use qk_engine::{Game, Settings, events::bot::Policy};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -54,6 +54,10 @@ impl Default for Config {
 pub struct Player {
     pub uid: String,
     pub level: u8,
+    #[serde(default)]
+    pub policy: Policy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
     pub ready: bool,
     pub wins: usize,
 }
@@ -62,6 +66,8 @@ impl Player {
         Self {
             uid: uid.into(),
             level: 0,
+            policy: Policy::Auto,
+            remote: None,
             ready,
             wins: 0,
         }
@@ -82,7 +88,9 @@ impl Player {
     }
 
     pub fn public(&self, db: &Db, name: &str) -> Value {
-        let mut value = json!(self);
+        // The binary and the external seat credential are private.
+        let mut value =
+            json!({"uid":self.uid,"level":self.level,"ready":self.ready,"wins":self.wins});
         let user = db.users.get(&self.uid);
         value["name"] = json!(name);
         value["guest"] = json!(self.guest(db));
@@ -203,6 +211,13 @@ impl Room {
                 );
             }
             if p.level != 0 {
+                let settings = self.standard().then_some(&cfg.settings);
+                if cfg.ranked && (p.policy != Policy::Auto || p.remote.is_some()) {
+                    return Err("レート戦では自動選択の公式botを使ってください。".into());
+                }
+                if p.policy == Policy::Prime {
+                    p.policy.validate(settings)?;
+                }
                 continue;
             }
             if cfg.access == Access::Club && !crate::member(db, &cfg.club, &p.uid) {
@@ -253,6 +268,8 @@ impl Room {
             self.players.push(Player {
                 uid,
                 level,
+                policy: Policy::Auto,
+                remote: None,
                 ready: true,
                 wins: 0,
             });
@@ -269,7 +286,12 @@ impl Room {
         };
         if bot.level != level {
             // Keep the designated opener, but this bot has a new identity.
+            let policy = bot.policy.clone();
+            let remote = bot.remote.clone();
             self.add_bots([level])?;
+            let p = self.players.last_mut().unwrap();
+            p.policy = policy;
+            p.remote = remote;
             self.players.swap_remove(seat);
             self.reset_series();
         }
@@ -461,6 +483,26 @@ impl Room {
             .zip(&names)
             .map(|(p, name)| {
                 let mut value = p.public(db, name);
+                if p.level > 0 {
+                    value["botKind"] = if p.remote.is_some() {
+                        json!("http")
+                    } else {
+                        match p
+                            .policy
+                            .resolve(self.standard().then_some(&self.config.settings))
+                        {
+                            Policy::Custom(_) => json!("custom"),
+                            kind => json!(kind),
+                        }
+                    };
+                    if self.standard()
+                        && self.config.settings.official()
+                        && p.policy == Policy::Auto
+                        && p.remote.is_none()
+                    {
+                        value["botRating"] = json!(crate::stats::bot_rating(p.level));
+                    }
+                }
                 if self.former_guest(db, &p.uid) {
                     value["uid"] = json!(self.display_id(db, &p.uid));
                     value["guest"] = json!(true);

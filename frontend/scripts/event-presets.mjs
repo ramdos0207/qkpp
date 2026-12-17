@@ -128,7 +128,24 @@ test('prime compares, cuts, recycles, declares X and checks repeated factors', a
   const foul = deal('99')
   const penalty = act(foul.start, 'play', { cards: { cards: foul.ids } })
   assert.equal(penalty.hands[0].length, 27)
-  assert.equal(request('view', { viewer: 0 }).log[0].text, '99,P()')
+  for (const viewer of [-1, 0, 1]) assert.equal(request('view', { viewer }).log[0].text, '99,P()')
+  assert.deepEqual(
+    penalty.hands[0].filter((c) => c.card !== '?').map((c) => c.card[0]),
+    ['9', '9'],
+  )
+  bundle.preset.params.handSize = 11
+  const wrong = deal('823')
+  const wrongInput = {
+    cards: { cards: [wrong.ids[0]], 'factors.0.base': wrong.ids.slice(1) },
+    rows: { factors: 1 },
+  }
+  act(wrong.start, 'play', wrongInput)
+  for (const viewer of [1, -1]) {
+    const v = request('view', { viewer })
+    assert.equal(v.log[0].text, '8=23,P(???)')
+    assert.equal(v.hands[0].filter((c) => c.card !== '?').length, 3)
+    assert.equal(v.hands[0].length, 14)
+  }
 })
 const toml = `
 name="自由ルール"

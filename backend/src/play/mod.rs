@@ -7,6 +7,7 @@ mod turns;
 
 use crate::{Db, Shared, id, notify, now};
 use clock::Mode;
+use qk_engine::events::bot::Policy;
 use qk_engine::{Action, Field, Game, Settings, events::Table};
 use room::{Access, Config, Message, Player, Room};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -34,6 +35,8 @@ struct Template {
     )]
     event_bundle: Option<qk_engine::events::Bundle>,
     bots: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    policies: Vec<Policy>,
 }
 
 #[derive(Deserialize)]
@@ -149,8 +152,18 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             let rooms: Vec<_> = rooms.into_iter().map(|r| r.summary(db, uid)).collect();
             Ok(json!({"online":db.online.len(),"rooms":rooms}))
         }
-        "play.templates" => Ok(json!(
-            db.play.templates.get(uid).map_or(&[][..], |x| x.as_slice())
+        "play.templates" => Ok(Value::Array(
+            db.play
+                .templates
+                .get(uid)
+                .into_iter()
+                .flatten()
+                .map(|t| {
+                    let mut row = json!(t);
+                    row.as_object_mut().unwrap().remove("policies");
+                    row
+                })
+                .collect(),
         )),
         "play.room" => {
             let room = find(db, uid, data)?;
@@ -303,6 +316,21 @@ pub fn tournament(db: &mut Db, players: &[String], preset: &str) -> Result<Strin
     Ok(id)
 }
 
+fn add_selected(room: &mut Room, data: &Value, level: u8, count: usize) -> Result<(), String> {
+    let policy: Policy = data
+        .get("policy")
+        .map(parse)
+        .transpose()?
+        .unwrap_or_default();
+    policy.validate(room.standard().then_some(&room.config.settings))?;
+    let from = room.players.len();
+    room.add_bots(std::iter::repeat_n(level, count))?;
+    for player in &mut room.players[from..] {
+        player.policy = policy.clone()
+    }
+    Ok(())
+}
+
 fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply {
     let level = parse(&data["level"])?;
     let mut room = Room::new(uid, now);
@@ -326,7 +354,7 @@ fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply
             pos.turn,
             pos.revolution,
         )?;
-        room.add_bots((1..count).map(|_| level))?;
+        add_selected(&mut room, data, level, count - 1)?;
         room.players.swap(0, seat);
         let table = Table::practice(&game, room.names(db))?;
         room.begin(db, table, now);
@@ -338,7 +366,7 @@ fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply
         if !(2..=16).contains(&seats) {
             return Err("bot対局は自分を含めて2〜16人で始められます。".into());
         }
-        room.add_bots(std::iter::repeat_n(level, seats - 1))?;
+        add_selected(&mut room, data, level, seats - 1)?;
         room.config.first = Some(0);
         room.start(db, now)?;
     }
@@ -411,7 +439,7 @@ fn branch(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
     room.config.clock.mode = Mode::None;
     room.config.settings = game.settings.clone();
     room.previous = original.previous.clone();
-    room.add_bots((1..game.hands.len()).map(|_| level))?;
+    add_selected(&mut room, data, level, game.hands.len() - 1)?;
     room.players.swap(0, seat);
     table.set_names(room.names(db))?;
     room.begin(db, table, now);
@@ -432,6 +460,9 @@ fn apply_template(db: &Db, uid: &str, template: &str, room: &mut Room) -> Result
     room.event_bundle = t.event_bundle.clone();
     room.players.retain(|p| p.level == 0);
     room.add_bots(t.bots.iter().copied())?;
+    for (p, policy) in room.players.iter_mut().skip(1).zip(&t.policies) {
+        p.policy = policy.clone()
+    }
     if room.config.first.is_some_and(|i| i >= room.players.len()) {
         room.config.first = None;
     }
@@ -460,6 +491,12 @@ fn save_template(db: &mut Db, uid: &str, room: &Room, data: &Value) -> Reply {
         name: name.into(),
         config: room.config.clone(),
         event_bundle: room.event_bundle.clone(),
+        policies: room
+            .players
+            .iter()
+            .filter(|p| p.level > 0)
+            .map(|p| p.policy.clone())
+            .collect(),
         bots: room
             .players
             .iter()
@@ -628,6 +665,10 @@ impl Room {
         let mut next = Room::new(uid, now);
         next.config = self.config.clone();
         next.players = self.players.clone();
+        // External credentials are scoped to a single game.
+        for p in &mut next.players {
+            p.remote = None;
+        }
         next.round = self.round + 1;
         next.previous_id = Some(self.id.clone());
         let g = self.event_game.as_ref().unwrap();
@@ -849,6 +890,9 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                         if data.get("count").is_some_and(|n| n != 1) {
                             return Err("強さを変更するbotを1人選んでください。".into());
                         }
+                        if data.get("policy").is_some() || data.get("remote").is_some() {
+                            return Err("種類を変えるにはbotを追加し直してください。".into());
+                        }
                         room.change_bot(parse(&data["seat"])?, parse(&data["level"])?)?;
                     }
                     "play.bot" => {
@@ -858,7 +902,20 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                                 "一度に追加できるbotは1〜15人です。人数を確認してください。".into(),
                             );
                         }
-                        room.add_bots(std::iter::repeat_n(parse(&data["level"])?, count))?;
+                        add_selected(&mut room, data, parse(&data["level"])?, count)?;
+                        if data
+                            .get("remote")
+                            .map(parse::<bool>)
+                            .transpose()?
+                            .unwrap_or_default()
+                        {
+                            if count != 1 || data.get("policy").is_some() {
+                                return Err("外部botは1席ずつ追加してください。".into());
+                            }
+                            let token = id();
+                            room.players.last_mut().unwrap().remote = Some(token.clone());
+                            answer["botToken"] = json!(token);
+                        }
                         room.validate_players(db)?;
                         room.reset_series();
                     }
@@ -904,6 +961,69 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
     }
     db.play.rooms.insert(room.id.clone(), room.into());
     Ok(answer)
+}
+
+/// Pull-only API. An external bot cannot read another seat, change room
+/// settings, or choose a callback URL on the server's network.
+fn external_seat<'a>(db: &'a Db, data: &Value) -> Result<(&'a Room, usize, &'static str), String> {
+    let room = db
+        .play
+        .rooms
+        .get(string(data, "id"))
+        .ok_or("外部botの接続情報を確認してください。")?;
+    let token = string(data, "token");
+    let seat = room
+        .players
+        .iter()
+        .position(|p| p.remote.as_deref() == Some(token))
+        .ok_or("外部botの接続情報を確認してください。")?;
+    let at = now();
+    let status = match &room.event_game {
+        Some(game) if game.finished() => "finished",
+        Some(game)
+            if !room.paused
+                && game.turn() == seat
+                && !room.timer.expired(at)
+                && at - room.timer.since < 30_000 =>
+        {
+            "turn"
+        }
+        _ => "waiting",
+    };
+    Ok((room, seat, status))
+}
+
+pub(crate) fn remote_view(db: &Db, data: &Value) -> Reply {
+    let (room, seat, status) = external_seat(db, data)?;
+    if status != "turn" {
+        return Ok(json!({"status":status}));
+    }
+    let form = data.get("form").map(parse).transpose()?.unwrap_or_default();
+    let mut table = room.event_game.as_ref().unwrap().sandbox();
+    table.restore()?;
+    let mut view = table.view(Some(seat), form)?;
+    view["names"] = json!(room.names(db));
+    Ok(json!({"status":status,"view":view}))
+}
+
+pub(crate) fn remote_action(db: &mut Db, data: &Value) -> Reply {
+    let (room, seat, status) = external_seat(db, data)?;
+    if status != "turn" {
+        return Ok(json!({"status":status}));
+    }
+    let uid = room.players[seat].uid.clone();
+    write(db, &uid, "play.action", data)?;
+    Ok(json!({"status":"accepted"}))
+}
+
+pub(crate) fn bot_level(db: &Db, id: &str, uid: &str) -> Option<u8> {
+    db.play
+        .rooms
+        .get(id)?
+        .players
+        .iter()
+        .find(|p| p.uid == uid && p.level > 0)
+        .map(|p| p.level)
 }
 
 pub use turns::tick;

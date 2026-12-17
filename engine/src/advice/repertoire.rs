@@ -81,7 +81,7 @@ pub(super) fn book() -> &'static [Pattern] {
     })
 }
 
-fn classic_moves(hand: &[String], target: usize) -> Vec<Action> {
+pub(crate) fn classic_moves(hand: &[String], target: usize) -> Vec<Action> {
     let mut moves = vec![];
     let mut add = |cards: Vec<String>| {
         moves.push(Action::Play {

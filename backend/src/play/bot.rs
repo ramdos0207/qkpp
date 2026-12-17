@@ -1,8 +1,10 @@
-//! A bot is an in-process client. The worker receives a sandbox copy of the
-//! table without replay frames. The policy reads only the bot seat's own view
-//! and uses the sandbox solely to learn whether a candidate is accepted, the
-//! same answer a human gets by submitting it. Never read hidden cards here.
-use qk_engine::events::Table;
+//! Bounded, off-lock worker pool. Only the seat view and sampled
+//! positions enter the policy. Results still go through play.action.
+use super::room::Room;
+use qk_engine::{
+    Settings,
+    events::{Table, bot::Policy},
+};
 use serde_json::{Value, json};
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
@@ -19,12 +21,9 @@ struct Request {
     table: Table,
     seat: usize,
     level: u8,
+    policy: Policy,
+    settings: Option<Settings>,
     job: Job,
-}
-
-fn think(table: &mut Table, seat: usize, level: u8) -> Option<Value> {
-    let input = table.bot_input(seat, level, rand::random()).ok()?;
-    serde_json::to_value(input).ok()
 }
 
 fn workers() -> &'static mpsc::SyncSender<Request> {
@@ -42,6 +41,8 @@ fn workers() -> &'static mpsc::SyncSender<Request> {
                         mut table,
                         seat,
                         level,
+                        policy,
+                        settings,
                         job,
                     }) = msg
                     else {
@@ -50,17 +51,19 @@ fn workers() -> &'static mpsc::SyncSender<Request> {
                     // Bind the proposal to the exact revision originally seen
                     // by this client, even if play continues during search.
                     let index = table.revision();
-                    let action = catch_unwind(AssertUnwindSafe(|| think(&mut table, seat, level)))
-                        .ok()
-                        .flatten();
+                    let (action, delay) = catch_unwind(AssertUnwindSafe(|| {
+                        table.bot_turn(seat, level, rand::random(), &policy, settings.as_ref())
+                    }))
+                    .ok()
+                    .and_then(Result::ok)
+                    .map(|(input, ms)| (Some(input), ms))
+                    .unwrap_or((None, 750));
                     // A null action asks the room to end this turn as a timeout.
                     let request = json!({
                         "id":1, "op":"play.action",
                         "data":{"id":room,"index":index,"action":action}
                     });
-                    let _ = job
-                        .ready
-                        .set((request, 600 + 200 * u64::from(level.min(5))));
+                    let _ = job.ready.set((request, delay));
                 }
             });
         }
@@ -68,17 +71,22 @@ fn workers() -> &'static mpsc::SyncSender<Request> {
     })
 }
 
-pub fn start(room: &str, table: &Table, seat: usize, level: u8, now: i64) -> Option<Job> {
+pub fn start(room: &Room, now: i64) -> Option<Job> {
+    let table = room.event_game.as_ref()?;
+    let seat = table.turn();
+    let player = &room.players[seat];
     let job = Job {
         started: now,
         ready: Arc::new(OnceLock::new()),
     };
     workers()
         .try_send(Request {
-            room: room.into(),
+            room: room.id.clone(),
             table: table.sandbox(),
             seat,
-            level,
+            level: player.level,
+            policy: player.policy.clone(),
+            settings: room.standard().then(|| room.config.settings.clone()),
             job: job.clone(),
         })
         .ok()?;

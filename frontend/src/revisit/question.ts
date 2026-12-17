@@ -51,7 +51,7 @@ export async function loadQuestion(t: Target, level: number): Promise<Trial> {
     position.visibleSeats ??
     (source.config.settings.openHands ? source.players.map((_, i) => i) : [player])
   const hands = view.hands.map((h, i) =>
-    visible.includes(i) || i === player ? h : h.map(() => '?'),
+    visible.includes(i) || i === player ? h : (position.visibleHands?.[i] ?? h.map(() => '?')),
   )
   const sample: Active = {
     ...source,

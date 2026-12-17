@@ -341,6 +341,17 @@ pub(crate) fn finish_events(
     }));
     json!({})
 }
+// Paired standard games, anchored at the initial human rating (docs/bot.md).
+pub(crate) fn bot_rating(level: u8) -> i32 {
+    match level {
+        1 => 1150,
+        2 => 1250,
+        4 => 1600,
+        5 => 1650,
+        _ => 1500,
+    }
+}
+
 pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: bool) -> Value {
     if game.rank.len() != players.len() || db.stats.games.iter().any(|g| g.id == room) {
         return json!({});
@@ -363,6 +374,9 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
         let before: Vec<_> = players
             .iter()
             .map(|u| {
+                if let Some(level) = play::bot_level(db, room, u) {
+                    return Rating::anchor(bot_rating(level));
+                }
                 db.stats
                     .ratings
                     .get(u)
@@ -373,6 +387,11 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
             .collect();
         let after = rating::update(&before, &game.rank, &game.left);
         for (i, uid) in players.iter().enumerate() {
+            if uid.starts_with("bot:") {
+                points.insert(uid.clone(), before[i].rating as i64);
+                deltas.insert(uid.clone(), 0);
+                continue;
+            }
             let value = after[i].rating.round() as i64;
             let delta = value - before[i].rating.round() as i64;
             db.stats

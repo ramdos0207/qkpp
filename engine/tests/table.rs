@@ -1,5 +1,5 @@
 //! Standard tables are driven only by the event engine. Their score sheet is
-//! rebuilt from committed frames, and the provisional bot works for any preset.
+//! rebuilt from committed frames, and the Wasm bot works for any preset.
 use qk_engine::{
     events::{Bundle, Table},
     Field, Game, Settings,
@@ -18,7 +18,7 @@ fn standard(preset: &str, seed: u64) -> (Settings, Table) {
     )
 }
 
-/// Let bots play `limit` operations; a seat without a choice times out.
+/// Let bots play `limit` operations without relying on timeouts.
 fn bots(t: &mut Table, limit: usize) {
     for n in 0..limit {
         if t.finished() {
@@ -27,7 +27,7 @@ fn bots(t: &mut Table, limit: usize) {
         let seat = t.turn();
         match t.sandbox().bot_input(seat, 3, n as u64) {
             Ok(input) => t.act(seat, t.revision(), input, 0).unwrap(),
-            Err(_) => t.timeup(0).unwrap(),
+            Err(e) => panic!("unexpected timeout at {n}: {e}"),
         }
     }
 }
@@ -122,7 +122,7 @@ fn a_practice_position_keeps_its_field_and_declared_jokers() {
 }
 
 #[test]
-fn the_provisional_bot_finishes_standard_and_custom_presets() {
+fn the_wasm_bot_finishes_standard_and_custom_presets() {
     let (_, mut classic) = standard("classic", 3);
     bots(&mut classic, 400);
     assert!(classic.finished());

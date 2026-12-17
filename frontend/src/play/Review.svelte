@@ -525,7 +525,7 @@
           {/if}
           <div class="spread">
             <h2>
-              {visibleSeats?.length === 1
+              {visibleSeats?.length === 1 && !pos.visibleHands
                 ? '手番の人の手札'
                 : visibleSeats
                   ? '見えている手札'
@@ -533,13 +533,17 @@
             </h2>
           </div>
           {#each pos.view.hands as hand, i}
-            {#if !visibleSeats || visibleSeats.includes(i)}
+            {@const known =
+              !visibleSeats || visibleSeats.includes(i)
+                ? hand
+                : pos.visibleHands?.[i]?.filter((c) => c !== '?')}
+            {#if known && (known.length || !visibleSeats || visibleSeats.includes(i))}
               <div>
                 <div class="row">
                   <b>{room.players[i].name}</b><small class="muted">{hand.length}枚</small>
                 </div>
                 <div class="cards">
-                  {#each hand as card}<Card {card} size={40} />{/each}
+                  {#each known as card}<Card {card} size={40} />{/each}
                 </div>
               </div>
             {/if}

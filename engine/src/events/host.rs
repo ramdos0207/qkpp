@@ -13,7 +13,7 @@ fn require(cond: bool) -> Vm<()> {
         Err(bad())
     }
 }
-fn read(memory: &[u8], ptr: i32) -> Vm<String> {
+pub(super) fn read(memory: &[u8], ptr: i32) -> Vm<String> {
     let start = ptr as usize;
     let len = u32::from_le_bytes(
         memory

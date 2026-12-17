@@ -12,6 +12,8 @@
 !Cargo.lock
 !rules/
 !rules/events.json
+!rules/bots.json
+!rules/bots/**
 !rules/presets/**
 !frontend/
 !frontend/package*.json

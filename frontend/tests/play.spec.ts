@@ -1215,8 +1215,10 @@ test('Review jumps to the decision before a filtered move and retains a masked U
     for (const declaration of await other.getByLabel('宣言').all())
       await declaration.selectOption({ label: '4' })
     await button(other, '出す').click()
-    // A wrong declaration returns both cards and adds a penalty draw.
+    // Show both declared jokers to the opponent, keeping penalty draws private.
     await expect.poll(() => other.locator('.card-btn').count()).toBeGreaterThan(2)
+    await expect(page.getByRole('log', { name: '対局中の数譜' })).toContainText('XX,P(?')
+    await expect(page.getByRole('group', { name: /の公開手札/ }).locator('.card')).toHaveCount(2)
     await leave(page)
     await expect(other.getByRole('link', { name: '4手目を検討' })).toHaveAttribute('href', /\/3$/)
     await page.getByRole('link', { name: '局後検討' }).click()
@@ -1255,4 +1257,39 @@ test('Review jumps to the decision before a filtered move and retains a masked U
   } finally {
     await other.close()
   }
+})
+
+test('A host builds a custom bot and edits invalidate the previous build', async ({ page }) => {
+  await room(page)
+  await button(page, '設定を保存').click()
+  await page.getByLabel('botの種類').selectOption('custom')
+  const source = page.getByLabel('AssemblyScript', { exact: true })
+  await expect(source).toHaveValue(/export function choose/)
+  await page.getByText('使える関数', { exact: true }).click()
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '125%'
+    document.documentElement.dataset.theme = 'dark'
+  })
+  for (const width of [360, 767, 768, 1280]) {
+    await page.setViewportSize({ width, height: 780 })
+    await noOverflow(page)
+  }
+  const add = button(page, 'botを追加')
+  await expect(add).toBeDisabled()
+  await button(page, 'ビルドする').press('Enter')
+  await expect(add).toBeEnabled({ timeout: 20000 })
+  await source.fill(`import { json, submit } from './sdk'
+export function choose(level: i32, seed: i32): i32 {
+  return submit(json(0))
+}`)
+  await expect(add).toBeDisabled()
+  await button(page, 'ビルドする').click()
+  await expect(add).toBeEnabled({ timeout: 20000 })
+  await add.click()
+  await expect(page.getByRole('listitem').filter({ hasText: '初級bot 1' })).toContainText('自作')
+  await page.getByLabel('botの種類').selectOption('http')
+  await add.click()
+  await expect(page.getByLabel('外部botの接続鍵')).toHaveValue(/.+/)
+  await button(page, '鍵を隠す').click()
+  await expect(page.getByLabel('外部botの接続鍵')).toHaveCount(0)
 })

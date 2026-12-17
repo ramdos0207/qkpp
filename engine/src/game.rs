@@ -36,6 +36,9 @@ pub struct Game {
     pub log: Vec<MoveRecord>,
     pub(crate) single_jokers: usize,
     pub(crate) pile: Vec<String>,
+    // Mirror the numeric preset's per-seat public hand mask across projections.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) revealed: Vec<String>,
     pub(crate) reverse: bool,
     #[serde(default)]
     pub(crate) seed: u64,
@@ -156,6 +159,7 @@ impl Game {
             single_jokers: usize::from(opening.field.as_ref().is_some_and(|f| f.value == "X")),
             opening,
             pile: vec![],
+            revealed: vec![],
         }
     }
 
@@ -293,7 +297,30 @@ impl Game {
         }
         for (i, h) in view.hands.iter_mut().enumerate() {
             if i != seat && !settings.open_hands {
-                h.fill("?".into());
+                // A caller might have supplied the finished game's full hands.
+                // Only keep cards supported by public, unspent declarations.
+                let mut shown = std::collections::BTreeMap::new();
+                for row in view.log.iter().filter(|r| r.seat == i) {
+                    let mut counts = std::collections::BTreeMap::new();
+                    for c in row.action.used() {
+                        *counts.entry(c).or_insert(0usize) += 1;
+                    }
+                    for (c, count) in counts {
+                        let n = shown.entry(c).or_insert(0usize);
+                        *n = if row.penalty {
+                            (*n).max(count)
+                        } else {
+                            n.saturating_sub(count)
+                        };
+                    }
+                }
+                for c in h.iter_mut() {
+                    if let Some(n) = shown.get_mut(c).filter(|n| **n > 0) {
+                        *n -= 1;
+                    } else {
+                        *c = "?".into();
+                    }
+                }
             }
             if h.len() > max_cards || h.iter().any(|c| c != "?" && !valid(c)) {
                 return Err("公開手札の枚数と形式を確認してください。".into());
@@ -343,6 +370,22 @@ impl Game {
                 previous,
             },
         );
+        if !game.settings.open_hands {
+            game.revealed = game
+                .hands
+                .iter()
+                .enumerate()
+                .map(|(i, hand)| {
+                    if i == game.turn || hand.iter().all(|c| c == "?") {
+                        String::new()
+                    } else {
+                        hand.iter()
+                            .map(|c| if c == "?" { '0' } else { '1' })
+                            .collect()
+                    }
+                })
+                .collect();
+        }
         game.rank = view.rank;
         game.left = view.left;
         game.passed = view.passed;
@@ -381,7 +424,17 @@ impl Game {
                 if reveal || open || Some(i) == seat {
                     h.clone()
                 } else {
-                    vec!["?".into(); h.len()]
+                    let marks = self.revealed.get(i).map_or(&[][..], |s| s.as_bytes());
+                    h.iter()
+                        .enumerate()
+                        .map(|(j, c)| {
+                            if marks.get(j) == Some(&b'1') {
+                                c.clone()
+                            } else {
+                                "?".into()
+                            }
+                        })
+                        .collect()
                 }
             })
             .collect();

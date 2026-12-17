@@ -37,10 +37,13 @@ export function DrawOne(): void {
 }
 
 export function onView(): void {
-  if (params.bool("openHands")) {
-    for (let i = 0; i < players.length; i++) {
-      const hand = players[i].hand
-      for (let j = 0; j < hand.length; j++) hand[j].show()
+  const open = params.bool("openHands")
+  for (let i = 0; i < players.length; i++) {
+    const marks = players[i].state["revealed"]
+    if (!open && marks.length == 0) continue
+    const hand = players[i].hand
+    for (let j = 0, n = hand.length; j < n; j++) {
+      if (open || marks.charAt(j) == "1") hand[j].show()
     }
   }
   // 初期山札を使い切った後は、公開済みの捨て札だけが山札に入る。

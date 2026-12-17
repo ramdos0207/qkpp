@@ -155,6 +155,8 @@ pub struct DecisionReview {
 pub struct Review {
     #[serde(default)]
     pub visible_seats: Vec<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visible_hands: Option<Vec<Vec<String>>>,
     pub view: View,
     pub deck: Vec<String>,
     pub candidates: Vec<Candidate>,

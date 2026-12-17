@@ -246,6 +246,46 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.equal(withBot.custom, true)
   assert.equal(withBot.players[1].level, 1)
   await first('play.leave', botRoom)
+  assert.equal(withBot.players[1].botKind, 'general')
+  const { compileBot } = await import('../../frontend/src/rules/events/compile-bot.js')
+  const bot = `import {json, submit, kind, count} from "./sdk"
+    export function choose(level:i32, seed:i32):i32 {
+      if (!json().includes('"hands"')) return -1
+      for (let i = 0; i < count(); i++) if (kind(i) == 3) return submit(json(i))
+      return -1
+    }`
+  const wasm = await compileBot(bot, source('rules/bots/sdk.ts'))
+  const work = await first('rules.save', { name: 'bot', project: { bot } })
+  assert.equal((await second('rules.list')).find(r => r.id === work.id).format, 'bot')
+  assert.deepEqual((await second('rules.get', work)).project, { bot })
+  await first('rules.delete', work)
+  const mine = await first('play.create')
+  await first('play.bot', { ...mine, level: 2, policy: { custom: 'AA==' } }, false)
+  await first('play.bot', { ...mine, level: 2, policy: { custom: wasm } })
+  const customSeat = await first('play.room', mine)
+  assert.equal(customSeat.players[1].botKind, 'custom')
+  assert(!JSON.stringify(customSeat).includes(wasm))
+  await first('play.config', { ...mine, config: { ranked: true } }, false)
+  const ext = await first('play.create')
+  const { botToken } = await first('play.bot', { ...ext, level: 1, remote: true })
+  const credentials = { ...ext, token: botToken }
+  await first('play.config', { ...ext, config: { first: 1 } })
+  await first('play.start', ext)
+  await post('/api/bot', { ...ext, token: 'wrong' }, '', false)
+  const externalTurn = (await post('/api/bot', credentials)).me
+  assert.equal(externalTurn.status, 'turn')
+  const pick = externalTurn.view.hands[1][0].id
+  const form = { id: 'play', cards: { cards: [pick] } }
+  const preview = (await post('/api/bot', { ...credentials, form })).me
+  assert.equal(preview.view.revision, externalTurn.view.revision)
+  assert(preview.view.hands[0].every(c => c.card === '?'))
+  assert(externalTurn.view.hands[0].every(c => c.card === '?' && c.id === null))
+  assert(externalTurn.view.deck.every(c => c === '?'))
+  assert(!JSON.stringify(await first('play.room', ext)).includes(botToken))
+  await post('/api/bot', { ...credentials, index: 9, action: { id: 'pass' } }, '', false)
+  assert.equal((await post('/api/bot', { ...credentials, index: 0, action: { id: 'pass' } })).me.status, 'accepted')
+  assert.equal((await post('/api/bot', credentials)).me.status, 'waiting')
+  await first('play.leave', ext)
   await second('play.join', eventRoom)
   await second('play.ready', { ...eventRoom, ready: true })
   await first('play.start', eventRoom)
@@ -266,6 +306,13 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   // Registration, friends, clubs and moderation.
   const owner = await connect(host.cookie),
     peer = await connect(other.cookie)
+  assert.equal((await owner('play.room', mine)).players[1].botKind, 'custom')
+  await owner('play.config', { ...mine, config: { first: 1 } })
+  await owner('play.start', mine)
+  await wait(1600)
+  const botLog = (await owner('play.room', mine)).eventView.log
+  assert.equal(botLog[0].text, '%')
+  await owner('play.leave', mine)
   const players = [owner, peer]
   const observer = await owner('play.room', { ...eventRoom, spectator: true })
   assert.equal(observer.eventView.field[0].cards[0], '?')

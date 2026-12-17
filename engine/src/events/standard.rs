@@ -246,6 +246,44 @@ impl Table {
         }
     }
 
+    // The same physical order is used in a bot proposal and a score sheet.
+    pub(super) fn numeric_play(&self, input: &Input) -> Result<Action> {
+        let mut jokers = vec![];
+        let mut group = |key: &str| -> Result<Vec<String>> {
+            input
+                .cards
+                .get(key)
+                .into_iter()
+                .flatten()
+                .map(|id| {
+                    if let Some(value) = input.declarations.get(id) {
+                        jokers.push(*value as u8)
+                    }
+                    self.pos
+                        .cards
+                        .get(*id)
+                        .cloned()
+                        .ok_or_else(|| "札がありません。".into())
+                })
+                .collect()
+        };
+        let cards = group("cards")?;
+        let n = input.rows.get("factors").copied().unwrap_or_default();
+        let factors = (0..n)
+            .map(|i| {
+                Ok(Factor {
+                    cards: group(&format!("factors.{i}.base"))?,
+                    exponent: group(&format!("factors.{i}.exponent"))?,
+                })
+            })
+            .collect::<Result<_>>()?;
+        Ok(Action::Play {
+            cards,
+            jokers,
+            factors,
+        })
+    }
+
     /// Append the committed event without executing any old play rules.
     pub(crate) fn project_move(&self, g: &mut Game) -> Result<()> {
         let p = &self.pos;
@@ -253,12 +291,6 @@ impl Table {
         g.seed = p.seed;
         let seat = r.actor;
         let names = |ids: &[usize]| ids.iter().map(|&i| p.cards[i].clone()).collect::<Vec<_>>();
-        let group = |key: &str| {
-            r.input
-                .cards
-                .get(key)
-                .map_or_else(Vec::new, |ids| names(ids))
-        };
         let stair = g.settings.is_classic() && r.tag.ends_with('s');
         let mut value = String::new();
 
@@ -272,20 +304,15 @@ impl Table {
                 Action::Leave
             }
             "play" => {
-                let cards = group("cards");
-                let jokers: Vec<_> = r
-                    .all
-                    .iter()
-                    .filter_map(|id| r.input.declarations.get(id).map(|&n| n as u8))
-                    .collect();
-                let n = r.input.rows.get("factors").copied().unwrap_or_default();
-                let factors = (0..n)
-                    .map(|i| Factor {
-                        cards: group(&format!("factors.{i}.base")),
-                        exponent: group(&format!("factors.{i}.exponent")),
-                    })
-                    .collect();
-                value = if cards == ["X"] && n == 0 {
+                let Action::Play {
+                    cards,
+                    jokers,
+                    factors,
+                } = self.numeric_play(&r.input)?
+                else {
+                    unreachable!()
+                };
+                value = if cards == ["X"] && factors.is_empty() {
                     "X".into()
                 } else if g.settings.is_classic() {
                     r.tag.trim_end_matches('s').to_string()
@@ -325,6 +352,14 @@ impl Table {
         g.deck = names(&p.deck).into();
         g.discard = names(&p.discard).into();
         g.hands = p.seats.iter().map(|s| names(&s.hand)).collect();
+        g.revealed = p
+            .seats
+            .iter()
+            .map(|s| s.state.get("revealed").cloned().unwrap_or_default())
+            .collect();
+        if g.revealed.iter().all(String::is_empty) {
+            g.revealed.clear()
+        }
         g.pile = p
             .field
             .iter()
@@ -520,6 +555,9 @@ impl Table {
                 place: g.rank.iter().position(|&v| v == i).map_or(0, |j| j + 1),
                 ..Default::default()
             };
+            if let Some(mask) = g.revealed.get(i).filter(|m| !m.is_empty()) {
+                seat.state.insert("revealed".into(), mask.clone());
+            }
             if let Some(j) = g.left.iter().position(|&v| v == i) {
                 seat.left = true;
                 seat.state.insert("leftPlace".into(), (n - j).to_string());

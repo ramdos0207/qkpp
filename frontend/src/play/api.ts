@@ -64,6 +64,8 @@ export interface Lobby {
   rooms: Summary[]
 }
 export interface Player {
+  botKind?: 'general' | 'family' | 'prime' | 'custom' | 'http'
+  botRating?: number
   uid: string
   name: string
   handle: string

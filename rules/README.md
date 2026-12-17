@@ -4,7 +4,7 @@
 
 「ルールとプリセット」で [TOML と AssemblyScript](../docs/rule-preset.md) を編集します。[素数大富豪](presets/prime/)、[普通の大富豪](presets/classic/)、[ダウト](presets/doubt/) のソースを試せます。
 
-公式卓に同梱するデータは `build-events.mjs` がブラウザと同じコンパイラ、SDK、お手本から生成します。`mise run --skip-tools rules` で `rules/events.json` を更新し、`npm --prefix rules test` で再現性を確認します。
+公式卓に同梱するデータは `build-events.mjs` がブラウザと同じコンパイラ、SDK、お手本から生成します。`mise run --skip-tools rules` で `rules/events.json` と[bot](../docs/bot.md)の `rules/bots.json` を更新し、`npm --prefix rules test` で再現性を確認します。
 
 ## まずは画面で変更する
 
@@ -34,6 +34,6 @@ export function TakeOne(): void {
 
 - 「下書き保存」はこの端末の下書き1件を更新します。別の作品を残すときは「一式を書き出す」を使います。JSONにはTOMLと各配置のソースが入ります。ファイルごとの読み書きにも対応しています。
 - 「プリセットを公開する」で作品名と変更点を入力すると、他の人も版を指定して開けます。「オンラインで遊ぶ」から非レート卓を作るか、待合室の「プリセットを選ぶ」から適用します。
-- 公式5種の卓、設定値を調整した卓、自作卓はすべて同じイベント実行系で動きます。ホストがファイルを持ち込む卓は人間同士で遊べます。公式卓として扱うのはサーバーで選択した既定構成だけです。
+- 公式5種の卓、設定値を調整した卓、自作卓はすべて同じイベント実行系で動きます。ホストがファイルを持ち込む卓には汎用botや自作botも追加できます。公式卓として扱うのはサーバーで選択した既定構成だけです。
 
 [イベントの実行順と判定](../docs/rule-events.md) ・ [組み込みAPI](../docs/rule-api.md) ・ [数譜](../docs/rule-notation.md)

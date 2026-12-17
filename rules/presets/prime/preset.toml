@@ -19,12 +19,12 @@ openHands = false
 [[rules]]
 id = "stock"
 rule = "配札と古い順の補充"
-version = "v1"
+version = "v2"
 
 [[rules]]
 id = "table"
 rule = "パスと場流し"
-version = "v1"
+version = "v2"
 
 [[rules]]
 id = "ranking"
