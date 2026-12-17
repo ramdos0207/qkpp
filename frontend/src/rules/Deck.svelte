@@ -32,94 +32,103 @@
   }
 </script>
 
-<details>
-  <summary>
-    札ごとに枚数を変える
-    {#if ranks.length}<span class="num">1組 {total}枚</span>{/if}
-  </summary>
-  <div class="stack edit">
-    <div class="row">
-      <button type="button" on:click={() => update([...Array(13).fill(4), 2])}>標準の54枚</button>
-      <button type="button" on:click={() => update(labels.map((_, i) => (i % 2 ? 2 : 4)))}>
-        偶数札を半分に
-      </button>
-      <button type="button" on:click={() => update(labels.map((_, i) => (i < 9 ? 4 : 0)))}>
-        A〜9だけ
-      </button>
-      <button type="button" on:click={() => update(labels.map((_, i) => (i < 13 ? 4 : 0)))}>
-        Xなしの52枚
-      </button>
-    </div>
-    {#if ranks.length}
-      <div class="ranks">
-        {#each labels as rank, i}
-          <div class="entry">
-            <b>{rank}</b>
-            <button
-              type="button"
-              class="icon"
-              aria-label={rank + 'を1枚減らす'}
-              disabled={counts[i] <= 0 || total <= 1}
-              on:click={() => change(i, counts[i] - 1)}
-            >
-              <Minus size={16} />
-            </button>
-            <input
-              class="num"
-              type="number"
-              min="0"
-              max="216"
-              step="1"
-              inputmode="numeric"
-              value={counts[i]}
-              aria-label={rank + 'の枚数'}
-              on:change={(e) => {
-                if (!change(i, e.currentTarget.valueAsNumber))
-                  e.currentTarget.value = String(counts[i])
-              }}
-            />
-            <button
-              type="button"
-              class="icon"
-              aria-label={rank + 'を1枚増やす'}
-              disabled={total >= 216}
-              on:click={() => change(i, counts[i] + 1)}
-            >
-              <Plus size={16} />
-            </button>
-          </div>
-        {/each}
-      </div>
-      <small class="muted">
-        同じ札のスートはスペード、ハート、ダイヤ、クラブの順に割り当てます。
-      </small>
-    {:else}
-      <small>札のリストを直すか、上の組から選んでください。</small>
-    {/if}
-    {#if warning}<small class="error" role="alert">{warning}</small>{/if}
+<div class="stack edit">
+  <div class="row">
+    <h4>札ごとの枚数</h4>
+    {#if ranks.length}<span class="tag num">1組 {total}枚</span>{/if}
   </div>
-</details>
+  <div class="shortcuts">
+    <button type="button" on:click={() => update([...Array(13).fill(4), 2])}>標準の54枚</button>
+    <button type="button" on:click={() => update(labels.map((_, i) => (i % 2 ? 2 : 4)))}>
+      偶数札を半分に
+    </button>
+    <button type="button" on:click={() => update(labels.map((_, i) => (i < 9 ? 4 : 0)))}>
+      A〜9だけ
+    </button>
+    <button type="button" on:click={() => update(labels.map((_, i) => (i < 13 ? 4 : 0)))}>
+      Xなしの52枚
+    </button>
+  </div>
+  {#if ranks.length}
+    <div class="ranks">
+      {#each labels as rank, i}
+        <div class="entry">
+          <b>{rank}</b>
+          <button
+            type="button"
+            class="icon"
+            aria-label={rank + 'を1枚減らす'}
+            disabled={counts[i] <= 0 || total <= 1}
+            on:click={() => change(i, counts[i] - 1)}
+          >
+            <Minus size={16} />
+          </button>
+          <input
+            class="num"
+            type="number"
+            min="0"
+            max="216"
+            step="1"
+            inputmode="numeric"
+            value={counts[i]}
+            aria-label={rank + 'の枚数'}
+            on:change={(e) => {
+              if (!change(i, e.currentTarget.valueAsNumber))
+                e.currentTarget.value = String(counts[i])
+            }}
+          />
+          <button
+            type="button"
+            class="icon"
+            aria-label={rank + 'を1枚増やす'}
+            disabled={total >= 216}
+            on:click={() => change(i, counts[i] + 1)}
+          >
+            <Plus size={16} />
+          </button>
+        </div>
+      {/each}
+    </div>
+    <small class="muted">
+      同じ札のスートはスペード、ハート、ダイヤ、クラブの順に割り当てます。
+    </small>
+  {:else}
+    <small>札のリストを直すか、上の組から選んでください。</small>
+  {/if}
+  {#if warning}<small class="error" role="alert">{warning}</small>{/if}
+</div>
 
 <style>
   .edit {
-    padding-top: 12px;
+    gap: 8px;
   }
-  summary span {
-    margin-inline-start: 12px;
-    font-weight: 400;
-    color: var(--muted);
+  h4 {
+    margin: 0;
+    font-size: var(--sm);
+  }
+  button {
+    padding-inline: 8px;
+  }
+  .shortcuts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    gap: 8px;
   }
   .ranks {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 188px), 1fr));
-    gap: 8px 16px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: 4px 8px;
   }
   .entry {
     display: grid;
-    grid-template-columns: 24px 44px minmax(0, 1fr) 44px;
+    grid-template-columns: 1em minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
     align-items: center;
     gap: 4px;
     text-align: center;
+  }
+  .entry button {
+    width: 100%;
+    padding-inline: 4px;
   }
   input[type='number'] {
     padding: 4px;

@@ -1,0 +1,1614 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QK++ ゲームエンジン（qk-engine）仕様・利用ガイド</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --bg-elev: #ffffff;
+      --bg-muted: #f1f5f9;
+      --bg-code: #0f172a;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-code: #e2e8f0;
+      --border: #e2e8f0;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --accent-border: #bfdbfe;
+      --green: #059669;
+      --green-soft: #ecfdf5;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --rose: #e11d48;
+      --rose-soft: #fff1f2;
+      --purple: #7c3aed;
+      --purple-soft: #f5f3ff;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+      --radius: 12px;
+      --sidebar-w: 270px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --bg-elev: #111827;
+      --bg-muted: #1e293b;
+      --bg-code: #020617;
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --text-code: #e2e8f0;
+      --border: #1e293b;
+      --accent: #60a5fa;
+      --accent-soft: #172554;
+      --accent-border: #1e3a8a;
+      --green: #34d399;
+      --green-soft: #064e3b;
+      --amber: #fbbf24;
+      --amber-soft: #451a03;
+      --rose: #fb7185;
+      --rose-soft: #4c0519;
+      --purple: #a78bfa;
+      --purple-soft: #2e1065;
+      --shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      font-size: 15px;
+    }
+
+    /* Layout */
+    .layout {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    .sidebar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: var(--sidebar-w);
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--bg-elev);
+      border-right: 1px solid var(--border);
+      padding: 20px 16px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      z-index: 20;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand-title {
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-family: var(--mono);
+    }
+
+    .theme-btn {
+      border: 1px solid var(--border);
+      background: var(--bg-muted);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+
+    .theme-btn:hover {
+      border-color: var(--accent);
+    }
+
+    .nav-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .nav-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      padding: 8px 10px 4px;
+    }
+
+    .nav-link {
+      display: block;
+      padding: 6px 10px;
+      border-radius: 8px;
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 13.5px;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .nav-link:hover {
+      background: var(--bg-muted);
+      color: var(--text);
+    }
+
+    .nav-link.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .main {
+      margin-left: var(--sidebar-w);
+      flex: 1;
+      max-width: 1040px;
+      padding: 36px 44px 84px;
+    }
+
+    /* Typography */
+    .hero {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 30px;
+      box-shadow: var(--shadow);
+      margin-bottom: 32px;
+    }
+
+    .hero-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: var(--mono);
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent-border);
+    }
+
+    .badge.green { background: var(--green-soft); color: var(--green); border-color: transparent; }
+    .badge.purple { background: var(--purple-soft); color: var(--purple); border-color: transparent; }
+    .badge.amber { background: var(--amber-soft); color: var(--amber); border-color: transparent; }
+    .badge.rose { background: var(--rose-soft); color: var(--rose); border-color: transparent; }
+
+    h1 {
+      margin: 0 0 10px;
+      font-size: 28px;
+      line-height: 1.3;
+      letter-spacing: -0.02em;
+    }
+
+    .lead {
+      margin: 0;
+      color: var(--text-muted);
+      font-size: 15.5px;
+    }
+
+    section {
+      margin-bottom: 44px;
+      scroll-margin-top: 24px;
+    }
+
+    h2 {
+      font-size: 21px;
+      margin: 0 0 14px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--border);
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .sec-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 800;
+      font-family: var(--mono);
+      flex-shrink: 0;
+    }
+
+    h3 {
+      font-size: 16.5px;
+      margin: 22px 0 10px;
+      color: var(--text);
+    }
+
+    p {
+      margin: 0 0 12px;
+    }
+
+    ul, ol {
+      margin: 0 0 14px;
+      padding-left: 22px;
+    }
+
+    li {
+      margin-bottom: 5px;
+    }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.88em;
+      background: var(--bg-muted);
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+
+    pre {
+      margin: 12px 0 16px;
+      background: var(--bg-code);
+      color: var(--text-code);
+      border-radius: 10px;
+      padding: 16px 18px;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.6;
+      border: 1px solid var(--border);
+    }
+
+    pre code {
+      background: none;
+      padding: 0;
+      color: inherit;
+      font-size: inherit;
+    }
+
+    /* Cards & Grids */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin: 14px 0 18px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin: 14px 0 18px;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin: 14px 0 18px;
+    }
+
+    .card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .card-title {
+      font-weight: 700;
+      font-size: 14.5px;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card p:last-child, .card ul:last-child {
+      margin-bottom: 0;
+    }
+
+    .kpi-value {
+      font-size: 22px;
+      font-weight: 800;
+      font-family: var(--mono);
+      color: var(--accent);
+      line-height: 1.2;
+      margin-bottom: 4px;
+    }
+
+    .kpi-label {
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    /* Callouts */
+    .callout {
+      border-left: 4px solid var(--accent);
+      background: var(--accent-soft);
+      padding: 13px 16px;
+      border-radius: 0 10px 10px 0;
+      margin: 14px 0 18px;
+      font-size: 14px;
+    }
+
+    .callout.warn {
+      border-left-color: var(--amber);
+      background: var(--amber-soft);
+    }
+
+    .callout.good {
+      border-left-color: var(--green);
+      background: var(--green-soft);
+    }
+
+    .callout strong {
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      margin: 12px 0 18px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+
+    th, td {
+      padding: 10px 13px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      background: var(--bg-muted);
+      font-weight: 700;
+      font-size: 12.5px;
+      white-space: nowrap;
+      color: var(--text);
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    td.num, th.num {
+      text-align: right;
+      font-family: var(--mono);
+      white-space: nowrap;
+    }
+
+    td.center, th.center {
+      text-align: center;
+    }
+
+    .ok { color: var(--green); font-weight: 700; }
+    .no { color: var(--text-muted); opacity: 0.5; }
+
+    /* Diagrams */
+    .diagram-box {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      margin: 14px 0 18px;
+      box-shadow: var(--shadow);
+      overflow-x: auto;
+    }
+
+    .diagram-caption {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-top: 10px;
+      text-align: center;
+    }
+
+    svg text {
+      font-family: var(--sans);
+    }
+
+    svg .mono {
+      font-family: var(--mono);
+    }
+
+    /* Tabs */
+    .tabs {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      margin: 14px 0 18px;
+    }
+
+    .tab-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 8px 10px;
+      background: var(--bg-muted);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .tab-btn:hover {
+      color: var(--text);
+    }
+
+    .tab-btn.active {
+      background: var(--bg-elev);
+      color: var(--accent);
+      box-shadow: var(--shadow);
+    }
+
+    .tab-panel {
+      display: none;
+      padding: 18px 20px;
+    }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    .tab-panel pre:last-child {
+      margin-bottom: 0;
+    }
+
+    /* Search */
+    .search-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .search-input {
+      flex: 1;
+      max-width: 360px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      color: var(--text);
+      font-size: 13.5px;
+    }
+
+    .search-input:focus {
+      outline: 2px solid var(--accent-border);
+      border-color: var(--accent);
+    }
+
+    .search-count {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      font-family: var(--mono);
+    }
+
+    /* Mobile */
+    .mobile-bar {
+      display: none;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: var(--bg-elev);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    @media (max-width: 960px) {
+      .mobile-bar {
+        display: flex;
+      }
+      .sidebar {
+        transform: translateX(-100%);
+        transition: transform 0.2s ease;
+      }
+      .sidebar.open {
+        transform: translateX(0);
+        box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+      }
+      .main {
+        margin-left: 0;
+        padding: 20px 18px 64px;
+      }
+      .grid-2, .grid-3, .grid-4 {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    footer {
+      margin-top: 48px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="mobile-bar">
+    <strong>QK++ Engine Spec</strong>
+    <div style="display:flex; gap:8px;">
+      <button class="theme-btn" id="mobileMenuBtn" type="button">目次</button>
+      <button class="theme-btn" id="mobileThemeBtn" type="button">テーマ切替</button>
+    </div>
+  </div>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div>
+          <div class="brand-title">qk-engine 仕様書</div>
+          <div class="brand-sub">QK++ Game Engine v0.1</div>
+        </div>
+        <button class="theme-btn" id="themeBtn" type="button" title="ライト/ダーク切替">テーマ</button>
+      </div>
+
+      <nav class="nav-group" aria-label="目次">
+        <div class="nav-label">アーキテクチャ</div>
+        <a class="nav-link" href="#overview">1. 全体構成と設計原則</a>
+        <a class="nav-link" href="#modules">2. モジュール構成</a>
+
+        <div class="nav-label">コア実行系</div>
+        <a class="nav-link" href="#lifecycle">3. イベント駆動ターン実行</a>
+        <a class="nav-link" href="#model">4. ゾーン・State・ホストAPI</a>
+        <a class="nav-link" href="#presets">5. 公式プリセットと Game 射影</a>
+
+        <div class="nav-label">思考・解析・探索</div>
+        <a class="nav-link" href="#bot">6. Bot 実行系とポリシー</a>
+        <a class="nav-link" href="#analysis">7. 局後検討・勝率推定・詰め探索</a>
+
+        <div class="nav-label">利用と制約</div>
+        <a class="nav-link" href="#usage">8. 使い方（Rust / Wasm / CLI）</a>
+        <a class="nav-link" href="#limits">9. 制限値・クォータ一覧</a>
+      </nav>
+    </aside>
+
+    <main class="main">
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge">Rust (rlib + cdylib)</span>
+          <span class="badge purple">Wasmi 0.46 Sandbox</span>
+          <span class="badge green">AssemblyScript Rules &amp; Bots</span>
+          <span class="badge amber">qk-math BigInt / Prime</span>
+        </div>
+        <h1>QK++ ゲームエンジン（<code>qk-engine</code>）現状仕様・利用ガイド</h1>
+        <p class="lead">
+          素数大富豪・半素数大富豪・普通の大富豪およびユーザー自作ルールを共通のイベント駆動 Wasm サンドボックスで決定的に実行する、
+          QK++ の対局エンジン（<code>engine/</code>）の内部構造、データモデル、API、Bot・検討・詰め探索、各種制限値をまとめた技術仕様書です。
+        </p>
+      </header>
+
+      <!-- 1. 全体構成 -->
+      <section id="overview">
+        <h2><span class="sec-num">01</span>全体構成と設計原則</h2>
+        <p>
+          <code>qk-engine</code> は、オンライン対局サーバー（<code>backend</code>）にネイティブリンク（<code>rlib</code>）されるとともに、
+          ブラウザの Web Worker 向け Wasm（<code>cdylib</code>）としてもビルドされる対局エンジンです。
+          公式 5 種のプリセットも、ユーザーが TOML と AssemblyScript で自作したルールも、すべて同一のトランザクショナル実行系（<code>events::Table</code>）の上で動作します。
+        </p>
+
+        <div class="grid-4">
+          <div class="card">
+            <div class="kpi-value">2〜16人</div>
+            <div class="kpi-label">対応プレイヤー人数<br />（最大 864 枚の札）</div>
+          </div>
+          <div class="card">
+            <div class="kpi-value">16M fuel</div>
+            <div class="kpi-label">1 操作あたりの Wasm 予算<br />（1 呼出上限 3M / メモリ 1MiB）</div>
+          </div>
+          <div class="card">
+            <div class="kpi-value">2,048手</div>
+            <div class="kpi-label">1 局の最大操作数<br />（1 連戦最大 32 局）</div>
+          </div>
+          <div class="card">
+            <div class="kpi-value">5種 + 自作</div>
+            <div class="kpi-label">公式プリセット &amp; TOML/AS<br />共通イベント実行モデル</div>
+          </div>
+        </div>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 900 370" width="100%" height="auto" role="img" aria-label="QK++ ゲームエンジン全体アーキテクチャ">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
+              </marker>
+            </defs>
+
+            <!-- Left: Inputs -->
+            <rect x="16" y="24" width="195" height="92" rx="10" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+            <text x="113" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">ルール定義 (Bundle)</text>
+            <text x="113" y="70" text-anchor="middle" font-size="11.5" fill="var(--text-muted)">TOML プリセット JSON</text>
+            <text x="113" y="88" text-anchor="middle" font-size="11.5" fill="var(--text-muted)">+ AssemblyScript Wasm</text>
+            <text x="113" y="105" text-anchor="middle" font-size="10.5" class="mono" fill="var(--accent)">rules/events.json / 自作</text>
+
+            <rect x="16" y="142" width="195" height="86" rx="10" fill="var(--bg-muted)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="113" y="168" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">操作入力 (Input)</text>
+            <text x="113" y="188" text-anchor="middle" font-size="11.5" fill="var(--text-muted)">実物の札 ID / 宣言値 / 入力欄</text>
+            <text x="113" y="206" text-anchor="middle" font-size="11.5" fill="var(--text-muted)">または $timeout / $leave</text>
+
+            <rect x="16" y="254" width="195" height="92" rx="10" fill="var(--purple-soft)" stroke="var(--purple)" stroke-width="1.5" />
+            <text x="113" y="280" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">数計算クレート</text>
+            <text x="113" y="300" text-anchor="middle" font-size="12" class="mono" fill="var(--purple)">qk-math</text>
+            <text x="113" y="318" text-anchor="middle" font-size="11" fill="var(--text-muted)">is_prime / check_semiprime</text>
+            <text x="113" y="334" text-anchor="middle" font-size="11" fill="var(--text-muted)">BigInt 演算（最大 1024 bit）</text>
+
+            <!-- Center: Core Authority -->
+            <rect x="260" y="24" width="320" height="224" rx="12" fill="var(--bg-elev)" stroke="var(--accent)" stroke-width="2" />
+            <rect x="260" y="24" width="320" height="36" rx="12" fill="var(--accent)" />
+            <text x="420" y="47" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">正本：events::Table（唯一の永続化対象）</text>
+
+            <rect x="280" y="76" width="280" height="58" rx="8" fill="var(--bg-muted)" stroke="var(--border)" />
+            <text x="420" y="98" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">Position &amp; Replay フレーム</text>
+            <text x="420" y="117" text-anchor="middle" font-size="11" fill="var(--text-muted)">札カタログ・ゾーン・State・乱数シード・履歴・リプレイ(8MiB)</text>
+
+            <rect x="280" y="148" width="280" height="84" rx="8" fill="var(--amber-soft)" stroke="var(--amber)" />
+            <text x="420" y="170" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">Wasmi トランザクション実行 (Run / host.rs)</text>
+            <text x="420" y="189" text-anchor="middle" font-size="11" fill="var(--text-muted)">クローン上で仮実行 → 失敗・拒否・見送り時はロールバック</text>
+            <text x="420" y="206" text-anchor="middle" font-size="11" fill="var(--text-muted)">events.call ホスト API（権限検査・fuel・世代チェック）</text>
+            <text x="420" y="222" text-anchor="middle" font-size="10.5" class="mono" fill="var(--amber)">onStart / onPlay / onClick / onResolve / onView ...</text>
+
+            <!-- Center Bottom: Bot Sandbox -->
+            <rect x="260" y="270" width="320" height="76" rx="12" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1.5" />
+            <text x="420" y="294" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">Bot 専用サンドボックス (events::bot)</text>
+            <text x="420" y="313" text-anchor="middle" font-size="11" fill="var(--text-muted)">Table::view のみ入力 / 別 Wasm ストア (2M fuel)</text>
+            <text x="420" y="330" text-anchor="middle" font-size="11" fill="var(--text-muted)">General / Family / Prime / Custom + 仮配札 Simulation</text>
+
+            <!-- Right: Projections -->
+            <rect x="632" y="24" width="252" height="92" rx="10" fill="var(--bg-elev)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="758" y="48" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">画面・観戦向け射影</text>
+            <text x="758" y="68" text-anchor="middle" font-size="11.5" class="mono" fill="var(--accent)">Table::view / delayed / replay</text>
+            <text x="758" y="87" text-anchor="middle" font-size="11" fill="var(--text-muted)">onView で閲覧者ごとに伏せ札マスク</text>
+            <text x="758" y="103" text-anchor="middle" font-size="11" fill="var(--text-muted)">操作ボタン・入力欄・テキスト表示 JSON</text>
+
+            <rect x="632" y="138" width="252" height="110" rx="10" fill="var(--bg-elev)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="758" y="162" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">公式卓の解析射影 (Game)</text>
+            <text x="758" y="181" text-anchor="middle" font-size="11.5" class="mono" fill="var(--accent)">Table::record(&amp;Settings)</text>
+            <text x="758" y="200" text-anchor="middle" font-size="11" fill="var(--text-muted)">保存フレームから再構築（Wasm 再実行なし）</text>
+            <text x="758" y="217" text-anchor="middle" font-size="11" fill="var(--text-muted)">数譜・局後検討 (advice)・勝率 (estimate)</text>
+            <text x="758" y="234" text-anchor="middle" font-size="11" fill="var(--text-muted)">完全情報詰め探索 (solve)</text>
+
+            <rect x="632" y="270" width="252" height="76" rx="10" fill="var(--bg-elev)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="758" y="294" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">ブラウザ Wasm 試し対局</text>
+            <text x="758" y="313" text-anchor="middle" font-size="11.5" class="mono" fill="var(--accent)">trial.rs (cdylib)</text>
+            <text x="758" y="331" text-anchor="middle" font-size="11" fill="var(--text-muted)">qk_prepare / qk_run / qk_result JSON FFI</text>
+
+            <!-- Arrows -->
+            <line x1="211" y1="70" x2="256" y2="70" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)" />
+            <line x1="211" y1="185" x2="256" y2="185" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)" />
+            <line x1="211" y1="295" x2="276" y2="224" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow)" />
+
+            <line x1="580" y1="70" x2="628" y2="70" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)" />
+            <line x1="580" y1="185" x2="628" y2="185" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)" />
+            <line x1="580" y1="226" x2="628" y2="296" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow)" />
+
+            <line x1="420" y1="248" x2="420" y2="266" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)" />
+            <path d="M 320 270 C 290 258, 290 254, 316 248" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)" />
+          </svg>
+          <div class="diagram-caption">図 1: qk-engine の正本・射影・サンドボックス分離アーキテクチャ</div>
+        </div>
+
+        <div class="callout good">
+          <strong>4 つの不変の設計原則</strong>
+          <ul>
+            <li><strong>単一の正本（Single Source of Truth）</strong>：部屋が永続化するのは <code>events::Table</code> のみ。<code>Game</code> は公式卓の数譜・検討・図鑑・レート用に <code>Table::record</code> で保存済みフレームから射影します。ルール更新後も過去の終局結果を書き換えないよう、<code>Table::record</code> は Wasm コールバックを一切再実行しません。</li>
+            <li><strong>完全な情報隔離</strong>：クライアント送信は <code>Table::view</code>（観戦遅延は 2 手前の <code>Table::delayed</code>）のみ。Bot や局後検討にも対象席から見えない札・山札順・元の乱数シード・非公開 State を渡しません。</li>
+            <li><strong>公式判定の厳格性</strong>：公式プリセットはサーバー同梱の <code>rules/events.json</code> から <code>Bundle::builtin</code> / <code>Bundle::configured</code> で生成します。表示名やクライアントから受け取った Wasm バイナリを公式として扱うことはありません。</li>
+            <li><strong>決定的実行と原子性</strong>：すべての操作は <code>Position</code> の複製上で評価され、拒否・見送り・エラー時は札移動・State・乱数消費を含めて完全にロールバックされます。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 2. モジュール構成 -->
+      <section id="modules">
+        <h2><span class="sec-num">02</span>モジュール構成</h2>
+        <p>
+          <code>engine/src/</code> 配下の各モジュールは、イベント実行系、公式卓向け射影・解析、ブラウザ Wasm インターフェースに明確に分離されています。
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ファイル / モジュール</th>
+                <th>責務と主な公開型・関数</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>src/lib.rs</code></td>
+                <td>公開 API の入口。<code>Game</code>, <code>Settings</code>, <code>Solution</code>, <code>Action</code>, <code>Factor</code>, <code>Field</code>, <code>MoveRecord</code>, <code>View</code>, <code>Candidate</code>, <code>Review</code>, <code>DecisionReview</code>, <code>pub mod events</code> をエクスポート。</td>
+              </tr>
+              <tr>
+                <td><code>src/events/mod.rs</code></td>
+                <td>イベント駆動ターンエンジンの本体。<code>Bundle</code>, <code>Input</code>, <code>Table</code>, <code>Position</code>, <code>Run</code>, <code>Phase</code>。デッキ構築・イベント発火・トランザクション制御・リプレイ保持（8 MiB 上限）・フェイルセーフ復旧・wasm32 用 <code>Trial</code>。</td>
+              </tr>
+              <tr>
+                <td><code>src/events/host.rs</code></td>
+                <td>Wasmi ホスト実装（<code>events.call</code> / <code>env.abort</code>）。UTF-16 文字列読書き、ゾーン・札・履歴・State 操作、世代チェック付き札移動、<code>qk-math</code> 多倍長演算と素数・半素数判定。</td>
+              </tr>
+              <tr>
+                <td><code>src/events/ui.rs</code></td>
+                <td>プリセット JSON 構造検証（<code>check</code>）、操作入力の所有・重複検証（<code>prepare</code> / <code>validate</code>）、画面向け <code>Table::view</code> の生成（ボタン有効判定・入力欄・テキスト表示・グループ切替）。</td>
+              </tr>
+              <tr>
+                <td><code>src/events/standard.rs</code></td>
+                <td>公式プリセットの組込カタログ読込（<code>Bundle::builtin</code>）、簡易設定の展開（<code>Bundle::configured</code>）、<code>Action</code>↔<code>Input</code> 変換、保存フレームからの <code>Table::record</code>・<code>Table::branch</code>・<code>Table::practice</code>。</td>
+              </tr>
+              <tr>
+                <td><code>src/events/bot.rs</code><br /><code>bot/{vm,forms,prime,simulation}.rs</code></td>
+                <td>Bot 実行系。<code>Policy</code>（<code>Auto</code> / <code>General</code> / <code>Family</code> / <code>Prime</code> / <code>Custom</code>）、専用 Wasmi ストア（<code>vm.rs</code>）、汎用フォーム候補生成（<code>forms.rs</code>）、素数大富豪候補評価（<code>prime.rs</code>）、仮配札モンテカルロ（<code>simulation.rs</code>）。</td>
+              </tr>
+              <tr>
+                <td><code>src/game.rs</code></td>
+                <td>公式卓の数譜・検討・練習局面モデル <code>Game</code>。<code>deal</code>, <code>position</code>, <code>act</code>, <code>replay</code>, <code>branch</code>, <code>from_public</code>, <code>bot_position</code>, <code>view</code>, <code>score_sheet</code>。</td>
+              </tr>
+              <tr>
+                <td><code>src/cards.rs</code> &amp; <code>src/rules.rs</code></td>
+                <td>カード表記（<code>As</code>〜<code>Kc</code>, <code>X</code>）、多倍長数値変換・素因数分解式の構文/検算・数譜フォーマット（<code>cards.rs</code>）、Bot 候補検索・局後検討用の高速事前フィルタ（<code>rules.rs</code>）。</td>
+              </tr>
+              <tr>
+                <td><code>src/settings.rs</code></td>
+                <td>公式 5 種プリセット定義と簡易設定 <code>Settings</code> のバリデーション・デッキ展開。</td>
+              </tr>
+              <tr>
+                <td><code>src/advice.rs</code> &amp; <code>advice/*</code></td>
+                <td>素数大富豪の暗記表（<code>repertoire.rs</code> / <code>repertoire.txt</code>）、戦術・切り札・組み切り評価（<code>strategy.rs</code>, <code>tactics.rs</code>）、亜種対応（<code>variants/</code>）、局後検討・悪手解説（<code>review/</code>）。</td>
+              </tr>
+              <tr>
+                <td><code>src/estimate.rs</code></td>
+                <td>標準 2 人戦の公開情報 76 変数ロジスティック回帰による推定勝率モデルと学習・検証ハーネス（<code>calibrate_two_seat</code>）。</td>
+              </tr>
+              <tr>
+                <td><code>src/solve.rs</code> &amp; <code>solve/*</code></td>
+                <td>公式 2 人戦の完全情報詰め探索ソルバー（<code>Game::solve</code> → <code>Solution</code>）。反復深化 + 後退解析アトラクタ + <code>short.rs</code> 短期証明 + <code>factors.rs</code> 合成数展開。</td>
+              </tr>
+              <tr>
+                <td><code>src/trial.rs</code></td>
+                <td>ブラウザ Web Worker 用 <code>cdylib</code> FFI（<code>qk_prepare</code>, <code>qk_run</code>, <code>qk_result</code>）。公式卓の試し対局・ルール比較（<code>compare</code>）・局面トレースと <code>events.*</code> 振り分け。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 3. イベント駆動ターン実行 -->
+      <section id="lifecycle">
+        <h2><span class="sec-num">03</span>イベント駆動ターン実行（<code>events::Table</code>）</h2>
+        <p>
+          <code>Table::new</code> でデッキを生成・シャッフルして <code>onStart</code> → <code>onTurnStart</code> を実行し、
+          以後は <code>Table::act(seat, revision, input, elapsed)</code>、<code>Table::timeup(elapsed)</code>、<code>Table::leave(seat)</code> により状態遷移します。
+          各イベントフックに登録されたルールは配列の先頭から順に呼び出され、関数呼び出しごとに新しい Wasmi インスタンスが生成されます（呼び出し間の永続状態は必ず <code>State</code> に保存します）。
+        </p>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 900 315" width="100%" height="auto" role="img" aria-label="1操作のトランザクション実行フロー">
+            <defs>
+              <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
+              </marker>
+            </defs>
+
+            <!-- Step 1 -->
+            <rect x="14" y="22" width="150" height="72" rx="9" fill="var(--bg-muted)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="89" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">1. 事前検証</text>
+            <text x="89" y="63" text-anchor="middle" font-size="10.5" fill="var(--text-muted)">手番・revision 一致</text>
+            <text x="89" y="79" text-anchor="middle" font-size="10.5" fill="var(--text-muted)">所有札・重複・入力検証</text>
+
+            <!-- Step 2 -->
+            <rect x="192" y="22" width="215" height="106" rx="9" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+            <text x="299" y="44" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">2. 操作ハンドラ実行</text>
+            <text x="299" y="64" text-anchor="middle" font-size="11" fill="var(--text)">• play → onPlay_0, 1, ... 順次評価</text>
+            <text x="299" y="81" text-anchor="middle" font-size="10.5" fill="var(--text-muted)">無判定はロールバックして次へ</text>
+            <text x="299" y="98" text-anchor="middle" font-size="11" fill="var(--text)">• 独自操作 → ui_onClick</text>
+            <text x="299" y="115" text-anchor="middle" font-size="11" fill="var(--text)">• $timeout / $leave → 専用フック</text>
+
+            <!-- Reject branch -->
+            <rect x="220" y="160" width="160" height="52" rx="8" fill="var(--rose-soft)" stroke="var(--rose)" stroke-width="1.5" />
+            <text x="300" y="182" text-anchor="middle" font-size="12" font-weight="700" fill="var(--rose)">拒否 / 全件見送り / エラー</text>
+            <text x="300" y="200" text-anchor="middle" font-size="10.5" fill="var(--text-muted)">全変更・乱数を破棄し Err 返却</text>
+
+            <!-- Step 3 -->
+            <rect x="435" y="22" width="165" height="72" rx="9" fill="var(--amber-soft)" stroke="var(--amber)" stroke-width="1.5" />
+            <text x="517" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">3. onResolve</text>
+            <text x="517" y="63" text-anchor="middle" font-size="10.5" fill="var(--text-muted)">上がり(place)・終局(finish)</text>
+            <text x="517" y="79" text-anchor="middle" font-size="10.5" fill="var(--text-muted)">終局確定で残りを打切り</text>
+
+            <!-- Step 4 -->
+            <rect x="628" y="22" width="256" height="106" rx="9" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1.5" />
+            <text x="756" y="44" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">4. 手番更新・数譜・コミット</text>
+            <text x="756" y="64" text-anchor="middle" font-size="11" fill="var(--text)">• 未終局 &amp; 手番交代時:</text>
+            <text x="756" y="80" text-anchor="middle" font-size="10.5" fill="var(--text-muted)">turnState 消去 → onTurnStart</text>
+            <text x="756" y="98" text-anchor="middle" font-size="11" fill="var(--text)">• 各席 + 観戦者別に notation 生成</text>
+            <text x="756" y="115" text-anchor="middle" font-size="11" fill="var(--text)">• 終局時: onGameEnd → games 追加</text>
+
+            <!-- Step 5 Bottom -->
+            <rect x="435" y="160" width="449" height="52" rx="9" fill="var(--bg-muted)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="659" y="182" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">5. 履歴確定 &amp; リプレイフレーム保存（remember）</text>
+            <text x="659" y="200" text-anchor="middle" font-size="10.5" fill="var(--text-muted)">操作前の Position を replay キューへ（合計 8 MiB 超過分は先頭から削除）→ self.pos 更新</text>
+
+            <!-- Failsafe Note -->
+            <rect x="14" y="238" width="870" height="60" rx="9" fill="var(--bg-elev)" stroke="var(--amber)" stroke-dasharray="5 3" />
+            <text x="30" y="261" font-size="12" font-weight="700" fill="var(--amber)">フェイルセーフ（system_action）</text>
+            <text x="30" y="281" font-size="11.5" fill="var(--text-muted)">
+              $timeout / $leave でコールバックが異常終了しても、壊れたルールが投了拒否や時間延長できないよう途中変更を破棄し、
+              手番進行（または残存 1 人以下・上限到達時の強制終局・連戦終了）をエンジン側で確実にコミットします。
+            </text>
+
+            <!-- Arrows -->
+            <line x1="164" y1="58" x2="188" y2="58" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr2)" />
+            <line x1="299" y1="128" x2="299" y2="156" stroke="var(--rose)" stroke-width="1.8" marker-end="url(#arr2)" />
+            <line x1="407" y1="58" x2="431" y2="58" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr2)" />
+            <line x1="600" y1="58" x2="624" y2="58" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr2)" />
+            <line x1="756" y1="128" x2="756" y2="156" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr2)" />
+          </svg>
+          <div class="diagram-caption">図 2: Table::apply における 1 操作のトランザクション遷移とロールバック</div>
+        </div>
+
+        <h3><code>onPlay</code> の 4 通りの結果と手番遷移の既定値</h3>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-title">出し札判定（<code>onPlay</code>）のフォールスルー</div>
+            <ul>
+              <li><code>accept(tag)</code>：成立（<code>tag = "foul"</code> 等で誤宣言も表現）。変更を維持して <code>onResolve</code> へ進む。</li>
+              <li><code>reject(reason)</code>：即座に拒否。操作全体をロールバックしエラーを返す。</li>
+              <li>判定せずに関数を終了：そのルールが行った札移動・State・乱数・手番予約を巻き戻し、次の <code>onPlay</code> ルールへ進む。</li>
+              <li>全件が見送り：<code>"この出し方は受理されませんでした。"</code> として拒否。</li>
+            </ul>
+          </div>
+          <div class="card">
+            <div class="card-title">手番予約（<code>next</code>）の既定挙動</div>
+            <ul>
+              <li><code>onPlay</code> / <code>onTimeup</code>：既定は <code>next = -1</code>（次のアクティブ席へ交代）。</li>
+              <li>独自操作 <code>onClick</code>：既定は <code>next = -2</code>（手番継続）。交代したい場合は <code>nextTurn()</code> を呼ぶ。</li>
+              <li><code>OnLeave</code>：手番席の退出なら <code>-1</code>、非手番席の退出なら <code>-2</code>（手番維持）。</li>
+              <li><code>onTimeup</code> 後の <code>onResolve</code> でも、期限切れの手番継続（<code>-2</code>）は禁止。</li>
+            </ul>
+          </div>
+        </div>
+
+        <h3>イベント・フェーズごとの権限マトリクス（<code>host.rs</code>）</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>呼び出し元 / Phase</th>
+                <th class="center">参照</th>
+                <th class="center">札移動</th>
+                <th class="center">State 書込</th>
+                <th class="center">乱数 / シャッフル</th>
+                <th class="center">手番指定</th>
+                <th class="center">判定</th>
+                <th class="center">順位・終了</th>
+                <th class="center">公開制御</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>onStart</code> (Start)</td>
+                <td class="center ok">○</td><td class="center ok">○</td><td class="center ok">○</td><td class="center ok">○</td>
+                <td class="center">先手のみ</td><td class="center no">—</td><td class="center no">—</td><td class="center no">—</td>
+              </tr>
+              <tr>
+                <td><code>onTurnStart</code> (Turn)</td>
+                <td class="center ok">○</td><td class="center ok">○</td><td class="center ok">○</td><td class="center ok">○</td>
+                <td class="center no">—</td><td class="center no">—</td><td class="center no">—</td><td class="center no">—</td>
+              </tr>
+              <tr>
+                <td><code>onPlay</code> (Play)</td>
+                <td class="center ok">○</td><td class="center ok">○</td><td class="center ok">○</td><td class="center ok">○</td>
+                <td class="center ok">○</td><td class="center ok">○</td><td class="center no">—</td><td class="center no">—</td>
+              </tr>
+              <tr>
+                <td><code>onClick</code> (Click)</td>
+                <td class="center ok">○</td><td class="center ok">○</td><td class="center ok">○</td><td class="center ok">○</td>
+                <td class="center ok">○</td><td class="center ok">○</td><td class="center no">—</td><td class="center no">—</td>
+              </tr>
+              <tr>
+                <td><code>onTimeup</code> (Timeout)</td>
+                <td class="center ok">○</td><td class="center ok">○</td><td class="center ok">○</td><td class="center ok">○</td>
+                <td class="center">新手番のみ</td><td class="center no">—</td><td class="center no">—</td><td class="center no">—</td>
+              </tr>
+              <tr>
+                <td><code>OnLeave</code> (Leave)</td>
+                <td class="center ok">○</td><td class="center ok">○</td><td class="center ok">○</td><td class="center ok">○</td>
+                <td class="center ok">○</td><td class="center no">—</td><td class="center no">—</td><td class="center no">—</td>
+              </tr>
+              <tr>
+                <td><code>onResolve</code> (Resolve)</td>
+                <td class="center ok">○</td><td class="center ok">○</td><td class="center ok">○</td><td class="center ok">○</td>
+                <td class="center ok">○</td><td class="center no">—</td><td class="center"><code>place</code> / <code>finish</code></td><td class="center no">—</td>
+              </tr>
+              <tr>
+                <td><code>onGameEnd</code> (End)</td>
+                <td class="center ok">○</td><td class="center no">—</td><td class="center no">—</td><td class="center no">—</td>
+                <td class="center no">—</td><td class="center no">—</td><td class="center"><code>series</code></td><td class="center no">—</td>
+              </tr>
+              <tr>
+                <td><code>onView</code> (View)</td>
+                <td class="center ok">○</td><td class="center no">—</td><td class="center no">—</td><td class="center no">—</td>
+                <td class="center no">—</td><td class="center no">—</td><td class="center no">—</td><td class="center"><code>show</code> / <code>hide</code></td>
+              </tr>
+              <tr>
+                <td>UI 評価 (Query)</td>
+                <td class="center ok">○</td><td class="center no">—</td><td class="center no">—</td><td class="center no">—</td>
+                <td class="center no">—</td><td class="center no">—</td><td class="center no">—</td><td class="center no">—</td>
+              </tr>
+              <tr>
+                <td>数譜生成 (Notation)</td>
+                <td class="center">公開範囲内</td><td class="center no">—</td><td class="center no">—</td><td class="center no">—</td>
+                <td class="center no">—</td><td class="center no">—</td><td class="center no">—</td><td class="center no">—</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 4. データモデル・ゾーン・State・ホストAPI -->
+      <section id="model">
+        <h2><span class="sec-num">04</span>データモデル・ゾーン・State・ホスト API</h2>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-title">ゾーン ID と札の保存則</div>
+            <p>各札は <code>0..cards.len()</code> の一意な実物 ID を持ち、常に以下のいずれか 1 箇所だけに存在します。</p>
+            <ul>
+              <li><code>0 .. N-1</code>：席 <code>i</code> の手札（<code>seats[i].hand</code>）</li>
+              <li><code>-1</code>：山札（<code>deck</code>）</li>
+              <li><code>-2</code>：捨て札（<code>discard</code>）</li>
+              <li><code>-3</code>：場（移動先指定用。末尾の <code>Play</code> 行に追加、新規操作なら行を追加）</li>
+              <li><code>-4 - i</code>：場の <code>i</code> 番目の <code>Play</code> 行（参照・<code>play</code> State 用）</li>
+            </ul>
+            <p style="font-size:13px; color:var(--text-muted);">
+              <code>Run::generations[card_id]</code> が移動のたびにインクリメントされるため、移動前の古い参照で同じ札を再移動・複製しようとすると即座にエラー（ロールバック）となります。
+            </p>
+          </div>
+
+          <div class="card">
+            <div class="card-title">State（5 スコープ + ルール固有 local）</div>
+            <p>ルール間で状態を引き継ぐ連想配列です。キー・値とも UTF-8 文字列（未設定は <code>""</code>、空文字代入で削除）。</p>
+            <ul>
+              <li><code>game</code>（<code>gameState</code>）：1 局の間保持</li>
+              <li><code>turn</code>（<code>turnState</code>）：手番交代時に自動消去</li>
+              <li><code>field</code>（<code>fieldState</code>）：場が空になった瞬間に自動消去</li>
+              <li><code>player</code>（<code>playerState</code> / <code>players[i].state</code>）：席ごとの状態</li>
+              <li><code>play</code>（<code>field[i].state</code>）：場の 1 行ごとの状態</li>
+            </ul>
+            <p style="font-size:13px; color:var(--text-muted);">
+              ゾーン名に <code>scope/rule_id</code> を渡すと <code>"{rule_id}\0{key}"</code> に名前空間分離され、複数ルール間のキー衝突を防ぎます（<code>local.*</code>）。
+            </p>
+          </div>
+        </div>
+
+        <h3>ホスト関数 <code>events.call(key, a, b, d)</code> の機能分類</h3>
+        <p>
+          AssemblyScript の SDK は単一のインポート関数 <code>events.call</code> を通じてエンジンと通信します。
+          文字列の受け渡しは Wasm リニアメモリ上の UTF-16LE（先頭 4 バイト長ヘッダ）とホスト側バッファからの <code>"copy"</code> で行い、呼び出し 1 回につき 100 fuel を課金します。
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>カテゴリ</th>
+                <th>主なキー</th>
+                <th>動作・制約</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>卓・席・ゾーン参照</td>
+                <td><code>seats</code>, <code>turn</code>, <code>viewer</code>, <code>active</code>, <code>placeOf</code>, <code>name</code>, <code>length</code>, <code>card</code>, <code>rank</code>, <code>suit</code>, <code>decl</code>, <code>owner</code>, <code>record</code>, <code>generation</code></td>
+                <td><code>rank</code> は <code>A=1..K=13, X=14</code>、<code>suit</code> は <code>s=1, h=2, d=3, c=4, X=0</code>。<code>Phase::Notation</code> 中に非公開札の <code>rank/suit</code> を読むと <code>0</code> を返して情報漏洩を防止。</td>
+              </tr>
+              <tr>
+                <td>履歴・入力・連戦</td>
+                <td><code>history</code>, <code>actor</code>, <code>turnNumber</code>, <code>elapsed</code>, <code>nextPlayer</code>, <code>moves</code>, <code>moved</code>/<code>from</code>/<code>to</code>, <code>group</code>, <code>rows</code>, <code>input</code>, <code>has</code>, <code>tag</code>, <code>action</code>, <code>games</code>, <code>pastHistory</code>, <code>pastState</code>, <code>pastPlace</code></td>
+                <td>レコード番号 <code>-1</code> が現在処理中の入力、<code>0..2047</code> が今局履歴、上位ビット（<code>&gt;= 4096</code>）で過去局を参照。<code>Phase::Notation</code> では過去局・State を参照不可。</td>
+              </tr>
+              <tr>
+                <td>設定・State・出力</td>
+                <td><code>param</code>, <code>paramString</code>, <code>state</code>, <code>set</code>, <code>write</code>, <code>emit</code></td>
+                <td>1 マップ最大 256 キー、キー最大 128 B、値最大 1,024 B。<code>emit</code> はテキスト表示や数譜文字列の返却に使用（最大 4,096 B）。</td>
+              </tr>
+              <tr>
+                <td>札移動・乱数</td>
+                <td><code>move</code>, <code>random</code>, <code>shuffle</code></td>
+                <td>1 操作内の移動上限は 4,096 回。場の札が除かれて行が空になれば行を削除、場全体が空になれば <code>field_state</code> を消去。</td>
+              </tr>
+              <tr>
+                <td>判定・進行・終局</td>
+                <td><code>next</code>, <code>accept</code>, <code>reject</code>, <code>place</code>, <code>finish</code>, <code>series</code></td>
+                <td><code>finish</code> / <code>series</code> は全席分の順位を受け取り、同率順位の整合性（<code>rank == (より上位の人数) + 1</code>）を検証して確定。</td>
+              </tr>
+              <tr>
+                <td>多倍長整数・数論</td>
+                <td><code>integer</code>, <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code>, <code>pow</code>, <code>gcd</code>, <code>cmp</code>, <code>prime</code>, <code>semiprime</code></td>
+                <td>入力文字列長 ≤ 512、中間結果 ≤ 1,697 bit、べき乗 <code>bits * exp ≤ 2048</code>。<code>prime</code>/<code>semiprime</code> は 1,024 bit 以下かつ 1 操作内で重み合計 128 以下（<code>prime=1</code>, <code>semiprime=127</code>）。</td>
+              </tr>
+              <tr>
+                <td>公開マスク制御</td>
+                <td><code>visible</code>, <code>show</code></td>
+                <td>既定の公開範囲は「場 + 捨て札 + 閲覧者自身の手札」。<code>onView</code> フェーズでのみ <code>show</code> で札ごとの表裏を上書き可能。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 5. 公式プリセットと Game 射影 -->
+      <section id="presets">
+        <h2><span class="sec-num">05</span>公式プリセットと <code>Game</code> 射影</h2>
+        <p>
+          公式 5 種のプリセットは <code>rules/presets/</code> の TOML と AssemblyScript を <code>mise run --skip-tools rules</code> でコンパイルした
+          <code>rules/events.json</code> としてバイナリに組み込まれます（<code>include_str!</code>）。
+          簡易設定（<code>Settings</code>）でパラメータを変更した場合も、<code>Bundle::configured</code> が同じ公式 Wasm に対するデッキ・<code>params</code>・<code>onPlay</code> 配列の調整として展開します。
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>表示名</th>
+                <th>基本デッキ構成</th>
+                <th>ジョーカー</th>
+                <th>ペナルティ</th>
+                <th>出せる数・特殊ルール</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>standard</code></td>
+                <td>素数大富豪</td>
+                <td>A〜K 各 4 枚（52 枚 + X2）</td>
+                <td class="num">2</td>
+                <td>出した枚数（<code>-1</code>）</td>
+                <td>素数・合成数出し・57 場流し・1729 革命・X 単独即場流し</td>
+              </tr>
+              <tr>
+                <td><code>beginner</code></td>
+                <td>素数大富豪（初心者向け）</td>
+                <td>奇数は各 4 枚、偶数は各 2 枚（40 枚 + X2）</td>
+                <td class="num">2</td>
+                <td>固定 1 枚（<code>1</code>）</td>
+                <td>素数・合成数出し・57 場流し・1729 革命・X 単独即場流し</td>
+              </tr>
+              <tr>
+                <td><code>extended</code></td>
+                <td>素数大富豪（拡張）</td>
+                <td>標準と同じ（52 枚 + X2）</td>
+                <td class="num">2</td>
+                <td>出した枚数（<code>-1</code>）</td>
+                <td>標準構成に加え、拡張向けの構成を収録</td>
+              </tr>
+              <tr>
+                <td><code>semiprime</code></td>
+                <td>半素数大富豪</td>
+                <td>標準と同じ（52 枚 + X2）</td>
+                <td class="num">2</td>
+                <td>出した枚数（<code>-1</code>）</td>
+                <td>半素数（素数 2 個の積）・合成数出し・57 / 1729・X 単独場流し</td>
+              </tr>
+              <tr>
+                <td><code>classic</code></td>
+                <td>普通の大富豪</td>
+                <td>52 枚 + X1（全札配り切り・ドローなし）</td>
+                <td class="num">1</td>
+                <td>—</td>
+                <td>3→2 強さ順・同スート階段 3 枚以上・4 枚/階段 5 枚革命・8 切り・スペ 3 返し・連戦自動交換</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-title"><code>Settings</code> の調整可能範囲</div>
+            <ul>
+              <li><code>base</code>：進数 <code>2..=36</code>（既定 10）</li>
+              <li><code>hand_size</code>：初期手札 <code>1..=54</code>（既定 11）</li>
+              <li><code>decks</code>：組数 <code>0..=16</code>（0 は人数に応じた自動計算）</li>
+              <li><code>jokers</code>：X の枚数 <code>0..=54</code></li>
+              <li><code>deck</code>：<code>"4*A,2,3,..."</code> 形式（1 組最大 216 枚、各ランク最大 64 枚）</li>
+              <li><code>penalty</code>：<code>-1</code>（出した枚数）または <code>0..=54</code></li>
+              <li><code>refill</code>：<code>"fifo"</code> / <code>"shuffle"</code> / <code>"none"</code></li>
+              <li><code>allow</code>：<code>"prime"</code> / <code>"semiprime"</code> / <code>"composite"</code>（1〜3 個）</li>
+              <li>フラグ：<code>factors</code>, <code>cut57</code>, <code>revolution1729</code>, <code>open_hands</code></li>
+            </ul>
+          </div>
+          <div class="card">
+            <div class="card-title"><code>Table</code> と <code>Game</code> の往復</div>
+            <ul>
+              <li><strong>卓 → 数譜・検討（<code>Table::record</code>）</strong>：<code>frame_at(0..=n)</code> を順に <code>project_move</code> で <code>Game</code> に写します。フレームが 8 MiB 上限で欠損した卓ではエラーを返し、不完全な <code>Game</code> を作りません。</li>
+              <li><strong>終局卓からの分岐（<code>Table::branch(index)</code>）</strong>：保存済みフレーム <code>index</code> から Wasm モジュールを再ロードし、元の序盤履歴を保ったまま新しい卓として指し直せます。</li>
+              <li><strong>編集局面からの卓化（<code>Table::practice(&amp;Game, names)</code>）</strong>：局面エディタや詰め問題で組んだ <code>Game</code> を、パス済み・革命・ドロー済み・場の X 宣言まで含めて <code>Table</code> に復元します。</li>
+              <li><strong>公開情報のみの再構築（<code>Game::from_public</code>）</strong>：他席手札のうち誤宣言で公開中かつ未消費の札だけを残し、他と山札を <code>"?"</code> にマスクした読み取り専用局面を構築します。</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. Bot 実行系 -->
+      <section id="bot">
+        <h2><span class="sec-num">06</span>Bot 実行系とポリシー（<code>events::bot</code>）</h2>
+        <p>
+          オンライン卓・ひとり対局・局面エディタ・局後検討の推奨手は、すべて同じ AssemblyScript 製 Bot と Rust 側ランナー（<code>Table::bot_turn</code>）を共用します。
+          各手番ごとに<strong>ルール実行系とは完全に分離された新しい Wasmi ストア</strong>を起動し、<code>Table::view(Some(seat))</code> で得た自席の公開情報のみを入力とします。
+        </p>
+
+        <div class="grid-3">
+          <div class="card">
+            <div class="card-title">
+              <span>汎用 Bot</span>
+              <span class="badge">General</span>
+            </div>
+            <p style="font-size:13px; color:var(--text-muted);">自動選択先：自作ルール卓（<code>settings == None</code>）</p>
+            <p><code>view</code> の操作ボタンと入力欄定義から合法そうな <code>Input</code> 候補を列挙し（<code>forms.rs</code>）、未見カードを再配札するフラットモンテカルロで順位・手札増減を比較します。</p>
+          </div>
+          <div class="card">
+            <div class="card-title">
+              <span>素数大富豪系 Bot</span>
+              <span class="badge purple">Family</span>
+            </div>
+            <p style="font-size:13px; color:var(--text-muted);">自動選択先：半素数・普通の大富豪・設定変更卓</p>
+            <p>実際のプリセット Wasm で試行して拒否・誤宣言を除外したうえで、最大深さ 3 のシミュレーションを複数回平均して手を選びます（半素数では特殊役・合成数候補も併合）。</p>
+          </div>
+          <div class="card">
+            <div class="card-title">
+              <span>素数大富豪 Bot</span>
+              <span class="badge green">Prime</span>
+            </div>
+            <p style="font-size:13px; color:var(--text-muted);">自動選択先：標準・初心者向け・拡張の公式卓</p>
+            <p><code>Simulation</code> を使わず、段階別の暗記表・残り手札の組み切り・相手到達桁数見積り・山札先頭読み・人間的な簡易素数判定を用いて高速に指します。</p>
+          </div>
+        </div>
+
+        <h3>素数大富豪 Bot の 5 段階と人間らしい制約</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>レベル</th>
+                <th>呼称</th>
+                <th class="num">固定レート</th>
+                <th class="num">基本暗記表（累計）</th>
+                <th>未知並びのチェック・戦術特徴</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="num">1</td><td>入門</td><td class="num">1150</td><td class="num">43 通り</td>
+                <td>1〜2 枚中心 + 偶数 2 枚を使う 3 枚出し。末尾・3 の倍数・1001 チェックを低確率で見落とす。</td>
+              </tr>
+              <tr>
+                <td class="num">2</td><td>初級</td><td class="num">1250</td><td class="num">151 通り</td>
+                <td>KKJ / KJQJ や 3 桁素数を拡充。低確率のチェック見落としあり。</td>
+              </tr>
+              <tr>
+                <td class="num">3</td><td>中級</td><td class="num">1500</td><td class="num">577 通り</td>
+                <td>レート基準点。8 通りの仮配札から相手が返せる桁数の割合を見積もる。</td>
+              </tr>
+              <tr>
+                <td class="num">4</td><td>上級</td><td class="num">1600</td><td class="num">1,721 通り</td>
+                <td>同枚数の切り札温存・57 を挟む組み切り。17・19 の試し割り、16 通りの相手桁数見積り。</td>
+              </tr>
+              <tr>
+                <td class="num">5</td><td>達人</td><td class="num">1650</td><td class="num">4,637 通り</td>
+                <td>5〜21 枚の定型 1,190 通りを含む。23（2001 チェック）まで試し割り（未知並びは最大 32 回試行）。24 通りの見積り、再利用山札の先頭読み、後手弱手時の「カマトト」（意図的誤宣言補充）も採用。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout">
+          <strong>自作 Bot（<code>Policy::Custom(wasm)</code>）のインターフェースと保護</strong>
+          <ul>
+            <li>必須エクスポート：<code>export function choose(level: i32, seed: i32): i32</code>（候補インデックス <code>0..N-1</code>、または <code>submit(json)</code> 後に <code>-2</code> を返す）。</li>
+            <li>インポート：<code>bot.query(key, a, b)</code>（候補数・手札・場・戦術評価値・<code>sample(i, depth)</code>・JSON 取得・思考時間 500〜4500ms 設定）と <code>bot.submit(ptr)</code>。</li>
+            <li>制限：Base64 Wasm 最大 96 KiB、メモリ 1 MiB、2,000,000 fuel（<code>query</code> 100 fuel、JSON 取得 100,000 fuel、<code>submit</code> 10,000 fuel）。</li>
+            <li><code>Simulation</code> の予算：1 手番最大 900 ms、ステップ数は自作卓で <code>4 + 2 * level</code>、公式系で <code>18 + 9 * level</code>。未見プールから毎試行シャッフルして仮配札するため、非公開情報は一切漏洩しません。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 7. 局後検討・勝率推定・詰め探索 -->
+      <section id="analysis">
+        <h2><span class="sec-num">07</span>局後検討・勝率推定・詰め探索</h2>
+
+        <div class="grid-3">
+          <div class="card">
+            <div class="card-title">局後検討（<code>advice.rs</code>）</div>
+            <p>
+              <code>Game::review_at_level(index, level)</code> と一括見直し <code>Game::review_decisions(indexes, level)</code> を提供します。
+            </p>
+            <ul>
+              <li>終局後でも <code>bot_position()</code> で当時の手番視点にマスクしてから候補生成。</li>
+              <li>推測によるギャンブル出しは候補から除外。</li>
+              <li>初手後に相手全員がパス 1 周した場合の即時場流し・全出し手順（<code>Candidate::line</code>）を実盤面で先読みし、パスなし即上がりと区別して提示。</li>
+              <li>推奨手の選定自体は固定シード（<code>1729</code>）でオンライン卓と同じ Bot Wasm（<code>events::bot::preferred</code>）を使用。</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <div class="card-title">勝率推定（<code>estimate.rs</code>）</div>
+            <p>
+              <code>Game::win_rates()</code> および全手順推移 <code>Game::win_history()</code> で各席の勝率を算出します。
+            </p>
+            <ul>
+              <li><strong>標準 2 人戦</strong>：公開情報のみから作る <strong>76 特徴量</strong>のロジスティック回帰モデル（手札の中身・山札順・未来手順・レベルは不使用）。</li>
+              <li>終局前は <code>2%〜98%</code> にクリップ、終局後は勝者 100% / 敗者 0%。</li>
+              <li>学習データ：標準 2 人戦 Bot 対局 15,964 局（274,111 局面）で学習、3,988 局（67,680 局面）で検証。検証 Brier スコア <code>0.216238714</code>（初期先手推定 <code>56.25%</code>）。</li>
+              <li><strong>その他プリセット / 多人数</strong>：手札枚数 <code>h</code> と親ボーナス（場空の手番は <code>1.4</code>）による簡易推定 <code>lead / (h + 2)</code> を正規化。</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <div class="card-title">完全情報詰め探索（<code>solve.rs</code>）</div>
+            <p>
+              <code>Game::solve()</code> は未終局の 2 人戦・公式プリセット局面に対し、必勝手と最善手順（<code>Solution</code>）を厳密証明します。
+            </p>
+            <ul>
+              <li>最初に <code>short::prove</code> で短手数の即詰めを高速判定。</li>
+              <li>反復深化フロンティア展開（<code>Graph::frontier</code>）+ <strong>後退解析アトラクタ</strong>（<code>Graph::propagate</code>）で最短勝ち・最長粘り・循環引き分け（<code>winner: None</code>）を厳密判定。</li>
+              <li>FIFO 山札と捨て札を結合した状態キー、手番・場・残り枚数に基づく候補キャッシュ（<code>choice_key</code>）、128 bit 中間値 + <code>qk-math</code> 多倍長判定で高速化。</li>
+              <li>上限：総札数 <strong>16 枚</strong>、状態数 <strong>12,000</strong>、展開チェック <strong>180,000</strong>、時間 <strong>1.2 秒</strong>（デバッグビルド 12 秒）。</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. 使い方（Rust / Wasm / CLI） -->
+      <section id="usage">
+        <h2><span class="sec-num">08</span>使い方（Rust API / ブラウザ Wasm / 開発コマンド）</h2>
+        <p>
+          用途に応じて、バックエンドからの Rust API 利用、フロントエンド Web Worker からの Wasm JSON FFI 利用、およびローカル開発・検証コマンドを使い分けます。
+        </p>
+
+        <div class="tabs" data-tabs>
+          <div class="tab-bar" role="tablist">
+            <button class="tab-btn active" type="button" data-tab="rust">Rust API（サーバー / ツール）</button>
+            <button class="tab-btn" type="button" data-tab="wasm">ブラウザ Wasm FFI（trial.rs）</button>
+            <button class="tab-btn" type="button" data-tab="cli">検証・ベンチマークコマンド</button>
+          </div>
+
+          <div class="tab-panel active" data-panel="rust">
+            <p>公式卓または自作プリセットの <code>Table</code> を作成し、表示取得・着手・Bot 実行・数譜変換・検討・詰め探索を行う基本フローです。</p>
+            <pre><code>use qk_engine::{
+    events::{bot::Policy, Bundle, Input, Table},
+    Settings,
+};
+
+// 1. 公式プリセット（または設定変更・自作 Bundle）から卓を作成
+let settings = Settings::preset("standard");
+let bundle = Bundle::configured(&amp;settings)?;
+let names = vec!["Alice".into(), "Bob".into()];
+let mut table = Table::new(bundle, names, /* seed */ 57, /* first */ Some(0))?;
+
+// 2. 各席・観戦者向けの公開ビューを取得（ネットワーク送信は必ず view() を使う）
+let alice_view = table.view(Some(0), Input::default())?;
+let spectator_delayed = table.delayed()?; // 2手前の観戦遅延ビュー
+
+// 3. 着手（revision と手番・所有札を厳密検証）
+let turn = table.turn();
+let rev = table.revision();
+let (bot_input, delay_ms) = table.bot_turn(turn, /* level */ 3, /* seed */ 100, &amp;Policy::Auto, Some(&amp;settings))?;
+table.act(turn, rev, bot_input, delay_ms as u32)?;
+
+// 4. DB 等から復元した後は Wasm モジュールを再コンパイル
+table.restore()?;
+
+// 5. 公式卓の終局後：保存フレームから Game を射影（Wasm コールバックは再実行しない）
+let game = table.record(settings)?;
+let review = game.review_at_level(/* move_index */ 0, /* level */ 5);
+let win_curve = game.win_history();
+
+// 6. 終局前の任意局面から指し直し / 詰め探索（総札数16枚以下の2人公式局面）
+let branched_table = table.branch(2)?;
+let solution = game.solve()?;</code></pre>
+          </div>
+
+          <div class="tab-panel" data-panel="wasm">
+            <p>
+              ブラウザの Web Worker は <code>qk-engine</code> の <code>cdylib</code> からエクスポートされた 3 つの C ABI 関数を介して UTF-8 JSON を送受信します（入力最大 256 KiB）。
+              出力は常に <code>{"data": ...}</code> または <code>{"error": "..."}</code> です。
+            </p>
+            <pre><code>// 1. 入力バッファを確保して JSON バイト列を書き込む
+const bytes = new TextEncoder().encode(JSON.stringify(command));
+const inPtr = wasm.qk_prepare(bytes.length);
+new Uint8Array(wasm.memory.buffer, inPtr, bytes.length).set(bytes);
+
+// 2. 実行して出力バイト長を取得し、結果 JSON を読み取る
+const outLen = wasm.qk_run();
+const outPtr = wasm.qk_result();
+const response = JSON.parse(
+  new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, outPtr, outLen))
+);</code></pre>
+
+            <div class="grid-2" style="margin-top:14px;">
+              <div class="card">
+                <div class="card-title">イベント系コマンド（<code>op: "events.*"</code>）</div>
+                <ul style="font-size:13px;">
+                  <li><code>events.validate</code>：<code>bundle</code> の構文・Wasm 検証</li>
+                  <li><code>events.start</code>：<code>bundle</code>, <code>players</code>(2..16), <code>seed</code> で開局</li>
+                  <li><code>events.act</code>：<code>seat</code>, <code>revision</code>, <code>input</code> で着手</li>
+                  <li><code>events.view</code>：入力途中の <code>form</code> に対する表示再評価</li>
+                  <li><code>events.undo</code> / <code>events.redo</code>：最大 64 手の巻戻し・やり直し</li>
+                  <li><code>events.next</code>：連戦の次局へ（<code>rematch</code>）</li>
+                  <li><code>events.leave</code> / <code>events.timeout</code>：退出・時間切れ</li>
+                </ul>
+              </div>
+              <div class="card">
+                <div class="card-title">公式卓・ルール比較コマンド（<code>trial.rs</code>）</div>
+                <ul style="font-size:13px;">
+                  <li><code>validate</code>：<code>Settings</code> の検証</li>
+                  <li><code>compare</code>：公式既定と変更後設定を最大 12 局面で比較（トレース対応）</li>
+                  <li><code>position</code> / <code>start</code> / <code>next</code>：編集局面・通常配札・次局開始</li>
+                  <li><code>action</code> / <code>auto</code>：手動着手 / Bot 自動進行（1 局最大 512 手）</li>
+                  <li><code>seek</code> / <code>inspectPlay</code>：履歴シーク / <code>onPlay</code> 通過トレース取得</li>
+                  <li><code>hints</code> / <code>analyze</code> / <code>spectate</code>：候補・検討・観戦者ビュー</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="cli">
+            <pre><code># エンジンの単体・結合テスト（Rust 側）
+cargo test --locked -p qk-engine
+
+# 公式ルール（rules/events.json）と公式 Bot（rules/bots.json）の再生成・再現性確認
+mise run --skip-tools rules
+npm --prefix rules test
+
+# ブラウザ用 Wasm ビルドとイベントプリセットの動作確認
+mise run --skip-tools wasm
+node frontend/scripts/event-presets.mjs
+
+# Bot 同士の再現対戦ベンチマーク（試合数と任意でレベル対決を指定）
+cargo run --locked --release -p qk-engine --example tournament -- 200
+cargo run --locked --release -p qk-engine --example tournament -- 10 5-5
+
+# 素数大富豪 Bot の暗記表（repertoire.txt）を再生成
+cargo run --release -p qk-engine --example repertoire
+
+# 標準 2 人戦の 76 変数勝率推定モデルを再学習・検証（Brier スコア算出）
+cargo test --locked --release -p qk-engine --lib calibrate_two_seat -- --ignored --nocapture</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- 9. 制限値・クォータ一覧 -->
+      <section id="limits">
+        <h2><span class="sec-num">09</span>制限値・クォータ一覧（クイックリファレンス）</h2>
+        <p>
+          DoS 対策および決定的実行の安全性を担保するため、エンジン各層に以下のハードリミットが設けられています。
+        </p>
+
+        <div class="search-bar">
+          <input class="search-input" id="limitSearch" type="search" placeholder="キーワードで絞り込み（例: fuel, 札, bot, 詰め, State, Wasm）" />
+          <span class="search-count" id="limitCount"></span>
+        </div>
+
+        <div class="table-wrap">
+          <table id="limitsTable">
+            <thead>
+              <tr>
+                <th>領域</th>
+                <th>項目</th>
+                <th class="num">上限 / 範囲</th>
+                <th>定義元 / 備考</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>卓・デッキ</td><td>参加人数</td><td class="num">2 〜 16 人</td>
+                <td><code>events/mod.rs</code> (<code>MAX_PLAYERS = 16</code>)</td>
+              </tr>
+              <tr>
+                <td>卓・デッキ</td><td>総札枚数 / デッキ組数</td><td class="num">864 枚 / 16 組</td>
+                <td><code>events/mod.rs</code> (<code>MAX_CARDS = 864</code>)、ジョーカーは 1 組 54 枚まで</td>
+              </tr>
+              <tr>
+                <td>卓・進行</td><td>1 局の最大操作数 / 1 連戦の最大局数</td><td class="num">2,048 操作 / 32 局</td>
+                <td><code>events/mod.rs</code>（上限超過時は終局またはエラー）</td>
+              </tr>
+              <tr>
+                <td>卓・リプレイ</td><td>リプレイ履歴の保持容量</td><td class="num">8 MiB</td>
+                <td><code>events/mod.rs</code> (<code>Table::remember</code>)。超過時は古いフレームから破棄</td>
+              </tr>
+              <tr>
+                <td>卓・プリセット</td><td>ルール Wasm (Base64) / プリセット JSON</td><td class="num">140,000 B / 65,536 B</td>
+                <td><code>events/mod.rs</code> (<code>compile</code>)</td>
+              </tr>
+              <tr>
+                <td>ルール構成</td><td>ルール配置数 / イベント配列長 / UI 項目数</td><td class="num">32 / 32 / 64</td>
+                <td><code>events/ui.rs</code>。入力欄は 1 操作 32 個・合計選択札 128 枚・repeat 行 128 行まで</td>
+              </tr>
+              <tr>
+                <td>ルール Wasm</td><td>実行予算（Fuel）</td><td class="num">16M / 操作（3M / 呼出）</td>
+                <td><code>events/mod.rs</code>, <code>host.rs</code>。ホスト関数 1 呼出につき 100 fuel 課金</td>
+              </tr>
+              <tr>
+                <td>ルール Wasm</td><td>メモリ / テーブル上限</td><td class="num">1 MiB / 512 要素</td>
+                <td><code>host.rs</code>（<code>StoreLimitsBuilder</code>：インスタンス・メモリ・テーブル各 1）</td>
+              </tr>
+              <tr>
+                <td>ルール State</td><td>マップ項目数 / キー長 / 値長 / 文字列受渡</td><td class="num">256 / 128 B / 1,024 B / 4,096 B</td>
+                <td><code>host.rs</code>（各ゾーン別。<code>move</code> は 1 操作最大 4,096 回）</td>
+              </tr>
+              <tr>
+                <td>多倍長計算</td><td>入力長 / 結果ビット幅 / べき乗</td><td class="num">512 文字 / 1,697 bit / 2,048 bit</td>
+                <td><code>host.rs</code>（<code>pow</code> の指数は <code>0..=2048</code> かつ <code>bits * exp ≤ 2048</code>）</td>
+              </tr>
+              <tr>
+                <td>素数・半素数判定</td><td>ビット幅 / 1 操作あたりの重み上限</td><td class="num">1,024 bit / 重み 128</td>
+                <td><code>host.rs</code>（<code>prime</code> = 重み 1、<code>semiprime</code> = 重み 127）</td>
+              </tr>
+              <tr>
+                <td>Bot Wasm</td><td>Wasm サイズ (Base64) / メモリ / Fuel</td><td class="num">96 KiB / 1 MiB / 2,000,000 fuel</td>
+                <td><code>events/bot/vm.rs</code>。JSON 取得バッファ上限 256 KiB、待ち時間 500〜4,500 ms</td>
+              </tr>
+              <tr>
+                <td>Bot 探索</td><td>Simulation 時間 / 深さ / ステップ数</td><td class="num">900 ms / 深さ 3 / 最大 63 回</td>
+                <td><code>simulation.rs</code>（自作卓 <code>4+2*lv</code>、公式系 <code>18+9*lv</code>）</td>
+              </tr>
+              <tr>
+                <td>詰め探索</td><td>総札数 / 状態数 / チェック数 / 時間</td><td class="num">16 枚 / 12,000 / 180,000 / 1.2 秒</td>
+                <td><code>solve.rs</code>（公式 2 人戦専用。デバッグビルドのみ時間上限 12 秒）</td>
+              </tr>
+              <tr>
+                <td>ブラウザ試し対局</td><td>FFI 入力長 / 公式卓最大手数 / Undo 履歴</td><td class="num">256 KiB / 512 手 / 64 手</td>
+                <td><code>trial.rs</code>, <code>events/mod.rs</code>（<code>compare</code> は 1〜12 局面まで）</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer>
+        QK++ リポジトリ内の <code>engine/src/</code>、<code>docs/engine-notes.md</code>、<code>docs/rule-events.md</code>、<code>docs/rule-api.md</code>、<code>docs/rule-preset.md</code>、<code>docs/bot.md</code> の実装および仕様に基づいて作成しました。
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      // Theme toggle
+      const root = document.documentElement;
+      const saved = localStorage.getItem("qk-engine-doc-theme");
+      if (saved === "dark" || (!saved && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+        root.setAttribute("data-theme", "dark");
+      }
+      function toggleTheme() {
+        const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        root.setAttribute("data-theme", next);
+        localStorage.setItem("qk-engine-doc-theme", next);
+      }
+      document.getElementById("themeBtn").addEventListener("click", toggleTheme);
+      document.getElementById("mobileThemeBtn").addEventListener("click", toggleTheme);
+
+      // Mobile sidebar toggle
+      const sidebar = document.getElementById("sidebar");
+      document.getElementById("mobileMenuBtn").addEventListener("click", function () {
+        sidebar.classList.toggle("open");
+      });
+      sidebar.querySelectorAll(".nav-link").forEach(function (link) {
+        link.addEventListener("click", function () {
+          sidebar.classList.remove("open");
+        });
+      });
+
+      // Scroll spy for sidebar navigation
+      const sections = Array.from(document.querySelectorAll("main section[id]"));
+      const navLinks = Array.from(document.querySelectorAll(".nav-link"));
+      const observer = new IntersectionObserver(
+        function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              const id = entry.target.id;
+              navLinks.forEach(function (a) {
+                a.classList.toggle("active", a.getAttribute("href") === "#" + id);
+              });
+            }
+          });
+        },
+        { rootMargin: "-15% 0px -70% 0px" }
+      );
+      sections.forEach(function (sec) {
+        observer.observe(sec);
+      });
+
+      // Tabs
+      document.querySelectorAll("[data-tabs]").forEach(function (container) {
+        const buttons = container.querySelectorAll(".tab-btn");
+        const panels = container.querySelectorAll(".tab-panel");
+        buttons.forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const target = btn.getAttribute("data-tab");
+            buttons.forEach(function (b) { b.classList.toggle("active", b === btn); });
+            panels.forEach(function (p) { p.classList.toggle("active", p.getAttribute("data-panel") === target); });
+          });
+        });
+      });
+
+      // Limits table search filter
+      const searchInput = document.getElementById("limitSearch");
+      const tableBody = document.querySelector("#limitsTable tbody");
+      const rows = Array.from(tableBody.querySelectorAll("tr"));
+      const countEl = document.getElementById("limitCount");
+
+      function updateFilter() {
+        const q = searchInput.value.trim().toLowerCase();
+        let shown = 0;
+        rows.forEach(function (row) {
+          const match = !q || row.textContent.toLowerCase().includes(q);
+          row.style.display = match ? "" : "none";
+          if (match) shown++;
+        });
+        countEl.textContent = shown + " / " + rows.length + " 件";
+      }
+      searchInput.addEventListener("input", updateFilter);
+      updateFilter();
+    })();
+  </script>
+</body>
+</html>

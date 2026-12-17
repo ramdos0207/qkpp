@@ -13,7 +13,7 @@ import { penaltyText, ruleLabel } from './mode'
 import { deck, exchangeLabel, includedRules, openHandsNotice, usesDeck } from './setup'
 
 const faces = 'A23456789TJQKX'
-function composition(settings: Settings) {
+export function composition(settings: Settings) {
   const cards = cardList(settings.deck)
   const counts = Array<number>(13).fill(0)
   for (const rank of cards) if (rank <= 13) counts[rank - 1]++

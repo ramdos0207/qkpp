@@ -260,7 +260,6 @@ export const numbers = [
     min: -1,
     max: 54,
     unit: '枚',
-    note: '-1で出した枚数と同じ',
   },
   { key: 'decks', label: 'デッキ数', min: 0, max: 16, unit: '組', note: '0で人数に応じて自動調整' },
   {
@@ -276,7 +275,6 @@ export const switches = [
   ['factors', '合成数出し'],
   ['cut57', '57で場を流す'],
   ['revolution1729', '1729で革命'],
-  ['openHands', 'オープン戦（全員の手札を公開）'],
 ] as const
 
 export function validateDraft(cfg: Settings): string {

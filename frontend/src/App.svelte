@@ -28,7 +28,6 @@
     replay: play,
     math: numbers,
     rules: () => import('./rules/events/Editor.svelte'),
-    presets: () => import('./rules/events/Editor.svelte'),
     user: () => import('./User.svelte'),
     clubs: () => import('./Clubs.svelte'),
     settings: () => import('./Settings.svelte'),
@@ -60,7 +59,7 @@
     close()
     searching = true
   }
-  $: section = $route[0]
+  $: section = $route[0] === 'presets' ? 'rules' : $route[0]
   $: active = ['room', 'watch', 'replay', 'events', 'history', 'rules'].includes(section)
     ? 'play'
     : section
@@ -184,7 +183,7 @@
       {#await page}
         <p class="empty" role="status">読み込み中…</p>
       {:then component}
-        {#key $identityVersion + (section === 'rules' || section === 'presets' ? $route.join('/') : '')}<svelte:component
+        {#key $identityVersion + (section === 'rules' ? $route.join('/') : '')}<svelte:component
             this={component.default}
           />{/key}
       {:catch}

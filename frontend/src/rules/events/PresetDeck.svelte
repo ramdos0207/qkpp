@@ -1,0 +1,173 @@
+<script lang="ts">
+  import { prefs } from '../../app'
+
+  type Deck = {
+    copies?: number | { playersPerCopy: number }
+    jokers?: number
+    cards?: Record<string, number>
+  }
+  export let deck: Deck
+  export let commit: () => void
+
+  const ranks = Array.from('A23456789TJQK')
+  const suits = Array.from('shdc')
+  $: total = ranks.reduce(
+    (n, rank) => n + suits.reduce((sum, suit) => sum + (deck.cards?.[rank + suit] ?? 1), 0),
+    deck.jokers ?? 2,
+  )
+</script>
+
+<section class="stack">
+  <div class="row">
+    <h2>デッキ</h2>
+    <span class="tag number">1組 {total}枚</span>
+  </div>
+  <div class="options">
+    <label class="field">
+      組数<select
+        value={typeof deck.copies === 'object' ? 'auto' : 'fixed'}
+        on:change={(e) => {
+          deck.copies = e.currentTarget.value === 'auto' ? { playersPerCopy: 4 } : 1
+          commit()
+        }}
+      >
+        <option value="auto">人数に合わせる</option><option value="fixed">固定</option>
+      </select>
+    </label>
+    {#if typeof deck.copies === 'object'}
+      <label class="field">
+        1組あたりの人数<input
+          type="number"
+          min="1"
+          max="16"
+          value={deck.copies.playersPerCopy}
+          on:change={(e) => {
+            if (typeof deck.copies === 'object') deck.copies.playersPerCopy = +e.currentTarget.value
+            commit()
+          }}
+        />
+      </label>
+    {:else}
+      <label class="field">
+        デッキ数<input
+          type="number"
+          min="1"
+          max="16"
+          value={deck.copies ?? 1}
+          on:change={(e) => {
+            deck.copies = +e.currentTarget.value
+            commit()
+          }}
+        />
+      </label>
+    {/if}
+    <label class="field">
+      1組のジョーカー<input
+        type="number"
+        min="0"
+        max="54"
+        value={deck.jokers ?? 2}
+        on:change={(e) => {
+          deck.jokers = +e.currentTarget.value
+          commit()
+        }}
+      />
+    </label>
+  </div>
+  <div>
+    <h3>札ごとの枚数</h3>
+    <div class="ranks">
+      <div class="suits">
+        <span></span>
+        {#each Array.from('♠♥♦♣') as suit, i}
+          <b
+            class:red={i === 1 || (i === 2 && !$prefs.fourColor)}
+            class:blue={i === 2 && $prefs.fourColor}
+            class:green={i === 3 && $prefs.fourColor}
+          >
+            {suit}
+          </b>
+        {/each}
+      </div>
+      {#each ranks as rank, i}
+        <b class="num">{$prefs.notation === 'numbers' ? i + 1 : rank}</b>
+        {#each suits as suit}
+          <input
+            class="num"
+            class:adjusted={(deck.cards?.[rank + suit] ?? 1) !== 1}
+            inputmode="numeric"
+            aria-label={rank + suit + 'の枚数'}
+            type="number"
+            min="0"
+            max="16"
+            value={deck.cards?.[rank + suit] ?? 1}
+            on:change={(e) => {
+              deck.cards ??= {}
+              deck.cards[rank + suit] = +e.currentTarget.value
+              commit()
+            }}
+          />
+        {/each}
+      {/each}
+    </div>
+  </div>
+</section>
+
+<style>
+  .options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+    gap: 12px 16px;
+    align-items: end;
+  }
+  h3 {
+    font-size: var(--sm);
+  }
+  .ranks {
+    display: grid;
+    grid-template-columns: 1.5rem repeat(4, minmax(0, 1fr));
+    align-items: center;
+    gap: 4px;
+    max-width: 32rem;
+    margin-top: 4px;
+    text-align: center;
+  }
+  .ranks input {
+    padding-inline: 4px;
+    text-align: center;
+    appearance: textfield;
+    scroll-margin-top: calc(2rem + 8px);
+  }
+  .adjusted {
+    color: var(--accent);
+    background: var(--subtle);
+    font-weight: 700;
+  }
+  .ranks input::-webkit-inner-spin-button {
+    appearance: none;
+  }
+  .suits {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    position: sticky;
+    top: 0;
+    background: var(--bg);
+    padding-block: 4px;
+  }
+  .suits b {
+    color: var(--suit, var(--text));
+  }
+  :global([data-theme='dark']) .suits b {
+    color: color-mix(in srgb, var(--suit, var(--text)) 60%, var(--text));
+  }
+  .red {
+    --suit: var(--red);
+  }
+  .blue {
+    --suit: var(--blue);
+  }
+  .green {
+    --suit: var(--green);
+  }
+</style>

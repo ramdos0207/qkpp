@@ -1,0 +1,45 @@
+<script lang="ts" module>
+  import type { Settings } from './types'
+
+  type Kinds = Settings['allow']
+  const labels = { prime: '素数', semiprime: '半素数', composite: '合成数' }
+  const kinds = Object.keys(labels) as Kinds
+
+  export function knownKinds(value: string) {
+    return !value || value.split(',').every((k) => Object.hasOwn(labels, k))
+  }
+</script>
+
+<script lang="ts">
+  export let selected: string[]
+  export let change: (values: Kinds) => void
+</script>
+
+<fieldset>
+  <legend>出せる数</legend>
+  <div class="row">
+    {#each kinds as kind}
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={selected.includes(kind)}
+          on:change={(e) =>
+            change(
+              kinds.filter((k) => (k === kind ? e.currentTarget.checked : selected.includes(k))),
+            )}
+        />
+        {labels[kind]}
+      </label>
+    {/each}
+  </div>
+</fieldset>
+
+<style>
+  legend {
+    font-size: var(--sm);
+    padding-bottom: 4px;
+  }
+  .row {
+    gap: 4px 16px;
+  }
+</style>

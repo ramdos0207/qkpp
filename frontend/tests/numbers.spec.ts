@@ -495,3 +495,23 @@ test('local judging and score entry work without connectivity', async ({ context
     await context.setOffline(false)
   }
 })
+
+test('position editor shows rules next to the deck and preserves the cards when closing', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 820 })
+  await page.goto('/#/learn/editor')
+  const hand = page.getByLabel('自分の手札（第1席）')
+  const initial = await hand.inputValue()
+  await button(page, '配札・判定を変更').click()
+  const settings = await page.getByLabel('公式プリセット').boundingBox()
+  const decks = await page.getByLabel('デッキ数').boundingBox()
+  expect(settings!.x + settings!.width).toBeLessThan(decks!.x)
+  await page.getByRole('checkbox', { name: '半素数', exact: true }).check()
+  await page.setViewportSize({ width: 360, height: 820 })
+  await mobileSize(page)
+  await button(page, '設定を閉じる').click()
+  await expect(hand).toHaveValue(initial)
+  await button(page, 'ルールの詳細').click()
+  await expect(page.getByRole('dialog').getByText('素数・半素数', { exact: true })).toBeVisible()
+})

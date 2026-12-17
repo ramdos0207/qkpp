@@ -238,113 +238,120 @@
       </div>
     </div>
     {#if notice && !stale}<p class="warning" role="status">{notice}</p>{/if}
-    <div class="form-grid">
-      <label class="field">
-        部屋名<input
-          bind:value={draft.title}
-          maxlength="40"
-          placeholder="未入力ならホスト名を使用"
-        />
-      </label>
-      <label class="field">
-        定員（0で最大16人）<input
-          type="number"
-          min="0"
-          max="16"
-          step="1"
-          bind:value={draft.capacity}
-        />
-      </label>
-      <label class="field">
-        公開範囲
-        <select bind:value={draft.access}>
-          {#each Object.entries(accessLabels) as [id, name]}
-            <option value={id} disabled={id === 'club' && !$me.clubs.length}>{name}</option>
-          {/each}
-        </select>
-      </label>
-      {#if draft.access === 'club'}
-        <label class="field">
-          クラブ
-          <select bind:value={draft.club}>
-            <option value="" disabled>所属クラブを選択</option>
-            {#each $me.clubs as c}<option value={c.id}>{c.name}</option>{/each}
-          </select>
-        </label>
-      {/if}
-      <label class="field">
-        {hasRule(draft.settings, 'diamondStart') ? 'ダイヤの3がないときの先手' : '先手'}
-        <select bind:value={draft.first}>
-          <option value={null}>ランダム</option>
-          {#each seats as p, i}<option value={i}>{i + 1}. {p.name}</option>{/each}
-        </select>
-      </label>
-    </div>
-    {#key setupRevision}
-      <ClockPicker bind:clock={draft.clock} guest={$me.guest} {friendsOnly} />
-    {/key}
-    <hr />
-    <section
-      class="stack preset"
-      aria-label="ルール設定"
-      tabindex="-1"
-      bind:this={rulesPanel}
-      on:focusout={() => ruleHistory.endInput()}
-    >
-      {#if restored && plan && restoredAt === actions.revision}
-        <small class="accent" role="status">{restored}</small>
-      {/if}
-      {#if !room.players.some((p) => p.level)}
-        <a href={'#/rules/table/' + room.id}>TOML・AssemblyScript のプリセットを選ぶ</a>
-        <small class="muted">
-          保存済みの部屋設定を引き継ぎます。自作プリセットで対局するときは非レートになります。
-        </small>
-      {/if}
-      {#if room.eventPreset}<b>{room.label}</b><small>
-          この画面で保存してもプリセットは変わりません。
-        </small>{:else}{#key formVersion}
-          <Rules bind:config={draft.settings} />
-        {/key}{/if}
-    </section>
-    {#if !room.eventPreset}{#if plan?.warning}
-        <p class="warning" role="status">{plan.warning}</p>
-      {:else if plan && !plan.uncertain && !hasRule(draft.settings, 'dealAll')}
-        <small class="muted">
-          {plan.seats}人で開始した場合　{plan.perDeck}枚 × {plan.copies}組　{usesDeck(
-            draft.settings,
-          )
-            ? '配札後の山札'
-            : '配らない札'}
-          {plan.remaining}枚
-        </small>
-      {/if}
-    {/if}{#if plan?.team && draft.capacity !== 4 && room.players.length <= 4}
-      <div class="row">
-        <button on:click={() => (draft.capacity = 4)}>定員を4人に合わせる</button>
-      </div>
-    {/if}
-    {#if changes.length}
-      <details class="changes">
-        <summary>待合室からのルール変更　{changes.length}件</summary>
-        {#each changes as line}<p class="number">{line}</p>{/each}
-        <button
-          on:click={() => {
-            draft.settings = structuredClone(original.settings)
-            restored = ''
-            formVersion++
-          }}
-        >
-          ルールだけ元に戻す
-        </button>
-      </details>
-    {/if}
-    <div>
-      <label class="check">
-        <input type="checkbox" disabled={!canRank} bind:checked={draft.ranked} />レート戦
-      </label>
-      {#if !canRank}<small class="muted">
-          レート戦には全員の登録と公式プリセットが必要です。
-        </small>{/if}
+    <div class="layout">
+      <section class="stack room">
+        <h3>参加と進行</h3>
+        <div class="form-grid">
+          <label class="field">
+            部屋名<input
+              bind:value={draft.title}
+              maxlength="40"
+              placeholder="未入力ならホスト名を使用"
+            />
+          </label>
+          <label class="field">
+            定員（0で最大16人）<input
+              type="number"
+              min="0"
+              max="16"
+              step="1"
+              bind:value={draft.capacity}
+            />
+          </label>
+          <label class="field">
+            公開範囲
+            <select bind:value={draft.access}>
+              {#each Object.entries(accessLabels) as [id, name]}
+                <option value={id} disabled={id === 'club' && !$me.clubs.length}>{name}</option>
+              {/each}
+            </select>
+          </label>
+          {#if draft.access === 'club'}
+            <label class="field">
+              クラブ
+              <select bind:value={draft.club}>
+                <option value="" disabled>所属クラブを選択</option>
+                {#each $me.clubs as c}<option value={c.id}>{c.name}</option>{/each}
+              </select>
+            </label>
+          {/if}
+          <label class="field">
+            {hasRule(draft.settings, 'diamondStart') ? 'ダイヤの3がないときの先手' : '先手'}
+            <select bind:value={draft.first}>
+              <option value={null}>ランダム</option>
+              {#each seats as p, i}<option value={i}>{i + 1}. {p.name}</option>{/each}
+            </select>
+          </label>
+        </div>
+        {#key setupRevision}
+          <ClockPicker bind:clock={draft.clock} guest={$me.guest} {friendsOnly} />
+        {/key}
+        <div>
+          <label class="check">
+            <input type="checkbox" disabled={!canRank} bind:checked={draft.ranked} />レート戦
+          </label>
+          {#if !canRank}<small class="muted">
+              レート戦には全員の登録と公式プリセットが必要です。
+            </small>{/if}
+        </div>
+      </section>
+      <section
+        class="stack preset"
+        aria-label="ルール設定"
+        tabindex="-1"
+        bind:this={rulesPanel}
+        on:focusout={() => ruleHistory.endInput()}
+      >
+        {#if restored && plan && restoredAt === actions.revision}
+          <small class="accent" role="status">{restored}</small>
+        {/if}
+        {#if room.eventPreset}<h3>ルール</h3>
+          <b>{room.label}</b><small>
+            この画面で保存してもプリセットは変わりません。
+          </small>{:else}{#key formVersion}
+            <Rules bind:config={draft.settings} />
+          {/key}{/if}
+        {#if !room.players.some((p) => p.level)}
+          <div class="stack custom">
+            <a href={'#/rules/table/' + room.id}>公開・自作プリセットを選ぶ</a>
+            <small class="muted">
+              保存済みの部屋設定を引き継ぎます。自作プリセットの対局は非レートです。
+            </small>
+          </div>
+        {/if}
+        {#if !room.eventPreset}{#if plan?.warning}
+            <p class="warning" role="status">{plan.warning}</p>
+          {:else if plan && !plan.uncertain && !hasRule(draft.settings, 'dealAll')}
+            <small class="muted">
+              {plan.seats}人で開始した場合　{plan.perDeck}枚 × {plan.copies}組　{usesDeck(
+                draft.settings,
+              )
+                ? '配札後の山札'
+                : '配らない札'}
+              {plan.remaining}枚
+            </small>
+          {/if}
+        {/if}{#if plan?.team && draft.capacity !== 4 && room.players.length <= 4}
+          <div class="row">
+            <button on:click={() => (draft.capacity = 4)}>定員を4人に合わせる</button>
+          </div>
+        {/if}
+        {#if changes.length}
+          <section class="changes">
+            <h3>待合室からのルール変更　{changes.length}件</h3>
+            {#each changes as line}<p class="number">{line}</p>{/each}
+            <button
+              on:click={() => {
+                draft.settings = structuredClone(original.settings)
+                restored = ''
+                formVersion++
+              }}
+            >
+              ルールだけ元に戻す
+            </button>
+          </section>
+        {/if}
+      </section>
     </div>
     <div class="actions">
       {#if busy}
@@ -385,6 +392,21 @@
 </dialog>
 
 <style>
+  .layout {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    gap: 24px;
+  }
+  .room {
+    flex: 1 1 15rem;
+    background: var(--surface);
+    border-radius: var(--large-radius);
+    padding: 16px;
+  }
+  .preset {
+    flex: 2 1 26rem;
+  }
   .changes {
     font-size: var(--sm);
   }
@@ -395,7 +417,7 @@
     margin-top: 12px;
   }
   dialog {
-    width: 760px;
+    width: 1160px;
     max-width: calc(100% - 32px);
     padding: 0;
     scroll-padding-bottom: 144px;
@@ -416,8 +438,9 @@
   .edits .link {
     margin-right: 4px;
   }
-  .preset {
-    gap: 8px;
+  .custom {
+    gap: 4px;
+    font-size: var(--sm);
   }
   dialog > .stack {
     padding: 24px 24px 0;

@@ -1,12 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { X } from 'lucide-svelte'
-  import { presetLabel, presets, type Settings } from '../rules/types'
-  import { differences, overview, reference } from './guide'
+  import type { EventPreset } from './api'
+  import { modified, presetLabel, presets, type Settings } from '../rules/types'
+  import { differences, reference } from './guide'
   import { openHandsNotice } from './setup'
-  import RuleDetails from './RuleDetails.svelte'
+  import RuleFacts from './RuleFacts.svelte'
+  import RuleSheet from './RuleSheet.svelte'
 
   export let settings: Settings
+  export let event: EventPreset | undefined = undefined
   export let close: () => void
   export let title = ''
   export let timed = false
@@ -14,11 +17,10 @@
   let modal: HTMLDialogElement
   let against = reference(settings)
   $: changes = differences(settings, against)
-  $: summary = overview(settings)
   onMount(() => modal.showModal())
 </script>
 
-<dialog bind:this={modal} aria-label="ルールを確認" on:close={close}>
+<dialog class:wide={!event} bind:this={modal} aria-label="ルールを確認" on:close={close}>
   <div class="stack">
     <div class="spread heading">
       <h2>ルールを確認</h2>
@@ -26,36 +28,53 @@
         <X size={20} />
       </button>
     </div>
-    <div>
-      {#if title}<strong>{title}</strong>{/if}
-      <p>{presetLabel(settings)}</p>
-      <slot name="context" />
-      {#if timed}<small class="warning">確認中も時計は進みます。</small>{/if}
-      {#if settings.openHands}<p class="warning">{openHandsNotice(settings)}</p>{/if}
-    </div>
-    <dl class="panel">
-      {#each summary as [key, value]}
-        <dt>{key}</dt>
-        <dd>{value}</dd>
-      {/each}
-    </dl>
-    <section class="stack compare">
-      <div class="spread">
-        <h3>公式との違い</h3>
-        <select bind:value={against} aria-label="比較する公式プリセット">
-          {#each Object.entries(presets) as [id, label]}<option value={id}>{label}</option>{/each}
-        </select>
+    <div class="panel overview">
+      <div class="stack identity">
+        <div class="row">
+          <h3>{event?.name ?? presetLabel(settings)}</h3>
+          <span class="tag">
+            {event ? '自作プリセット' : modified(settings) ? '変更あり' : '公式'}
+          </span>
+        </div>
+        {#if title}<p>{title}</p>{/if}
+        <slot name="context" />
+        {#if timed}<small class="warning">確認中も時計は進みます。</small>{/if}
+        {#if !event && settings.openHands}<p class="warning">{openHandsNotice(settings)}</p>{/if}
       </div>
-      {#if changes.length}
-        <ul>
-          {#each changes as line}<li class="number">{line}</li>{/each}
-        </ul>
-      {:else}
-        <p>基本ルールと設定値に違いはありません。</p>
+      {#if !event}
+        <section class="stack compare">
+          <div class="spread">
+            <h3>公式との違い</h3>
+            <select bind:value={against} aria-label="比較する公式プリセット">
+              {#each Object.entries(presets) as [id, label]}<option value={id}>
+                  {label}
+                </option>{/each}
+            </select>
+          </div>
+          {#if changes.length}
+            <ul>
+              {#each changes as line}<li class="number">{line}</li>{/each}
+            </ul>
+          {:else}
+            <p>基本ルールと設定値に違いはありません。</p>
+          {/if}
+        </section>
       {/if}
-    </section>
-    <RuleDetails {settings} {against} showChanges={false} />
+    </div>
+    {#if event}
+      <section class="stack">
+        <h3>手番の操作</h3>
+        <ul>
+          {#each event.actions as action}
+            <li>{typeof action.label === 'string' ? action.label : action.id}</li>
+          {/each}
+        </ul>
+      </section>
+    {:else}
+      <RuleFacts {settings} />
+    {/if}
     <slot />
+    {#if !event}<RuleSheet {settings} {against} />{/if}
   </div>
 </dialog>
 
@@ -63,6 +82,16 @@
   dialog {
     width: 560px;
     font-size: var(--sm);
+  }
+  dialog.wide {
+    width: 960px;
+    max-width: calc(100% - 32px);
+  }
+  .overview {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr));
+    gap: 16px 24px;
+    padding: 16px;
   }
   .heading {
     position: sticky;
@@ -73,29 +102,20 @@
     margin-bottom: -12px;
     z-index: 1;
   }
+  .identity {
+    gap: 4px;
+  }
   .compare {
     gap: 8px;
   }
   h3 {
     font-size: var(--md);
   }
-  dl {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 4px 16px;
-    padding: 16px;
-  }
-  dt {
-    color: var(--muted);
-  }
-  dd {
-    font-weight: 700;
-  }
   select {
     width: auto;
   }
   ul {
-    padding-inline-start: 20px;
+    padding-inline-start: 24px;
   }
   li + li {
     margin-top: 4px;

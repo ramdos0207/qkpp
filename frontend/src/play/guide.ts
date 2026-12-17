@@ -61,6 +61,15 @@ export function notable(settings: Settings) {
   return [...new Set(changes)]
 }
 
+export function replyRule(settings: Settings) {
+  const order = isClassic(settings)
+    ? ruleLabel(settings, 'classicOrder', '強い組', '強さ自由')
+    : ruleLabel(settings, 'numberOrder', '大きい数', '大小自由')
+  return [ruleLabel(settings, 'sameCount', '同じ枚数', '枚数自由'), order]
+    .filter(Boolean)
+    .join('・')
+}
+
 export function overview(settings: Settings) {
   function effect(id: PresetFeature, yes: string, no: string) {
     return ruleLabel(settings, id, yes, no)
@@ -68,13 +77,10 @@ export function overview(settings: Settings) {
   const kind = isClassic(settings)
     ? effect('classicGroups', effect('stairs', '組・階段', '同じ数字の組'), '')
     : settings.base + '進数・' + effect('numberKind', allowedKinds(settings), '種類の制限なし')
-  const order = isClassic(settings)
-    ? effect('classicOrder', '強い組', '強さ自由')
-    : effect('numberOrder', '大きい数', '大小自由')
   return [
     ['配札', effect('dealAll', '全札配り', settings.handSize + '枚ずつ')],
     ['出す札', kind],
-    ['場への返し', [effect('sameCount', '同じ枚数', '枚数自由'), order].filter(Boolean).join('・')],
+    ['場への返し', replyRule(settings)],
     [
       '手番',
       effect('draw', '1枚引ける', 'ドローなし') +

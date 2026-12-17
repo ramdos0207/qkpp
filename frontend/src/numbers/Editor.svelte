@@ -381,14 +381,14 @@
       accept={(data) => setWorking({ data }, '読み込んだ配置を開きました。')}
     />
     {#if storageError}<p class="error" role="alert">{storageError}</p>{/if}
-    <fieldset class="columns" disabled={busy} aria-label="局面と作品の設定">
-      <section class="stack">
-        {#if ruleChoices}
-          <Rules bind:config={current.settings} />
-          <small class="muted">
-            札と手番は下の配置が優先されます。配り直しや席の交換はありません。
-          </small>
-        {:else}
+    <fieldset
+      class="columns"
+      class:editing={ruleChoices}
+      disabled={busy}
+      aria-label="局面と作品の設定"
+    >
+      <section class="stack rule-settings">
+        {#if !ruleChoices}
           <label class="field">
             ルール
             <select
@@ -430,8 +430,14 @@
             </button>
           {/if}
         </div>
-        {#key layoutId}<PositionCards bind:value={current} bind:dealing />{/key}
+        {#if ruleChoices}
+          <small class="muted">
+            札と手番は下の配置が優先されます。配り直しや席の交換はありません。
+          </small>
+          <Rules bind:config={current.settings} />
+        {/if}
       </section>
+      {#key layoutId}<PositionCards bind:value={current} bind:dealing />{/key}
       <div class="page">
         <section class="stack">
           <h3>この端末で検討</h3>
@@ -546,7 +552,18 @@
   .columns {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 32px;
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    gap: 16px 32px;
+  }
+  .editing .rule-settings {
+    grid-column: 1 / -1;
+  }
+  @media (min-width: 768px) {
+    .columns:not(.editing) > .page {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+    }
   }
   .options {
     align-items: end;

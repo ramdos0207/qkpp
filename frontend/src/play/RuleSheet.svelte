@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { Copy, Download } from 'lucide-svelte'
   import { validateDraft, type Preset, type Settings } from '../rules/types'
   import { saveFile } from './download'
@@ -12,7 +13,7 @@
   let feedback = ''
   let lastText = ''
   let preview: HTMLTextAreaElement
-  $: sheet = open && !validateDraft(settings) ? ruleSheet(settings, short, against) : undefined
+  $: sheet = !validateDraft(settings) ? ruleSheet(settings, short, against) : undefined
   $: if (lastText !== sheet?.text) feedback = ''
 
   async function copy(text: string) {
@@ -20,12 +21,14 @@
     try {
       await navigator.clipboard.writeText(text)
     } catch {
-      if (sheet?.text !== text || !open) return
+      if (sheet?.text !== text || !preview?.isConnected) return
+      open = true
+      await tick()
       preview.focus()
       preview.select()
       message = '説明文を選択しました。端末のコピー操作を使ってください。'
     }
-    if (sheet?.text === text && open) {
+    if (sheet?.text === text) {
       lastText = text
       feedback = message
     }
@@ -39,20 +42,10 @@
   }
 </script>
 
-<details bind:open>
-  <summary>ルール説明をコピー・保存</summary>
-  {#if sheet}
-    <div class="stack sheet">
-      <div class="row">
-        <label class="check"><input type="checkbox" bind:checked={short} />概要と変更点だけ</label>
-      </div>
-      <textarea
-        aria-label="ルール説明のプレビュー"
-        bind:this={preview}
-        readonly
-        rows="8"
-        value={sheet.text}
-        spellcheck="false"></textarea>
+{#if sheet}
+  <div class="stack sheet">
+    <div class="spread">
+      <label class="check"><input type="checkbox" bind:checked={short} />概要と変更点だけ</label>
       <div class="row">
         <button type="button" on:click={() => sheet && copy(sheet.text)}>
           <Copy size={16} />ルール説明をコピー
@@ -61,14 +54,24 @@
           <Download size={16} />テキストに保存
         </button>
       </div>
-      <small role="status" class="muted">
-        {feedback || '部屋の情報・招待鍵・参加者・ソースコードは含みません。'}
-      </small>
     </div>
-  {:else if open}
-    <p class="muted">設定の入力を完了するとルール説明を作れます。</p>
-  {/if}
-</details>
+    <small role="status" class="muted">
+      {feedback || '部屋の情報・招待鍵・参加者・ソースコードは含みません。'}
+    </small>
+    <details bind:open>
+      <summary>ルール説明のプレビュー</summary>
+      <textarea
+        aria-label="ルール説明のプレビュー"
+        bind:this={preview}
+        readonly
+        rows="8"
+        value={sheet.text}
+        spellcheck="false"></textarea>
+    </details>
+  </div>
+{:else}
+  <p class="muted">設定の入力を完了するとルール説明を作れます。</p>
+{/if}
 
 <style>
   details {
@@ -76,9 +79,11 @@
   }
   .sheet {
     gap: 8px;
-    margin-top: 12px;
+    padding-top: 16px;
+    border-top: 2px solid var(--line);
   }
   textarea {
+    margin-top: 8px;
     width: 100%;
     min-width: 0;
     resize: vertical;

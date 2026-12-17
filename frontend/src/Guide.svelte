@@ -1,6 +1,7 @@
 <script lang="ts">
   import { route } from './app'
   import { titles } from './rules/events/catalog.js'
+  import { descriptions } from './rules/descriptions'
   import Card from './Card.svelte'
   const topics = [
     ['start', '対局を始める'],
@@ -10,7 +11,7 @@
     ['book', '記録の違い'],
   ]
   $: topic = topics.find(([slug]) => slug === $route[1])?.[0] ?? 'start'
-  let base = 'standard'
+  let base: keyof typeof descriptions = 'standard'
   const modes = [
     [
       'ホームのbot対局',
@@ -177,15 +178,19 @@
   {:else if topic === 'rules'}
     <section class="stack">
       <h2>お手本からゲームを作る</h2>
-      <p>
-        「基本設定」で山札や配札を、「イベント」で判定の順番を調整できます。「ボタン・表示」では、手番の操作や場に表示する情報を決めます。「コード」でTOMLとAssemblyScriptを編集できます。
-      </p>
       <label class="field">
         お手本を選ぶ<select bind:value={base}>
           {#each Object.entries(titles) as [id, label]}<option value={id}>{label}</option>{/each}
         </select>
       </label>
+      <p>{descriptions[base]}</p>
       <a href={'#/rules/compose/' + base}>この構成を編集する</a>
+      <p>
+        「基本設定」で配札やデッキを調整します。素数と半素数をどちらも出せるようにするには、「数の判定」で両方にチェックを入れます。
+      </p>
+      <p>
+        「イベント」で実行のタイミングを選び、矢印で判定の順番を変えます。「ボタン・表示」では一覧から操作や表示を選んで編集します。「コード」でTOMLとAssemblyScriptを編集できます。
+      </p>
       <h2>同じ配札で比べる</h2>
       <p>
         標準の素数大富豪で「コード」を開き、「編集するファイル」から cut.ts
@@ -194,6 +199,10 @@
       <p>
         ダウトでは、札を伏せる処理と公開する処理を doubt.ts
         に書いています。視点を切り替えると、相手や観戦者に何が見えるか確認できます。
+      </p>
+      <h2>保存して続きを作る</h2>
+      <p>
+        「下書き保存」でこの端末に1件保存し、「お手本」から開けます。複数の作品を残す場合は「ファイル」から「一式を書き出す」を選びます。
       </p>
       <h2>仲間と遊ぶ</h2>
       <p>

@@ -414,37 +414,33 @@
   {/if}
 </div>
 
-{#if preview?.event}
-  <dialog open class="stack" aria-label="プリセット">
-    <h2>{preview.event.name}</h2>
-    <p>{preview.info}</p>
-    <p>
-      操作　{preview.event.actions
-        .map((a) => (typeof a.label === 'string' ? a.label : a.id))
-        .join(' ・ ')}
-    </p>
-    <button on:click={() => (preview = undefined)}>閉じる</button>
-  </dialog>
-{:else if preview}
+{#if preview}
   {@const item = preview}
-  <RuleGuide settings={item.settings} title={item.title} close={() => (preview = undefined)}>
+  <RuleGuide
+    settings={item.settings}
+    event={item.event}
+    title={item.title}
+    close={() => (preview = undefined)}
+  >
     <small slot="context" class="muted">{item.info}</small>
-    <div class="row">
-      <button class="primary" on:click={() => reuse(item)}>このルールで遊ぶ</button>
-      <button
-        on:click={() =>
-          openRuleEditor(item.settings, 'trial', presetLabel(item.settings), item.seats)}
-      >
-        試し対局
-      </button>
-      <button
-        on:click={() =>
-          openRuleEditor(item.settings, 'edit', presetLabel(item.settings), item.seats)}
-      >
-        複製して編集
-      </button>
-    </div>
-    <small class="muted">ルールのコピーを使います。元の部屋には参加しません。</small>
+    {#if !item.event}
+      <div class="row">
+        <button class="primary" on:click={() => reuse(item)}>このルールで遊ぶ</button>
+        <button
+          on:click={() =>
+            openRuleEditor(item.settings, 'trial', presetLabel(item.settings), item.seats)}
+        >
+          試し対局
+        </button>
+        <button
+          on:click={() =>
+            openRuleEditor(item.settings, 'edit', presetLabel(item.settings), item.seats)}
+        >
+          複製して編集
+        </button>
+      </div>
+      <small class="muted">ルールのコピーを使います。元の部屋には参加しません。</small>
+    {/if}
   </RuleGuide>
 {/if}
 

@@ -1,9 +1,12 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte'
+  import { onDestroy, onMount, tick } from 'svelte'
+  import { ArrowLeft, ArrowUpRight, FolderOpen, Play, Save, X } from 'lucide-svelte'
+  import { descriptions } from '../descriptions'
   import { call, go, me, remember, cached, toast, route } from '../../app'
   import { example as resolve, titles } from './catalog.js'
   import { preset, presets, type Preset } from '../types'
   import type { Room } from '../../play/api'
+  import ProjectFiles from './ProjectFiles.svelte'
   import Workbench from './Workbench.svelte'
   import { takeLaunch } from '../launch'
   import Trial from '../Trial.svelte'
@@ -50,7 +53,45 @@
     opened: Published | undefined,
     name = '',
     summary = ''
+  let picker: HTMLDialogElement
+  let query = ''
+  let loading = false
+  let pickerError = ''
+  let trialButton: HTMLButtonElement
+  let trialHeading: HTMLHeadingElement
+  let actions: HTMLElement
+  let actionsHeight = 0
+  let editor: HTMLElement
+  let scroll = 0
   let waiting: Room | undefined
+  $: matching = publications.filter((r) =>
+    [r.name, r.author, r.summary].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
+  )
+  $: description = descriptions[template as keyof typeof descriptions]
+  $: templateText = Object.hasOwn(titles, template) ? JSON.stringify(example(template)) : ''
+  $: unchanged = !!templateText && JSON.stringify(project) === templateText
+
+  function showPicker() {
+    query = pickerError = ''
+    picker.showModal()
+    void list()
+  }
+  function showError(node: HTMLElement) {
+    node.scrollIntoView({ block: 'nearest' })
+  }
+  function jumpTo(area: HTMLElement) {
+    area.focus({ preventScroll: true })
+    area.scrollIntoView({ block: 'start' })
+  }
+  async function resumeEditing() {
+    stop()
+    view = undefined
+    busy = false
+    error = ''
+    await tick()
+    window.scrollTo(0, scroll)
+    trialButton.focus({ preventScroll: true })
+  }
   // The server only receives compiled code when creating a private table.
   // A host can reopen their own most recent copy on this device.
   let attached: Project | undefined
@@ -60,10 +101,13 @@
     remember(shelf, [{ id, project: snapshot }, ...stored.filter((x) => x.id !== id)].slice(0, 5))
   }
   async function list() {
+    loading = true
     try {
       publications = (await call<Entry[]>('rules.list')).filter((r) => r.format === 'toml')
     } catch (e) {
-      error = (e as Error).message
+      pickerError = (e as Error).message
+    } finally {
+      loading = false
     }
   }
   async function open(id: string) {
@@ -78,8 +122,10 @@
       template = 'published'
       file = ''
       error = ''
+      if (picker.open) picker.close()
     } catch (e) {
-      error = (e as Error).message
+      if (picker.open) pickerError = (e as Error).message
+      else error = (e as Error).message
     } finally {
       busy = false
     }
@@ -88,10 +134,13 @@
     if (!confirm(entry.name + ' の公開を全版取り消しますか？')) return
     try {
       await call('rules.delete', { id: entry.id, latest: entry.id })
-      if (opened?.latest === entry.id) opened = undefined
+      if (opened?.latest === entry.id) {
+        opened = undefined
+        template = 'local'
+      }
       await list()
     } catch (e) {
-      error = (e as Error).message
+      pickerError = (e as Error).message
     }
   }
   async function init() {
@@ -151,43 +200,11 @@
       toast('この端末に保存しました。')
     } else error = '保存できませんでした。ファイルに書き出してください。'
   }
-  function download(name: string, data: string) {
-    const url = URL.createObjectURL(new Blob([data], { type: 'text/plain' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = name
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
-  async function read(list: FileList | null) {
-    if (!list) return
-    try {
-      const next = structuredClone(project)
-      for (const f of Array.from(list)) {
-        if (f.size > 512 * 1024) throw Error('1ファイル512KiB以内にしてください。')
-        if (f.name.endsWith('.json')) {
-          const data = JSON.parse(await f.text())
-          if (
-            typeof data?.toml !== 'string' ||
-            !data.sources ||
-            typeof data.sources !== 'object' ||
-            Array.isArray(data.sources) ||
-            Object.values(data.sources).some((v) => typeof v !== 'string')
-          )
-            throw Error('一式のファイルを確認してください。')
-          next.toml = data.toml
-          next.sources = data.sources
-        } else if (f.name.endsWith('.toml')) next.toml = await f.text()
-        else if (/^[A-Za-z_]\w*\.ts$/.test(f.name))
-          next.sources[f.name.slice(0, -3)] = await f.text()
-        else throw Error('TOMLか配置IDと同名の .ts を選んでください。')
-      }
-      project = next
-      file = ''
-      error = ''
-    } catch (e) {
-      error = (e as Error).message
-    }
+  function loadFiles(next: Project) {
+    project = next
+    if (!opened) template = 'local'
+    file = ''
+    error = ''
   }
   function stop() {
     worker?.terminate()
@@ -203,9 +220,7 @@
       const build = ['start', 'build', 'publish', 'apply', 'validate'].includes(op)
       const snapshot = build ? structuredClone(project) : undefined
       const original =
-        build &&
-        Object.hasOwn(presets, template) &&
-        JSON.stringify(snapshot) === JSON.stringify(example(template))
+        build && Object.hasOwn(presets, template) && JSON.stringify(snapshot) === templateText
       const publication = {
         name: name.trim(),
         summary: summary.trim(),
@@ -246,7 +261,6 @@
           project: { toml: snapshot.toml, sources },
         })
         await open(id)
-        await list()
         toast('プリセットを公開しました。')
       } else if (op === 'apply' && waiting) {
         await call('play.config', {
@@ -269,7 +283,15 @@
         })
         if (!original && snapshot) keepSource(room.id, snapshot)
         go('/room/' + room.id)
-      } else view = result
+      } else {
+        if (op === 'start') scroll = window.scrollY
+        view = result
+        if (op === 'start') {
+          await tick()
+          window.scrollTo(0, 0)
+          trialHeading.focus({ preventScroll: true })
+        }
+      }
     } catch (e) {
       error = (e as Error).message
     } finally {
@@ -290,50 +312,49 @@
     close={() => (launch = undefined)}
   />
 {:else}
-  <div class="page stack">
-    <div class="spread">
-      <h1>{view ? view.name : 'TOMLプリセット'}</h1>
-      {#if view}<button
-          on:click={() => {
-            stop()
-            view = undefined
-            busy = false
-            error = ''
-          }}
-        >
-          編集に戻る
-        </button>
-      {/if}
-    </div>
-    {#if error}<pre role="alert" class="error">{error}</pre>{/if}
-    {#if view}
-      <div class="row">
-        <label>
-          視点 <select
-            bind:value={viewer}
-            disabled={busy}
-            on:change={() => queueMicrotask(() => run('view'))}
-          >
-            <option value={-2}>手番に合わせる</option><option value={-1}>観戦</option>
-            {#each view.names as name, i}<option value={i}>{name}</option>{/each}
-          </select>
-        </label>
-        <button disabled={busy || !view.undo} on:click={() => run('undo')}>1手戻す</button>
-        <button disabled={busy || !view.redo} on:click={() => run('redo')}>1手進める</button>
-        {#if !view.ranks.length}
-          <button disabled={busy} on:click={() => run('timeout')}>時間切れ</button>
-          <button disabled={busy} on:click={() => run('leave')}>手番の人が退出</button>
-        {:else if !view.seriesFinished}
-          <button
-            disabled={busy}
-            on:click={() => {
-              seed++
-              run('next')
-            }}
-          >
-            次の局へ
-          </button>
-        {/if}
+  {#if view}
+    <div class="page">
+      <div class="spread">
+        <div class="row">
+          <h1 bind:this={trialHeading} tabindex="-1">{view.name}</h1>
+          <span class="tag">試し対局</span>
+          <small class="muted">{count}人・配札番号 {seed}</small>
+        </div>
+        <button on:click={resumeEditing}><ArrowLeft size={16} />編集に戻る</button>
+      </div>
+      {#if error}<pre role="alert" class="error">{error}</pre>{/if}
+      <div class="spread">
+        <div class="row">
+          <label class="viewer">
+            視点 <select
+              bind:value={viewer}
+              disabled={busy}
+              on:change={() => queueMicrotask(() => run('view'))}
+            >
+              <option value={-2}>手番に合わせる</option><option value={-1}>観戦</option>
+              {#each view.names as name, i}<option value={i}>{name}</option>{/each}
+            </select>
+          </label>
+          <button disabled={busy || !view.undo} on:click={() => run('undo')}>1手戻す</button>
+          <button disabled={busy || !view.redo} on:click={() => run('redo')}>1手進める</button>
+        </div>
+        <div class="row">
+          {#if !view.ranks.length}
+            <button disabled={busy} on:click={() => run('timeout')}>時間切れ</button>
+            <button disabled={busy} on:click={() => run('leave')}>手番の人が退出</button>
+          {:else if !view.seriesFinished}
+            <button
+              class="primary"
+              disabled={busy}
+              on:click={() => {
+                seed++
+                run('next')
+              }}
+            >
+              次の局へ
+            </button>
+          {/if}
+        </div>
       </div>
       {#key view.turnNumber + '-' + viewer + '-' + view.turn}
         <Board
@@ -344,153 +365,320 @@
           act={(input) => run('act', input)}
         />
       {/key}
-    {:else}
-      <fieldset class="stack" disabled={busy}>
-        {#if waiting}
-          <p>現在の卓　{waiting.label}</p>
-          {#if waiting.eventPreset && !attached}<p class="muted">
+    </div>
+  {/if}
+  <!-- Keep the selected tab, controls and undo history during a trial. -->
+  <div hidden={!!view}>
+    <fieldset class="page" disabled={busy}>
+      <div class="spread">
+        <div class="row title">
+          <h1>ルールとプリセット</h1>
+          <a href="#/guide/rules" target="_blank" rel="noopener">
+            作り方<ArrowUpRight size={16} />
+          </a>
+        </div>
+        <div class="row tools">
+          <button class="link jump" on:click={() => jumpTo(actions)}>対局・公開へ</button>
+          <div class="row">
+            <ProjectFiles {project} {file} load={loadFiles} />
+            <button on:click={save}><Save size={16} />下書き保存</button>
+          </div>
+        </div>
+      </div>
+      {#if error && !view}
+        <pre role="alert" class="error" use:showError>{error}</pre>
+      {/if}
+      {#if waiting}
+        <section class="spread waiting">
+          <div>
+            <h2>待合室のルールを変更</h2>
+            <small>現在の卓　{waiting.label}</small>
+          </div>
+          <div class="row">
+            <a href={'#/room/' + waiting.id}>変更せず戻る</a>
+            <button class="primary" on:click={() => run('apply')}>待合室に適用（非レート）</button>
+          </div>
+          {#if waiting.eventPreset && !attached}
+            <p class="warning">
               この端末に元のファイルがありません。公開プリセットや下書きを開くか、ファイルを読み込んでください。
-            </p>{/if}
-          <div class="row">
-            <button class="primary" on:click={() => run('apply')}>
-              待合室に適用（非レート）
-            </button><a href={'#/room/' + waiting.id}> 変更せず戻る </a>
-          </div>
-        {/if}
-        <details
-          on:toggle={(e) => {
-            if (e.currentTarget.open) void list()
-          }}
-        >
-          <summary>公開プリセットを開く</summary>
-          {#each publications as r}
+            </p>
+          {/if}
+        </section>
+      {/if}
+      <div class="workspace">
+        <div class="stack">
+          <section class="panel stack origin">
             <div class="row">
-              <button on:click={() => open(r.id)}>
-                {r.name} v{r.version}
-              </button>{r.author}　{r.summary}
-              {#if r.own}<button on:click={() => remove(r)}>公開を取り消す</button>{/if}
+              <label class="field">
+                お手本
+                <select value={template} on:change={(e) => load(e.currentTarget.value)}>
+                  <optgroup label="公式プリセット">
+                    {#each Object.entries(titles) as [id, label]}
+                      {#if Object.hasOwn(presets, id)}<option value={id}>{label}</option>{/if}
+                    {/each}
+                  </optgroup>
+                  <optgroup label="作例">
+                    <option value="doubt">{titles.doubt}</option>
+                    <option value="minimal">{titles.minimal}</option>
+                  </optgroup>
+                  {#if opened}<option value="published">
+                      {opened.name} v{opened.version}
+                    </option>{/if}
+                  {#if attached}<option value="attached">この端末から卓に適用した版</option>{/if}
+                  {#if draft}<option value="draft">この端末の下書き</option>{/if}
+                  {#if template === 'local'}<option value="local">手元のファイル</option>{/if}
+                </select>
+              </label>
+              <button on:click={showPicker} aria-haspopup="dialog">
+                <FolderOpen size={18} />公開プリセットを開く
+              </button>
             </div>
-          {:else}<p>公開プリセットはありません。</p>{/each}
-        </details>
-        {#if opened}
-          <div class="row">
-            <label>
-              版を選択 <select value={opened.id} on:change={(e) => open(e.currentTarget.value)}>
-                {#each opened.history as r}<option value={r.id}>
-                    v{r.version}
-                    {r.summary}
-                  </option>{/each}
-              </select>
-            </label><a href={'#/rules/shared/' + opened.id} target="_blank" rel="noopener">
-              この版の共有リンク
-            </a>
+            {#if opened}
+              <div class="row">
+                <label class="field">
+                  版を選択
+                  <select value={opened.id} on:change={(e) => open(e.currentTarget.value)}>
+                    {#each opened.history as r}<option value={r.id}>
+                        v{r.version}　{r.summary}
+                      </option>{/each}
+                  </select>
+                </label>
+                <a href={'#/rules/shared/' + opened.id} target="_blank" rel="noopener">
+                  この版の共有リンク
+                </a>
+              </div>
+            {:else if description && unchanged}
+              <small class="muted">{description}</small>
+            {:else if description}
+              <div class="row notice">
+                <small class="accent">お手本から変更あり</small>
+                <button class="link" on:click={() => load(template)}>お手本に戻す</button>
+              </div>
+            {/if}
+          </section>
+          <div bind:this={editor} tabindex="-1">
+            <Workbench bind:project bind:file />
           </div>
-        {/if}
-        <div class="row">
-          <label>
-            お手本 <select value={template} on:change={(e) => load(e.currentTarget.value)}>
-              {#each Object.entries(titles) as [id, label]}<option value={id}>
-                  {label}
-                </option>{/each}
-              {#if opened}<option value="published">{opened.name} v{opened.version}</option>{/if}
-              {#if attached}<option value="attached">この端末から卓に適用した版</option>{/if}
-              {#if draft}<option value="draft">この端末の下書き</option>{/if}
-            </select>
-          </label>
-          <button on:click={save}>下書き保存</button>
-          <button
-            on:click={() =>
-              download(
-                file ? file + '.ts' : 'preset.toml',
-                file ? project.sources[file] : project.toml,
-              )}
-          >
-            このファイルを書き出す
-          </button>
         </div>
-        <Workbench bind:project bind:file />
-        <div class="row">
-          <button on:click={() => run('validate')}>ビルドを確認</button>
-          <button on:click={() => download('preset.qk.json', JSON.stringify(project, null, 2))}>
-            一式を書き出す
-          </button>
-        </div>
-        <div class="row">
-          <label>人数 <input type="number" min="2" max="16" bind:value={count} /></label>
-          <label>配札番号 <input type="number" min="0" bind:value={seed} /></label>
-          <button
-            class="primary"
-            disabled={busy || !(count >= 2 && count <= 16)}
-            on:click={() => run('start')}
-          >
-            {busy ? 'ビルド中…' : '試し対局を始める'}
-          </button>
-        </div>
-        <details>
-          <summary>オンラインで遊ぶ</summary>
-          <div class="row">
-            <label>
+        <aside
+          class="panel page"
+          aria-label="対局と公開"
+          tabindex="-1"
+          bind:this={actions}
+          bind:clientHeight={actionsHeight}
+          style:--height={actionsHeight + 'px'}
+        >
+          <section class="stack trial">
+            <div class="stack">
+              <h2>試し対局</h2>
+              <small class="muted">この端末で試します。履歴や成績には残りません。</small>
+            </div>
+            <div class="deal">
+              <label class="field">
+                人数<input type="number" min="2" max="16" bind:value={count} />
+              </label>
+              <label class="field">配札番号<input type="number" min="0" bind:value={seed} /></label>
+            </div>
+            <button
+              class="primary"
+              bind:this={trialButton}
+              disabled={busy || !(count >= 2 && count <= 16)}
+              on:click={() => run('start')}
+            >
+              <Play size={16} />{busy ? 'ビルド中…' : '試し対局を始める'}
+            </button>
+            <button on:click={() => run('validate')}>ビルドを確認</button>
+          </section>
+          <section class="stack">
+            <h2>オンラインで遊ぶ</h2>
+            <label class="field">
               公開範囲 <select bind:value={access}>
                 <option value="private">招待制</option><option value="public">公開</option>
               </select>
             </label>
-            <label>
-              手番の秒数（0で無制限） <input
+            <label class="field">
+              手番の秒数（0で無制限）<input
                 type="number"
                 min="0"
                 max="86400"
                 bind:value={seconds}
               />
             </label>
-            <button disabled={busy} on:click={() => run('build')}>部屋を作る</button>
-          </div>
-        </details>
-        <details>
-          <summary>プリセットを公開する</summary>
-          <p>
-            TOMLと、配置したルールのソースを公開します。同名の作品を更新するときは最新版を開いてください。
-          </p>
-          <div class="row">
-            <label>作品名 <input bind:value={name} maxlength="40" /></label>
-            <label>説明・変更点 <input bind:value={summary} maxlength="160" /></label>
-            <button disabled={!name.trim()} on:click={() => run('publish')}>この版を公開</button>
-          </div>
-        </details>
-        <details>
-          <summary>ファイルを読み込む</summary>
-          <label class="field">
-            一式の .json または TOML と配置IDに対応する .ts を選択<input
-              type="file"
-              accept=".ts,.toml,.json"
-              multiple
-              on:change={(e) => read(e.currentTarget.files)}
-            />
-          </label>
-        </details>
-      </fieldset>
-    {/if}
+            <button on:click={() => run('build')}>部屋を作る</button>
+          </section>
+          <section class="stack">
+            <h2>プリセットを公開する</h2>
+            <small class="muted">
+              TOMLとソースも公開します。更新時は最新版を開き、同じ作品名で公開してください。
+            </small>
+            <label class="field">作品名<input bind:value={name} maxlength="40" /></label>
+            <label class="field">
+              説明・変更点<input bind:value={summary} maxlength="160" />
+            </label>
+            <button disabled={!name.trim()} on:click={() => run('publish')}> この版を公開 </button>
+          </section>
+          <button class="link jump" on:click={() => jumpTo(editor)}>編集へ戻る</button>
+        </aside>
+      </div>
+    </fieldset>
   </div>
+  <dialog bind:this={picker} aria-labelledby="picker-title">
+    <div class="stack">
+      <div class="spread">
+        <h2 id="picker-title">公開プリセット</h2>
+        <button class="icon" aria-label="閉じる" on:click={() => picker.close()}>
+          <X size={20} />
+        </button>
+      </div>
+      {#if pickerError}<p role="alert" class="error">{pickerError}</p>{/if}
+      <input
+        type="search"
+        aria-label="公開プリセットを検索"
+        placeholder="作品名・作者・説明で検索"
+        bind:value={query}
+      />
+      {#if loading}
+        <p class="empty" role="status">読み込んでいます。</p>
+      {:else if !pickerError}
+        {#each matching as r}
+          <article class="stack">
+            <div class="spread">
+              <button class="link" disabled={busy} on:click={() => open(r.id)}>
+                {r.name} v{r.version}
+              </button>
+              {#if r.own}<button disabled={busy} on:click={() => remove(r)}>
+                  公開を取り消す
+                </button>{/if}
+            </div>
+            <small class="muted">{r.author}</small>
+            {#if r.summary}<p>{r.summary}</p>{/if}
+          </article>
+        {:else}
+          <p class="empty">
+            {publications.length
+              ? '一致する作品がありません。検索語を変えてください。'
+              : '公開プリセットはありません。'}
+          </p>
+        {/each}
+      {/if}
+    </div>
+  </dialog>
 {/if}
 
 <style>
-  fieldset {
-    padding: 0;
-    border: 0;
-    min-width: 0;
-    margin: 0;
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(248px, 26%, 296px);
+    gap: 32px;
+    align-items: start;
   }
-  input,
-  select,
-  label {
-    max-width: 100%;
-    min-width: 0;
+  .title {
+    gap: 16px;
   }
-  input[type='number'] {
-    width: 7rem;
+  .title a,
+  .viewer {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--sm);
+    gap: 4px;
+  }
+  .viewer select {
+    width: auto;
+  }
+  @media (min-width: 768px) {
+    .jump:not(:focus-visible) {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+  }
+  .origin {
+    padding: 16px 24px;
+    gap: 8px;
+  }
+  .origin .row {
+    gap: 12px;
+    align-items: end;
+  }
+  .origin .notice {
+    align-items: center;
+  }
+  .origin .field {
+    flex: 1 1 15rem;
+  }
+  .origin a {
+    font-size: var(--sm);
+    padding-block: 8px;
+  }
+  .trial .stack,
+  article {
+    gap: 4px;
+  }
+  aside section {
+    gap: 12px;
+  }
+  .deal {
+    display: grid;
+    grid-template-columns: 2fr 3fr;
+    gap: 12px;
+  }
+  aside section + section {
+    padding-top: 16px;
+    border-top: 2px solid var(--line);
+  }
+  aside {
+    padding: 24px;
+    position: sticky;
+    /* Let tall forms scroll until their last action is in view. */
+    top: min(16px, calc(100dvh - var(--height) - 16px));
+    scroll-margin-top: 16px;
+  }
+  .waiting {
+    background: var(--subtle);
+    padding: 16px;
+    border-radius: var(--large-radius);
+  }
+  dialog {
+    width: 560px;
+  }
+  article {
+    border-top: 2px solid var(--line);
+    padding-top: 16px;
+  }
+  article .link {
+    text-align: start;
+    font-size: var(--md);
+    min-height: 44px;
   }
   pre {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-size: var(--sm);
+  }
+  @media (max-width: 767px) {
+    .workspace {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 24px;
+    }
+    aside {
+      position: static;
+    }
+    .origin,
+    aside {
+      padding: 16px;
+    }
+    .origin button:not(.link) {
+      flex-grow: 1;
+    }
+    .tools {
+      flex-grow: 1;
+      justify-content: flex-end;
+    }
+    .jump {
+      display: inline-flex;
+      margin-right: auto;
+    }
+    .page {
+      gap: 16px;
+    }
   }
 </style>
