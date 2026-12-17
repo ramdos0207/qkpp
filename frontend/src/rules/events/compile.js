@@ -22,7 +22,7 @@ export async function compile(toml, sources, sdk) {
   const valid = (s) => typeof s === 'string' && /^[A-Za-z_]\w*$/.test(s)
   for (const { id, rule, version } of preset.rules ?? []) {
     if (!valid(id) || ids.has(id) || !rule || !version)
-      throw Error('ルール名・版・重複のない配置IDを指定してください。')
+      throw Error('ルール名、版、重複のないファイル名（拡張子なし）を指定してください。')
     const source = sources[id]
     if (typeof source !== 'string') throw Error(id + '.ts がありません。ルールを追加してください。')
     ids.set(id, 'r' + ids.size)

@@ -1,6 +1,6 @@
 # 素数大富豪（標準）
 
-[標準ルール](../../../docs/specification.md#標準ルール)を[AssemblyScript API](../../../docs/rule-api.md)で記述した例。[TOMLプリセット](../../../docs/rule-preset.md#tomlプリセットを試す)から選んで遊べる。[preset.toml](preset.toml) の各 `[[rules]]` の配置IDと同名のファイルが、その名前付きルールの実装に対応する。
+[標準ルール](../../../docs/specification.md#標準ルール)を[AssemblyScript API](../../../docs/rule-api.md)で記述した例。[TOMLプリセット](../../../docs/rule-preset.md#tomlプリセットを試す)から選んで遊べる。[preset.toml](preset.toml) の各 `[[rules]]` の `id` に `.ts` を付けたファイルが、その名前付きルールの実装に対応する。
 
 ## 出し札の判定
 

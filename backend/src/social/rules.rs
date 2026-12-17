@@ -1,5 +1,5 @@
-//! Public rule names point at a particular revision. Retain immutable older
-//! settings outside the lobby response so an old link keeps its meaning.
+//! Lists include revision metadata. Only a request for a specific revision
+//! includes its source files.
 use super::*;
 use crate::Shared;
 
@@ -33,13 +33,27 @@ struct Version {
 }
 
 impl Rule {
-    fn view(&self, db: &Db, uid: &str, item: &Version) -> Value {
-        let mut row = json!(item);
+    fn view(&self, db: &Db, uid: &str, item: &Version, with_source: bool) -> Value {
+        let metadata = |v: &Version| {
+            json!({
+                "id": v.id, "version": v.version, "at": v.at, "summary": v.summary,
+            })
+        };
+        let mut row = metadata(item);
         row["name"] = json!(self.name);
         row["author"] = json!(db.users[&self.owner].name);
         row["own"] = json!(uid == self.owner);
         row["latest"] = json!(self.current.id);
         row["versions"] = json!(self.earlier.len() + 1);
+        let bot = item.project.get("bot").is_some();
+        if with_source || !bot {
+            row["history"] = Value::Array(self.revisions().map(metadata).collect());
+        }
+        if with_source {
+            row["project"] = item.project.clone();
+        } else {
+            row["format"] = json!(if bot { "bot" } else { "toml" });
+        }
         row
     }
     fn revisions(&self) -> impl Iterator<Item = &Version> {
@@ -53,16 +67,7 @@ pub(super) fn list(db: &Db, uid: &str) -> Value {
             .rules
             .iter()
             .rev()
-            .map(|rule| {
-                let mut row = rule.view(db, uid, &rule.current);
-                row.as_object_mut().unwrap().remove("project");
-                row["format"] = json!(if rule.current.project.get("bot").is_some() {
-                    "bot"
-                } else {
-                    "toml"
-                });
-                row
-            })
+            .map(|rule| rule.view(db, uid, &rule.current, false))
             .collect(),
     )
 }
@@ -70,17 +75,7 @@ pub(super) fn list(db: &Db, uid: &str) -> Value {
 pub(super) fn get(db: &Db, uid: &str, key: &str) -> Reply {
     for rule in db.social.rules.iter().rev() {
         if let Some(item) = rule.revisions().find(|v| v.id == key) {
-            let mut row = rule.view(db, uid, item);
-            row["history"] = Value::Array(
-                rule.revisions()
-                    .map(|v| {
-                        json!({
-                            "id": v.id, "version": v.version, "at": v.at, "summary": v.summary,
-                        })
-                    })
-                    .collect(),
-            );
-            return Ok(row);
+            return Ok(rule.view(db, uid, item, true));
         }
     }
     Err("この版は公開されていません。一覧から最新のルールを選んでください。".into())
@@ -136,6 +131,9 @@ pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
     if let Some(id) = data.get("previous")
         && id.as_str() != Some(latest)
     {
+        if id == "" {
+            return Err("同じ名前の作品を公開済みです。別の名前を入力するか、一覧から自分の作品を開いてください。".into());
+        }
         return Err("この名前の作品は別の画面で更新されました。一覧を読み直すか、別の名前で公開してください。".into());
     }
     if prior.is_none() && rules.iter().filter(|r| r.owner == uid).count() >= 30 {

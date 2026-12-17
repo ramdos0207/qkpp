@@ -11,7 +11,13 @@ export const titles = {
   minimal: '最小構成',
 }
 
-export function example(id, files) {
+export function versions(id) {
+  return ['standard', 'beginner', 'extended', 'semiprime'].includes(id) ? ['v2', 'v1'] : ['v1']
+}
+
+export function example(id, files, version = versions(id)[0]) {
+  if (!versions(id).includes(version))
+    throw Error('この版はありません。一覧から選び直してください。')
   const directory = ['classic', 'doubt'].includes(id) ? id : 'prime'
   const read = (dir, name) => {
     const path = Object.keys(files).find((p) => p.endsWith('/' + dir + '/' + name))
@@ -23,6 +29,15 @@ export function example(id, files) {
   const sources = Object.fromEntries(
     preset.rules.map(({ id }) => [id, read(id === 'ranking' ? 'prime' : directory, id + '.ts')]),
   )
+  // Before revealed hands, only stock and table differed (0b04803).
+  if (version === 'v1' && versions(id)[0] === 'v2') {
+    for (const rule of preset.rules) {
+      if (rule.id !== 'stock' && rule.id !== 'table') continue
+      rule.version = 'v1'
+      sources[rule.id] = read('prime/v1', rule.id + '.ts')
+    }
+    toml = stringify(preset)
+  }
   if (id === 'minimal') {
     return {
       toml: stringify({

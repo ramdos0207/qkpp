@@ -895,9 +895,9 @@ test('A shared AssemblyScript rule adds single-card actions to a live game', asy
   browser,
 }) => {
   const name = '札の移動' + Date.now()
-  await page.goto('/#/rules')
+  await page.goto('/#/rules/compose/standard')
   await button(page, 'コード').click()
-  await page.getByLabel('新しい配置ID').fill('transfer')
+  await page.getByLabel('ファイル名', { exact: true }).fill('transfer')
   await button(page, 'ルールを追加').click()
   await page.getByLabel('AssemblyScript').fill(`
 export function Available(): bool { return turnState["moved"] == "" }
@@ -930,9 +930,9 @@ inputs=[{name="cards",type="cards",label="対象",min=1,max=1}]
         )
         .join(''),
   )
-  await expect(page.getByLabel('作品名')).toBeVisible()
+  await button(page, '保存').click()
   await page.getByLabel('作品名').fill(name)
-  await button(page, 'この版を公開').click()
+  await button(page, '公開して保存').click()
   await expect(page.getByRole('link', { name: 'この版の共有リンク' })).toBeVisible({
     timeout: 25000,
   })
@@ -942,9 +942,8 @@ inputs=[{name="cards",type="cards",label="対象",min=1,max=1}]
     await room(host)
     await button(host, '設定を保存').click()
     await host.getByRole('link', { name: 'プリセットを選ぶ', exact: true }).click()
-    await host.getByText('公開プリセットを開く', { exact: true }).click()
-    await button(host, name + ' v1').click()
-    await expect(host.getByLabel('版を選択')).toBeVisible()
+    await host.getByRole('article', { name }).getByRole('link', { name: /^開く/ }).click()
+    await expect(host.getByRole('heading', { name: name + ' v1' })).toBeVisible()
     await button(host, '待合室に適用（非レート）').click()
     await expect(host.getByLabel('招待リンク', { exact: true })).toBeVisible({ timeout: 25000 })
     await other.goto(await host.getByLabel('招待リンク', { exact: true }).inputValue())

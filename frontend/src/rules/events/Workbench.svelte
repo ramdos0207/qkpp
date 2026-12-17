@@ -1,13 +1,20 @@
 <script lang="ts">
   import { parse, stringify } from 'smol-toml'
-  import { ArrowUp, ArrowDown, CodeXml, Undo2, Redo2 } from 'lucide-svelte'
+  import { Undo2, Redo2 } from 'lucide-svelte'
   import { tick } from 'svelte'
+  import drawButton from './draw.as?raw'
+  import { identifierError } from './identifier'
+  import FileName from './FileName.svelte'
+  import Parameters from './Parameters.svelte'
+  import RuleOrder from './RuleOrder.svelte'
+  import FunctionPicker from './FunctionPicker.svelte'
   import PresetDeck from './PresetDeck.svelte'
   import Penalty from '../Penalty.svelte'
   import NumberKinds, { knownKinds } from '../NumberKinds.svelte'
   import type { Project } from './types'
   export let project: Project
   export let file: string
+  export let invalidParams = false
   function choose(id: string) {
     file = id
   }
@@ -44,8 +51,6 @@
     newFile = '',
     error = '',
     kind = 'common',
-    key = '',
-    param = '',
     actionId = '',
     displayId = ''
   let code: HTMLTextAreaElement
@@ -143,7 +148,7 @@
       p.functions ??= {}
       p.deck ??= {}
       if (Object.values(p.events).some((v) => !Array.isArray(v)))
-        throw Error('イベントごとに配置IDの配列を指定してください。')
+        throw Error('イベントごとにファイル名（拡張子なし）の配列を指定してください。')
       return { data: p }
     } catch (e) {
       return { issue: (e as Error).message }
@@ -151,21 +156,24 @@
   }
   $: parsed = read(project.toml)
   $: p = parsed.data
-  $: groups = [
+  const groups = [
     { title: '配札と進行', keys: play },
     { title: '数の判定', keys: judging },
-    {
-      title: 'その他の設定',
-      keys: Object.keys(p?.params ?? {}).filter((k) => !Object.hasOwn(labels, k)),
-    },
   ]
   $: order = (p?.events[event] ?? []) as string[]
   $: placements = (p?.rules ?? []) as { id: string; rule: string; version: string }[]
-  $: providers = Object.keys(project.sources).flatMap((id) =>
-    Array.from(project.sources[id].matchAll(/\bexport\s+function\s+(\w+)/g), (m) => ({
-      id,
-      fn: m[1],
-    })),
+  $: files = placements.map((rule) => rule.id).filter((id) => Object.hasOwn(project.sources, id))
+  $: usedFiles = [...Object.keys(project.sources), ...placements.map((rule) => rule.id)]
+  $: providers = files.flatMap((id) =>
+    Array.from(
+      project.sources[id].matchAll(/\bexport\s+function\s+(\w+)\s*\(([^)]*)\)\s*(?::\s*(\w+))?/g),
+      (m) => ({
+        id,
+        fn: m[1],
+        type: m[2].trim() ? '' : m[3],
+        offset: m.index,
+      }),
+    ),
   )
   function commit() {
     if (!p) return
@@ -182,11 +190,16 @@
     else row[k] = value
     commit()
   }
-  async function edit(id: string) {
+  async function edit(id: string, offset?: number) {
     file = id
     tab = 3
     await tick()
     code?.focus()
+    if (code && offset !== undefined) {
+      code.setSelectionRange(offset, offset)
+      const line = code.value.slice(0, offset).split('\n').length
+      code.scrollTop = (line - 3) * parseFloat(getComputedStyle(code).lineHeight)
+    }
   }
   function remove(id: string) {
     if (!p || !confirm(id + '.ts とイベント・共通関数の登録を削除しますか？')) return
@@ -204,20 +217,18 @@
     ;(p.events[event] ??= []).push(id)
     commit()
   }
-  function check(id: string, used: string[]) {
-    error = ''
-    if (!/^[A-Za-z_]\w{0,63}$/.test(id) || id in Object.prototype || used.includes(id)) {
-      error = '未使用のIDを英字または下線で始まる半角英数字と下線で入力してください。'
-      return false
-    }
-    return true
+  function check(id: string, used: string[], label = 'ID') {
+    error = identifierError(id, label)
+    if (!error && used.includes(id))
+      error = 'この' + label + 'は使用中です。別の' + label + 'を入力してください。'
+    return !error
   }
   function create() {
-    if (!p || !check(newFile, Object.keys(project.sources))) return
+    if (!p || !check(newFile, usedFiles, 'ファイル名')) return
     const target = kind === 'event' ? event : ''
     const src =
       kind === 'draw'
-        ? 'export function CanTake(): bool { return deck.length > 0 && turnState["drawn"] == "" }\n\nexport function TakeOne(): void {\n  deck[0].move(currentPlayer)\n  turnState["drawn"] = "1"\n}\n'
+        ? drawButton
         : kind === 'cut'
           ? 'export function onPlay(): void {\n  const cards = action.cards\n  if (cards.length != 2 || cards[0].rank != 5 || cards[1].rank != 7) return\n  for (let i = 0; i < cards.length; i++) cards[i].move(field)\n  nextTurn(currentPlayer)\n  while (field.length > 0) field[0][0].move(discard)\n  return accept()\n}\n'
           : kind === 'common'
@@ -258,14 +269,29 @@
     commit()
     void edit(id)
   }
-  function changeParam() {
-    if (!p || !check(key, Object.keys(p.params))) return
-    p.params[key] = /^-?\d+$/.test(param)
-      ? Number(param)
-      : param === 'true' || param === 'false'
-        ? param === 'true'
-        : param
-    key = param = ''
+  function assign(action: Data, key: string, fn: string, id: string, create = false) {
+    if (!p) return
+    if (key === 'onClick') {
+      action.onClick = fn
+      if (id) action.rule = id
+      else delete action.rule
+    } else if (fn) action[key] = { fn, rule: id }
+    else delete action[key]
+    if (create) {
+      if (!Object.hasOwn(project.sources, id)) p.rules.push({ id, rule: id, version: 'v1' })
+      const existing = project.sources[id] ?? ''
+      const command = key === 'onClick'
+      const start =
+        existing +
+        (existing ? '\n\n' : '') +
+        'export function ' +
+        fn +
+        '(): ' +
+        (command ? 'void' : 'bool') +
+        ' {\n  '
+      project.sources[id] = start + (command ? '' : 'return true') + '\n}\n'
+      void edit(id, start.length)
+    }
     commit()
   }
   function addControl(isAction: boolean) {
@@ -364,8 +390,11 @@
   </div>
   {#if parsed.issue}<p class="error">TOMLを確認してください。{parsed.issue}</p>
     <button on:click={() => edit('')}>TOMLを修正</button>{/if}
-  {#if p && tab === 0}
-    <div class="columns">
+  {#if invalidParams && tab !== 0}
+    <button class="link" on:click={() => (tab = 0)}> 「基本設定」に戻ってキーを確認する </button>
+  {/if}
+  {#if p && (tab === 0 || invalidParams)}
+    <div class="columns" class:inactive={tab !== 0}>
       <div class="page">
         <label class="field name">
           ゲーム名<input
@@ -435,21 +464,17 @@
             </section>
           {/if}
         {/each}
-        <section class="stack group">
-          <h2>設定項目を追加</h2>
-          <div class="row add">
-            <label class="field">キー<input bind:value={key} /></label>
-            <label class="field">初期値<input bind:value={param} /></label>
-            <button on:click={changeParam}>項目を追加</button>
-          </div>
-          <small class="muted">
-            整数と true、false 以外は文字列で保存します。ルールから params で読めます。
-          </small>
-        </section>
+        <Parameters
+          params={p.params}
+          {labels}
+          change={(values) => set(p!, 'params', values)}
+          bind:invalid={invalidParams}
+        />
       </div>
       <PresetDeck deck={p.deck} {commit} />
     </div>
-  {:else if p && tab === 1}
+  {/if}
+  {#if p && tab === 1}
     <div class="split">
       <section class="stack" bind:this={list}>
         <h2>実行のタイミング</h2>
@@ -479,44 +504,14 @@
             ? '上から順に判定し、accept または reject で打ち切ります。return だけなら次に進みます。'
             : '上から順に実行します。'}
         </small>
-        <div>
-          {#each order as id, i}
-            <div class="spread step">
-              <div class="row">
-                <b class="num index">{i + 1}</b>
-                <div>
-                  <b>{placements.find((r) => r.id === id)?.rule ?? id}</b>
-                  <div class="muted filename">{id}.ts</div>
-                </div>
-              </div>
-              <div class="row moves">
-                <button
-                  class="icon"
-                  aria-label={id + 'を上へ'}
-                  disabled={!i}
-                  on:click={() => move(order, i, i - 1)}
-                >
-                  <ArrowUp size={16} />
-                </button>
-                <button
-                  class="icon"
-                  aria-label={id + 'を下へ'}
-                  disabled={i === order.length - 1}
-                  on:click={() => move(order, i, i + 1)}
-                >
-                  <ArrowDown size={16} />
-                </button>
-                <button on:click={() => edit(id)}><CodeXml size={16} />編集</button>
-                <button on:click={() => move(order, i, -1)}>外す</button>
-              </div>
-            </div>
-          {:else}<p>このタイミングに登録したルールはありません。</p>{/each}
-        </div>
+        {#key event}
+          <RuleOrder {order} rules={placements} move={(from, to) => move(order, from, to)} {edit} />
+        {/key}
         <div class="row register">
           {#each providers.filter((x) => x.fn === event && !order.includes(x.id)) as x}<button
               on:click={() => register(x.id)}
             >
-              ＋ {x.id} を登録
+              ＋ {x.id}.ts を登録
             </button>{/each}
         </div>
         {@render addRule()}
@@ -546,16 +541,11 @@
         {#each providers.filter((x) => !(x.fn in events) && !p!.functions[x.fn]) as x}<button
             on:click={() => set(p!.functions, x.fn, x.id)}
           >
-            ＋ {x.fn}（{x.id}）
+            ＋ {x.fn}（{x.id}.ts）
           </button>{/each}
       </div>
     </section>
   {:else if p && tab === 2}
-    <datalist id="functions">
-      {#each providers.filter((x) => !(x.fn in events)) as x}
-        <option value={x.fn}>{x.id}.ts</option>
-      {/each}
-    </datalist>
     <div class="split">
       <div class="page" bind:this={list}>
         {#each controlGroups as group}
@@ -604,13 +594,6 @@
                     on:change={(e) => set(a, 'label', e.currentTarget.value)}
                   />
                 </label>{/if}
-              {#if a.id !== 'play'}<label class="field">
-                  押したときの関数<input
-                    list="functions"
-                    value={a.onClick}
-                    on:change={(e) => set(a, 'onClick', e.currentTarget.value)}
-                  />
-                </label>{/if}
               <label class="field">
                 1手番の回数制限<input
                   type="number"
@@ -621,16 +604,22 @@
                     set(a, 'perTurn', e.currentTarget.value === '' ? null : +e.currentTarget.value)}
                 />
               </label>
-              {#each [['visible', '表示条件'], ['enabled', '押せる条件']] as [k, label]}
-                <label class="field">
-                  {label}の関数<input
-                    list="functions"
-                    placeholder="常に"
-                    value={a[k]?.fn ?? ''}
-                    on:change={(e) =>
-                      set(a, k, e.currentTarget.value ? { fn: e.currentTarget.value } : null)}
+              {#each [['onClick', '押したとき'], ['visible', '表示条件'], ['enabled', '押せる条件']] as [key, label]}
+                {#if key !== 'onClick' || a.id !== 'play'}
+                  <FunctionPicker
+                    action={a.id}
+                    {key}
+                    label={label + 'の関数'}
+                    fn={key === 'onClick' ? a.onClick : a[key]?.fn}
+                    owner={key === 'onClick' ? a.rule : a[key]?.rule}
+                    {providers}
+                    {events}
+                    {files}
+                    {usedFiles}
+                    {edit}
+                    choose={(fn, id, create) => assign(a, key, fn, id, create)}
                   />
-                </label>
+                {/if}
               {/each}
             </div>
             <h3>手番の入力欄</h3>
@@ -717,7 +706,7 @@
           {#each Object.keys(project.sources) as id}<option value={id}>{id}.ts</option>{/each}
         </select>
       </label>
-      {#if file}<button on:click={() => remove(file)}>配置を削除</button>{/if}
+      {#if file}<button on:click={() => remove(file)}>ファイルを削除</button>{/if}
     </div>
     {#if file}
       {#each placements.filter((x) => x.id === file) as r}
@@ -764,29 +753,7 @@
     </small>
   </div>
   {#if tab === 3}
-    <div class="columns">
-      {@render addRule()}
-      {#if file}
-        <section class="stack tips">
-          <h2>AssemblyScript の書き方</h2>
-          <p>
-            関数は <code>export function</code> で公開します。「イベント」で呼び出す順番を決めます。
-          </p>
-          <dl>
-            <dt>札を1枚引く</dt>
-            <dd><code>if (deck.length &gt; 0) deck[0].move(currentPlayer)</code></dd>
-            <dt>この手番だけ値を記録する</dt>
-            <dd><code>turnState["drawn"] = "1"</code></dd>
-            <dt>同じ人に新しい手番を渡す</dt>
-            <dd><code>nextTurn(currentPlayer)</code></dd>
-            <dt>出し札の判定を終える</dt>
-            <dd>
-              <code>return accept()</code> で変更を確定し、<code>return reject("理由")</code> で取り消します。
-            </dd>
-          </dl>
-        </section>
-      {/if}
-    </div>
+    {@render addRule()}
   {/if}
   {#if error}<p role="alert" class="error">{error}</p>{/if}
 </div>
@@ -794,10 +761,8 @@
 {#snippet addRule()}
   <section class="stack panel">
     <h2>ルールを追加</h2>
-    <div class="row add">
-      <label class="field">
-        新しい配置ID<input placeholder="例　myRule" bind:value={newFile} />
-      </label>
+    <form class="row add" on:submit|preventDefault={create}>
+      <FileName bind:value={newFile} />
       <label class="field">
         ひな形<select bind:value={kind}>
           <option value="event">{events[event]}（{event}）</option>
@@ -806,8 +771,8 @@
           </option><option value="common"> 共通関数 </option>
         </select>
       </label>
-      <button on:click={create}>ルールを追加</button>
-    </div>
+      <button>ルールを追加</button>
+    </form>
   </section>
 {/snippet}
 
@@ -938,19 +903,8 @@
     border-bottom: 2px solid var(--line);
     overflow-wrap: anywhere;
   }
-  .index {
-    background: var(--surface);
-    border-radius: var(--radius);
-    text-align: center;
-    padding: 4px 8px;
-    min-width: 32px;
-  }
-  .filename {
-    font-size: var(--sm);
-    letter-spacing: 0;
-  }
-  .moves {
-    margin-left: auto;
+  .columns.inactive {
+    display: none;
   }
   .register:empty {
     display: none;
@@ -968,13 +922,6 @@
   .source .row + .row {
     margin-top: 12px;
     font-size: var(--sm);
-  }
-  .tips {
-    font-size: var(--sm);
-  }
-  .tips dd {
-    margin: 4px 0 12px;
-    overflow-wrap: anywhere;
   }
   .source textarea {
     font-family: monospace;
@@ -1016,9 +963,6 @@
     }
     .info {
       gap: 8px;
-    }
-    .moves {
-      margin-left: 0;
     }
   }
 </style>

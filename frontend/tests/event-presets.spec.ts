@@ -1,10 +1,23 @@
 import { readFile } from 'node:fs/promises'
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
+
+const standard = '素数大富豪（標準）'
+const item = (page: Page, name: string) => page.getByRole('article', { name, exact: true })
+async function openPreset(page: Page, name: string, version?: string) {
+  const work = item(page, name)
+  if (version) await work.getByRole('combobox').selectOption({ label: version })
+  await work.getByRole('link', { name: /^開く/ }).click()
+  await expect(page.getByRole('button', { name: '基本設定' })).toBeVisible()
+}
+
+const save = (page: Page) => page.getByRole('button', { name: '保存', exact: true }).click()
+const library = (page: Page) => page.getByRole('link', { name: 'プリセット一覧' }).click()
 
 test('TOML presets compile in the worker, with per-viewer cards and undo', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto('/#/presets')
+  await openPreset(page, standard)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await expect(page.getByLabel('プリセットのTOML')).toHaveValue(/素数大富豪/)
   await button('試し対局を始める').click()
@@ -18,7 +31,8 @@ test('TOML presets compile in the worker, with per-viewer cards and undo', async
   await button('1手戻す').click()
   await expect(page.getByText('ドロー済み')).toBeVisible()
   await button('編集に戻る').click()
-  await page.getByLabel('お手本').selectOption('doubt')
+  await library(page)
+  await openPreset(page, 'ダウト')
   await button('試し対局を始める').click()
   await expect(button('1枚伏せる')).toBeDisabled({ timeout: 25000 })
   await page.locator('.hand button').first().focus()
@@ -49,7 +63,7 @@ test('online table uses the server view and the viewer cannot act', async ({ pag
   const observer = await browser.newPage()
   try {
     await page.goto('/#/presets')
-    await page.getByLabel('お手本').selectOption('doubt')
+    await openPreset(page, 'ダウト')
     await expect(page.getByLabel('公開範囲')).toBeVisible()
     await page.getByRole('button', { name: '部屋を作る', exact: true }).click()
     const link = page.getByLabel('招待リンク', { exact: true })
@@ -94,8 +108,9 @@ test('a saved draft can add its own operation and state without changing the app
   page,
 }) => {
   await page.goto('/#/presets')
+  await openPreset(page, standard)
   await page.getByRole('button', { name: 'コード', exact: true }).click()
-  await page.getByLabel('新しい配置ID').fill('gift')
+  await page.getByLabel('ファイル名', { exact: true }).fill('gift')
   await page.getByRole('button', { name: 'ルールを追加' }).click()
   await page.getByLabel('AssemblyScript').fill(`
 export function GiveOne(): void {
@@ -119,9 +134,10 @@ enabled={fn="CanGive"}
 onClick="GiveOne"
 `,
   )
-  await page.getByRole('button', { name: '下書き保存' }).click()
-  await page.getByLabel('お手本').selectOption('doubt')
-  await page.getByLabel('お手本').selectOption('draft')
+  await page.getByRole('button', { name: 'ファイル', exact: true }).click()
+  await page.getByRole('button', { name: 'この端末に下書き保存' }).click()
+  await library(page)
+  await page.getByRole('link', { name: 'この端末の下書きを開く' }).click()
   await page.getByRole('button', { name: '試し対局を始める' }).click()
   const give = page.getByRole('button', { name: '席2に渡す' })
   await expect(give).toBeEnabled({ timeout: 25000 })
@@ -132,7 +148,7 @@ onClick="GiveOne"
 })
 
 test('rapid rank keys preserve order, undo and submit the final preview', async ({ page }) => {
-  await page.goto('/#/rules')
+  await page.goto('/#/rules/compose/standard')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('試し対局を始める').click()
   const hand = page.locator('.hand button')
@@ -172,35 +188,188 @@ test('rapid rank keys preserve order, undo and submit the final preview', async 
   await expect(page.getByText('席3の手番')).toBeVisible()
 })
 
-test('a published preset can be reopened at an immutable revision', async ({ page }) => {
+test('the library opens a specific official version and the guide keeps edits intact', async ({
+  page,
+}) => {
   await page.goto('/#/rules')
-  await page.getByLabel('お手本').selectOption('doubt')
-  await expect(page.getByLabel('作品名')).toBeVisible()
-  await page.getByLabel('作品名').fill('伏せ札の例')
-  await page.getByRole('button', { name: 'この版を公開' }).click()
+  await expect(page.getByRole('heading', { name: 'ルールとプリセット' })).toBeVisible()
+  await expect(
+    page.getByRole('region', { name: '公式プリセット' }).getByRole('article'),
+  ).toHaveCount(5)
+  await expect(page.getByLabel('ゲーム名')).toHaveCount(0)
+  await expect(item(page, standard).getByRole('combobox')).toHaveValue('v2')
+  await openPreset(page, standard, 'v1')
+  await expect(page).toHaveURL(/#\/rules\/compose\/standard\/v1$/)
+  await expect(page.getByRole('heading', { name: standard + ' v1' })).toBeVisible()
+  await page.getByRole('button', { name: 'コード', exact: true }).click()
+  await page.getByLabel('編集するファイル').selectOption('stock')
+  await expect(page.getByLabel('AssemblyScript', { exact: true })).not.toHaveValue(/revealed/)
+  await page.getByRole('button', { name: 'ビルドを確認' }).click()
+  await expect(page.getByText('ビルドに成功しました。')).toBeVisible({ timeout: 25000 })
+  await page.getByLabel('AssemblyScript', { exact: true }).fill('// 編集中')
+  await expect(page.getByRole('heading', { name: 'AssemblyScript の書き方' })).toHaveCount(0)
+  const popup = page.waitForEvent('popup')
+  await page.getByRole('link', { name: 'AssemblyScript の書き方' }).click()
+  const guide = await popup
+  await expect(guide).toHaveURL(/#\/guide\/assemblyscript$/)
+  await guide.getByRole('button', { name: '組み込みオブジェクト一覧' }).press('Enter')
+  await expect(guide.getByRole('heading', { name: '組み込みオブジェクト一覧' })).toBeFocused()
+  for (const key of [
+    'deck',
+    'players',
+    'action',
+    'viewer',
+    'games',
+    'local',
+    'gameState',
+    'turnState',
+  ]) {
+    await expect(guide.getByRole('term').getByText(key, { exact: true })).toBeVisible()
+  }
+  await guide.close()
+  await expect(page.getByLabel('AssemblyScript', { exact: true })).toHaveValue('// 編集中')
+  await library(page)
+  await openPreset(page, standard)
+  await page.getByRole('button', { name: 'コード', exact: true }).click()
+  await page.getByLabel('編集するファイル').selectOption('stock')
+  await expect(page.getByLabel('AssemblyScript', { exact: true })).toHaveValue(/revealed/)
+  await page.goto('/#/rules/compose/standard/v99')
+  await expect(page.getByRole('alert')).toContainText('この版はありません')
+  await expect(page.getByLabel('ゲーム名')).toHaveCount(0)
+})
+
+test('saving a preset creates a personal publication and keeps old revisions editable', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120000)
+  const name = '配札の例'
+  await page.goto('/#/rules')
+  await openPreset(page, standard)
+  const hand = page.getByLabel('配札枚数')
+  await hand.fill('6')
+  await save(page)
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toHaveAccessibleName('公開プリセットとして保存')
+  await expect(dialog.getByRole('button', { name: '公開して保存' })).toBeDisabled()
+  await expect(dialog).toContainText('ソースも全員に公開')
+  await dialog.getByRole('button', { name: 'キャンセル' }).click()
+  await expect(hand).toHaveValue('6')
+  await save(page)
+  await dialog.getByLabel('作品名').fill(name)
+  await dialog.getByRole('button', { name: '公開して保存' }).click()
   const link = page.getByRole('link', { name: 'この版の共有リンク' })
   await expect(link).toBeVisible({ timeout: 25000 })
   const href = await link.getAttribute('href')
-  await page.getByLabel('説明・変更点').fill('説明の追加')
-  await page.getByRole('button', { name: 'この版を公開' }).click()
-  await expect(page.getByLabel('版を選択').locator('option')).toHaveCount(2, { timeout: 25000 })
-  await page.getByRole('button', { name: '公開プリセットを開く' }).click()
-  const library = page.getByRole('dialog', { name: '公開プリセット' })
-  await library.getByRole('searchbox').fill('該当しない作品名')
-  await expect(library.getByText(/一致する作品がありません/)).toBeVisible()
-  await library.getByRole('searchbox').fill('説明の追加')
-  await library.getByRole('button', { name: '伏せ札の例 v2' }).click()
-  await expect(library).toBeHidden()
-  await page.goto('/#/play')
+  expect(page.url()).toContain(href)
+  await hand.fill('7')
+  await save(page)
+  await expect(dialog).toHaveAccessibleName('新しい版として保存')
+  await expect(dialog.getByLabel('作品名')).toHaveValue(name)
+  await dialog.getByLabel('説明・変更点').fill('配札は7枚')
+  await dialog.getByRole('button', { name: '新版を公開' }).click()
+  await expect(page.getByRole('heading', { name: name + ' v2' })).toBeVisible({ timeout: 25000 })
+  await library(page)
+  await page.getByRole('searchbox').fill('該当しない作品名')
+  await expect(page.getByText(/一致する作品がありません/)).toBeVisible()
+  await page.getByRole('searchbox').fill('配札は7枚')
+  await expect(page.getByRole('region', { name: '自分の公開プリセット' })).toContainText(name)
+  await expect(item(page, name).locator('option')).toHaveCount(2)
+  await openPreset(page, name, 'v1')
+  await expect(hand).toHaveValue('6')
+  await expect(link).toHaveAttribute('href', href!)
+  await hand.fill('8')
+  await save(page)
+  await expect(dialog).toContainText('最新版 v2')
+  await dialog.getByRole('button', { name: '新版を公開' }).click()
+  await expect(page.getByRole('heading', { name: name + ' v3' })).toBeVisible({ timeout: 25000 })
+  const peer = await browser.newPage()
+  try {
+    await peer.goto('/#/rules')
+    await expect(peer.getByRole('region', { name: 'ほかの人の公開プリセット' })).toContainText(name)
+    await expect(item(peer, name).getByRole('button', { name: '公開を取り消す' })).toHaveCount(0)
+    await openPreset(peer, name, 'v2')
+    await expect(peer.getByLabel('配札枚数')).toHaveValue('7')
+    await peer.getByLabel('配札枚数').fill('9')
+    await save(peer)
+    await expect(peer.getByRole('dialog')).toHaveAccessibleName('公開プリセットとして保存')
+    await expect(peer.getByLabel('作品名')).toHaveValue('')
+    await peer.getByLabel('作品名').fill('自分の配札')
+    await peer.getByRole('button', { name: '公開して保存' }).click()
+    await expect(peer.getByRole('heading', { name: '自分の配札 v1' })).toBeVisible({
+      timeout: 25000,
+    })
+    await peer.reload()
+    await expect(peer.getByLabel('配札枚数')).toHaveValue('9')
+  } finally {
+    await peer.close()
+  }
   await page.goto('/' + href)
-  await expect(page.getByLabel('プリセットのTOML')).toHaveValue(/ダウト/)
-  await expect(page.getByLabel('版を選択')).toHaveValue(href!.split('/').at(-1)!)
+  await expect(hand).toHaveValue('6')
+  await library(page)
+  await expect(item(page, name).locator('option')).toHaveCount(3)
+  await openPreset(page, name)
+  await expect(hand).toHaveValue('8')
+  await library(page)
+  page.once('dialog', (d) => d.accept())
+  await item(page, name).getByRole('button', { name: '公開を取り消す' }).click()
+  await expect(item(page, name)).toHaveCount(0)
+  await page.goto('/' + href)
+  await expect(page.getByRole('alert')).toContainText('この版は公開されていません')
+  await expect(hand).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '保存', exact: true })).toHaveCount(0)
+})
+
+test('a conflicting save preserves the edit and allows publication under a new name', async ({
+  page,
+}) => {
+  test.setTimeout(90000)
+  const name = '並行編集'
+  await page.goto('/#/rules/compose/doubt')
+  const dialog = page.getByRole('dialog')
+  const title = dialog.getByLabel('作品名', { exact: true })
+  const publish = dialog.getByRole('button', { name: '公開して保存' })
+  await save(page)
+  await title.fill(name)
+  await publish.click()
+  await expect(page.getByRole('heading', { name: name + ' v1' })).toBeVisible({ timeout: 25000 })
+  const otherTab = await page.context().newPage()
+  await otherTab.goto(page.url())
+  await otherTab.getByLabel('ゲーム名').fill('別のタブから')
+  await save(otherTab)
+  await otherTab.getByRole('button', { name: '新版を公開' }).click()
+  await expect(otherTab.getByRole('heading', { name: name + ' v2' })).toBeVisible({
+    timeout: 25000,
+  })
+  await otherTab.close()
+
+  await page.getByLabel('ゲーム名').fill('手元の変更')
+  await save(page)
+  await dialog.getByRole('button', { name: '新版を公開' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('別の画面で更新', { timeout: 25000 })
+  await title.fill('分けて保存')
+  await publish.click()
+  await expect(page.getByRole('heading', { name: '分けて保存 v1' })).toBeVisible({ timeout: 25000 })
+  await expect(page.getByLabel('ゲーム名')).toHaveValue('手元の変更')
+
+  await page.goto('/#/rules/compose/classic')
+  await save(page)
+  await title.fill(name)
+  await publish.click()
+  await expect(dialog.getByRole('alert')).toContainText('同じ名前の作品を公開済み', {
+    timeout: 25000,
+  })
+  await page.keyboard.press('Escape')
+  await library(page)
+  await expect(item(page, name).locator('option')).toHaveCount(2)
+  await openPreset(page, name)
+  await expect(page.getByLabel('ゲーム名')).toHaveValue('別のタブから')
 })
 
 test('visual editor changes event order, labels and parameters in the same project', async ({
   page,
 }) => {
-  await page.goto('/#/rules')
+  await page.goto('/#/rules/compose/standard')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await page.getByLabel('配札枚数').fill('5')
   await page.getByLabel('配札枚数').blur()
@@ -226,9 +395,16 @@ test('a draw button template is playable with the minimal game', async ({ page }
   await page.goto('/#/rules/compose/empty')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('イベント').click()
-  await page.getByLabel('新しい配置ID').fill('take')
+  const filename = page.getByLabel('ファイル名', { exact: true })
+  await expect(page.getByText('.ts', { exact: true })).toBeVisible()
+  await filename.fill('play.ts')
+  await filename.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('このファイル名は使用中')
+  await filename.fill('take.ts')
+  await expect(filename).toHaveValue('take')
   await page.getByLabel('ひな形').selectOption('draw')
   await button('ルールを追加').click()
+  await expect(page.getByLabel('編集するファイル').locator('option:checked')).toHaveText('take.ts')
   await expect(page.getByLabel('AssemblyScript')).toHaveValue(/deck\[0\].move/)
   await button('試し対局を始める').click()
   await expect(button('1枚引く')).toBeEnabled({ timeout: 25000 })
@@ -240,9 +416,9 @@ test('number choices and deck totals survive a trial with the tab and edit histo
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 820 })
-  await page.goto('/#/rules')
+  await page.goto('/#/rules/compose/standard')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
-  await expect(page.getByRole('heading', { name: 'ルールとプリセット' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: standard + ' v2' })).toBeVisible()
   await expect(page.getByLabel('誤宣言で引く枚数')).toHaveValue('same')
   await page.getByLabel('誤宣言で引く枚数').selectOption('fixed')
   await page.getByLabel('誤宣言の指定枚数').fill('2')
@@ -250,7 +426,7 @@ test('number choices and deck totals survive a trial with the tab and edit histo
   await half.focus()
   await page.keyboard.press('Space')
   await expect(half).toBeChecked()
-  await expect(page.getByText('お手本から変更あり')).toBeVisible()
+  await expect(page.getByText('変更あり')).toBeVisible()
   await expect(page.getByLabel('Asの枚数')).toBeVisible()
   await page.getByLabel('Asの枚数').fill('0')
   await page.getByLabel('Asの枚数').blur()
@@ -260,8 +436,8 @@ test('number choices and deck totals survive a trial with the tab and edit histo
   await expect(toml).toHaveValue(/kind = "prime,semiprime"/)
   await expect(toml).toHaveValue(/penalty = 2/)
   await expect(toml).toHaveValue(/As = 0/)
-  await button('対局・公開へ').click()
-  await expect(page.getByRole('complementary', { name: '対局と公開' })).toBeFocused()
+  await button('対局へ').click()
+  await expect(page.getByRole('complementary', { name: '対局', exact: true })).toBeFocused()
   await button('試し対局を始める').click()
   await expect(button('1枚引く')).toBeEnabled({ timeout: 25000 })
   await button('編集に戻る').click()
@@ -269,7 +445,7 @@ test('number choices and deck totals survive a trial with the tab and edit histo
   await expect(button('試し対局を始める')).toBeFocused()
   await button('編集を元に戻す').click()
   await expect(toml).not.toHaveValue(/As = 0/)
-  await button('お手本に戻す').click()
+  await button('元の版に戻す').click()
   await button('基本設定').click()
   await expect(half).not.toBeChecked()
   await expect(page.getByText('1組 54枚')).toBeVisible()
@@ -279,6 +455,7 @@ test('file controls round-trip a project and keep custom parameter values editab
   page,
 }) => {
   await page.goto('/#/presets')
+  await openPreset(page, standard)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('コード').click()
   const toml = page.getByLabel('プリセットのTOML')
@@ -290,7 +467,8 @@ test('file controls round-trip a project and keep custom parameter values editab
   const json = await download
   expect(json.suggestedFilename()).toBe('preset.qk.json')
   await page.keyboard.press('Escape')
-  await page.getByLabel('お手本').selectOption('doubt')
+  await library(page)
+  await openPreset(page, 'ダウト')
   await button('ファイル').click()
   const picker = page.waitForEvent('filechooser')
   await button('ファイルを読み込む').click()
@@ -322,11 +500,37 @@ test('preset controls fit narrow and enlarged layouts, including advanced settin
       }),
     ),
   )
-  await page.goto('/#/rules/compose/beginner')
+  await page.goto('/#/rules')
+  const widths = [360, 767, 768, 769, 1280]
+  const checkWidth = async () => {
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 820 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      )
+    }
+  }
+  await expect(item(page, standard)).toBeVisible()
+  await checkWidth()
+  await openPreset(page, '素数大富豪（初心者向け）')
+  await save(page)
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await checkWidth()
+  await page.keyboard.press('Escape')
   await expect(page.getByText('1組 42枚')).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
-  for (const width of [360, 767, 768, 769, 1280]) {
+  await button('ボタン・表示').click()
+  await page.getByRole('button', { name: /^1枚引く/ }).click()
+  await page
+    .getByRole('combobox', { name: '押したときの関数' })
+    .selectOption({ label: '新規作成...' })
+  const modal = page.getByRole('dialog')
+  await expect(modal).toBeVisible()
+  await checkWidth()
+  expect(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy()
+  await page.keyboard.press('Escape')
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 820 })
     for (const tab of ['基本設定', 'イベント', 'ボタン・表示', 'コード']) {
       await button(tab).click()
@@ -342,7 +546,7 @@ test('preset controls fit narrow and enlarged layouts, including advanced settin
 
 test('wide editor shows the rules, deck and play settings side by side', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto('/#/rules')
+  await page.goto('/#/rules/compose/standard')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   const field = (label: string) => page.getByLabel(label, { exact: true })
   const game = await field('ゲーム名').boundingBox()
@@ -352,7 +556,7 @@ test('wide editor shows the rules, deck and play settings side by side', async (
   expect(game!.x + game!.width).toBeLessThan(deck!.x)
   expect(deck!.x + deck!.width).toBeLessThan(play!.x)
   await expect(field('Asの枚数')).toBeVisible()
-  await expect(field('作品名')).toBeVisible()
+  await expect(button('保存')).toBeVisible()
   await expect(field('初期値')).toBeVisible()
   await button('イベント').click()
   const start = page.getByRole('button', { name: /開始時の配札/ })
@@ -391,4 +595,153 @@ test('wide editor shows the rules, deck and play settings side by side', async (
   expect((await button('試し対局を始める').boundingBox())!.y).toBeGreaterThan(
     (await field('Ksの枚数').boundingBox())!.y,
   )
+})
+
+test('parameter rows grow from either field, keep incomplete values and round-trip through TOML', async ({
+  page,
+}) => {
+  await page.goto('/#/rules/compose/standard')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const settings = page.getByRole('region', { name: '追加の設定' })
+  const keys = settings.getByLabel('キー', { exact: true })
+  const values = settings.getByLabel('初期値', { exact: true })
+  await expect(keys).toHaveCount(1)
+  await values.first().fill('12')
+  await expect(keys).toHaveCount(2)
+  await values.first().press('Enter')
+  await expect(keys.first()).toBeFocused()
+  await expect(button('保存')).toBeDisabled()
+  await button('イベント').click()
+  await button('基本設定').click()
+  await expect(values.first()).toHaveValue('12')
+  await keys.first().fill('handSize')
+  await expect(settings.getByRole('status')).toContainText('使用中')
+  await keys.first().fill('limit')
+  await keys.first().press('Tab')
+  await expect(values.first()).toBeFocused()
+  await values.first().press('Enter')
+  await expect(keys.nth(1)).toBeFocused()
+  await keys.nth(1).fill('repeat')
+  await expect(values).toHaveCount(3)
+  await keys.nth(1).press('Enter')
+  await expect(values.nth(1)).toBeFocused()
+  await values.nth(1).fill('true')
+  await values.nth(1).press('Enter')
+  await keys.last().fill('repeat')
+  await expect(button('保存')).toBeDisabled()
+  await keys.nth(2).fill('')
+  await expect(keys).toHaveCount(3)
+  await expect(button('保存')).toBeEnabled()
+  await button('コード').click()
+  const toml = page.getByLabel('プリセットのTOML')
+  await expect(toml).toHaveValue(/limit\s*=\s*12/)
+  await expect(toml).toHaveValue(/repeat\s*=\s*true/)
+  await button('基本設定').click()
+  await button('limitを削除').click()
+  await expect(keys).toHaveCount(2)
+  await expect(keys.first()).toHaveValue('repeat')
+  await button('編集を元に戻す').click()
+  await expect(values.first()).toHaveValue('12')
+  await button('編集をやり直す').click()
+  await expect(keys).toHaveCount(2)
+  await keys.first().fill('enabled')
+  await button('コード').click()
+  await expect(toml).not.toHaveValue(/repeat\s*=/)
+  await expect(toml).toHaveValue(/enabled\s*=\s*true/)
+})
+
+test('event rules move by mouse, keyboard and touch with one undo per drop', async ({ page }) => {
+  await page.goto('/#/rules/compose/standard')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('イベント').click()
+  const handle = (id: string) => button(id + '.ts を並べ替え')
+  const rows = page.getByRole('list', { name: 'ルールの実行順' }).getByRole('listitem')
+  await handle('cut').dragTo(handle('numbers'))
+  await expect(rows.first()).toContainText('cut.ts')
+  await button('編集を元に戻す').click()
+  await expect(rows.nth(2)).toContainText('cut.ts')
+  await button('編集をやり直す').click()
+  await handle('cut').press('ArrowDown')
+  await expect(handle('cut')).toBeFocused()
+  await expect(rows.nth(1)).toContainText('cut.ts')
+  await page.setViewportSize({ width: 360, height: 820 })
+  await rows.first().evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  const center = async (id: string) => {
+    const rect = (await handle(id).boundingBox())!
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+  }
+  const session = await page.context().newCDPSession(page)
+  await session.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [await center('cut')],
+  })
+  await session.send('Input.dispatchTouchEvent', {
+    type: 'touchMove',
+    touchPoints: [await center('joker')],
+  })
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await expect(rows.nth(2)).toContainText('cut.ts')
+  await handle('cut').dragTo(handle('factors'))
+  await button('コード').click()
+  await expect(page.getByLabel('プリセットのTOML')).toHaveValue(
+    /onPlay\s*=\s*\[[^\]]*["']factors["'],\s*["']cut["'],\s*["']prime["']/,
+  )
+})
+
+test('action function picker creates, assigns and opens handlers and conditions', async ({
+  page,
+}) => {
+  await page.goto('/#/rules/compose/standard')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const handler = page.getByRole('combobox', { name: '押したときの関数', exact: true })
+  const enabled = page.getByRole('combobox', { name: '押せる条件の関数', exact: true })
+  const dialog = page.getByRole('dialog')
+  const create = { label: '新規作成...' }
+  await button('ボタン・表示').click()
+  await page.getByLabel('操作ID').fill('gift')
+  await button('ボタンを追加').click()
+  await handler.selectOption({ label: 'DrawOne（stock.ts）' })
+  await handler.selectOption(create)
+  await button('キャンセル').click()
+  await expect(handler.locator('option:checked')).toContainText('DrawOne')
+  await handler.selectOption(create)
+  const name = dialog.getByLabel('関数名', { exact: true })
+  await expect(name).toHaveValue('OnGift')
+  await name.fill('onPlay')
+  await expect(button('作成して編集')).toBeDisabled()
+  await name.fill('GiveOne')
+  const filename = dialog.getByLabel('ファイル名', { exact: true })
+  await filename.fill('stock.ts')
+  await expect(button('作成して編集')).toBeDisabled()
+  await filename.fill('gift.ts')
+  await expect(filename).toHaveValue('gift')
+  await button('作成して編集').click()
+  const code = page.getByLabel('AssemblyScript', { exact: true })
+  await expect(code).toBeFocused()
+  await expect(code).toHaveValue(/export function GiveOne\(\): void/)
+  await button('編集を元に戻す').click()
+  await expect(
+    page.getByLabel('編集するファイル').locator('option', { hasText: 'gift.ts' }),
+  ).toHaveCount(0)
+  await button('編集をやり直す').click()
+  await button('ボタン・表示').click()
+  await expect(handler.locator('option:checked')).toHaveText('GiveOne（gift.ts）')
+  await enabled.selectOption(create)
+  await expect(dialog.getByLabel('作成先')).toHaveValue('gift')
+  await button('作成して編集').click()
+  await expect(code).toHaveValue(/GiveOne.*CanGift\(\): bool.*return true/s)
+  await expect(code).toBeFocused()
+  expect(
+    await code.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart)),
+  ).toMatch(/^return true/)
+  await button('ボタン・表示').click()
+  await expect(enabled.locator('option:checked')).toHaveText('CanGift（gift.ts）')
+  await button('GiveOneを編集').click()
+  await code.fill(
+    (await code.inputValue()).replace('void {', 'void {\n  currentPlayer.hand[0].move(players[1])'),
+  )
+  await button('試し対局を始める').click()
+  await expect(button('gift')).toBeEnabled({ timeout: 25000 })
+  await button('gift').click()
+  await expect(page.locator('.hand button')).toHaveCount(10)
 })

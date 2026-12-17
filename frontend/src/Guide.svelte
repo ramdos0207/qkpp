@@ -1,17 +1,16 @@
 <script lang="ts">
   import { route } from './app'
-  import { titles } from './rules/events/catalog.js'
-  import { descriptions } from './rules/descriptions'
+  import AssemblyScriptGuide from './rules/events/AssemblyScriptGuide.svelte'
   import Card from './Card.svelte'
   const topics = [
     ['start', '対局を始める'],
     ['study', '手を考える'],
     ['review', '振り返る'],
     ['rules', 'ルールを作る'],
+    ['assemblyscript', 'AssemblyScript の書き方'],
     ['book', '記録の違い'],
   ]
   $: topic = topics.find(([slug]) => slug === $route[1])?.[0] ?? 'start'
-  let base: keyof typeof descriptions = 'standard'
   const modes = [
     [
       'ホームのbot対局',
@@ -177,23 +176,29 @@
     </section>
   {:else if topic === 'rules'}
     <section class="stack">
-      <h2>お手本からゲームを作る</h2>
-      <label class="field">
-        お手本を選ぶ<select bind:value={base}>
-          {#each Object.entries(titles) as [id, label]}<option value={id}>{label}</option>{/each}
-        </select>
-      </label>
-      <p>{descriptions[base]}</p>
-      <a href={'#/rules/compose/' + base}>この構成を編集する</a>
+      <h2>プリセットを選ぶ</h2>
+      <p>
+        <a href="#/rules">
+          ルールとプリセット
+        </a>で、編集したい作品のバージョンを選んで「開く」を押します。作品名、作者、説明で検索できます。
+      </p>
       <p>
         「基本設定」で配札やデッキを調整します。素数と半素数をどちらも出せるようにするには、「数の判定」で両方にチェックを入れます。
       </p>
       <p>
-        「イベント」で実行のタイミングを選び、矢印で判定の順番を変えます。「ボタン・表示」では一覧から操作や表示を選んで編集します。「コード」でTOMLとAssemblyScriptを編集できます。
+        「基本設定」の「追加の設定」では、キーか初期値を入力すると次の空欄が現れます。「イベント」で実行のタイミングを選び、ルール名をドラッグするか、上下の矢印を押して判定の順番を変えます。
+      </p>
+      <p>
+        「ボタン・表示」でボタンを追加すると、「押したときの関数」から「新規作成...」を選べます。「コード」でTOMLとAssemblyScriptを編集できます。
+        <a href="#/guide/assemblyscript">
+          AssemblyScript の書き方
+        </a>で、組み込みオブジェクトや関数を調べられます。
       </p>
       <h2>同じ配札で比べる</h2>
       <p>
-        標準の素数大富豪で「コード」を開き、「編集するファイル」から cut.ts
+        <a href="#/rules/compose/standard">
+          素数大富豪（標準）
+        </a>で「コード」を開き、「編集するファイル」から cut.ts
         を選び、57を別の数に変更します。「試し対局を始める」を押し、同じ人数と配札番号で変更前後を比べてください。
       </p>
       <p>
@@ -202,13 +207,22 @@
       </p>
       <h2>保存して続きを作る</h2>
       <p>
-        「下書き保存」でこの端末に1件保存し、「お手本」から開けます。複数の作品を残す場合は「ファイル」から「一式を書き出す」を選びます。
+        公式やほかの人の作品を編集して「保存」を押すと、自分の公開プリセットとして名前を付けられます。公開すると、TOML
+        とルールのソースも全員が読めます。
+      </p>
+      <p>
+        自分の作品は同じ名前で保存すると新しい版が加わります。旧版から編集しても最新版に続く版になります。公開されるのは最新10版です。別の作品にするには、名前を変えてください。
+      </p>
+      <p>
+        公開せずに残すには「ファイル」から「この端末に下書き保存」を選びます。下書きは1件で、プリセット一覧から開けます。複数残す場合は「一式を書き出す」を使います。
       </p>
       <h2>仲間と遊ぶ</h2>
       <p>
-        「オンラインで遊ぶ」で部屋を作るか、待合室の「プリセットを選ぶ」で適用します。「プリセットを公開する」でソースも含めて共有できます。自作プリセットの卓は非レート戦で、botも参加できます。
+        「オンラインで遊ぶ」で部屋を作るか、待合室の「プリセットを選ぶ」で適用します。自作プリセットの卓は非レート戦で、botも参加できます。
       </p>
     </section>
+  {:else if topic === 'assemblyscript'}
+    <AssemblyScriptGuide />
   {:else}
     <section class="stack">
       <h2>どの数がHNPになる？</h2>

@@ -1,31 +1,39 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte'
-  import { ArrowLeft, ArrowUpRight, FolderOpen, Play, Save, X } from 'lucide-svelte'
-  import { descriptions } from '../descriptions'
+  import { ArrowLeft, ArrowUpRight, Play } from 'lucide-svelte'
   import { call, go, me, remember, cached, toast, route } from '../../app'
-  import { example as resolve, titles } from './catalog.js'
+  import { example, titles, versions } from './catalog.js'
   import { preset, presets, type Preset } from '../types'
   import type { Room } from '../../play/api'
+  import Library from './Library.svelte'
+  import Publish from './Publish.svelte'
   import ProjectFiles from './ProjectFiles.svelte'
   import Workbench from './Workbench.svelte'
   import { takeLaunch } from '../launch'
   import Trial from '../Trial.svelte'
   import { configure } from './configure'
   import Board from './Board.svelte'
-  import type { EventView, Form, Project } from './types'
+  import type { EventView, Form, Project, Publication, PublishData } from './types'
 
-  const files = import.meta.glob<string>('../../../../rules/presets/*/*.{toml,ts}', {
+  const files = import.meta.glob<string>('../../../../rules/presets/**/*.{toml,ts}', {
     eager: true,
     query: '?raw',
     import: 'default',
   })
-  function example(id: string): Project {
-    return resolve(id, files) as Project
-  }
-  let template = 'standard',
-    project = example(template),
-    file = '',
-    launch: ReturnType<typeof takeLaunch>
+  // App remounts this screen for each route. Keep the table context when
+  // following a link from its library, but never put it in a shared link.
+  const tableId = $route[1] === 'table' ? $route[2] : ''
+  const path = tableId ? '#/rules/table/' + encodeURIComponent(tableId) : '#/rules'
+  const [mode, id, arg] = $route.slice(tableId ? 3 : 1)
+  const library = !mode || mode === 'named'
+  let loading = true
+  let template: keyof typeof titles | undefined
+  let version = ''
+  let original: Project
+  let project: Project
+  let file = ''
+  let invalidParams = false
+  let launch: ReturnType<typeof takeLaunch>
   let count = 3,
     seed = 57,
     seconds = 60,
@@ -36,27 +44,9 @@
     error = '',
     worker: Worker | undefined,
     timer = 0
-  let slot = 'event-project.' + $me.id
-  let draft = cached<Project | null>(slot, null)
-  type Entry = {
-    id: string
-    name: string
-    own: boolean
-    latest: string
-    author: string
-    summary: string
-    version: number
-    format?: string
-  }
-  type Published = Entry & { project: Project; history: Entry[] }
-  let publications: Entry[] = [],
-    opened: Published | undefined,
-    name = '',
-    summary = ''
-  let picker: HTMLDialogElement
-  let query = ''
-  let loading = false
-  let pickerError = ''
+  const slot = 'event-project.' + $me.id
+  const draft = cached<Project | null>(slot, null)
+  let opened: Publication | undefined
   let trialButton: HTMLButtonElement
   let trialHeading: HTMLHeadingElement
   let actions: HTMLElement
@@ -64,18 +54,17 @@
   let editor: HTMLElement
   let scroll = 0
   let waiting: Room | undefined
-  $: matching = publications.filter((r) =>
-    [r.name, r.author, r.summary].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
-  )
-  $: description = descriptions[template as keyof typeof descriptions]
-  $: templateText = Object.hasOwn(titles, template) ? JSON.stringify(example(template)) : ''
-  $: unchanged = !!templateText && JSON.stringify(project) === templateText
+  $: unchanged = JSON.stringify(original) === JSON.stringify(project)
+  $: title = opened
+    ? opened.name + ' v' + opened.version
+    : template
+      ? titles[template] + ' ' + version
+      : original === draft
+        ? 'この端末の下書き'
+        : original === attached
+          ? '待合室のプリセット'
+          : '手元のファイル'
 
-  function showPicker() {
-    query = pickerError = ''
-    picker.showModal()
-    void list()
-  }
   function showError(node: HTMLElement) {
     node.scrollIntoView({ block: 'nearest' })
   }
@@ -100,132 +89,111 @@
     const stored = cached<{ id: string; project: Project }[]>(shelf, [])
     remember(shelf, [{ id, project: snapshot }, ...stored.filter((x) => x.id !== id)].slice(0, 5))
   }
-  async function list() {
-    loading = true
-    try {
-      publications = (await call<Entry[]>('rules.list')).filter((r) => r.format === 'toml')
-    } catch (e) {
-      pickerError = (e as Error).message
-    } finally {
-      loading = false
-    }
+  function load(next: Project) {
+    original = next
+    project = structuredClone(next)
+    file = ''
+    error = ''
   }
+
+  function loadExample(key: string, selected = versions(key)[0]) {
+    if (!Object.hasOwn(titles, key))
+      throw Error('プリセットが見つかりません。一覧から選び直してください。')
+    template = key as keyof typeof titles
+    version = selected
+    load(example(key, files, version) as Project)
+  }
+
   async function open(id: string) {
-    busy = true
-    try {
-      const entry = await call<Published>('rules.get', { id })
-      if (!entry.project) throw Error('この作品のファイルが見つかりません。')
-      opened = entry
-      name = entry.own ? entry.name : ''
-      summary = ''
-      project = structuredClone(entry.project)
-      template = 'published'
-      file = ''
-      error = ''
-      if (picker.open) picker.close()
-    } catch (e) {
-      if (picker.open) pickerError = (e as Error).message
-      else error = (e as Error).message
-    } finally {
-      busy = false
-    }
+    const entry = await call<Publication & { project: Project }>('rules.get', { id })
+    if (!entry.project?.toml || !entry.project.sources)
+      throw Error('プリセットのファイルが見つかりません。一覧から選び直してください。')
+    opened = entry
+    template = undefined
+    load(entry.project)
   }
-  async function remove(entry: Entry) {
-    if (!confirm(entry.name + ' の公開を全版取り消しますか？')) return
-    try {
-      await call('rules.delete', { id: entry.id, latest: entry.id })
-      if (opened?.latest === entry.id) {
-        opened = undefined
-        template = 'local'
-      }
-      await list()
-    } catch (e) {
-      pickerError = (e as Error).message
-    }
-  }
+
   async function init() {
-    const [, mode, id, n] = $route
+    if (tableId) {
+      const room = await call<Room>('play.room', { id: tableId })
+      if (room.host !== $me.id || room.phase !== 'waiting')
+        throw Error('ホストが待合室で変更できます。')
+      waiting = room
+      if (room.eventPreset) {
+        attached = cached<{ id: string; project: Project }[]>(shelf, []).find(
+          (x) => x.id === tableId,
+        )?.project
+      }
+    }
+    if (library) return
     if (mode === 'position') {
       const next = takeLaunch()
-      if (next) {
-        load(next.settings.preset)
-        count = next.seats
-        project = configure(project, next.settings)
-        if (next.sample || next.match || next.mode === 'trial') launch = next
-      }
-    } else if (mode === 'table') {
-      try {
-        const room = await call<Room>('play.room', { id })
-        if (room.host !== $me.id || room.phase !== 'waiting')
-          throw Error('ホストが待合室で変更できます。')
-        waiting = room
-        if (room.eventPreset) {
-          attached = cached<{ id: string; project: Project }[]>(shelf, []).find(
-            (x) => x.id === id,
-          )?.project
-          if (attached) load('attached')
-        } else {
-          load(room.config.settings.preset)
-          project = configure(project, room.config.settings)
-        }
-      } catch (e) {
-        error = (e as Error).message
-      }
-    } else if (mode === 'shared') await open(id)
+      if (!next) throw Error('局面が見つかりません。元の画面から開き直してください。')
+      loadExample(next.settings.preset)
+      count = next.seats
+      project = configure(project, next.settings)
+      if (next.sample || next.match || next.mode === 'trial') launch = next
+    } else if (mode === 'current' && waiting) {
+      if (attached) load(attached)
+      else if (!waiting.eventPreset) {
+        loadExample(waiting.config.settings.preset)
+        project = configure(project, waiting.config.settings)
+      } else throw Error('この端末に元のファイルがありません。一覧から選び直してください。')
+    } else if (mode === 'draft' && draft) load(draft)
+    else if (mode === 'shared') await open(id)
     else if (['trial', 'edit', 'compose'].includes(mode)) {
-      load(Object.hasOwn(titles, id) ? id : 'minimal')
-      if (+n >= 2 && +n <= 16) count = +n
-      if (mode === 'trial') await run('start')
-    }
+      loadExample(id === 'empty' ? 'minimal' : id, arg?.startsWith('v') ? arg : undefined)
+      if (+arg >= 2 && +arg <= 16) count = +arg
+    } else throw Error('プリセットが見つかりません。一覧から選び直してください。')
   }
   onMount(() => {
-    void init()
+    init()
+      .then(() => {
+        loading = false
+        if (mode === 'trial') void run('start')
+      })
+      .catch((e: Error) => {
+        error = e.message
+        loading = false
+      })
   })
-  function load(id: string) {
-    opened = undefined
-    name = summary = ''
-    project =
-      id === 'attached' && attached
-        ? structuredClone(attached)
-        : id === 'draft' && draft
-          ? structuredClone(draft)
-          : example(id)
-    file = ''
-    error = ''
-    template = id
-  }
-  function save() {
-    if (remember(slot, project)) {
-      draft = structuredClone(project)
-      toast('この端末に保存しました。')
-    } else error = '保存できませんでした。ファイルに書き出してください。'
+
+  function saveDraft() {
+    if (remember(slot, project)) toast('この端末に下書きを保存しました。')
+    else error = '保存できませんでした。ファイルに書き出してください。'
   }
   function loadFiles(next: Project) {
-    project = next
-    if (!opened) template = 'local'
-    file = ''
-    error = ''
+    if (opened) {
+      project = next
+      file = ''
+      error = ''
+    } else {
+      template = undefined
+      load(next)
+    }
   }
   function stop() {
     worker?.terminate()
     worker = undefined
     clearTimeout(timer)
   }
-  onDestroy(stop)
-  async function run(op: string, input?: Form) {
+  let disposed = false
+  onDestroy(() => {
+    disposed = true
+    stop()
+  })
+  async function run(op: string, input?: Form, publication?: PublishData) {
     if (busy) return
     busy = true
     error = ''
     try {
       const build = ['start', 'build', 'publish', 'apply', 'validate'].includes(op)
       const snapshot = build ? structuredClone(project) : undefined
-      const original =
-        build && Object.hasOwn(presets, template) && JSON.stringify(snapshot) === templateText
-      const publication = {
-        name: name.trim(),
-        summary: summary.trim(),
-        previous: opened?.own && opened.name === name.trim() ? opened.id : '',
-      }
+      const official =
+        template &&
+        Object.hasOwn(presets, template) &&
+        version === versions(template)[0] &&
+        unchanged
       if (build) {
         stop()
         worker = new Worker(new URL('./events.worker.ts', import.meta.url), { type: 'module' })
@@ -251,8 +219,9 @@
           revision: view?.revision,
         })
       })
+      clearTimeout(timer)
       if (op === 'validate') toast('ビルドに成功しました。')
-      else if (op === 'publish' && snapshot) {
+      else if (op === 'publish' && snapshot && publication) {
         const sources = Object.fromEntries(
           result.preset.rules.map(({ id }: { id: string }) => [id, snapshot.sources[id]]),
         )
@@ -260,8 +229,9 @@
           ...publication,
           project: { toml: snapshot.toml, sources },
         })
-        await open(id)
-        toast('プリセットを公開しました。')
+        if (disposed) return
+        if (id === opened?.id) toast('この版は公開済みです。')
+        else go(path + '/shared/' + id)
       } else if (op === 'apply' && waiting) {
         await call('play.config', {
           id: waiting.id,
@@ -269,19 +239,19 @@
           config: {
             ...waiting.config,
             ranked: false,
-            settings: preset(original ? (template as Preset) : 'standard'),
+            settings: preset(official ? (template as Preset) : 'standard'),
           },
-          ...(original ? {} : { eventBundle: result }),
+          ...(official ? {} : { eventBundle: result }),
         })
-        if (!original && snapshot) keepSource(waiting.id, snapshot)
+        if (!official && snapshot) keepSource(waiting.id, snapshot)
         go('/room/' + waiting.id)
       } else if (op === 'build') {
         const room = await call<{ id: string }>('play.create', {
-          ...(original ? { settings: preset(template as Preset) } : { eventBundle: result }),
+          ...(official ? { settings: preset(template as Preset) } : { eventBundle: result }),
           access,
           clock: { mode: seconds ? 'perTurn' : 'none', seconds, increment: 0 },
         })
-        if (!original && snapshot) keepSource(room.id, snapshot)
+        if (!official && snapshot) keepSource(room.id, snapshot)
         go('/room/' + room.id)
       } else {
         if (op === 'start') scroll = window.scrollY
@@ -293,6 +263,7 @@
         }
       }
     } catch (e) {
+      if (op === 'publish') throw e
       error = (e as Error).message
     } finally {
       clearTimeout(timer)
@@ -301,7 +272,38 @@
   }
 </script>
 
-{#if launch}
+{#if loading}
+  <p class="empty" role="status">読み込んでいます。</p>
+{:else if error && !project}
+  <div class="page">
+    <h1>ルールとプリセット</h1>
+    <p class="error" role="alert">{error}</p>
+    <a href={library ? '#/rules' : path}>プリセット一覧に戻る</a>
+  </div>
+{:else if library}
+  <div class="page">
+    {#if waiting}
+      <section class="spread waiting">
+        <div>
+          <h2>待合室のルールを変更</h2>
+          <small>現在の卓　{waiting.label}</small>
+        </div>
+        <div class="row">
+          <a href={'#/room/' + waiting.id}>変更せず戻る</a>
+          {#if !waiting.eventPreset || attached}
+            <a class="button" href={path + '/current'}>現在の設定を編集</a>
+          {/if}
+        </div>
+        {#if waiting.eventPreset && !attached}
+          <p class="warning">
+            この端末に元のファイルがありません。プリセットか下書きを選んでください。
+          </p>
+        {/if}
+      </section>
+    {/if}
+    <Library {path} draft={!!draft} />
+  </div>
+{:else if launch}
   <Trial
     settings={launch.settings}
     name={launch.title}
@@ -372,17 +374,44 @@
     <fieldset class="page" disabled={busy}>
       <div class="spread">
         <div class="row title">
-          <h1>ルールとプリセット</h1>
-          <a href="#/guide/rules" target="_blank" rel="noopener">
-            作り方<ArrowUpRight size={16} />
-          </a>
+          <a href={path}><ArrowLeft size={16} />プリセット一覧</a>
+          <h1>{title}</h1>
         </div>
         <div class="row tools">
-          <button class="link jump" on:click={() => jumpTo(actions)}>対局・公開へ</button>
-          <div class="row">
-            <ProjectFiles {project} {file} load={loadFiles} />
-            <button on:click={save}><Save size={16} />下書き保存</button>
-          </div>
+          <button class="link jump" on:click={() => jumpTo(actions)}>対局へ</button>
+          <fieldset class="row" disabled={invalidParams}>
+            <ProjectFiles {project} {file} load={loadFiles} {saveDraft} />
+            <Publish {opened} publish={(data) => run('publish', undefined, data)} />
+          </fieldset>
+        </div>
+      </div>
+      <div class="spread details">
+        <div class="row">
+          {#if opened}
+            <span class="tag">
+              {opened.own ? '自分の公開プリセット' : '作者　' + opened.author}
+            </span>
+            <a href={'#/rules/shared/' + opened.id} target="_blank" rel="noopener">
+              この版の共有リンク
+            </a>
+          {:else if template}
+            <span class="tag">{Object.hasOwn(presets, template) ? '公式プリセット' : '作例'}</span>
+            {#if version !== versions(template)[0]}
+              <small>旧版で作る部屋は非レート戦です。</small>
+            {/if}
+          {/if}
+          {#if !unchanged}
+            <small class="accent">変更あり</small>
+            <button class="link" on:click={() => load(original)}>元の版に戻す</button>
+          {/if}
+        </div>
+        <div class="row guide">
+          <a href="#/guide/rules" target="_blank" rel="noopener">
+            ルールの作り方<ArrowUpRight size={16} />
+          </a>
+          <a href="#/guide/assemblyscript" target="_blank" rel="noopener">
+            AssemblyScript の書き方<ArrowUpRight size={16} />
+          </a>
         </div>
       </div>
       {#if error && !view}
@@ -396,73 +425,19 @@
           </div>
           <div class="row">
             <a href={'#/room/' + waiting.id}>変更せず戻る</a>
-            <button class="primary" on:click={() => run('apply')}>待合室に適用（非レート）</button>
+            <button class="primary" disabled={invalidParams} on:click={() => run('apply')}>
+              待合室に適用（非レート）
+            </button>
           </div>
-          {#if waiting.eventPreset && !attached}
-            <p class="warning">
-              この端末に元のファイルがありません。公開プリセットや下書きを開くか、ファイルを読み込んでください。
-            </p>
-          {/if}
         </section>
       {/if}
       <div class="workspace">
-        <div class="stack">
-          <section class="panel stack origin">
-            <div class="row">
-              <label class="field">
-                お手本
-                <select value={template} on:change={(e) => load(e.currentTarget.value)}>
-                  <optgroup label="公式プリセット">
-                    {#each Object.entries(titles) as [id, label]}
-                      {#if Object.hasOwn(presets, id)}<option value={id}>{label}</option>{/if}
-                    {/each}
-                  </optgroup>
-                  <optgroup label="作例">
-                    <option value="doubt">{titles.doubt}</option>
-                    <option value="minimal">{titles.minimal}</option>
-                  </optgroup>
-                  {#if opened}<option value="published">
-                      {opened.name} v{opened.version}
-                    </option>{/if}
-                  {#if attached}<option value="attached">この端末から卓に適用した版</option>{/if}
-                  {#if draft}<option value="draft">この端末の下書き</option>{/if}
-                  {#if template === 'local'}<option value="local">手元のファイル</option>{/if}
-                </select>
-              </label>
-              <button on:click={showPicker} aria-haspopup="dialog">
-                <FolderOpen size={18} />公開プリセットを開く
-              </button>
-            </div>
-            {#if opened}
-              <div class="row">
-                <label class="field">
-                  版を選択
-                  <select value={opened.id} on:change={(e) => open(e.currentTarget.value)}>
-                    {#each opened.history as r}<option value={r.id}>
-                        v{r.version}　{r.summary}
-                      </option>{/each}
-                  </select>
-                </label>
-                <a href={'#/rules/shared/' + opened.id} target="_blank" rel="noopener">
-                  この版の共有リンク
-                </a>
-              </div>
-            {:else if description && unchanged}
-              <small class="muted">{description}</small>
-            {:else if description}
-              <div class="row notice">
-                <small class="accent">お手本から変更あり</small>
-                <button class="link" on:click={() => load(template)}>お手本に戻す</button>
-              </div>
-            {/if}
-          </section>
-          <div bind:this={editor} tabindex="-1">
-            <Workbench bind:project bind:file />
-          </div>
+        <div bind:this={editor} tabindex="-1">
+          <Workbench bind:project bind:file bind:invalidParams />
         </div>
         <aside
           class="panel page"
-          aria-label="対局と公開"
+          aria-label="対局"
           tabindex="-1"
           bind:this={actions}
           bind:clientHeight={actionsHeight}
@@ -482,12 +457,12 @@
             <button
               class="primary"
               bind:this={trialButton}
-              disabled={busy || !(count >= 2 && count <= 16)}
+              disabled={busy || invalidParams || !(count >= 2 && count <= 16)}
               on:click={() => run('start')}
             >
               <Play size={16} />{busy ? 'ビルド中…' : '試し対局を始める'}
             </button>
-            <button on:click={() => run('validate')}>ビルドを確認</button>
+            <button disabled={invalidParams} on:click={() => run('validate')}>ビルドを確認</button>
           </section>
           <section class="stack">
             <h2>オンラインで遊ぶ</h2>
@@ -504,65 +479,13 @@
                 bind:value={seconds}
               />
             </label>
-            <button on:click={() => run('build')}>部屋を作る</button>
-          </section>
-          <section class="stack">
-            <h2>プリセットを公開する</h2>
-            <small class="muted">
-              TOMLとソースも公開します。更新時は最新版を開き、同じ作品名で公開してください。
-            </small>
-            <label class="field">作品名<input bind:value={name} maxlength="40" /></label>
-            <label class="field">
-              説明・変更点<input bind:value={summary} maxlength="160" />
-            </label>
-            <button disabled={!name.trim()} on:click={() => run('publish')}> この版を公開 </button>
+            <button disabled={invalidParams} on:click={() => run('build')}>部屋を作る</button>
           </section>
           <button class="link jump" on:click={() => jumpTo(editor)}>編集へ戻る</button>
         </aside>
       </div>
     </fieldset>
   </div>
-  <dialog bind:this={picker} aria-labelledby="picker-title">
-    <div class="stack">
-      <div class="spread">
-        <h2 id="picker-title">公開プリセット</h2>
-        <button class="icon" aria-label="閉じる" on:click={() => picker.close()}>
-          <X size={20} />
-        </button>
-      </div>
-      {#if pickerError}<p role="alert" class="error">{pickerError}</p>{/if}
-      <input
-        type="search"
-        aria-label="公開プリセットを検索"
-        placeholder="作品名・作者・説明で検索"
-        bind:value={query}
-      />
-      {#if loading}
-        <p class="empty" role="status">読み込んでいます。</p>
-      {:else if !pickerError}
-        {#each matching as r}
-          <article class="stack">
-            <div class="spread">
-              <button class="link" disabled={busy} on:click={() => open(r.id)}>
-                {r.name} v{r.version}
-              </button>
-              {#if r.own}<button disabled={busy} on:click={() => remove(r)}>
-                  公開を取り消す
-                </button>{/if}
-            </div>
-            <small class="muted">{r.author}</small>
-            {#if r.summary}<p>{r.summary}</p>{/if}
-          </article>
-        {:else}
-          <p class="empty">
-            {publications.length
-              ? '一致する作品がありません。検索語を変えてください。'
-              : '公開プリセットはありません。'}
-          </p>
-        {/each}
-      {/if}
-    </div>
-  </dialog>
 {/if}
 
 <style>
@@ -576,6 +499,7 @@
     gap: 16px;
   }
   .title a,
+  .details a,
   .viewer {
     display: inline-flex;
     align-items: center;
@@ -591,26 +515,13 @@
       clip-path: inset(50%);
     }
   }
-  .origin {
-    padding: 16px 24px;
-    gap: 8px;
+  .details {
+    margin-top: -8px;
   }
-  .origin .row {
-    gap: 12px;
-    align-items: end;
+  .guide {
+    gap: 8px 16px;
   }
-  .origin .notice {
-    align-items: center;
-  }
-  .origin .field {
-    flex: 1 1 15rem;
-  }
-  .origin a {
-    font-size: var(--sm);
-    padding-block: 8px;
-  }
-  .trial .stack,
-  article {
+  .trial .stack {
     gap: 4px;
   }
   aside section {
@@ -637,18 +548,6 @@
     padding: 16px;
     border-radius: var(--large-radius);
   }
-  dialog {
-    width: 560px;
-  }
-  article {
-    border-top: 2px solid var(--line);
-    padding-top: 16px;
-  }
-  article .link {
-    text-align: start;
-    font-size: var(--md);
-    min-height: 44px;
-  }
   pre {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -661,13 +560,7 @@
     }
     aside {
       position: static;
-    }
-    .origin,
-    aside {
       padding: 16px;
-    }
-    .origin button:not(.link) {
-      flex-grow: 1;
     }
     .tools {
       flex-grow: 1;

@@ -556,7 +556,7 @@ paths:
                 setupRevision: {type: integer, minimum: 0}
             result: {$ref: '#/components/schemas/Id'}
           rules.list:
-            summary: 共有された名前付きルールとbotを取得する
+            summary: 公開プリセットの一覧と各版の情報、およびbotの一覧を取得する
             access: 全員
             effect: read
             request: {$ref: '#/components/schemas/Empty'}
@@ -1920,7 +1920,7 @@ components:
         history:
           type: array
           maxItems: 10
-          description: rules.getのみ。公開中の版を新しい順に返す
+          description: rules.listのプリセットとrules.getで公開中の版を新しい順に返す。ソースは含まない
           items:
             type: object
             required: [id, version, at, summary]

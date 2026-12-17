@@ -5,6 +5,11 @@ const sections: Record<string, string[][]> = {
   プレイ: [
     ['guide', '使い方', 'ヘルプ ガイド 遊び方 友達 招待 初心者'],
     ['guide/rules', 'ルールの組み合わせ方', 'ヘルプ 使い方 名前付き 作成 お手本'],
+    [
+      'guide/assemblyscript',
+      'AssemblyScript の書き方',
+      'ルール 組み込み オブジェクト 関数 イベント コード API',
+    ],
     ['guide/review', '局後検討の使い方', '復習 ヘルプ 手順 しおり'],
     ['guide/book', 'HNPの条件', '使い方 図鑑 新種発見 記録 ヘルプ'],
     ['play', '対局ロビー', '部屋 待合室 入室 観戦 通信対局 連戦 bot テンプレート'],

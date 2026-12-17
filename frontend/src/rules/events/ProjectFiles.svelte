@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Download, Upload, X } from 'lucide-svelte'
+  import { Download, Upload, Save, X } from 'lucide-svelte'
   import type { Project } from './types'
 
   export let project: Project
   export let file: string
+  export let saveDraft: () => void
   export let load: (next: Project) => void
 
   let modal: HTMLDialogElement
@@ -40,7 +41,10 @@
         } else if (f.name.endsWith('.toml')) next.toml = await f.text()
         else if (/^[A-Za-z_]\w*\.ts$/.test(f.name))
           next.sources[f.name.slice(0, -3)] = await f.text()
-        else throw Error('TOMLか配置IDと同名の .ts を選んでください。')
+        else
+          throw Error(
+            'TOMLかルールの .ts ファイルを選んでください。ファイル名は英字か下線で始まる半角英数字と下線で指定します。',
+          )
       }
       load(next)
       modal.close()
@@ -72,11 +76,20 @@
       on:change={() => read(input.files)}
     />
     <small class="muted">
-      一式の .json または TOML と配置IDに対応する .ts
+      一式の .json または TOML とルールの .ts ファイル
       を選びます。一式を読み込むと編集中の内容がすべて置き換わります。
     </small>
     {#if error}<p role="alert" class="error">{error}</p>{/if}
     <hr />
+    <button
+      on:click={() => {
+        modal.close()
+        saveDraft()
+      }}
+    >
+      <Save size={16} />この端末に下書き保存
+    </button>
+    <small class="muted">この端末の下書き1件を更新します。ほかの人には公開されません。</small>
     <h3>書き出し</h3>
     <div class="row">
       <button on:click={() => download('preset.qk.json', JSON.stringify(project, null, 2))}>
