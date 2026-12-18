@@ -2,6 +2,7 @@
   import { me, route, numberInfo, dateText, toast } from '../app'
   import { query } from '../query'
   import { presets } from '../rules/types'
+  import { ratingGroups } from './model'
   import { strategyLink } from './find'
   import Book from './Book.svelte'
   import Goals from './Goals.svelte'
@@ -33,7 +34,7 @@
     out: '上がり',
   }
   let rankedPreset = 'standard'
-  let rankedSize = 2
+  let rankedGroup = '2'
   let board = 'ratings'
   const boards = [
     ['ratings', 'レーティング'],
@@ -57,7 +58,7 @@
     },
     page === 'numbers',
   )
-  $: leaders = query('stats.leaders', { key: rankedPreset + ':' + rankedSize }, page === 'leaders')
+  $: leaders = query('stats.leaders', { key: rankedPreset + ':' + rankedGroup }, page === 'leaders')
   $: awards = query<any[]>('stats.awards', {}, page === 'awards')
   $: profile = query('stats.profile', {}, page === 'certificate')
   const percent = (n: number, d: number) => (d ? ((100 * n) / d).toFixed(1) + '%' : '—')
@@ -227,7 +228,11 @@
         <select aria-label="レートのルール" bind:value={rankedPreset}>
           {#each Object.entries(presets) as [key, label]}<option value={key}>{label}</option>{/each}
         </select>
-        <label class="row"><input type="number" min="2" bind:value={rankedSize} />人戦</label>
+        <select aria-label="レート区分" bind:value={rankedGroup}>
+          {#each Object.entries(ratingGroups) as [key, label]}<option value={key}>
+              {label}
+            </option>{/each}
+        </select>
       {/if}
     </div>
     <table>
@@ -283,7 +288,7 @@
       {:else}<a href="#/play">レート戦を探す</a>{/if}
     </div>
     <p>
-      同じ公式プリセット・人数のレート戦を5局以上指すと、対象区分の最高レートで段級位が決まります。
+      公式プリセットごとに「2人戦」と「3人以上」でレートを分けます。5局以上指した区分のうち、最も高いレートで段級位が決まります。
     </p>
     <div class="scroll">
       <table>

@@ -643,7 +643,21 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.deepEqual(confirmed.supplemental, [1, 0])
   const competitive = await peer('stats.numbers', {onsite: true, matchType: 'rated'})
   assert.deepEqual(competitive.supplemental, [0, 0])
-  await owner('stats.leaders')
+  const ranked = await owner('play.create')
+  await owner('play.config', { ...ranked, config: { ranked: true, first: 0 } })
+  await owner('play.bot', { ...ranked, level: 3 })
+  await peer('play.join', ranked)
+  await peer('play.ready', { ...ranked, ready: true })
+  await owner('play.start', ranked)
+  await peer('play.leave', ranked)
+  await owner('play.leave', ranked)
+  const { ratings } = await owner('stats.profile')
+  assert.equal(ratings['standard:3'].games, 1)
+  const leaders = async (key) => (await owner('stats.leaders', { key })).ratings
+  const multiplayer = await leaders('standard:3')
+  assert.equal(multiplayer.length, 2)
+  assert.deepEqual(await leaders('standard:4'), multiplayer)
+  assert.deepEqual(await leaders('standard:2'), [])
   // Solve, check a new puzzle, publish and start a daily challenge.
   const puzzle = { id: 'cut' }
   await owner('learn.catalog')

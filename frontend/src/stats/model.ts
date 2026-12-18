@@ -22,6 +22,8 @@ export type Entry = {
 export type Book = { entries: Entry[]; total: number; missing: string[]; owner: Identity }
 export const numeric = (a: string, b: string) => a.length - b.length || a.localeCompare(b)
 
+export const ratingGroups: Record<string, string> = { 2: '2人戦', 3: '3人以上' }
+
 export type Sheet = {
   search: null | {
     total: number

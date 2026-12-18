@@ -1,14 +1,14 @@
 <script lang="ts">
   import { dateText, me } from '../app'
-  import type { Sheet } from './model'
+  import { ratingGroups, type Sheet } from './model'
   import { presets, type Preset } from '../rules/types'
 
   export let history: Sheet[]
   export let compact = false
-  const category = (g: Sheet) => g.preset + ':' + g.players.length
+  const category = (g: Sheet) => g.preset + ':' + Math.min(g.players.length, 3)
   const label = (key: string) => {
     const [name, players] = key.split(':')
-    return presets[name as Preset] + ' ・ ' + players + '人戦'
+    return presets[name as Preset] + ' ・ ' + ratingGroups[players]
   }
   let key = ''
   let length = 30

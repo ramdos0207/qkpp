@@ -2,7 +2,7 @@
   import { me, account, prefs, call, go, route, ready, toast, numberInfo } from './app'
   import { query, mutate } from './query'
   import Trend from './stats/Trend.svelte'
-  import type { Sheet } from './stats/model'
+  import { ratingGroups, type Sheet } from './stats/model'
   import Avatar from './Avatar.svelte'
   import { create } from './play/api'
   import { presets, type Preset } from './rules/types'
@@ -450,13 +450,13 @@
           {#if profile.ratings}
             <div class="scroll">
               <table>
-                <thead><tr><th>ルール</th><th>人数</th><th>レート</th><th>対局数</th></tr></thead>
+                <thead><tr><th>ルール</th><th>区分</th><th>レート</th><th>対局数</th></tr></thead>
                 <tbody>
                   {#each Object.entries(profile.ratings as Record<string, { rating: number; games: number }>) as [key, value]}
+                    {@const [preset, group] = key.split(':')}
                     <tr>
-                      <td>{presets[key.split(':')[0] as Preset]}</td><td>
-                        {key.split(':')[1]}人
-                      </td><td>{Math.round(value.rating)}</td><td>{value.games}</td>
+                      <td>{presets[preset as Preset]}</td><td>{ratingGroups[group]}</td>
+                      <td>{Math.round(value.rating)}</td><td>{value.games}</td>
                     </tr>
                   {/each}
                 </tbody>

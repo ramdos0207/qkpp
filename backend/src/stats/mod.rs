@@ -352,6 +352,11 @@ pub(crate) fn bot_rating(level: u8) -> i32 {
     }
 }
 
+// The suffix identifies the lower bound of the group (2 or 3+).
+fn rating_key(preset: &str, players: usize) -> String {
+    format!("{preset}:{}", players.min(3))
+}
+
 pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: bool) -> Value {
     if game.rank.len() != players.len() || db.stats.games.iter().any(|g| g.id == room) {
         return json!({});
@@ -370,7 +375,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
     let mut deltas = HashMap::new();
     let mut points = HashMap::new();
     if ranked {
-        let key = format!("{}:{}", game.settings.preset, players.len());
+        let key = rating_key(&game.settings.preset, players.len());
         let before: Vec<_> = players
             .iter()
             .map(|u| {
@@ -829,7 +834,7 @@ mod tests {
     }
 
     #[test]
-    fn exits_lose_in_each_official_preset_and_original_table_size() {
+    fn exits_lose_in_each_official_preset_and_rating_group() {
         let mut db = Db::default();
         let players = ["alice".to_owned(), "bob".into(), "carol".into()];
         for uid in &players {
@@ -867,6 +872,37 @@ mod tests {
         assert_eq!(profile(&db, "carol")["wins"], 0);
         assert_eq!(profile(&db, "carol")["ratedGames"], 5);
         assert_eq!(profile(&db, "alice")["rank"], "未認定");
+    }
+
+    #[test]
+    fn multiplayer_ratings_continue_across_table_sizes() {
+        let mut db = Db::default();
+        let players: Vec<_> = (0..16).map(|i| format!("player{i}")).collect();
+        for uid in &players {
+            add(&mut db, uid);
+        }
+        let mut previous = 1500;
+        for (index, size) in [3, 4, 16, 4, 3].into_iter().enumerate() {
+            let mut game = Game::new_round(Settings::default(), size, None, &[]).unwrap();
+            for seat in 1..size {
+                game.act(seat, Action::Leave).unwrap();
+            }
+            let room = format!("game{index}");
+            let outcome = finish(&mut db, &room, &game, &players[..size], true);
+            let summary = db.stats.games.last().unwrap();
+            assert_eq!(summary.players.len(), size);
+            let delta = outcome["player0"]["delta"].as_i64().unwrap();
+            assert!(delta > 0);
+            assert_eq!(summary.points["player0"], previous + delta);
+            previous += delta;
+            let ratings = &db.stats.ratings["player0"];
+            assert_eq!(ratings.len(), 1);
+            assert_eq!(ratings["standard:3"].games, index + 1);
+            assert_eq!(ratings["standard:3"].rating.round() as i64, previous);
+        }
+        assert_ne!(profile(&db, "player0")["rank"], "未認定");
+        assert_eq!(club_rating(&db, "player0"), 1500);
+        assert_eq!(db.stats.ratings["player3"]["standard:3"].games, 3);
     }
 
     #[test]

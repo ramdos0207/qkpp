@@ -1022,13 +1022,15 @@ paths:
                 imports: {type: boolean, description: 自己申告した数譜を個人の頻度に加える}
             result: {$ref: '#/components/schemas/Frequency'}
           stats.leaders:
-            summary: ランキングを取得する。レートには standard:2 などのキーを指定
+            summary: ランキングを取得する。レートは公式プリセットごとに2人戦と3人以上の2区分
             access: 全員
             effect: read
             request:
               type: object
               properties:
-                key: {type: string}
+                key:
+                  type: string
+                  description: プリセットIDと人数をコロンでつなぐ。標準の2人戦は standard:2、3人以上は standard:3。4〜16を指定しても3人以上のランキングを返す。
             result: {$ref: '#/components/schemas/Leaders'}
           stats.awards:
             summary: 自分の実績と取得者数を取得する
@@ -2520,6 +2522,7 @@ components:
               additionalProperties: {type: integer, minimum: 0}
             - {type: 'null'}
         ratings:
+          description: 公式プリセットIDに2人戦は「:2」、3人以上は「:3」を付けたキーでレートと対局数をまとめる。
           anyOf:
             - type: object
               additionalProperties: {$ref: '#/components/schemas/Rating'}

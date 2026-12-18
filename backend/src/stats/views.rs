@@ -284,7 +284,15 @@ fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
     )
 }
 fn leaders(db: &Db, data: &Value) -> Reply {
-    let key = field(data, "key");
+    let key = field(data, "key")
+        .split_once(':')
+        .and_then(|(preset, size)| {
+            size.parse::<usize>()
+                .ok()
+                .filter(|n| (2..=16).contains(n))
+                .map(|n| rating_key(preset, n))
+        })
+        .unwrap_or_default();
     let mut largest = vec![];
     let mut counts = vec![];
     let mut ratings = vec![];
@@ -299,7 +307,7 @@ fn leaders(db: &Db, data: &Value) -> Reply {
             largest.push((n.number.as_str(), profile.clone()));
             counts.push((found.len(), profile.clone()));
         }
-        if let Some(r) = db.stats.ratings.get(uid).and_then(|m| m.get(key)) {
+        if let Some(r) = db.stats.ratings.get(uid).and_then(|m| m.get(&key)) {
             ratings.push((r.rating.round() as i64, profile));
         }
     }

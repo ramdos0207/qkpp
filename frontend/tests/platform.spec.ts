@@ -246,6 +246,51 @@ test('ranked history keeps a progression, rank, and links after five games', asy
   }
 })
 
+test('three- and four-player games share one rating, trend and leaderboard', async ({
+  page,
+  browser,
+}) => {
+  const opponents = await Promise.all([browser.newPage(), browser.newPage(), browser.newPage()])
+  try {
+    const { handle } = await register(page)
+    await Promise.all(opponents.map(register))
+    for (const size of [2, 3, 4]) {
+      const seats = opponents.slice(0, size - 1)
+      const room = await operation(page, 'play.create')
+      await operation(page, 'play.config', { ...room, config: { ranked: true, first: 0 } })
+      for (const p of seats) await operation(p, 'play.join', room)
+      for (const p of seats) await operation(p, 'play.ready', { ...room, ready: true })
+      await operation(page, 'play.start', room)
+      for (const p of seats) await operation(p, 'play.leave', room)
+    }
+    const { ratings } = await operation(page, 'stats.profile')
+    const value = String(Math.round(ratings['standard:3'].rating))
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.goto('/#/user/' + handle)
+    const row = page.getByRole('row').filter({ hasText: '3人以上' })
+    await expect(row.getByRole('cell')).toHaveText(['素数大富豪', '3人以上', value, '2'])
+    const trend = page.getByRole('region', { name: 'レートの推移' })
+    const group = page.getByLabel('レート区分')
+    await expect(group.locator('option')).toHaveText([
+      '素数大富豪 ・ 3人以上',
+      '素数大富豪 ・ 2人戦',
+    ])
+    await expect(trend).toContainText('通算2局')
+    await group.selectOption('standard:2')
+    await expect(trend).toContainText('通算1局')
+    await fits(page)
+    await page.goto('/#/stats/leaders')
+    await expect(group.locator('option')).toHaveText(['2人戦', '3人以上'])
+    const entry = page.getByRole('row').filter({ hasText: handle })
+    await expect(entry).toContainText(String(Math.round(ratings['standard:2'].rating)))
+    await group.press('ArrowDown')
+    await expect(entry).toContainText(value)
+    await fits(page)
+  } finally {
+    await Promise.all(opponents.map((p) => p.close()))
+  }
+})
+
 test('verified and self-reported scores can supplement frequencies without granting HNP', async ({
   page,
 }) => {
