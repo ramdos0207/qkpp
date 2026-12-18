@@ -8,12 +8,14 @@
   export let change: (next: Record<string, unknown>) => void
   export let invalid: boolean
 
-  type Row = { key: string; value: string; original?: string }
+  let includeBasic = false
+  type Row = { key: string; value: string; original?: string; asText?: boolean }
   const empty = (): Row => ({ key: '', value: '' })
   const blank = (row: Row) => !row.key && !row.value
   function isCustom(values: typeof params, key: string) {
     return (
-      !Object.hasOwn(labels, key) && ['string', 'number', 'boolean'].includes(typeof values[key])
+      (includeBasic || !Object.hasOwn(labels, key)) &&
+      ['string', 'number', 'boolean'].includes(typeof values[key])
     )
   }
   const custom = (values: typeof params) =>
@@ -25,14 +27,23 @@
 
   // A TOML reparse also happens when unrelated settings change. Keep unfinished
   // rows unless the custom parameters themselves changed (including undo).
-  function sync(values: typeof params) {
+  function sync(values: typeof params, showAll: boolean) {
     const names = custom(values)
-    const next = JSON.stringify(names.map((key) => [key, values[key]]))
+    const next = JSON.stringify([showAll, names.map((key) => [key, values[key]])])
     if (next === signature) return
     signature = next
-    rows = [...names.map((key) => ({ key, original: key, value: String(values[key]) })), empty()]
+    rows = [
+      ...names.map((key) => ({
+        key,
+        original: key,
+        value: String(values[key]),
+        asText:
+          typeof values[key] === 'string' && typeof parseValue(String(values[key])) !== 'string',
+      })),
+      empty(),
+    ]
   }
-  $: sync(params)
+  $: sync(params, includeBasic)
 
   function issue(row: Row, all: Row[], values: typeof params) {
     if (blank(row)) return ''
@@ -56,21 +67,17 @@
     rows = rows.filter((r) => r === row || !blank(r))
     if (!blank(rows[rows.length - 1])) rows = [...rows, empty()]
   }
-  function typed(row: Row) {
-    // Preserve explicit TOML strings such as "001" when editing another row.
-    if (row.original !== undefined && row.value === String(params[row.original]))
-      return params[row.original]
-    if (row.value === 'true' || row.value === 'false') return row.value === 'true'
-    if (/^-?\d+$/.test(row.value) && Number.isSafeInteger(Number(row.value)))
-      return Number(row.value)
-    return row.value
+  function parseValue(value: string) {
+    if (value === 'true' || value === 'false') return value === 'true'
+    if (/^-?\d+$/.test(value) && Number.isSafeInteger(Number(value))) return Number(value)
+    return value
   }
   function apply() {
     if (rows.some((row) => issue(row, rows, params))) return
     const next = { ...params }
     for (const name of custom(params)) delete next[name]
     for (const row of rows) {
-      if (!blank(row)) next[row.key] = typed(row)
+      if (!blank(row)) next[row.key] = row.asText ? row.value : parseValue(row.value)
     }
     if (
       Object.keys(next).length !== Object.keys(params).length ||
@@ -95,6 +102,10 @@
 
 <section class="stack" aria-label="追加の設定">
   <h2>追加の設定</h2>
+  <label class="check">
+    <input type="checkbox" disabled={invalid} bind:checked={includeBasic} />
+    基本項目のキーと値も編集する
+  </label>
   {#each rows as row, i}
     <div
       class="pair"
@@ -135,6 +146,11 @@
           <X size={16} />
         </button>
       {/if}
+      {#if typeof parseValue(row.value) !== 'string'}
+        <label class="check text">
+          <input type="checkbox" bind:checked={row.asText} />文字列として保存する
+        </label>
+      {/if}
       {#if errors[i]}<small
           id={'param-error-' + i}
           class:error={!!row.key}
@@ -160,6 +176,7 @@
     align-items: end;
     gap: 8px;
   }
+  .pair .text,
   .pair small {
     grid-column: 1 / -1;
   }

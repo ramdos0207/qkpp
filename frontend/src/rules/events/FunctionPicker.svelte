@@ -1,6 +1,19 @@
 <script module lang="ts">
   import sdk from './sdk.as?raw'
 
+  const properties = {
+    onClick: { type: 'void', prefix: 'On', empty: '選択してください' },
+    notation: { type: 'string', prefix: 'Notation', empty: '自動表記' },
+    visible: { type: 'bool', prefix: 'Show', empty: '常に表示（既定）' },
+    enabled: { type: 'bool', prefix: 'Can', empty: '常に有効（既定）' },
+    required: { type: 'bool', prefix: 'Require', empty: '任意（既定）' },
+    label: { type: 'string', prefix: 'Label', empty: '指定なし' },
+    value: { type: 'string', prefix: 'Value', empty: '指定なし' },
+    min: { type: 'i32', prefix: 'Min', empty: '指定なし' },
+    max: { type: 'i32', prefix: 'Max', empty: '指定なし' },
+    options: { type: 'i32[]', prefix: 'Choices', empty: '' },
+  } as const
+
   const reserved = new Set([
     'local',
     ...'class function const var let return if else for while true false null export import void new this default switch case break continue try catch throw do extends static enum interface super'.split(
@@ -15,26 +28,44 @@
   import { tick } from 'svelte'
   import FileName from './FileName.svelte'
   import { identifierError } from './identifier'
+  import type { Data, Editor } from './preset-editor'
 
-  export let action: string
-  export let key: string
+  export let row: Data
+  export let editor: Editor
+  export let key: keyof typeof properties
   export let label: string
-  export let fn = ''
-  export let owner: string | undefined
-  export let providers: { id: string; fn: string; type: string; offset: number }[]
-  export let events: Record<string, string>
-  export let files: string[]
-  export let usedFiles: string[]
-  export let edit: (id: string, offset: number) => void
-  export let choose: (fn: string, id: string, create?: boolean) => void
 
-  $: command = key === 'onClick'
+  $: ({ providers, files, usedFiles, events } = editor)
+  $: direct = key === 'onClick' || key === 'notation'
+  $: ({ type, prefix, empty } = properties[key])
+  $: player = row.position === 'player'
+  $: value = row[key]
+  $: fn = (direct ? value : value?.fn) ?? ''
+  $: owner = key === 'onClick' ? row.rule : value?.rule
   $: available = providers.filter(
-    (p) => !(p.fn in events) && p.type === (command ? 'void' : 'bool'),
+    (p) =>
+      !(p.fn in events) &&
+      p.type === type &&
+      (player ? /^\w+\s*:\s*Player$/.test(p.params) : !p.params) &&
+      (key !== 'notation' || providers.filter((other) => other.fn === p.fn).length === 1),
   )
-  $: matches = providers.filter((p) => p.fn === fn && (!owner || p.id === owner))
-  $: current = matches.length === 1 ? matches[0] : undefined
-  $: selected = current && available.includes(current) ? current.id + '/' + fn : fn
+  $: matches = providers.filter((p) => p.fn === fn)
+  $: current = owner
+    ? matches.find((p) => p.id === owner)
+    : matches.length === 1
+      ? matches[0]
+      : undefined
+  $: selected = fn
+    ? current && available.includes(current)
+      ? current.id + '/' + fn
+      : fn
+    : value == null || direct
+      ? ''
+      : value.state
+        ? ':state'
+        : type === 'bool'
+          ? String(!!value)
+          : ':fixed'
 
   let dialog: HTMLDialogElement
   let nameInput: HTMLInputElement
@@ -53,14 +84,30 @@
           ? 'このファイル名は使用中です。追記する場合は作成先から選んでください。'
           : '')))
 
+  function assign(fn: string, id: string, create = false) {
+    if (key === 'onClick') {
+      if (id) row.rule = id
+      else delete row.rule
+    }
+    if (!fn) delete row[key]
+    else row[key] = direct ? fn : { fn, rule: id }
+    if (create) editor.createFunction(id, fn, type, player)
+    editor.commit()
+  }
   async function select(input: HTMLSelectElement) {
-    if (input.value !== ':new') {
-      const [id, fn] = input.value.split('/')
-      choose(fn ?? '', id)
+    const choice = input.value
+    if (choice === ':fixed')
+      return editor.set(row, key, type === 'i32[]' ? [0] : type === 'i32' ? 0 : '')
+    if (choice === ':state')
+      return editor.set(row, key, { state: 'fieldState', key: row.id ?? row.name ?? '' })
+    if (choice === 'true' || choice === 'false') return editor.set(row, key, choice === 'true')
+    if (choice !== ':new') {
+      const [id, fn] = choice.split('/')
+      assign(fn ?? '', id)
       return
     }
     input.value = selected
-    const prefix = command ? 'On' : key === 'enabled' ? 'Can' : 'Show'
+    const action = row.id ?? row.name ?? 'declaration'
     const stem = identifierError(action, 'ID') ? 'button' : action
     const base = (prefix + stem[0].toUpperCase() + stem.slice(1)).slice(0, 60)
     name = base
@@ -74,29 +121,108 @@
   }
 </script>
 
-<div class="picker">
-  <label class="field">
-    {label}
-    <select value={selected} on:change={(e) => select(e.currentTarget)}>
-      <option value="">{command ? '選択してください' : '常に'}</option>
-      <option value=":new">新規作成...</option>
-      {#if fn && selected === fn}
-        <option value={fn} disabled>{fn}（定義を確認）</option>
+<div class="property" role="group" aria-label={label}>
+  <div class="picker">
+    <label class="field">
+      {label}
+      <select
+        value={selected}
+        title={current ? fn + '（' + current.id + '.ts）' : undefined}
+        on:change={(e) => select(e.currentTarget)}
+      >
+        {#if empty}<option value="">{empty}</option>{/if}
+        {#if type === 'bool'}
+          <option value="true">
+            {key === 'required' ? '必須' : key === 'visible' ? '常に表示' : '常に有効'}
+          </option>
+          <option value="false">
+            {key === 'required' ? '任意' : key === 'visible' ? '常に非表示' : '常に無効'}
+          </option>
+        {:else if !direct}
+          <option value=":fixed">{key === 'options' ? '一覧から指定' : '固定値'}</option>
+          {#if type === 'string'}<option value=":state">State</option>{/if}
+        {/if}
+        <option value=":new">新規作成...</option>
+        {#if fn && selected === fn}
+          <option value={fn} disabled>{fn}（定義を確認）</option>
+        {/if}
+        {#each available as item}
+          <option value={item.id + '/' + item.fn}>{item.fn}（{item.id}.ts）</option>
+        {/each}
+      </select>
+    </label>
+    {#if current}
+      <button
+        class="icon"
+        aria-label={fn + 'を編集'}
+        title={fn + 'を編集'}
+        on:click={() => editor.edit(current.id, current.offset)}
+      >
+        <CodeXml size={16} />
+      </button>
+    {/if}
+  </div>
+  {#if selected === ':fixed' && key !== 'options'}
+    <label class="field">
+      {key === 'label'
+        ? row.type === 'button'
+          ? 'ボタン名'
+          : row.type === 'text'
+            ? '見出し'
+            : '欄のラベル'
+        : key === 'value'
+          ? '表示する文字列'
+          : key === 'min'
+            ? '最小値'
+            : '最大値'}
+      {#if type === 'i32'}
+        <input
+          type="number"
+          {value}
+          on:change={(e) =>
+            editor.set(row, key, e.currentTarget.value === '' ? null : +e.currentTarget.value)}
+        />
+      {:else}
+        <input {value} on:change={(e) => editor.set(row, key, e.currentTarget.value)} />
       {/if}
-      {#each available as item}
-        <option value={item.id + '/' + item.fn}>{item.fn}（{item.id}.ts）</option>
-      {/each}
-    </select>
-  </label>
-  {#if current}
-    <button
-      class="icon"
-      aria-label={fn + 'を編集'}
-      title={fn + 'を編集'}
-      on:click={() => current && edit(current.id, current.offset)}
-    >
-      <CodeXml size={16} />
-    </button>
+    </label>
+  {:else if selected === ':state'}
+    <label class="field">
+      State<select
+        value={value.state}
+        on:change={(e) => editor.set(value, 'state', e.currentTarget.value)}
+      >
+        {#each ['gameState', 'turnState', 'fieldState', 'playerState'] as state}<option>
+            {state}
+          </option>{/each}
+      </select>
+    </label>
+    <label class="field">
+      キー<input
+        value={value.key}
+        on:change={(e) => editor.set(value, 'key', e.currentTarget.value)}
+      />
+    </label>
+  {:else if fn && selected === fn}
+    <small class="error">
+      {fn} の提供元と型を確認してください。{player ? '(player: Player)' : '()'}: {type}
+    </small>
+  {:else if current && matches.length === 1 && key !== 'notation'}
+    <label class="check pin">
+      <input
+        type="checkbox"
+        checked={!!owner}
+        on:change={(e) =>
+          editor.set(
+            key === 'onClick' ? row : value,
+            'rule',
+            e.currentTarget.checked ? current.id : null,
+          )}
+      />
+      {current.id}.ts に固定
+    </label>
+  {:else if current}
+    <small class="muted">{current.id}.ts</small>
   {/if}
 </div>
 {#if creating}
@@ -113,7 +239,7 @@
       on:submit|preventDefault={() => {
         if (error) return
         dialog.close()
-        choose(name, destination || file, true)
+        assign(name, destination || file, true)
       }}
     >
       <h2>関数を作成</h2>
@@ -130,9 +256,7 @@
       </label>
       {#if !destination}<FileName bind:value={file} />{/if}
       <small class="muted">
-        {command
-          ? 'ボタンを押したときに実行する処理'
-          : '条件を満たすときに true を返す処理'}のひな形を作り、ボタンに割り当てます。
+        {name}({player ? 'player: Player' : ''}): {type} のひな形を作り、割り当てます。
       </small>
       {#if error}<small class="error" role="alert">{error}</small>{/if}
       <div class="row">
@@ -144,13 +268,25 @@
 {/if}
 
 <style>
+  .property {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+  }
+  .pin {
+    font-size: var(--sm);
+  }
   .picker {
+    min-width: 0;
     display: flex;
     gap: 4px;
     align-items: end;
   }
   .picker label {
     flex: 1;
+  }
+  .picker select {
+    letter-spacing: 0;
   }
   dialog {
     width: 28rem;

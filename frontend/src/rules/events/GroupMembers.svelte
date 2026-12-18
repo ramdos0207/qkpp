@@ -1,0 +1,50 @@
+<script lang="ts">
+  import EntryButtons from './EntryButtons.svelte'
+  import type { Data, Editor } from './preset-editor'
+
+  export let group: Data
+  export let preset: Data
+  export let editor: Editor
+</script>
+
+{#each ['actions', 'displays'] as key}
+  {@const items = preset[key] as Data[]}
+  {@const members = (group[key] ?? []) as string[]}
+  {@const title = key === 'actions' ? '操作' : '表示'}
+  <section class="stack">
+    <h3>{title}の順序</h3>
+    {#each members as id, i}
+      {@const label = items.find((x) => x.id === id)?.label}
+      <div class="spread">
+        <span>{typeof label === 'string' ? label : ''} <small class="muted">{id}</small></span>
+        <EntryButtons
+          label={title + ' ' + id}
+          index={i}
+          count={members.length}
+          move={(to) => editor.move(members, i, to)}
+        />
+      </div>
+    {/each}
+    <div class="row">
+      {#each items.filter((item) => !members.includes(item.id)) as item}
+        <button on:click={() => editor.set(group, key, [...members, item.id])}>
+          ＋ {typeof item.label === 'string' ? item.label : item.id}
+          {#if typeof item.label === 'string' && item.label !== item.id}<small>
+              {item.id}
+            </small>{/if}
+        </button>
+      {/each}
+    </div>
+    {#if !items.length}<small class="muted">先に{title}を追加してください。</small>{/if}
+  </section>
+{/each}
+
+<style>
+  section {
+    gap: 8px;
+  }
+  .spread {
+    border-bottom: 2px solid var(--line);
+    padding-bottom: 8px;
+  }
+</style>

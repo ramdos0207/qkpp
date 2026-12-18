@@ -2,7 +2,7 @@
   import { prefs } from '../../app'
 
   type Deck = {
-    copies?: number | { playersPerCopy: number }
+    copies?: number | { playersPerCopy: number; minCardsPerPlayer?: number }
     jokers?: number
     cards?: Record<string, number>
   }
@@ -43,6 +43,21 @@
           value={deck.copies.playersPerCopy}
           on:change={(e) => {
             if (typeof deck.copies === 'object') deck.copies.playersPerCopy = +e.currentTarget.value
+            commit()
+          }}
+        />
+      </label>
+      <label class="field">
+        1人あたりの最低枚数<input
+          type="number"
+          min="0"
+          max="864"
+          placeholder="指定なし"
+          value={deck.copies.minCardsPerPlayer ?? ''}
+          on:change={(e) => {
+            if (typeof deck.copies !== 'object') return
+            if (!e.currentTarget.value) delete deck.copies.minCardsPerPlayer
+            else deck.copies.minCardsPerPlayer = +e.currentTarget.value
             commit()
           }}
         />
