@@ -1,11 +1,11 @@
 <script lang="ts">
   import { actionKey } from '../rules/expression'
   import { onDestroy } from 'svelte'
+  import { X } from 'lucide-svelte'
   import { call, online } from '../app'
   import { levels, type Active } from './api'
   import { knowledge } from './scan'
   import type { Action, Candidate, Review } from '../rules/types'
-  import { notation } from '../numbers/notation'
   import { practiceParts } from '../numbers/practice-parts'
   import GoalAdd from '../stats/GoalAdd.svelte'
   import SuggestedMove from './SuggestedMove.svelte'
@@ -21,7 +21,7 @@
   export let inspect: (n: string) => void
   export let tryLine: (first?: Action, line?: Action[]) => void
 
-  let open = false
+  let dialog: HTMLDialogElement
   let working = false
   let version = 0
   let error = ''
@@ -80,7 +80,6 @@
   onDestroy(stop)
   async function compare() {
     if (busy || working || finished) return
-    pause()
     working = true
     error = ''
     const id = ++version
@@ -105,117 +104,113 @@
   }
 </script>
 
-<details bind:open on:toggle={(e) => (e.currentTarget.open ? pause() : stop())}>
-  <summary>5段階の候補を見比べる</summary>
-  {#if open}
-    <div class="inner stack">
-      <small>
-        同じ局面で各レベルが提案する手を最大6件ずつ並べます。探索する範囲や優先順位が異なるため、高いレベルでも同じ手が出るとは限りません。
-      </small>
-      {#if !finished}
-        <div class="row">
-          {#if working}
-            <button on:click={stop}>読み込みを止める</button>
-          {:else}
-            <button on:click={compare} disabled={!$online || busy}>
-              {Object.keys(lists).length ? '続きを比較' : 'この手番を比較する'}
-            </button>
-          {/if}
-          {#if Object.keys(lists).length}<small role="status">
-              {Object.keys(lists).length} / 5段階
-            </small>{/if}
-        </div>
-        {#if error}<p role="alert" class="error">{error}</p>{/if}
-      {:else if !rows.length}
-        <small>どのレベルでも候補が見つかりませんでした。</small>
-      {:else}
-        <div class="row">
-          <select aria-label="比較で表示する候補" bind:value={filter}>
-            <option value={0}>すべての候補</option>
-            {#each titles.slice(0, 4) as title, i}
-              <option value={i + 1}>{title}になく、上の段階にある手</option>
-            {/each}
-          </select>
-          <label class="check">
-            <input type="checkbox" bind:checked={changed} />違いのある手だけ
-          </label>
-        </div>
-        {#if filter && !classic}<small>{levels[filter]}は{knowledge[filter]}</small>{/if}
-        {#if visible.length}
-          <small>数字は候補の順番、横線は候補外です。手を選ぶと使う札と理由が分かります。</small>
-          <div class="scroll chart">
-            <table>
-              <thead>
-                <tr>
-                  <th>手</th>{#each titles as title}<th>{title}</th>{/each}
-                </tr>
-              </thead>
-              <tbody>
-                {#each visible as row}
-                  <tr class:selected={focused === row}>
-                    <th scope="row">
-                      <button
-                        class="link"
-                        aria-pressed={focused === row}
-                        on:click={() => (selected = row.id)}
-                      >
-                        {row.candidate.text}{row.id === actual ? '（本譜）' : ''}
-                      </button>
-                    </th>
-                    {#each row.positions as rank}<td class:accent={rank === 1} class:muted={!rank}>
-                        {rank || '–'}
-                      </td>{/each}
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
-          {#if focused}
-            {@const choice = focused.candidate}
-            <div class="panel stack">
-              {#key focused.id}
-                <SuggestedMove candidate={choice} {classic} base={cfg.base} {pause} {inspect} />
-              {/key}
-              <small>{choice.reason}</small>
-              {#if choice.line && choice.line.length > 1}
-                <small>
-                  {choice.line.some((a) => a.type === 'pass')
-                    ? '相手のパスを仮定した例'
-                    : '上がり方の例'}
-                </small>
-                <div class="num scroll">{choice.line.map(notation).join(' → ')}</div>
-              {/if}
-              <div class="row">
-                <button on:click={() => tryLine(choice.action)} disabled={busy || !$online}>
-                  選んだ手を卓で試す
-                </button>
-                {#if choice.line && choice.line.length > 1}
-                  <button
-                    on:click={() => tryLine(undefined, choice.line)}
-                    disabled={busy || !$online}
-                  >
-                    続きも見る
-                  </button>
-                {/if}
-              </div>
-            </div>
-          {/if}
-          {#if tokens.length}
-            <GoalAdd name="局後検討の候補と素因数" {tokens} />
-          {/if}
-        {:else}<small>条件に合う候補がありません。絞り込みを変えてください。</small>{/if}
-      {/if}
+<button
+  class="link compare"
+  aria-haspopup="dialog"
+  disabled={busy || (!$online && !finished)}
+  on:click={() => {
+    pause()
+    dialog.showModal()
+    void compare()
+  }}
+>
+  5段階の候補を見比べる
+</button>
+<dialog closedby="any" bind:this={dialog} aria-labelledby="compare-heading" on:close={stop}>
+  <div class="stack">
+    <div class="spread">
+      <h2 id="compare-heading">5段階の候補を見比べる</h2>
+      <button class="icon" aria-label="閉じる" on:click={() => dialog.close()}>
+        <X size={20} />
+      </button>
     </div>
-  {/if}
-</details>
+    <small>各段階の候補を最大6手ずつ表示します。数字は候補の順番、横線は候補外です。</small>
+    {#if !finished}
+      <div class="row">
+        {#if working}
+          <button on:click={stop}>読み込みを止める</button>
+        {:else}
+          <button on:click={compare} disabled={!$online || busy}>続きを比較</button>
+        {/if}
+        {#if Object.keys(lists).length}<small role="status">
+            {Object.keys(lists).length} / 5段階
+          </small>{/if}
+      </div>
+      {#if error}<p role="alert" class="error">{error}</p>{/if}
+    {:else if !rows.length}
+      <small>どのレベルでも候補が見つかりませんでした。</small>
+    {:else}
+      <div class="row">
+        <select aria-label="比較で表示する候補" bind:value={filter}>
+          <option value={0}>すべての候補</option>
+          {#each titles.slice(0, 4) as title, i}
+            <option value={i + 1}>{title}になく、上の段階にある手</option>
+          {/each}
+        </select>
+        <label class="check">
+          <input type="checkbox" bind:checked={changed} />違いのある手だけ
+        </label>
+      </div>
+      {#if filter && !classic}<small>{levels[filter]}は{knowledge[filter]}</small>{/if}
+      {#if visible.length}
+        <div class="scroll chart">
+          <table>
+            <thead>
+              <tr>
+                <th>手</th>{#each titles as title}<th>{title}</th>{/each}
+              </tr>
+            </thead>
+            <tbody>
+              {#each visible as row}
+                <tr class:selected={focused === row}>
+                  <th scope="row">
+                    <button
+                      class="link"
+                      aria-pressed={focused === row}
+                      on:click={() => (selected = row.id)}
+                    >
+                      {row.candidate.text}{row.id === actual ? '（本譜）' : ''}
+                    </button>
+                  </th>
+                  {#each row.positions as rank}<td class:accent={rank === 1} class:muted={!rank}>
+                      {rank || '–'}
+                    </td>{/each}
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+        {#if focused}
+          <div class="panel">
+            <SuggestedMove
+              candidate={focused.candidate}
+              {classic}
+              base={cfg.base}
+              {inspect}
+              {tryLine}
+              {busy}
+              tryLabel="選んだ手を卓で試す"
+            />
+          </div>
+        {/if}
+        {#if tokens.length}
+          <GoalAdd name="局後検討の候補と素因数" {tokens} />
+        {/if}
+      {:else}<small>条件に合う候補がありません。絞り込みを変えてください。</small>{/if}
+    {/if}
+  </div>
+</dialog>
 
 <style>
-  .inner {
-    padding: 12px 0;
-    gap: 12px;
+  dialog {
+    width: 560px;
+  }
+  .compare {
+    align-self: start;
+    min-height: 32px;
   }
   .chart {
-    max-height: 320px;
+    max-height: min(320px, 32dvh);
     overflow: auto;
     overscroll-behavior: contain;
   }
@@ -247,7 +242,7 @@
   td.accent {
     font-weight: 700;
   }
-  button.link {
+  th button.link {
     font-variant-numeric: tabular-nums;
     letter-spacing: 0;
     text-align: left;
@@ -261,6 +256,6 @@
     max-width: 100%;
   }
   .panel {
-    gap: 8px;
+    padding: 8px 16px 16px;
   }
 </style>

@@ -714,3 +714,147 @@ fn review_distinguishes_partial_replenishment_from_bad_arithmetic() {
     assert!(review.mistake);
     assert!(review.comment.contains("2×32"));
 }
+
+#[test]
+fn recorded_numbers_get_card_aware_explanations_even_on_the_last_move() {
+    for (preset, hand, pattern, field, rev, clue) in [
+        ("standard", "347", "347", "", false, "並べ替えた743も素数"),
+        ("standard", "QK", "QK", "", false, "最大の素数"),
+        ("standard", "KKJ", "KKJ", "", false, "最大の素数"),
+        ("standard", "T3", "T3", "", false, "四つ子素数"),
+        ("standard", "K", "K", "", false, "ジョーカーだけ"),
+        ("standard", "43", "43", "", false, "1・3・7"),
+        ("standard", "AX", "A3", "", false, "ジョーカーを3"),
+        ("standard", "A3", "A3", "AA", false, "双子素数"),
+        ("standard", "23", "23", "47", true, "47より小さい23"),
+        ("standard", "A729", "A729", "", true, "革命が戻り"),
+        ("standard", "57", "57", "", false, "3×19"),
+        (
+            "composite",
+            "573A9",
+            "57=3*A9",
+            "",
+            false,
+            "57では場は流れません",
+        ),
+        ("composite", "823", "8=2^3", "", false, "右辺を含めて3枚"),
+        (
+            "composite",
+            "A6222",
+            "A6=2^2^2",
+            "",
+            false,
+            "右辺を含めて5枚",
+        ),
+        ("semiprime", "49", "49", "", false, "7×7"),
+        ("classic", "8", "8", "", false, "8切り"),
+    ] {
+        let mut g = fixture(preset, hand, "K", field, rev);
+        let a = crate::cards::assemble(&g.hands[0], pattern).unwrap();
+        g.act(0, a).unwrap();
+        let d = &g.review_decisions(&[0], 1)[0];
+        assert!(!d.mistake && g.log[0].out, "{pattern}: {}", d.comment);
+        assert!(d.comment.contains(clue), "{pattern}: {}", d.comment);
+        assert!(d.comment.contains("上がりました"), "{}", d.comment);
+    }
+}
+
+#[test]
+fn recorded_penalties_explain_the_number_even_when_another_play_wins() {
+    for (declaration, clue) in [
+        ("9823", "11の倍数です（1001チェック：814）"),
+        ("47AA", "7の倍数です（1001チェック：707）"),
+        ("A3A3", "13の倍数です（1001チェック：312）"),
+        ("234A24", "1001チェック：-110"),
+        ("A23", "各桁の和が6"),
+        ("25", "末尾が5"),
+        ("49", "平方数"),
+        ("A", "1は素数ではありません"),
+    ] {
+        let mut g = fixture("standard", declaration, "QK", "", false);
+        g.act(0, play(declaration)).unwrap();
+        assert!(g.log[0].penalty);
+        let d = &g.review_decisions(&[0], 1)[0];
+        assert!(d.comment.contains(clue), "{declaration}: {}", d.comment);
+    }
+}
+
+#[test]
+fn draw_comments_use_the_dealt_card_and_prove_absence_including_equations() {
+    for (hand, deck, clue) in [
+        ("4", "67", "ドローしましたが、出せる札がありませんでした"),
+        ("4", "76", "47 で上がれる"),
+        ("42", "2", "4=2×2"),
+        ("4", "X", "上がれる"),
+    ] {
+        let mut g = Game::position(
+            Settings::default(),
+            vec![cards(hand), cards("KJ")],
+            cards(deck),
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        g.act(0, Action::Draw).unwrap();
+        g.act(0, Action::Pass).unwrap();
+        let batch = g.review_decisions(&[0, 1], 1);
+        assert!(
+            batch[0].comment.contains(clue),
+            "{hand} {deck}: {}",
+            batch[0].comment
+        );
+        assert_eq!(batch[0].comment, g.review_at_level(0, 1).comment);
+        if deck == "67" {
+            assert!(batch[1].comment.contains("ドロー後も出せる札がありません"));
+        } else {
+            assert!(!batch[1].comment.contains("出せる札がありません"));
+        }
+    }
+}
+
+#[test]
+fn permutations_respect_face_cards_and_the_required_order() {
+    // 743 can be made into 347, but that would lose to 541.
+    let mut g = fixture("standard", "743", "K", "54A", false);
+    g.act(0, play("743")).unwrap();
+    assert!(!g.review_decisions(&[0], 1)[0].comment.contains("347"));
+    let mut g = fixture("standard", "J3", "K", "", false);
+    g.act(0, play("J3")).unwrap();
+    assert!(g.review_decisions(&[0], 1)[0].comment.contains("311"));
+}
+
+#[test]
+fn product_comments_distinguish_missing_factors_and_too_many_prime_factors() {
+    for (preset, declaration, clue) in [
+        ("composite", "6", "2×3"),
+        ("semiprime", "8", "2×2×2"),
+        ("semiprime", "43", "43は素数です"),
+    ] {
+        let mut g = fixture(preset, declaration, "K", "", false);
+        g.act(0, play(declaration)).unwrap();
+        let d = &g.review_decisions(&[0], 1)[0];
+        assert!(d.comment.contains(clue), "{declaration}: {}", d.comment);
+    }
+}
+
+#[test]
+fn review_never_confuses_a_search_limit_with_a_forced_pass() {
+    let mut g = fixture("standard", "2222444466668888Q", "K", "", false);
+    g.act(0, Action::Pass).unwrap();
+    let d = &g.review_decisions(&[0], 1)[0];
+    assert!(!d.comment.contains("出せる札がありません"));
+}
+
+#[test]
+fn third_solo_joker_is_explained_as_disqualification_instead_of_a_cut() {
+    let mut g = fixture("standard", "X4", "K", "", false);
+    for _ in 0..2 {
+        g.act(0, play("X")).unwrap();
+        g.act(0, Action::Draw).unwrap();
+    }
+    g.act(0, play("X")).unwrap();
+    let row = &g.review_decisions(&[4], 1)[0];
+    assert!(row.mistake && row.comment.contains("失格"));
+    assert!(!row.comment.contains("場を流しました"));
+}

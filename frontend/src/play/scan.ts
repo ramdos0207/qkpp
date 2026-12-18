@@ -9,6 +9,32 @@ export interface Decision {
   suggestion: Candidate | null
 }
 
+export type Annotation = Pick<Decision, 'comment' | 'mistake'>
+
+// Share both completed and in-flight batches between the log and the
+// explicit review. A new knowledge level gets its own reader.
+export function decisionReader(fetch: (indices: number[]) => Promise<Decision[]>) {
+  const known = new Map<number, Promise<Decision>>()
+  return (indices: number[]) => {
+    const group = indices.filter((i) => !known.has(i))
+    if (group.length) {
+      const batch = fetch(group).then((rows) => {
+        if (rows.length !== group.length || rows.some((row, i) => row.index !== group[i]))
+          throw new Error('手順が一致しません。対局を開き直してください。')
+        return rows
+      })
+      group.forEach((index, offset) => {
+        known.set(
+          index,
+          batch.then((rows) => rows[offset]),
+        )
+      })
+      void batch.catch(() => group.forEach((i) => known.delete(i)))
+    }
+    return Promise.all(indices.map((i) => known.get(i)!))
+  }
+}
+
 export const knowledge = [
   '',
   '単独の札と短い定番の手から探します。',
@@ -27,10 +53,11 @@ export function decisionChange(history: number[][], move: MoveRecord, index: num
 }
 
 export function needsReview(d: Decision, move: MoveRecord) {
-  return d.mistake || !!d.comment || move.penalty || move.action.type === 'timeout'
+  return d.mistake || move.penalty || move.action.type === 'timeout'
 }
 
 export function labelForDecision(d: Decision, move: MoveRecord) {
+  if (move.disqualified) return '失格'
   if (move.out) return '上がり'
   if (d.finishing && d.mistake) return '上がれる候補'
   if (move.action.type === 'timeout') return '時間切れ'

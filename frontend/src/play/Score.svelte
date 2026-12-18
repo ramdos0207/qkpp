@@ -1,10 +1,11 @@
 <script lang="ts">
   import { cardsOnly } from './mode'
-  import { tick } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import Card from '../Card.svelte'
   import Played from './Played.svelte'
   import { changesOrder, eventLabel } from './draft'
   import type { MoveRecord } from '../rules/types'
+  import type { Annotation } from './scan'
   import type { Active } from './api'
   export let labelFor: (m: MoveRecord, players: Active['players']) => string = eventLabel
   export let title = '数譜'
@@ -12,7 +13,25 @@
   export let seek: ((index: number) => void) | undefined = undefined
   export let index = -1
   export let flagged: Set<number> = new Set()
+  export let notes: Map<number, Annotation> | undefined = undefined
+  export let visibleRows: number[] = []
   let scroll: HTMLDivElement
+  // Only a finished, immutable score has review notes. Observe the rows
+  // intersecting both the page and the scrollable log.
+  onMount(() => {
+    if (!notes) return
+    const visible = new Set<number>()
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const i = Number((entry.target as HTMLElement).dataset.index)
+        if (entry.isIntersecting) visible.add(i)
+        else visible.delete(i)
+      }
+      visibleRows = [...visible].sort((a, b) => a - b)
+    })
+    for (const row of scroll.querySelectorAll('[data-index]')) observer.observe(row)
+    return () => observer.disconnect()
+  })
   let count = -1
   let focused = -1
   let expanded = -1
@@ -79,6 +98,7 @@
   </div>
   <div
     class="log"
+    class:review={!!notes}
     bind:this={scroll}
     on:scroll={scrolled}
     role="log"
@@ -87,14 +107,20 @@
     {#each rows as m, i}
       {@const label = labelFor(m, room.players)}
       {@const knownDraw = m.drawn.length > 0 && m.drawn.every((c) => c !== '?')}
-      <div class="entry" class:selected={i + 1 === index}>
+      {@const comment = notes?.get(i)?.comment}
+      <div class="entry" class:selected={i + 1 === index} data-index={notes ? i : undefined}>
         {#if room.practiceFrom && room.practiceFrom === i}
           <small class="accent"><b>ここから指し直し</b></small>
         {/if}
         <div class="row">
           <span class="muted num">{i + 1}</span>
           <b>{room.players[m.seat].name}</b>
-          {#if label}<small class:error={m.penalty} class:muted={!m.penalty}>{label}</small>{/if}
+          {#if label}<small
+              class:error={m.penalty || m.disqualified}
+              class:muted={!m.penalty && !m.disqualified}
+            >
+              {label}
+            </small>{/if}
           {#if changesOrder(rows, i, room.practice)}<small class="accent">
               {m.revolution ? '革命' : '革命返し'}
             </small>{/if}
@@ -118,6 +144,7 @@
           >
             {m.text}
           </button>
+          {#if comment}<p class="comment">{comment}</p>{/if}
           {#if flagged.has(i)}
             <button class="link correction" on:click={() => seek?.(i)}>この手を見直す</button>
           {/if}
@@ -168,6 +195,13 @@
     overflow-y: auto;
     font-size: var(--sm);
     overscroll-behavior: contain;
+  }
+  .log.review {
+    max-height: 380px;
+  }
+  .comment {
+    overflow-wrap: anywhere;
+    line-height: 1.7;
   }
   .entry {
     padding: 8px 4px;

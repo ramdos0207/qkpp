@@ -1,5 +1,6 @@
 //! Advice from the acting player's perspective. The caller masks other hands
 //! and the draw pile before either single-position or batch review.
+mod commentary;
 mod explain;
 
 use super::{
@@ -197,7 +198,7 @@ fn immediate(c: &Candidate) -> bool {
 }
 
 pub(super) fn feedback(g: &Game, m: &MoveRecord, candidates: &[Candidate]) -> (bool, String) {
-    if m.action == Action::Leave || m.out || m.seat != g.turn {
+    if m.action == Action::Leave || m.seat != g.turn {
         return Default::default();
     }
     if m.disqualified {
@@ -205,6 +206,18 @@ pub(super) fn feedback(g: &Game, m: &MoveRecord, candidates: &[Candidate]) -> (b
             true,
             "ジョーカーの1枚出しを3回続けたため失格です。パスやほかの出し方で連続回数をリセットできます。".into(),
         );
+    }
+    let (mistake, advice) = tactics(g, m, candidates);
+    if !super::variants::follows_preset(&g.settings) {
+        return (mistake, advice);
+    }
+    let comment = commentary::describe(g, m, candidates, advice);
+    (mistake, comment)
+}
+
+fn tactics(g: &Game, m: &MoveRecord, candidates: &[Candidate]) -> (bool, String) {
+    if m.out {
+        return Default::default();
     }
     if m.action == Action::Timeout {
         return (
@@ -223,10 +236,12 @@ pub(super) fn feedback(g: &Game, m: &MoveRecord, candidates: &[Candidate]) -> (b
                 format!("手札をまとめて出すなら、{} でも上がれます。", c.text),
             );
         }
-        return (
-            true,
-            format!("今の手札だけで {} と上がれる局面でした。", c.text),
-        );
+        let hand = if m.action == Action::Draw {
+            "ドロー前の手札で"
+        } else {
+            "今の手札だけで"
+        };
+        return (true, format!("{hand} {} と上がれる局面でした。", c.text));
     }
     if m.penalty {
         return explain::penalty(g, m, candidates.is_empty());

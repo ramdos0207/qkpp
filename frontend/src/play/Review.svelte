@@ -26,14 +26,14 @@
   import Played from './Played.svelte'
   import ReviewNotes from './ReviewNotes.svelte'
   import ReviewScan from './ReviewScan.svelte'
-  import { knowledge, type Decision } from './scan'
-  import { notation } from '../numbers/notation'
+  import { decisionReader, knowledge, type Annotation, type Decision } from './scan'
   import ReviewSearch from './ReviewSearch.svelte'
-  import SuggestedMove from './SuggestedMove.svelte'
+  import ReviewCandidates from './ReviewCandidates.svelte'
   import Knowledge from './Knowledge.svelte'
   import { saveScore } from './download'
   import { activeSeat, eventLabel } from './draft'
   import { queueRefresh } from './refresh'
+  import { notePosition } from './notes'
   import { replayPath } from './replay'
   import WinGraph from './WinGraph.svelte'
 
@@ -65,8 +65,9 @@
   let revealed = false
   let timer = 0
   let interval = $prefs.replayMs
-  let controls: HTMLDivElement
+  let board: HTMLDivElement
   let nextPanel: HTMLElement
+  let recordPanel: HTMLElement
   let restart: HTMLElement
   const cache = new Map<number, Review>()
 
@@ -74,27 +75,51 @@
   let repertoire = $prefs.reviewLevel
   let loadedLevel = repertoire
   let scanSeat = room.me ?? -1
-  let scanOpen = false
   let decisions = new Map<number, Decision>()
-  let visited = new Set<number>()
+  let annotations = new Map<number, Annotation>()
+  let visibleRows: number[] = []
+  let commentError = false
+  $: read = readerFor(repertoire)
+  function readerFor(level: number) {
+    return decisionReader((indices) =>
+      call<Decision[]>('play.decisions', { id: room.id, key, level, indices }),
+    )
+  }
+  const comments = queueRefresh(async () => {
+    const current = read
+    commentError = false
+    const rows = visibleRows.filter((i) => !annotations.has(i) && !decisions.has(i))
+    for (let first = 0; first < rows.length; first += 8) {
+      if (!$online || challenge || variation || current !== read || !comments.active) return
+      try {
+        const result = await current(rows.slice(first, first + 8))
+        if (current !== read || !comments.active) return
+        for (const row of result) annotations.set(row.index, row)
+        annotations = new Map(annotations)
+      } catch {
+        if (current === read && comments.active) commentError = true
+        return
+      }
+    }
+  })
+  onDestroy(comments.stop)
+  $: if ($online && !challenge && !variation && visibleRows.length) void comments.load(repertoire)
+  $: notes = new Map<number, Annotation>([...annotations, ...decisions])
   const marked = new Set(
     room.view.log.flatMap((record, i) =>
-      record.penalty || record.action.type === 'timeout' ? [i] : [],
+      record.penalty || record.disqualified || record.action.type === 'timeout' ? [i] : [],
     ),
   )
   $: flagged = new Set([
     ...marked,
-    ...visited,
-    ...Array.from(decisions.values())
-      .filter((d) => d.mistake)
-      .map((d) => d.index),
+    ...Array.from(notes).flatMap(([i, d]) => (d.mistake ? [i] : [])),
   ])
   function chooseKnowledge(n: number) {
     if (busy || n === repertoire || !$online) return
     pause()
     cache.clear()
     decisions = new Map()
-    visited = new Set()
+    annotations = new Map()
     repertoire = n
     void queue.load()
   }
@@ -107,7 +132,7 @@
     revealed = false
     seek(i)
     await tick()
-    jump(controls)
+    jump(board)
   }
   const classic = cardsOnly(room.config.settings)
   $: key = room.config.access === 'private' ? room.key || secret : ''
@@ -208,7 +233,11 @@
         if (result.history) history = result.history
         data = result
         cache.set(i, data)
-        if (data.mistake) visited = new Set(visited).add(i)
+        if (i < len)
+          annotations = new Map(annotations).set(i, {
+            comment: data.comment ?? '',
+            mistake: data.mistake,
+          })
         if (cache.size > 24) cache.delete(cache.keys().next().value!)
       }
       if (!queue.active || i !== index) return
@@ -331,22 +360,24 @@
 {:else}
   <div class="page">
     <div class="spread">
-      <div>
-        <h1>局後検討</h1>
+      <div class="stack identity">
+        <div class="row title">
+          <h1>局後検討</h1>
+          <a href={'#/room/' + room.id + (key ? '/' + key : '')}>結果へ</a>
+        </div>
         <div class="row">
           <small class="muted">{room.label} ・ 第{room.round}局</small>
           <RuleLink {room} {pause} compact reuse />
         </div>
       </div>
-      <div class="row">
+      <div class="row share">
         <Share
           {path}
           share
           beforeShare={pause}
           label={challenge ? '出題リンクをコピー' : '局面リンクをコピー'}
         />
-        <button on:click={() => saveScore(room)}>数譜を保存</button>
-        <a class="button" href={'#/room/' + room.id + (key ? '/' + key : '')}>結果へ</a>
+        <button class="link" on:click={() => saveScore(room)}>数譜を保存</button>
       </div>
     </div>
 
@@ -357,137 +388,157 @@
     {:else if !pos}
       <p class="empty">局面を確認しています。</p>
     {:else}
-      <div class="layout">
-        <div class="stack">
+      <div class="layout position">
+        <div class="stack board" tabindex="-1" bind:this={board}>
           <Stage {inspect} view={pos.view} players={room.players} config={room.config} />
-          <div class="controls" tabindex="-1" bind:this={controls}>
-            <div class="row steps">
-              <button disabled={!index} class="icon" on:click={() => seek(0)} aria-label="最初へ">
-                <ChevronsLeft size={20} />
-              </button>
-              <button
-                disabled={!index}
-                class="icon"
-                on:click={() => seek(index - 1)}
-                aria-label="1手戻る"
-              >
-                <ChevronLeft size={20} />
-              </button>
-              <button
-                class="icon"
-                on:click={() => {
-                  auto = !auto
-                  if (auto && index === len) seek(0, false)
-                  if (!auto) clearTimeout(timer)
-                }}
-                aria-label={auto ? '停止' : '再生'}
-              >
-                {#if auto}<Pause size={20} />{:else}<Play size={20} />{/if}
-              </button>
-              <button
-                disabled={index >= len}
-                class="icon"
-                on:click={() => seek(index + 1)}
-                aria-label="1手進む"
-              >
-                <ChevronRight size={20} />
-              </button>
-              <button
-                disabled={index >= len}
-                class="icon"
-                on:click={() => seek(len)}
-                aria-label="最後へ"
-              >
-                <ChevronsRight size={20} />
-              </button>
-            </div>
-            <div class="row timing">
-              <label class="row num counter">
-                <input
-                  type="number"
-                  aria-label="手数を指定"
-                  value={index}
-                  min="0"
-                  max={len}
-                  on:change={(e) => {
-                    seek(Math.floor(e.currentTarget.valueAsNumber || 0))
-                    e.currentTarget.value = String(index)
-                  }}
-                />
-                / {len}手
-              </label>
-              <select bind:value={interval} aria-label="1手の再生時間">
-                <option value={3000}>3秒</option><option value={1500}>1.5秒</option><option
-                  value={750}
-                >
-                  0.75秒
-                </option>
-              </select>
-            </div>
-          </div>
-          <input
-            type="range"
-            min="0"
-            max={len}
-            value={index}
-            aria-label="局面"
-            on:input={(e) => {
-              seek(+e.currentTarget.value)
-              e.currentTarget.value = String(index)
-            }}
-          />
-          <label class="check">
+          <div class="stack playback">
             <input
-              type="checkbox"
-              bind:checked={predict}
-              on:change={() => {
-                pause()
-                revealed = false
-                seat = -1
+              type="range"
+              min="0"
+              max={len}
+              value={index}
+              aria-label="局面"
+              on:input={(e) => {
+                seek(+e.currentTarget.value)
+                e.currentTarget.value = String(index)
               }}
             />
-            次の手を隠して考える
-          </label>
-          {#if challenge}<small class="muted">
-              出題リンクを開くと、この手番の人から見える札だけで考えられます。終局済みのため、答えはいつでも確認できます。
-            </small>{/if}
-          {#if !pos.view.finished}
-            <div class="row">
-              <button disabled={busy || cursor !== index || !$online} on:click={() => tryLine()}>
-                {masked ? '札を選んで答える' : '別の手を試す'}
-              </button>
-              <small class="muted">本譜を残して、1手ずつ戻せます。</small>
-            </div>
-          {/if}
-          <div class="row mobile">
-            <button class="link" on:click={() => jump(nextPanel)}>
-              {next ? '次の手へ' : '終局・勝率へ'}
-            </button>
-            {#if !pos.view.finished}<button class="link" on:click={() => jump(restart)}>
-                指し直しへ
-              </button>{/if}
-          </div>
-          {#if !masked && room.view.finished && len && room.players.length <= 16}
-            <details on:toggle={pause}>
-              <summary>この対局の配札でルールを試す</summary>
-              <div class="stack inside">
-                <p>
-                  ルールを変えて本譜をたどり、判定や手番が最初に変わるところで止まります。その局面から別の手も試せます。
-                </p>
-                <small>
-                  全員の最初の手札、山札の順番と本譜の先頭512手までをこの画面から引き継ぎます。ルールの保存・共有にこの配札や本譜は含まれません。
-                </small>
-                <div>
-                  <button
-                    disabled={moving || busy || cursor !== index || (!$online && !cache.has(0))}
-                    on:click={useRecord}
-                  >
-                    {moving ? '配札を準備中…' : '本譜を持ってルール作成へ'}
-                  </button>
-                </div>
+
+            <div class="spread controls">
+              <div class="row steps">
+                <button disabled={!index} class="icon" on:click={() => seek(0)} aria-label="最初へ">
+                  <ChevronsLeft size={20} />
+                </button>
+                <button
+                  disabled={!index}
+                  class="icon"
+                  on:click={() => seek(index - 1)}
+                  aria-label="1手戻る"
+                >
+                  <ChevronLeft size={20} />
+                </button>
+                <button
+                  class="icon primary"
+                  on:click={() => {
+                    auto = !auto
+                    if (auto && index === len) seek(0, false)
+                    if (!auto) clearTimeout(timer)
+                  }}
+                  aria-label={auto ? '停止' : '再生'}
+                >
+                  {#if auto}<Pause size={20} />{:else}<Play size={20} />{/if}
+                </button>
+                <button
+                  disabled={index >= len}
+                  class="icon"
+                  on:click={() => seek(index + 1)}
+                  aria-label="1手進む"
+                >
+                  <ChevronRight size={20} />
+                </button>
+                <button
+                  disabled={index >= len}
+                  class="icon"
+                  on:click={() => seek(len)}
+                  aria-label="最後へ"
+                >
+                  <ChevronsRight size={20} />
+                </button>
               </div>
-            </details>
-          {/if}
+              <div class="row timing">
+                <label class="row num counter">
+                  <input
+                    type="number"
+                    aria-label="手数を指定"
+                    value={index}
+                    min="0"
+                    max={len}
+                    on:change={(e) => {
+                      seek(Math.floor(e.currentTarget.valueAsNumber || 0))
+                      e.currentTarget.value = String(index)
+                    }}
+                  />
+                  / {len}手
+                </label>
+                <select bind:value={interval} aria-label="1手の再生時間">
+                  <option value={3000}>3秒</option><option value={1500}>1.5秒</option><option
+                    value={750}
+                  >
+                    0.75秒
+                  </option>
+                </select>
+              </div>
+            </div>
+
+            <div class="spread options">
+              <label class="check">
+                <input
+                  type="checkbox"
+                  bind:checked={predict}
+                  on:change={() => {
+                    pause()
+                    revealed = false
+                    seat = -1
+                  }}
+                />
+                次の手を隠して考える
+              </label>
+
+              <nav class="row" aria-label="局後検討の移動">
+                <button class="link mobile" on:click={() => jump(nextPanel)}>
+                  {next ? '次の手へ' : '終局へ'}
+                </button>
+                {#if !challenge}
+                  <button class="link" on:click={() => jump(recordPanel)}>数譜・勝率へ</button>
+                {/if}
+                {#if !pos.view.finished}
+                  <button class="link" on:click={() => jump(restart)}>指し直しへ</button>
+                {/if}
+              </nav>
+            </div>
+          </div>
+
+          <section class="stack hands">
+            <div class="spread">
+              <h2>
+                {visibleSeats?.length === 1 && !pos.visibleHands
+                  ? '手番の人の手札'
+                  : visibleSeats
+                    ? '見えている手札'
+                    : '全員の手札'}
+              </h2>
+              {#if !pos.view.finished}
+                <button disabled={busy || cursor !== index || !$online} on:click={() => tryLine()}>
+                  {masked ? '札を選んで答える' : '別の手を試す'}
+                </button>
+              {/if}
+            </div>
+            {#each pos.view.hands as hand, i}
+              {@const known =
+                !visibleSeats || visibleSeats.includes(i)
+                  ? hand
+                  : pos.visibleHands?.[i]?.filter((c) => c !== '?')}
+              {#if known && (known.length || !visibleSeats || visibleSeats.includes(i))}
+                <div class="hand">
+                  <div class="row" class:accent={i === pos.view.turn && !pos.view.finished}>
+                    <b>{room.players[i].name}</b><small class="muted">{hand.length}枚</small>
+                  </div>
+                  <div class="cards">
+                    {#each known as card}<Card {card} size={(40 * $prefs.cardSize) / 100} />{/each}
+                  </div>
+                </div>
+              {/if}
+            {/each}
+
+            {#if !masked && pos.deck.length}
+              <details on:toggle={pause}>
+                <summary>山札　{pos.deck.length}枚</summary>
+                <div class="cards">
+                  {#each pos.deck as card}<Card {card} size={(36 * $prefs.cardSize) / 100} />{/each}
+                </div>
+              </details>
+            {/if}
+          </section>
           <ReviewNotes
             restore={(line) => tryLine(undefined, line)}
             id={room.id}
@@ -498,132 +549,14 @@
             {seek}
             disabled={busy || index !== cursor}
           />
-          {#if !challenge}
-            {#key repertoire}
-              <ReviewScan
-                {room}
-                {history}
-                secret={key}
-                {repertoire}
-                {pause}
-                {chooseKnowledge}
-                {busy}
-                bind:decisions
-                bind:opened={scanOpen}
-                bind:seat={scanSeat}
-                go={inspectDecision}
-              />
-            {/key}
-            <ReviewSearch {room} {index} {flagged} {seek} {pause} />
-          {/if}
-          <div class="spread">
-            <h2>
-              {visibleSeats?.length === 1 && !pos.visibleHands
-                ? '手番の人の手札'
-                : visibleSeats
-                  ? '見えている手札'
-                  : '全員の手札'}
-            </h2>
-          </div>
-          {#each pos.view.hands as hand, i}
-            {@const known =
-              !visibleSeats || visibleSeats.includes(i)
-                ? hand
-                : pos.visibleHands?.[i]?.filter((c) => c !== '?')}
-            {#if known && (known.length || !visibleSeats || visibleSeats.includes(i))}
-              <div>
-                <div class="row">
-                  <b>{room.players[i].name}</b><small class="muted">{hand.length}枚</small>
-                </div>
-                <div class="cards">
-                  {#each known as card}<Card {card} size={40} />{/each}
-                </div>
-              </div>
-            {/if}
-          {/each}
-          {#if !pos.view.finished}
-            <section class="panel stack" tabindex="-1" bind:this={restart}>
-              <h3>この局面から指し直す</h3>
-              <div class="row restart">
-                {#if !masked}
-                  <label class="field">
-                    自分の席
-                    <select bind:value={seat}>
-                      <option value={-1}>
-                        手番の人{room.me === pos.view.turn ? '（自分）' : ''}
-                      </option>
-                      {#each room.players as p, i}
-                        {#if i !== pos.view.turn && activeSeat(pos.view, i)}
-                          <option value={i}>{p.name}{room.me === i ? '（自分）' : ''}</option>
-                        {/if}
-                      {/each}
-                    </select>
-                  </label>
-                {/if}
-                <label class="field">
-                  相手の強さ
-                  <select bind:value={level}>
-                    {#each levels.slice(1) as name, i}
-                      <option value={i + 1}>{name}</option>
-                    {/each}
-                  </select>
-                </label>
-                <button
-                  class="primary"
-                  disabled={!$online || busy || starting || cursor !== index}
-                  on:click={start}
-                >
-                  そのまま指す
-                </button>
-              </div>
-              <small class="muted">
-                {room.players[masked || seat < 0 ? pos.view.turn : seat]
-                  .name}の席で、ほかの人をbotに替えて練習します。{room.config.settings.openHands
-                  ? '手札の公開範囲は元のルールと同じです。'
-                  : '相手の手札と山札は伏せます。'}
-              </small>
-              {#if !masked}
-                <div>
-                  <button
-                    class="link"
-                    disabled={busy || starting || cursor !== index}
-                    on:click={edit}
-                  >
-                    局面エディタで調整する
-                  </button>
-                  {#if !cardsOnly(room.config.settings) && room.config.settings.base === 10}
-                    {@const handPlan = planLink(
-                      pos.view.hands[seat < 0 ? pos.view.turn : seat],
-                      pos.view.revolution,
-                    )}
-                    {#if handPlan}
-                      <div>
-                        <a href={handPlan} target="_blank" rel="noopener">
-                          この手札で組み切りを練習
-                        </a>
-                      </div>
-                      <small class="muted">標準ルールで場を空にして、別のタブで開きます。</small>
-                    {/if}
-                  {/if}
-                </div>
-              {/if}
-            </section>
-          {/if}
-          {#if !masked}
-            <details>
-              <summary>山札　{pos.deck.length}枚</summary>
-              <div class="cards">
-                {#each pos.deck as card}<Card {card} size={36} />{/each}
-              </div>
-            </details>
-          {/if}
         </div>
 
-        <aside class="page" aria-busy={busy}>
-          <section class="panel stack" bind:this={nextPanel} tabindex="-1">
+        <aside class="page" aria-busy={busy} bind:this={nextPanel} tabindex="-1">
+          <section class="panel stack actual">
             <div class="spread">
-              <h2>{next ? '次の手' : '終局'}</h2>
-              <button class="link mobile" on:click={() => jump(controls)}>再生位置へ</button>
+              <h2>{next ? (masked ? '次の手' : '本譜の次の手') : '終局'}</h2>
+              {#if next}<small class="muted num">{cursor + 1}手目</small>{/if}
+              <button class="link mobile" on:click={() => jump(board)}>再生位置へ</button>
             </div>
             {#if masked}
               <p>{room.players[pos.view.turn].name}の手番です。どの札を使いますか？</p>
@@ -636,55 +569,53 @@
               >
                 次の手と候補を見る
               </button>
+              <small class="muted">
+                出題リンクでは手番の人から見える札だけを表示します。答えはいつでも確認できます。
+              </small>
             {:else if next}
-              <div>
-                <div class="row">
-                  <b>{room.players[next.seat].name}</b>
-                  <small class="muted num">{cursor + 1}手目</small>
-                </div>
-                {#if next.action.type === 'play'}
-                  <Played action={next.action} {classic} base={room.config.settings.base} />
-                {/if}
-                <div class="scroll num move">{next.text}</div>
+              <div class="row">
+                <b>{room.players[next.seat].name}</b>
+                <span class:error={next.penalty || next.disqualified}>{eventLabel(next)}</span>
                 {#if pos.mistake}<strong class="error">見直したい手</strong>{/if}
-                <small>{eventLabel(next)}</small>
-                {#if pos.comment}<p>{pos.comment}</p>{/if}
-                <div class="practice" on:toggle|capture={pause}>
-                  <PracticeMove
-                    move={next}
-                    settings={room.config.settings}
-                    reverse={pos.view.revolution}
-                    title="本譜の手で練習"
-                    newTab
+              </div>
+              {#if next.action.type === 'play'}
+                <div class="row played">
+                  <Played
+                    action={next.action}
+                    {classic}
+                    base={room.config.settings.base}
+                    size={(36 * $prefs.cardSize) / 100}
                   />
                 </div>
-              </div>
-              {#if cases.length}
-                <details on:toggle={pause}>
-                  <summary>ルールを変えて判定する</summary>
-                  <p>
-                    本譜と候補から出す札を{cases.length}通り、直近8手までの履歴と一緒に移します。手札の内訳と山札の順番は含めません。
-                  </p>
-                  <small>手番以外の手札枚数や上がり・パスの状況は再現しません。</small>
-                  <div>
-                    <button
-                      disabled={busy}
-                      on:click={() =>
-                        openRuleEditor(
-                          room.config.settings,
-                          'edit',
-                          '局後検討',
-                          room.players.length,
-                          cases,
-                        )}
-                    >
-                      ルール作成へ
-                    </button>
-                  </div>
-                </details>
               {/if}
+              {#if classic || room.config.settings.base !== 10 || next.text !== next.value}
+                <small class="muted num scroll">数譜　{next.text}</small>
+              {/if}
+              {#if pos.comment}<p>{pos.comment}</p>{/if}
+              <div class="practice" on:toggle|capture={pause}>
+                <PracticeMove
+                  move={next}
+                  settings={room.config.settings}
+                  reverse={pos.view.revolution}
+                  title="本譜の手で練習"
+                  newTab
+                />
+              </div>
+            {:else}
+              <strong>
+                {room.view.team
+                  ? room.view.rank[0] % 2
+                    ? 'B組'
+                    : 'A組'
+                  : room.players[room.view.rank[0]].name}の勝ち
+              </strong>
+            {/if}
+          </section>
+
+          {#if next && !masked}
+            <section class="stack candidates" aria-labelledby="candidates-heading">
               <div class="spread">
-                <h3>この局面の候補</h3>
+                <h2 id="candidates-heading">この局面の候補</h2>
                 <label class="row">
                   知識の範囲
                   <select
@@ -700,6 +631,18 @@
               <small class="muted">
                 {classic ? 'そのレベルの候補探索で見つけた手を表示します。' : knowledge[repertoire]}
               </small>
+
+              {#key [cursor, loadedLevel].join(':')}
+                <ReviewCandidates
+                  position={pos}
+                  actual={next.action}
+                  settings={room.config.settings}
+                  busy={busy || cursor !== index}
+                  {pause}
+                  {inspect}
+                  {tryLine}
+                />
+              {/key}
               {#key cursor}
                 <Knowledge
                   {room}
@@ -713,70 +656,29 @@
                   {tryLine}
                 />
               {/key}
-              {#key [cursor, loadedLevel].join(':')}
-                {#each pos.candidates as candidate, i}
-                  <div class="suggestion">
-                    <SuggestedMove
-                      {candidate}
-                      {classic}
-                      base={room.config.settings.base}
-                      {inspect}
-                      {pause}
-                    >
-                      <div class="practice">
-                        <PracticeMove
-                          move={candidate}
-                          settings={room.config.settings}
-                          reverse={pos.view.revolution}
-                          title="この候補で練習"
-                          newTab
-                        />
-                      </div>
-                    </SuggestedMove>
-                    <button
-                      class="link try"
-                      disabled={busy || index !== cursor || !$online}
-                      on:click={() => tryLine(candidate.action)}
-                    >
-                      この手を試す
-                    </button>
-                    {#if candidate.line && candidate.line.length > 1}
-                      {@const line = candidate.line}
-                      <div class="follow">
-                        <small>
-                          {line.some((a) => a.type === 'pass')
-                            ? '相手がパスした場合の上がり方'
-                            : '上がりまでの手順'}
-                        </small>
-                        <div class="num scroll">{line.map(notation).join(' → ')}</div>
-                        <button
-                          class="link"
-                          disabled={busy || index !== cursor || !$online}
-                          on:click={() => tryLine(undefined, line)}
-                        >
-                          手順を卓で見る
-                        </button>
-                      </div>
-                    {/if}
-                    {#if candidate.reason !== pos.candidates[i + 1]?.reason}
-                      <small class="muted">{candidate.reason}</small>
-                    {/if}
-                  </div>
-                {:else}
-                  <small class="muted">探索範囲内に候補がありません。</small>
-                {/each}
-              {/key}
-            {:else}
-              <strong>
-                {room.view.team
-                  ? room.view.rank[0] % 2
-                    ? 'B組'
-                    : 'A組'
-                  : room.players[room.view.rank[0]].name}の勝ち
-              </strong>
-            {/if}
-          </section>
-          {#if !predict || index === len}
+            </section>
+          {/if}
+        </aside>
+      </div>
+
+      {#if !challenge}
+        <section class="page block" bind:this={recordPanel} tabindex="-1" aria-label="数譜と勝率">
+          <div class="spread">
+            <div class="row">
+              <h2>対局の流れ</h2>
+              <small class="muted">{notePosition(cursor, len)}</small>
+            </div>
+            <button class="link" on:click={() => jump(board)}>再生位置へ戻る</button>
+          </div>
+          <div class="layout">
+            <div class="stack">
+              <Score {room} {seek} {index} {flagged} {notes} bind:visibleRows />
+              {#if commentError}
+                <button class="link" on:click={() => comments.load()} disabled={!$online}>
+                  手の解説を再読み込み
+                </button>
+              {/if}
+            </div>
             {#if history[index]}
               <WinGraph
                 players={room.players}
@@ -788,64 +690,242 @@
                 {seek}
               />
             {/if}
-            <Score {room} {seek} {index} {flagged} />
-          {/if}
-        </aside>
+            <ReviewSearch {room} {index} {flagged} {seek} {pause} />
+            {#key repertoire}
+              <ReviewScan
+                {room}
+                {history}
+                secret={key}
+                {repertoire}
+                {pause}
+                {chooseKnowledge}
+                {busy}
+                {read}
+                bind:decisions
+                bind:seat={scanSeat}
+                go={inspectDecision}
+              />
+            {/key}
+          </div>
+        </section>
+      {/if}
+
+      <div class="layout block">
+        {#if !pos.view.finished}
+          <section class="panel stack" tabindex="-1" bind:this={restart}>
+            <h2>この局面から指し直す</h2>
+            <div class="row restart">
+              {#if !masked}
+                <label class="field">
+                  自分の席
+                  <select bind:value={seat}>
+                    <option value={-1}>
+                      手番の人{room.me === pos.view.turn ? '（自分）' : ''}
+                    </option>
+                    {#each room.players as p, i}
+                      {#if i !== pos.view.turn && activeSeat(pos.view, i)}
+                        <option value={i}>{p.name}{room.me === i ? '（自分）' : ''}</option>
+                      {/if}
+                    {/each}
+                  </select>
+                </label>
+              {/if}
+              <label class="field">
+                相手の強さ
+                <select bind:value={level}>
+                  {#each levels.slice(1) as name, i}
+                    <option value={i + 1}>{name}</option>
+                  {/each}
+                </select>
+              </label>
+              <button
+                class="primary"
+                disabled={!$online || busy || starting || cursor !== index}
+                on:click={start}
+              >
+                そのまま指す
+              </button>
+            </div>
+            <small class="muted">
+              {room.players[masked || seat < 0 ? pos.view.turn : seat]
+                .name}の席で、ほかの人をbotに替えて練習します。{room.config.settings.openHands
+                ? '手札の公開範囲は元のルールと同じです。'
+                : '相手の手札と山札は伏せます。'}
+            </small>
+            {#if !masked}
+              <div>
+                <button
+                  class="link"
+                  disabled={busy || starting || cursor !== index}
+                  on:click={edit}
+                >
+                  局面エディタで調整する
+                </button>
+                {#if !classic && room.config.settings.base === 10}
+                  {@const handPlan = planLink(
+                    pos.view.hands[seat < 0 ? pos.view.turn : seat],
+                    pos.view.revolution,
+                  )}
+                  {#if handPlan}
+                    <div>
+                      <a href={handPlan} target="_blank" rel="noopener">
+                        この手札で組み切りを練習
+                      </a>
+                    </div>
+                    <small class="muted">標準ルールで場を空にして、別のタブで開きます。</small>
+                  {/if}
+                {/if}
+              </div>
+            {/if}
+          </section>
+        {/if}
+
+        {#if !masked && room.view.finished && len && room.players.length <= 16}
+          <section class="stack rules">
+            <h2>ルールを変えて試す</h2>
+            {#if cases.length}
+              <div class="stack">
+                <h3>この局面の手を判定する</h3>
+                <small class="muted">
+                  本譜と候補の{cases.length}通りを、直近8手までの履歴と一緒に移します。手札の内訳、山札の順番、ほかの席の手札枚数や上がり・パスの状況は引き継ぎません。
+                </small>
+                <div>
+                  <button
+                    disabled={busy}
+                    on:click={() =>
+                      openRuleEditor(
+                        room.config.settings,
+                        'edit',
+                        '局後検討',
+                        room.players.length,
+                        cases,
+                      )}
+                  >
+                    ルール作成へ
+                  </button>
+                </div>
+              </div>
+            {/if}
+            <div class="stack">
+              <h3>この対局の配札でルールを試す</h3>
+              <small class="muted">
+                全員の初期手札と山札の順番を引き継ぎ、本譜の先頭512手までをたどります。判定や手番が変わった局面から別の手を試せます。ルールを保存・共有しても配札や本譜は含まれません。
+              </small>
+              <div>
+                <button
+                  disabled={moving || busy || cursor !== index || (!$online && !cache.has(0))}
+                  on:click={useRecord}
+                >
+                  {moving ? '配札を準備中…' : '本譜を持ってルール作成へ'}
+                </button>
+              </div>
+            </div>
+          </section>
+        {/if}
       </div>
     {/if}
   </div>
 {/if}
 
 <style>
-  .practice {
+  .identity {
+    gap: 4px;
+  }
+  .title {
+    gap: 16px;
+  }
+  .title a {
     font-size: var(--sm);
   }
-  .practice :global(details) {
-    margin-block: 4px;
+  .share {
+    gap: 8px 16px;
   }
-  .follow {
-    grid-column: 1/-1;
-    min-width: 0;
-    padding: 8px 0;
-    font-size: var(--sm);
-  }
-  .follow .num {
-    white-space: nowrap;
-    padding-block: 4px;
-  }
-
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(304px, 32%);
-    gap: 24px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 32px;
     align-items: start;
   }
-  .cards {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin-top: 8px;
+  .position {
+    grid-template-columns: minmax(0, 1fr) minmax(304px, 40%);
   }
-  .controls {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+  .block {
+    border-top: 2px solid var(--line);
+    padding-top: 24px;
+  }
+  .layout.block > :only-child {
+    grid-column: 1 / -1;
+  }
+  .board,
+  .block,
+  aside,
+  .panel {
+    scroll-margin-top: 16px;
+  }
+  .playback,
+  .actual,
+  .rules > div {
     gap: 8px;
-    flex-wrap: wrap;
   }
-  .controls select {
-    width: auto;
+  .options,
+  .controls {
+    gap: 4px 12px;
+  }
+  .options,
+  .controls select,
+  .candidates label,
+  .candidates select,
+  .practice,
+  .hands details {
     font-size: var(--sm);
   }
-  .steps {
-    gap: 4px;
+  .options nav {
+    gap: 16px;
   }
+  .options button {
+    min-height: 32px;
+  }
+  .controls select,
+  .candidates select {
+    width: auto;
+  }
+  .steps,
   .counter {
     gap: 4px;
   }
   .counter input {
     width: 76px;
     padding-inline: 8px;
+  }
+  .hands,
+  .candidates {
+    gap: 12px;
+  }
+  .candidates .spread {
+    gap: 8px;
+  }
+  .hand {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .cards {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .hands details .cards {
+    margin-top: 8px;
+  }
+  .actual {
+    padding: 16px;
+  }
+  .played {
+    gap: 4px 16px;
+    font-size: var(--lg);
+  }
+  .practice:empty {
+    display: none;
   }
   .restart {
     align-items: end;
@@ -857,32 +937,21 @@
   .restart select {
     font-size: var(--sm);
   }
-  .panel {
-    gap: 12px;
-  }
-  .try {
-    min-height: 32px;
-    font-size: var(--sm);
-  }
-  .suggestion + .suggestion {
-    margin-top: -4px;
-  }
-  .suggestion > small {
-    display: block;
-  }
-  .move {
-    font-size: var(--sm);
-  }
   .mobile {
     display: none;
-  }
-  .panel,
-  .controls {
-    scroll-margin-top: 16px;
   }
   @media (max-width: 767px) {
     .layout {
       grid-template-columns: minmax(0, 1fr);
+      gap: 24px;
+    }
+    .title,
+    .share {
+      justify-content: space-between;
+    }
+    .identity,
+    .share {
+      width: 100%;
     }
     .steps button {
       width: 40px;

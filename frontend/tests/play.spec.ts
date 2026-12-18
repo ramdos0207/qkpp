@@ -14,6 +14,7 @@ import { preset, type MoveRecord, type View } from '../src/rules/types'
 import { handFlow } from '../src/play/flow'
 import { arrivals } from '../src/play/arrivals'
 import { RuleHistory, settingsKey } from '../src/play/ruleHistory'
+import { decisionReader, type Decision } from '../src/play/scan'
 import { positions } from '../src/play/replay'
 import { queueRefresh } from '../src/play/refresh'
 import { timeToWarn } from '../src/play/alerts'
@@ -840,8 +841,8 @@ test('Jokers can form a complete factorization, replay and share the result', as
   await button(page, '1手目の札を見る').click()
   const moves = page.getByRole('log', { name: '局後検討の数譜' })
   await expect(moves.getByRole('img', { name: 'ジョーカー' })).toHaveCount(3)
-  await page.getByText('プレイヤーや手の種類で探す').click()
-  await page.getByLabel('手の種類').selectOption('factor')
+  await expect(page.getByRole('combobox', { name: '手の種類' })).toBeVisible()
+  await page.getByRole('combobox', { name: '手の種類' }).selectOption('factor')
   await page.getByLabel('数や数譜で絞り込み').fill('６＝２×３')
   await noOverflow(page)
   await page.getByLabel('該当する手の直前へ移動').selectOption('0')
@@ -1297,9 +1298,7 @@ inputs=[{name="cards",type="cards",label="対象",min=1,max=1}]
   }
 })
 
-test('A practice position plays a 57 cut that keeps the turn and opens review', async ({
-  page,
-}) => {
+async function reviewCut(page: Page) {
   await page.goto('/#/learn/editor')
   await page.getByLabel('自分の手札').fill('573')
   await page.getByLabel('CPUの手札').fill('K')
@@ -1316,20 +1315,134 @@ test('A practice position plays a 57 cut that keeps the turn and opens review', 
   await expect(page.getByRole('heading', { name: '練習で出した数' })).toBeVisible()
   await page.getByRole('link', { name: '局後検討' }).click()
   await expect(page.getByRole('heading', { name: 'この局面の候補' })).toBeVisible()
+}
+
+test('Review shares batches for visible moves and retries incomplete responses', async () => {
+  const requests: number[][] = []
+  const read = decisionReader(async (indices) => {
+    requests.push(indices)
+    if (requests.length === 1) return []
+    return indices.map((index) => ({ index }) as Decision)
+  })
+  await expect(read([1])).rejects.toThrow('手順が一致しません')
+  const [visible, scan] = await Promise.all([read([1, 2]), read([0, 1, 2, 3])])
+  expect(requests).toEqual([[1], [1, 2], [0, 3]])
+  expect(scan.map((row) => row.index)).toEqual([0, 1, 2, 3])
+  expect(visible).toEqual(scan.slice(1, 3))
+})
+
+test('Review shows the same explanations on the next move and unvisited score rows', async ({
+  page,
+}) => {
+  await reviewCut(page)
+  const comment = page.locator('.actual > p')
+  await expect(comment).toContainText('57は3×19')
+  const log = page.getByRole('log', { name: '局後検討の数譜' })
+  await button(page, '数譜・勝率へ').click()
+  const notes = log.locator('.comment')
+  await expect(notes.first()).toHaveText(await comment.innerText())
+  await expect(notes.nth(1)).toContainText('上がりました')
+  const second = await notes.nth(1).innerText()
+  await expect(button(page, '2手を調べる')).toBeEnabled()
+  await button(page, '1手進む').click()
+  await expect(comment).toHaveText(second)
+  await page.getByLabel('次の手を隠して考える').check()
+  await expect(page.getByText(second, { exact: true })).toHaveCount(0)
+  await expect(log).toHaveCount(0)
+  await page.getByLabel('次の手を隠して考える').uncheck()
+  await button(page, '2手を調べる').click()
+  const scope = page.getByLabel('振り返る手', { exact: true })
+  await expect(scope.locator('option[value=attention]')).toContainText('0手')
+  await scope.selectOption('all')
+  await expect(page.locator('.decision').last()).toContainText(second)
+})
+
+test('A practice position plays a 57 cut that keeps the turn and opens review', async ({
+  page,
+}) => {
+  await reviewCut(page)
+  const choices = page.getByRole('group', { name: '候補手を選択' })
+  const preview = page.getByRole('region', { name: '選んだ候補' })
+  await expect(choices.getByRole('button', { pressed: true })).toContainText('57')
+  await expect(choices.getByRole('button', { pressed: true })).toContainText('本譜')
+  await expect(preview.getByRole('img')).toHaveCount(2)
+  await expect(preview).toContainText('上がりまでの手順')
+  await choices.getByRole('button', { name: '3', exact: true }).press('Enter')
+  await expect(preview.getByRole('img')).toHaveCount(1)
+  await expect(preview.getByRole('img', { name: '3' })).toBeVisible()
+  await preview.getByRole('button', { name: 'この手を試す' }).click()
+  await expect(page.getByText('検討 1 / 32手')).toBeVisible()
+  await button(page, '本譜に戻る').click()
   const predict = page.getByLabel('次の手を隠して考える')
   await predict.check()
   await expect(page.getByRole('heading', { name: '全員の手札' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: '推定勝率' })).toHaveCount(0)
   await expect(page.getByRole('log')).toHaveCount(0)
+  await expect(choices).toHaveCount(0)
+  await expect(page.getByLabel('振り返る人')).toHaveCount(0)
   await button(page, '次の手と候補を見る').click()
-  await page.locator('summary').filter({ hasText: '57' }).first().click()
+  await expect(preview.getByRole('img')).toHaveCount(2)
   await expect(button(page, '数の性質を見る')).toBeVisible()
+  await expect(page.getByLabel('数や数譜で絞り込み')).toHaveCount(0)
   await button(page, '1手進む').click()
   await expect(button(page, '次の手と候補を見る')).toBeEnabled()
   await predict.uncheck()
   await expect(page.getByRole('heading', { name: '推定勝率' })).toBeVisible()
   await page.setViewportSize({ width: 360, height: 780 })
   await noOverflow(page)
+})
+
+test('Review keeps the board, comparisons and record tools accessible at different sizes', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'qk.prefs',
+      JSON.stringify({
+        textSize: 140,
+        cardSize: 140,
+        theme: 'dark',
+        fourColor: true,
+      }),
+    )
+  })
+  await reviewCut(page)
+  const hands = page.getByRole('heading', { name: '全員の手札' })
+  const actual = page.getByRole('heading', { name: '本譜の次の手' })
+  const record = page.getByRole('region', { name: '数譜と勝率' })
+  for (const width of [1280, 768, 767, 360]) {
+    await page.setViewportSize({ width, height: 820 })
+    await page.evaluate(() => document.fonts.ready)
+    await noOverflow(page)
+    const handBox = (await hands.boundingBox())!
+    const moveBox = (await actual.boundingBox())!
+    if (width >= 768) expect(moveBox.x).toBeGreaterThan(handBox.x + handBox.width)
+    else expect(moveBox.y).toBeGreaterThan(handBox.y + handBox.height)
+    await expect(page.getByLabel('数や数譜で絞り込み')).toBeVisible()
+    await expect(page.getByLabel('振り返る人')).toBeVisible()
+  }
+  await button(page, '次の手へ').click()
+  await expect(actual).toBeInViewport()
+  const compare = button(page, '5段階の候補を見比べる')
+  await compare.press('Enter')
+  const dialog = page.getByRole('dialog', { name: '5段階の候補を見比べる' })
+  await expect(dialog.getByRole('table')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: '選んだ手を卓で試す' })).toBeEnabled()
+  await noOverflow(page)
+  await page.keyboard.press('Escape')
+  await expect(compare).toBeFocused()
+  await button(page, '数譜・勝率へ').click()
+  await expect(record).toBeFocused()
+  await expect(page.getByRole('log')).toBeInViewport()
+  await button(page, '2手を調べる').click()
+  await expect(page.getByLabel('振り返る手')).toBeVisible()
+  await noOverflow(page)
+  await button(page, '再生位置へ戻る').click()
+  await expect(button(page, '1手進む')).toBeInViewport()
+  await page.keyboard.press('ArrowRight')
+  await expect(
+    page.getByRole('group', { name: '候補手を選択' }).getByRole('button', { pressed: true }),
+  ).toContainText('3')
 })
 
 test('Comparing the main number respects revolution, huge values and lone jokers', () => {
@@ -1555,10 +1668,10 @@ test('Review jumps to the decision before a filtered move and retains a masked U
     await leave(page)
     await expect(other.getByRole('link', { name: '4手目を検討' })).toHaveAttribute('href', /\/3$/)
     await page.getByRole('link', { name: '局後検討' }).click()
-    const search = page.getByText('プレイヤーや手の種類で探す')
-    await search.click()
+    const search = page.getByRole('region', { name: 'プレイヤーや手の種類で探す' })
+    await expect(search).toBeVisible()
     await page.getByLabel('操作した人').selectOption('1')
-    await page.getByLabel('手の種類').selectOption('play')
+    await page.getByRole('combobox', { name: '手の種類' }).selectOption('play')
     await button(page, '次の該当手').click()
     await expect(page).toHaveURL(/\/replay\/[a-f0-9]+\/2$/)
     await button(page, '次の該当手').click()

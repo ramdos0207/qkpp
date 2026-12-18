@@ -340,6 +340,25 @@ struct Choices<'a> {
     max_foul: usize,
 }
 
+/// A small one-turn search for post-game explanations. Only a completed
+/// enumeration can establish that there was no legal, non-penalty play.
+pub(crate) fn example_play(g: &Game) -> Result<Option<Action>, String> {
+    let hand = g.hands[g.turn].len();
+    let width = g.field.as_ref().map_or(hand, |f| f.cards.len());
+    // Larger semiprimes can require a separate, expensive divisor search.
+    if !g.settings.official() || hand > MAX_CARDS || g.settings.preset == "semiprime" && width > 4 {
+        return Err(LIMIT.into());
+    }
+    let mut budget = Budget {
+        checks: MAX_NODES - 768,
+        start: Instant::now(),
+    };
+    let choices = Choices::generate(g, false, &mut budget)?;
+    Ok(choices.finish.into_iter().chain(choices.moves).find(|a| {
+        matches!(a, Action::Play { .. }) && g.evaluate(g.turn, a).is_ok_and(|v| !v.penalty)
+    }))
+}
+
 impl<'a> Choices<'a> {
     fn generate(g: &'a Game, root: bool, budget: &mut Budget) -> Result<Self, String> {
         let h = &g.hands[g.turn];

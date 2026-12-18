@@ -16,7 +16,7 @@ pub(super) fn candidate(g: &Game, level: u8, c: &mut Candidate) {
     let left = g.hands[g.turn].len() - used;
     let classic = g.settings.is_classic();
     let explanation = if classic {
-        classic_reason(g, c)
+        classic_reason(g, &c.action)
     } else if !factors.is_empty() {
         let extra = used - width;
         let prefix = match c.value.as_str() {
@@ -67,13 +67,13 @@ pub(super) fn candidate(g: &Game, level: u8, c: &mut Candidate) {
     c.reason = format!("{explanation}{plan}");
 }
 
-fn classic_reason(g: &Game, c: &Candidate) -> String {
-    let Ok(v) = g.evaluate(g.turn, &c.action) else {
+pub(super) fn classic_reason(g: &Game, action: &Action) -> String {
+    let Ok(v) = g.evaluate(g.turn, action) else {
         return String::new();
     };
     let mut text = if v.field.stair {
         "同じマークで数が続く階段です。".to_string()
-    } else if c.value == "X" {
+    } else if v.field.value == "X" {
         "ジョーカーは革命中も最強ですが、スペードの3で返されます。".to_string()
     } else if v.field.cards.len() > 1 {
         format!("同じ強さの札を{}枚まとめて出せます。", v.field.cards.len())
@@ -144,7 +144,7 @@ fn prime(g: &Game, level: u8, width: usize, value: &str) -> String {
     String::new()
 }
 
-fn semiprime(value: &str) -> String {
+pub(super) fn semiprime(value: &str) -> String {
     // Only explain small semiprimes by trying a divisor. Avoid expensive
     // factorization during a batch review.
     if let Ok(n @ 4..=1_000_000) = value.parse::<u64>() {
@@ -206,42 +206,127 @@ pub(super) fn penalty(g: &Game, m: &MoveRecord, no_known_play: bool) -> (bool, S
             },
         );
     }
-    let clue = if !factors.is_empty() {
+    (true, String::new())
+}
+
+// A missed win or a possible deliberate refill still deserves the arithmetic
+// behind the penalty. Keep it independent of the tactical assessment.
+pub(super) fn penalty_reason(g: &Game, m: &MoveRecord) -> String {
+    let Action::Play { factors, .. } = &m.action else {
+        return String::new();
+    };
+    if g.settings.is_classic() {
+        return String::new();
+    }
+    if !factors.is_empty() {
         wrong_formula(&m.action)
             .unwrap_or_else(|| "式が成立しません。右辺の素因数と指数を確かめましょう。".into())
-    } else if g.settings.preset == "composite" {
-        "特殊役を除き、合成数と素因数分解の式を一緒に出してください。".into()
-    } else if g.settings.preset == "semiprime" {
-        "素数2つの積になる数が必要です。同じ素数を2回使う平方数でも構いません。".into()
+    } else if matches!(g.settings.preset.as_str(), "composite" | "semiprime") {
+        product_hint(&m.value, g.settings.preset == "semiprime")
     } else {
         wrong_prime(&m.value)
-    };
-    (true, clue)
+    }
+}
+
+fn product_hint(value: &str, semi: bool) -> String {
+    if value == "1" {
+        return "1は素数の積に分けられません。ほかの札と組み合わせましょう。".into();
+    }
+    if let Ok(mut n @ 2..=1_000_000) = value.parse::<u64>() {
+        let mut factors = Vec::new();
+        for p in 2.. {
+            if p * p > n {
+                break;
+            }
+            while n.is_multiple_of(p) {
+                factors.push(p.to_string());
+                n /= p;
+            }
+        }
+        if n > 1 {
+            factors.push(n.to_string());
+        }
+        if factors.len() == 1 {
+            return if semi {
+                format!("{value}は素数です。半素数には素数がもう1つ必要です。")
+            } else {
+                format!("{value}は素数です。合成数出しには素数を2つ以上掛けた数を使います。")
+            };
+        }
+        if factors.len() <= 6 {
+            let product = factors.join("×");
+            return if semi {
+                format!(
+                    "{value}は{product}です。素数が{}個あるので半素数になりません。",
+                    factors.len()
+                )
+            } else {
+                format!("{value}は{product}です。合成数出しには右辺の札も必要です。")
+            };
+        }
+    }
+    if semi {
+        "素数2つの積になる数が必要です。同じ素数を2回使う平方数でも構いません。".into()
+    } else {
+        "特殊役を除き、合成数と素因数分解の式を一緒に出してください。".into()
+    }
 }
 
 fn wrong_prime(value: &str) -> String {
     if value == "1" {
         return "1は素数ではありません。ほかの札と組み合わせましょう。".into();
     }
-    if let Ok(n) = value.parse::<u128>() {
-        if let Some(p) = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31]
-            .into_iter()
-            .find(|p| *p < n && n.is_multiple_of(*p))
-        {
-            let hint = match p {
-                2 => "末尾が偶数です。".to_string(),
-                3 => {
-                    let sum: u32 = value.bytes().map(|b| u32::from(b - b'0')).sum();
-                    format!("各桁の和が{sum}で3の倍数です。")
+    // 1000 ≡ -1 modulo 7, 11 and 13. Use the same signed difference
+    // as the learning tool, even for a declaration too long for u128.
+    let digits = value.as_bytes();
+    if digits.len() >= 4 {
+        let difference: i32 = digits
+            .rchunks(3)
+            .enumerate()
+            .map(|(i, block)| {
+                let n = block.iter().fold(0, |n, b| n * 10 + i32::from(b - b'0'));
+                if i % 2 == 0 {
+                    n
+                } else {
+                    -n
                 }
-                5 => "末尾が0か5です。".to_string(),
-                7 | 11 | 13 if n > 1001 => format!("1001で割った余り{}が{p}の倍数です。", n % 1001),
-                _ => String::new(),
-            };
-            return format!("{hint}{n}は {p}×{} に分けられます。", n / p);
+            })
+            .sum();
+        if let Some(p) = [7, 11, 13].into_iter().find(|p| difference % p == 0) {
+            return format!("{p}の倍数です（1001チェック：{difference}）。");
         }
     }
-    "素数ではありません。判定ツールで素因数を確認してみましょう。".into()
+    let sum: u32 = digits.iter().map(|b| u32::from(b - b'0')).sum();
+    let n = value.parse::<u128>().ok();
+    let (p, hint) = match digits.last() {
+        Some(b'0' | b'2' | b'4' | b'6' | b'8') => (2, "末尾が偶数なので2の倍数です。".to_string()),
+        _ if sum.is_multiple_of(3) => {
+            return format!(
+                "各桁の和が{sum}なので3の倍数です。並べ替えても各桁の和は変わりません。"
+            )
+        }
+        Some(b'5') => (5, "末尾が5なので5の倍数です。".to_string()),
+        _ => {
+            if let Some(n) = n {
+                let r = n.isqrt();
+                if r * r == n {
+                    return format!("{n}は{r}×{r}で、平方数です。");
+                }
+                if let Some(p) = (7..=997)
+                    .step_by(2)
+                    .find(|p| *p < n && n.is_multiple_of(*p))
+                {
+                    return format!("{p}の倍数です。{n}は{p}×{}に分けられます。", n / p);
+                }
+            }
+            return "素数ではありません。判定ツールで素因数を確認してみましょう。".into();
+        }
+    };
+    if let Some(n) = n.filter(|n| *n < 1_000_000) {
+        format!("{hint}{n}は{p}×{}に分けられます。", n / p)
+    } else {
+        hint
+    }
 }
 
 fn wrong_formula(action: &Action) -> Option<String> {
