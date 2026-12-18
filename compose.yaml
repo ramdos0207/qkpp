@@ -17,6 +17,27 @@ services:
       timeout: 3s
       retries: 20
     restart: unless-stopped
+  compiler:
+    build:
+      context: .
+      target: compiler
+    network_mode: none
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 1
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 64
+    volumes:
+      - compiler-socket:/run/qk-compiler
+    healthcheck:
+      test: ["CMD", "test", "-S", "/run/qk-compiler/compiler.sock"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
   backend:
     build:
       context: .
@@ -24,13 +45,17 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      compiler:
+        condition: service_healthy
     environment:
+      QK_COMPILER_SOCKET: /run/qk-compiler/compiler.sock
       DATABASE_URL: "host=/var/run/postgresql user=qkpp dbname=qkpp"
       QK_BEHIND_PROXY: "1"
       QK_ADMIN_ID: "${QK_ADMIN_ID:-}"
       QK_SECURE_COOKIE: "${QK_SECURE_COOKIE:-0}"
     volumes:
       - socket:/var/run/postgresql:ro
+      - compiler-socket:/run/qk-compiler:ro
     restart: unless-stopped
   frontend:
     build:
@@ -58,3 +83,4 @@ services:
 volumes:
   data:
   socket:
+  compiler-socket:

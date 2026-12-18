@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
   import { call, toast } from '../app'
-  import { TrialSession } from '../rules/trial-session'
+  import { buildProject } from '../rules/events/event-trial'
   import auto from '../../../rules/bots/auto.ts?raw'
   import prime from '../../../rules/presets/prime/strategy.ts?raw'
   import composite from '../../../rules/presets/prime/compositeStrategy.ts?raw'
@@ -11,7 +11,7 @@
   import doubt from '../../../rules/presets/doubt/strategy.ts?raw'
   import sdk from '../../../rules/bots/sdk.ts?raw'
 
-  export let wasm = ''
+  export let buildId = ''
   const examples = { auto, prime, composite, semiprime, classic, doubt, minimal }
   type Entry = { id: string; name: string; author: string; own: boolean; format: string }
   let list: Entry[] = []
@@ -20,11 +20,10 @@
     name = '',
     selected = 'auto',
     error = ''
-  let worker: Worker | undefined,
-    timer = 0,
-    busy = false
+  let disposed = false
+  let busy = false
   let built = ''
-  $: if (source !== built) wasm = ''
+  $: if (source !== built) buildId = ''
   async function refresh() {
     try {
       list = (await call<Entry[]>('rules.list')).filter((r) => r.format === 'bot')
@@ -35,21 +34,21 @@
   onMount(() => {
     void refresh()
   })
-  function stop() {
-    worker?.terminate()
-    worker = undefined
-    clearTimeout(timer)
-    busy = false
-  }
-  onDestroy(stop)
+  onDestroy(() => {
+    disposed = true
+  })
   async function load() {
     busy = true
     error = ''
     try {
       const entry = list.find((r) => r.id === selected)
-      source = entry
-        ? (await call<{ project: { bot: string } }>('rules.get', { id: entry.id })).project.bot
-        : examples[selected as keyof typeof examples]
+      const work = entry
+        ? await call<{ project: { bot: string }; buildId?: string }>('rules.get', { id: entry.id })
+        : undefined
+      if (disposed) return
+      source = work?.project.bot ?? examples[selected as keyof typeof examples]
+      buildId = work?.buildId ?? ''
+      built = buildId ? source : ''
       opened = entry
       name = entry?.own ? entry.name : ''
     } catch (e) {
@@ -58,48 +57,34 @@
       busy = false
     }
   }
-  function build() {
+  async function build() {
     error = ''
     busy = true
+    buildId = ''
     const snapshot = source
-    worker = new Worker(new URL('../rules/events/bot.worker.ts', import.meta.url), {
-      type: 'module',
-    })
-    timer = window.setTimeout(() => {
-      stop()
-      error = 'ビルドが時間切れになりました。コードを短くしてください。'
-    }, 20000)
-    worker.onerror = () => {
-      stop()
-      error = 'コンパイラを起動できません。再読み込みしてください。'
+    try {
+      const result = await buildProject({ bot: snapshot })
+      if (disposed || source !== snapshot) return
+      built = snapshot
+      buildId = result
+    } catch (e) {
+      error = (e as Error).message
+    } finally {
+      busy = false
     }
-    worker.onmessage = async ({ data }) => {
-      clearTimeout(timer)
-      const compiler = worker
-      try {
-        if (data.error) throw Error(data.error)
-        await new TrialSession().ask('events.validateBot', { wasm: data.wasm })
-        if (worker !== compiler) return
-        built = snapshot
-        wasm = data.wasm
-      } catch (e) {
-        error = (e as Error).message
-      } finally {
-        if (worker === compiler) stop()
-      }
-    }
-    worker.postMessage(snapshot)
   }
   async function publish() {
-    if (!wasm || !confirm('このコードを全員に公開しますか？')) return
+    if (!buildId || !confirm('このコードを全員に公開しますか？')) return
     busy = true
     error = ''
     try {
       const { id } = await call<{ id: string }>('rules.save', {
         name,
-        project: { bot: source },
+        buildId,
         previous: opened?.own && opened.name === name.trim() ? opened.id : '',
       })
+      if (disposed) return
+      buildId = id
       await refresh()
       selected = id
       opened = list.find((r) => r.id === id)
@@ -116,6 +101,7 @@
     try {
       await call('rules.delete', { id: opened.id, latest: opened.id })
       opened = undefined
+      buildId = ''
       selected = 'auto'
       await refresh()
     } catch (e) {
@@ -128,7 +114,7 @@
 
 <div class="panel stack">
   <h3>自作bot</h3>
-  <small>コードを編集してビルドすると、この卓で使えます。公開は任意です。</small>
+  <small>ビルド時にコードをサーバーへ送信します。公開は任意です。</small>
   <div class="row">
     <select aria-label="botのお手本と公開作品" bind:value={selected} disabled={busy}>
       <option value="auto">汎用の戦略</option>
@@ -154,14 +140,14 @@
   </label>
   <div class="row">
     <button disabled={busy || !source.trim()} on:click={build}>ビルドする</button>
-    {#if wasm}<small role="status">ビルド済みです。「botを追加」で参加できます。</small>{/if}
+    {#if buildId}<small role="status">ビルド済みです。「botを追加」で参加できます。</small>{/if}
   </div>
   {#if error}<pre class="error" role="alert">{error}</pre>{/if}
   <details>
     <summary>コードを公開する</summary>
     <div class="row">
       <label class="field">作品名<input bind:value={name} maxlength="40" disabled={busy} /></label>
-      <button disabled={busy || !name.trim() || !wasm} on:click={publish}>公開する</button>
+      <button disabled={busy || !name.trim() || !buildId} on:click={publish}>公開する</button>
       {#if opened?.own}<button disabled={busy} on:click={unpublish}>公開を取り消す</button>{/if}
     </div>
   </details>

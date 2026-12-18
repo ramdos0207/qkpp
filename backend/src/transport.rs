@@ -31,14 +31,16 @@ pub fn router(state: App) -> Router {
 
 #[derive(Default)]
 pub struct Limiter(Mutex<RequestWindows>);
-type RequestWindows = HashMap<(IpAddr, &'static str), (Instant, usize)>;
+type RequestWindows = HashMap<(String, &'static str), (Instant, usize)>;
 impl Limiter {
-    pub fn allow(&self, ip: IpAddr, kind: &'static str, limit: usize) -> bool {
+    pub fn allow(&self, who: impl ToString, kind: &'static str, limit: usize) -> bool {
         let mut map = self.0.lock().unwrap();
         if map.len() > 2048 {
             map.retain(|_, v| v.0.elapsed().as_secs() < 60);
         }
-        let entry = map.entry((ip, kind)).or_insert((Instant::now(), 0));
+        let entry = map
+            .entry((who.to_string(), kind))
+            .or_insert((Instant::now(), 0));
         if entry.0.elapsed().as_secs() >= 60 {
             *entry = (Instant::now(), 0)
         }
@@ -128,7 +130,8 @@ async fn upgrade(
     if !allowed(&headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    if !state.limiter.allow(remote(peer, &headers), "connect", 240) {
+    let ip = remote(peer, &headers);
+    if !state.limiter.allow(ip, "connect", 240) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
     let token = auth::cookie(&headers);
@@ -137,7 +140,7 @@ async fn upgrade(
     };
     ws.max_message_size(192 * 1024)
         .max_frame_size(192 * 1024)
-        .on_upgrade(move |socket| run(state, socket, uid, token))
+        .on_upgrade(move |socket| run(state, socket, uid, token, ip))
 }
 
 #[derive(Deserialize)]
@@ -190,20 +193,43 @@ async fn process(
     server: &App,
     uid: &str,
     token: &str,
+    ip: IpAddr,
     request: Request,
     trials: &mut Trials,
 ) -> Reply {
     if request.op.len() > 64 {
         return Err("操作を確認できません。再読み込みしてください。".into());
     }
-    let Request { op, data, .. } = request;
+    let Request { op, mut data, .. } = request;
     // A read never triggers a broadcast. A write revalidates the session after
     // lock promotion so a revoked identity cannot mutate state.
     let view = server.db.read().await;
     if auth::identify(&view, token).as_deref() != Some(uid) {
         return Err("再度ログインしてください。".into());
     }
+    if op == "rules.build" {
+        drop(view);
+        if !server.limiter.allow(ip, "build", 90) || !server.limiter.allow(uid, "author", 45) {
+            return Err("ビルドの間隔を空けてください。".into());
+        }
+        let _permit = server
+            .compiler
+            .try_acquire()
+            .map_err(|_| "ビルドが混み合っています。少し待ってからお試しください。")?;
+        let build = crate::compiler::compile(data).await?;
+        let mut current = server.db.write().await;
+        if auth::identify(&current, token).as_deref() != Some(uid) {
+            return Err("再度ログインしてください。".into());
+        }
+        return Ok(json!({"buildId": current.builds.insert(uid, build)}));
+    }
     if matches!(op.as_str(), "trial.run" | "trial.close") {
+        if op == "trial.run" {
+            view.prepare_trial(
+                uid,
+                data.get_mut("command").ok_or("操作を指定してください。")?,
+            )?;
+        }
         drop(view);
         let result = trial(server, trials, &op, data).await;
         if auth::identify(&*server.db.read().await, token).as_deref() != Some(uid) {
@@ -279,7 +305,7 @@ async fn send(ws: &mut WebSocket, msg: Message) -> bool {
         Ok(Ok(()))
     )
 }
-async fn run(server: App, mut socket: WebSocket, uid: String, token: String) {
+async fn run(server: App, mut socket: WebSocket, uid: String, token: String, ip: IpAddr) {
     let mut trials = Trials::new();
     let mut changes = server.changed.subscribe();
     let mut personal = {
@@ -308,7 +334,7 @@ async fn run(server: App, mut socket: WebSocket, uid: String, token: String) {
                         if count>60{break}
                         let Ok(req)=serde_json::from_str::<Request>(&bytes) else{break};
                         let id=req.id;
-                        let result=process(&server,&uid,&token,req,&mut trials).await;
+                        let result=process(&server,&uid,&token,ip,req,&mut trials).await;
                         if !send(&mut socket,Message::Text(response(id,result).to_string().into())).await {break}
                     }
                     Message::Close(_)=>break,

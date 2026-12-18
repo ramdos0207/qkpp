@@ -92,3 +92,14 @@ export function example(id, files, version = versions(id)[0]) {
   if (preset.bot) sources[preset.bot.source] = read(directory, preset.bot.source + '.ts')
   return { toml, sources }
 }
+
+// Never submit unrelated files from a draft or a previously imported project.
+export function placedFiles({ toml, sources }) {
+  const preset = parse(toml)
+  const ids = new Set((preset.rules ?? []).map(({ id }) => id))
+  if (preset.bot?.source) ids.add(preset.bot.source)
+  return {
+    toml,
+    sources: Object.fromEntries(Object.entries(sources).filter(([id]) => ids.has(id))),
+  }
+}

@@ -30,7 +30,7 @@ docker compose ps
 
 ## 保存と停止
 
-Compose はフロント、対局サーバー、PostgreSQL 16 を起動します。停止するには `docker compose down` を使います。データは名前付きボリュームに残ります。**`down -v` はデータも削除します。** 更新前にはリポジトリ外の安全な場所へバックアップしてください。
+Compose はフロント、対局サーバー、AssemblyScript コンパイラ、PostgreSQL 16 を起動します。停止するには `docker compose down` を使います。データは名前付きボリュームに残ります。**`down -v` はデータも削除します。** 更新前にはリポジトリ外の安全な場所へバックアップしてください。
 
 ```sh
 umask 077

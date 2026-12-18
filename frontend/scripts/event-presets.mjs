@@ -5,14 +5,17 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { startServer } from './test-server.mjs'
 import { create } from './local-client.mjs'
 import assert from 'node:assert/strict'
-import { compile } from '../src/rules/events/compile.js'
-import { compileBot } from '../src/rules/events/compile-bot.js'
+import { parse, stringify } from 'smol-toml'
 import { playSeries, summarize } from '../src/rules/events/trial-bots.ts'
-import { example as project, titles, versions } from '../src/rules/events/catalog.js'
+import { example as project, titles, versions, placedFiles } from '../src/rules/events/catalog.js'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
-const sdk = read('../src/rules/events/sdk.as')
-const botSdk = read('../../rules/bots/sdk.ts')
+const dir = '../../rules/presets/'
+const files = Object.fromEntries(
+  readdirSync(new URL(dir, import.meta.url), { recursive: true })
+    .filter((f) => /\.(ts|toml)$/.test(f))
+    .map((f) => ['/' + f, read(dir + f)]),
+)
 let server, client
 before(async () => {
   server = await startServer()
@@ -23,36 +26,48 @@ after(async () => {
   await server?.stop()
 })
 
-async function request(op, data = {}) {
+// Keep the integration run within the same per-author window as the editor.
+let windowStart = 0,
+  builds = 0
+async function build(project) {
+  if (builds === 40 && Date.now() - windowStart < 61000)
+    await wait(61000 - (Date.now() - windowStart))
+  if (Date.now() - windowStart >= 61000) {
+    windowStart = Date.now()
+    builds = 0
+  }
+  builds++
+  return (await client.request('rules.build', { project })).buildId
+}
+const compileBot = (bot) => build({ bot })
+function fixture(toml, sources) {
+  return { preset: parse(toml), sources }
+}
+async function request(op, { bundle, ...data } = {}) {
+  if (bundle) {
+    // Tests can edit the deck between deals. Build the edited TOML once per change.
+    const toml = stringify(bundle.preset)
+    if (bundle.last !== toml) {
+      bundle.buildId = await build(placedFiles({ toml, sources: bundle.sources }))
+      bundle.last = toml
+    }
+    data.buildId = bundle.buildId
+  }
   await wait(20) // Keep the socket below 60 requests per second.
   return client.request('trial.run', { slot: 1, command: { op: 'events.' + op, ...data } })
 }
 const act = (view, id, input = {}) =>
   request('act', { revision: view.revision, input: { id, ...input } })
-async function example(id) {
-  const dir = '../../rules/presets/' + id + '/'
-  const sources = Object.fromEntries(
-    readdirSync(new URL(dir, import.meta.url))
-      .filter((f) => f.endsWith('.ts'))
-      .map((f) => [f.slice(0, -3), read(dir + f)]),
-  )
-  return compile(read(dir + 'preset.toml'), sources, sdk, botSdk)
+function example(id) {
+  const { toml, sources } = project(id === 'prime' ? 'standard' : id, files)
+  return fixture(toml, sources)
 }
 test('every preset version includes an editable strategy that can play a renamed copy', async () => {
-  const dir = '../../rules/presets/'
-  const files = Object.fromEntries(
-    readdirSync(new URL(dir, import.meta.url), { recursive: true })
-      .filter((f) => /\.(ts|toml)$/.test(f))
-      .map((f) => ['/' + f, read(dir + f)]),
-  )
-  const catalog = JSON.parse(read('../../rules/events.json'))
   for (const id of Object.keys(titles)) {
     for (const version of versions(id)) {
       const { toml, sources } = project(id, files, version)
-      const bundle = await compile(toml, sources, sdk, botSdk)
-      assert.ok(bundle.botWasm, id)
+      const bundle = fixture(toml, sources)
       assert.match(sources[bundle.preset.bot.source], /export function choose/)
-      if (version === versions(id)[0]) assert.equal(bundle.botWasm, catalog[id].botWasm)
       bundle.preset.name = 'コピー'
       const start = await request('start', { bundle, players: 2, seed: 11 })
       assert.equal(start.hasBot, true, id)
@@ -70,15 +85,15 @@ test('every preset version includes an editable strategy that can play a renamed
   // still needs enough fuel to match the full book against hands with X.
   const { toml, sources } = project('standard', files)
   sources.strategy = sources.strategy.replace('use * 90', 'use * 95')
-  const edited = await compile(toml, sources, sdk, botSdk)
-  assert.notEqual(edited.botWasm, catalog.standard.botWasm)
+  const edited = fixture(toml, sources)
+  assert.notEqual(edited.sources.strategy, example('standard').sources.strategy)
   for (const seed of [1, 2, 3, 11, 57, 1729]) {
     await request('start', { bundle: edited, players: 2, seed })
     assert.equal((await request('bot', { revision: 0, seed })).revision, 1)
   }
 })
 test('trial opponents use their own view, level and seed, independent of the viewer', async () => {
-  const { minimal: bundle } = JSON.parse(read('../../rules/events.json'))
+  const bundle = example('minimal')
   const seed = 57
   const first = await request('start', { bundle, players: 2, seed, viewer: 1 })
   assert.ok(first.hands[0].every((c) => c.card === '?'))
@@ -88,7 +103,7 @@ test('trial opponents use their own view, level and seed, independent of the vie
   await assert.rejects(() => request('reference', { wasm: 'broken' }))
   const bot = { revision: 0, seed, reference: true, level: 5, viewer: 1 }
   await assert.rejects(() => request('bot', bot), /比較用bot/)
-  const wasm = await compileBot(
+  const buildId = await compileBot(
     `
     import { addCandidate, cardId, localBotsOnly, value } from "./sdk"
     export function generate(level:i32, seed:i32):void {
@@ -98,9 +113,8 @@ test('trial opponents use their own view, level and seed, independent of the vie
     }
     export function choose(level:i32, seed:i32):i32 { return 0 }
   `,
-    botSdk,
   )
-  await request('reference', { wasm })
+  await request('reference', { buildId })
   for (const level of [0, 1, 6]) await assert.rejects(() => request('bot', { ...bot, level }))
   await assert.rejects(() => request('bot', { ...bot, seed: 58 }))
   const second = await request('bot', bot)
@@ -117,8 +131,8 @@ test('trial opponents use their own view, level and seed, independent of the vie
 })
 
 test('bot series rotates entrants over independent deals and counts complete rotations only', async () => {
-  const { minimal: bundle } = JSON.parse(read('../../rules/events.json'))
-  const wasm = await compileBot(
+  const bundle = example('minimal')
+  const buildId = await compileBot(
     `
     import { addCandidate, cardId, localBotsOnly } from "./sdk"
     export function generate(level:i32, seed:i32):void {
@@ -127,7 +141,6 @@ test('bot series rotates entrants over independent deals and counts complete rot
     }
     export function choose(level:i32, seed:i32):i32 { return 0 }
   `,
-    botSdk,
   )
   const seats = [
     { kind: 'reference', level: 2 },
@@ -143,7 +156,7 @@ test('bot series rotates entrants over independent deals and counts complete rot
       batch: true,
     })
     assert.deepEqual(initial, { turn: 0, revision: 0, ranks: [] })
-    await request('reference', { wasm })
+    await request('reference', { buildId })
     const games = []
     await playSeries(run, initial, plan, ({ game }) => game && games.push(game))
     return games
@@ -182,7 +195,7 @@ test('bot series rotates entrants over independent deals and counts complete rot
 })
 
 test('doubt hides the play, restores the exact position, rejects stale, hidden and duplicate inputs', async () => {
-  const bundle = await example('doubt')
+  const bundle = example('doubt')
   const opening = await request('start', { bundle, players: 3 })
   const [{ id, card }] = opening.hands[0]
   const input = { cards: { cards: [id] } }
@@ -206,7 +219,7 @@ test('doubt hides the play, restores the exact position, rejects stale, hidden a
   assert.equal(collected.displays.find((d) => d.id === 'nextRank').value, '2')
 })
 test('doubt asks only the current checker and identifies the original claim after a pass', async () => {
-  const bundle = await example('doubt')
+  const bundle = example('doubt')
   const display = (view, id) => view.displays.find((d) => d.id === id)
   const opening = await request('start', { bundle, players: 3, seed: 57 })
   const first = await request('timeout')
@@ -252,7 +265,7 @@ test('doubt asks only the current checker and identifies the original claim afte
   }
 })
 test('doubt advances one rank per face-down card across collections, departures and K', async () => {
-  const bundle = await example('doubt')
+  const bundle = example('doubt')
   let view = await request('start', { bundle, players: 4 })
   for (const rank of ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']) {
     assert.equal(view.displays.find((d) => d.id === 'nextRank').value, rank)
@@ -272,7 +285,7 @@ test('doubt advances one rank per face-down card across collections, departures 
   assert.equal((await request('redo')).displays.find((d) => d.id === 'nextRank').value, '2')
 })
 test('the doubt bot plays an honest ace and catches a provable bluff in a three-seat game', async () => {
-  const bundle = await example('doubt')
+  const bundle = example('doubt')
   const honest = await request('start', { bundle, players: 3, seed: 0 })
   assert.ok(honest.hands[0].some((c) => c.card[0] === 'A'))
   await request('bot', { revision: honest.revision })
@@ -289,7 +302,7 @@ test('the doubt bot plays an honest ace and catches a provable bluff in a three-
   assert.equal(next.displays.find((d) => d.id === 'nextRank').value, '2')
 })
 test('doubt waits for the last card to be settled and stops prompting after the game', async () => {
-  const bundle = await example('doubt')
+  const bundle = example('doubt')
   // Deal a single card to each seat to exercise all three endings.
   for (const rank of ['A', '5']) {
     bundle.preset.deck.cards = Object.fromEntries(
@@ -335,7 +348,7 @@ async function dealWith(bundle, wanted) {
   throw Error('no matching seed')
 }
 test('a copied composite strategy can shed its face cards and finish with legal equations', async () => {
-  const { composite: bundle } = JSON.parse(read('../../rules/events.json'))
+  const bundle = example('composite')
   bundle.preset.name = '合成数のコピー'
   for (const seed of [11, 57, 1729]) {
     let view = await request('start', { bundle, players: 2, seed })
@@ -347,7 +360,7 @@ test('a copied composite strategy can shed its face cards and finish with legal 
   }
 })
 test('composite requires an equation except for X, 57 and 1729', async () => {
-  const { composite: bundle } = JSON.parse(read('../../rules/events.json'))
+  const bundle = example('composite')
   const deal = (wanted) => dealWith(bundle, wanted)
   for (const rank of ['7', '6']) {
     const { start, ids } = await deal(rank)
@@ -376,7 +389,7 @@ test('composite requires an equation except for X, 57 and 1729', async () => {
   }
 })
 test('prime compares, cuts, recycles, declares X and checks repeated factors', async () => {
-  const bundle = await example('prime')
+  const bundle = example('prime')
   const initial = await request('start', { bundle, players: 5 })
   assert.equal(initial.deck.length, 108 - 55)
   assert.equal(initial.hands[0].length, 11)
@@ -510,15 +523,15 @@ max=10
     export function onResolve():void { if (gameState["picked"]=="yes") finish([1,2]) }
     export function onGameEnd():void {}`,
   }
-  await assert.rejects(compile(source, rules, sdk, botSdk), /source/)
+  await assert.rejects(build({ toml: source, sources: rules }), /source/)
   const picker = `import { hasAction, display, size, value, submit } from "./sdk"
     export function choose(level:i32, seed:i32):i32 {
       if (!hasAction("selectPrize") || size("/hands/1") != 1 ||
           value("/hands/1/0/card") != "?" || value("/hands/1/0/id") != "") return -1
       return submit('{"id":"selectPrize","values":{"prize":' + display("state") + '}}')
     }`
-  const bundle = await compile(source, { ...rules, picker }, sdk, botSdk)
-  await assert.rejects(() => request('validate', { bundle: { ...bundle, botWasm: bundle.wasm } }))
+  const bundle = fixture(source, { ...rules, picker })
+  await assert.rejects(() => request('validate', { bundle, botWasm: 'AA==' }))
   const initial = await request('start', { bundle })
   assert.equal(initial.hasBot, true)
   await assert.rejects(() => request('bot', { revision: 1 }))
@@ -528,10 +541,8 @@ max=10
   assert.deepEqual((await request('redo')).ranks, played.ranks)
 })
 test('a custom game can rank book matches, plan a finish and count sampled ranks', async () => {
-  const bundle = await compile(
-    toml + '\n[bot]\nsource="picker"\n',
-    {
-      deal: `export function onStart():void {
+  const bundle = fixture(toml + '\n[bot]\nsource="picker"\n', {
+    deal: `export function onStart():void {
         for (let i = 0; i < 3; i++) deck[0].move(players[0])
         deck[0].move(players[1])
       }
@@ -542,10 +553,10 @@ test('a custom game can rank book matches, plan a finish and count sampled ranks
         nextTurn()
         return accept()
       }`,
-      judge: `export function onPlay():void {}
+    judge: `export function onPlay():void {}
       export function onResolve():void {}
       export function onGameEnd():void {}`,
-      picker: `import { startBook, remember, rank, matchCardId, cardId, cover, prioritize, addBookCandidates,
+    picker: `import { startBook, remember, rank, matchCardId, cardId, cover, prioritize, addBookCandidates,
         matches, matchWidth, count, plan, sampleCounts, sampledCount, value, shortlist } from "./sdk"
       export function generate(level:i32, seed:i32):void {
         assert(startBook() == 3)
@@ -567,10 +578,7 @@ test('a custom game can rank book matches, plan a finish and count sampled ranks
         assert(value("/hands/1/0/card") == "?")
         return 0
       }`,
-    },
-    sdk,
-    botSdk,
-  )
+  })
   const initial = await request('start', { bundle })
   const played = await request('bot', { revision: initial.revision })
   assert.equal(played.turn, 1)
@@ -596,15 +604,13 @@ type="integer"
 min=1
 max=3
 `
-  const bundle = await compile(
-    source,
-    {
-      deal: `export function onStart():void {
+  const bundle = fixture(source, {
+    deal: `export function onStart():void {
         deck[0].move(players[0])
         deck[0].move(players[1])
       }
       export function onPlay():void { return reject() }`,
-      judge: `export function Take():void {
+    judge: `export function Take():void {
         const amount = action.int("amount")
         if (amount == 3) return reject()
         for (let i = 0; i < amount; i++) deck[0].move(currentPlayer)
@@ -613,7 +619,7 @@ max=3
       export function onPlay():void {}
       export function onResolve():void {}
       export function onGameEnd():void {}`,
-      picker: `import { addCandidate, afterSize, afterValue, count, plan, rejected, remainingMs, sampleWith, saveBest, size, value } from "./sdk"
+    picker: `import { addCandidate, afterSize, afterValue, count, plan, rejected, remainingMs, sampleWith, saveBest, size, value } from "./sdk"
       export function generate(level:i32, seed:i32):void {
         assert(count() == 0)
         for (let n = 1; n <= 3; n++) {
@@ -639,10 +645,7 @@ max=3
         saveBest(0)
         return best
       }`,
-    },
-    sdk,
-    botSdk,
-  )
+  })
   const initial = await request('start', { bundle })
   const played = await request('bot', { revision: initial.revision })
   assert.equal(played.revision, initial.revision + 1)
@@ -654,10 +657,8 @@ max=3
   assert.deepEqual((await request('undo')).hands, initial.hands)
 })
 test('skipped handlers roll back; completed games are visible before onGameEnd; series can end', async () => {
-  const bundle = await compile(
-    toml,
-    {
-      deal: `export function onStart():void {
+  const bundle = fixture(toml, {
+    deal: `export function onStart():void {
   deck[0].move(players[0])
   deck[0].move(players[1])
   gameState["result"]=games.length==0?"初局":games[0].gameState["result"]
@@ -671,7 +672,7 @@ test('skipped handlers roll back; completed games are visible before onGameEnd; 
   action.cards[0].move(discard)
   nextTurn(players[0])
  }`,
-      judge: `export function onPlay():void{
+    judge: `export function onPlay():void{
   if(gameState["result"]=="skip" || currentPlayer.hand.length!=1) return reject()
   gameState["result"]="勝ち"
   gameState["played"]=action.cards[0].symbol
@@ -680,9 +681,7 @@ test('skipped handlers roll back; completed games are visible before onGameEnd; 
  }
  export function onResolve():void{finish([1,2])}
  export function onGameEnd():void{if(games.length==2&&games[1].players[0].place==1)finishSeries([1,2])}`,
-    },
-    sdk,
-  )
+  })
   let view = await request('start', { bundle })
   assert.equal(view.displays[0].value, '初局')
   for (let i = 0; i < 2; i++) {
@@ -721,12 +720,10 @@ type="select"
 options={fn="Choices"}
 required=true
 `
-  const bundle = await compile(
-    source,
-    {
-      deal: `export function onStart():void{deck[0].move(players[0]);deck[0].move(players[0])}
+  const bundle = fixture(source, {
+    deal: `export function onStart():void{deck[0].move(players[0]);deck[0].move(players[0])}
    export function onPlay():void{action.cards[0].move(field);return reject("NG")}`,
-      judge: `export function Choices():i32[]{return [2,4]}
+    judge: `export function Choices():i32[]{return [2,4]}
    export function Give():void{
     action.group("extra")[0].move(players[action.int("target")])
     if(action.int("choice")==2)return reject("NG")
@@ -737,9 +734,7 @@ required=true
    export function OnLeave(p:Player):void{assert(false)}
    export function onTimeup():void{deck[0].move(discard);while(true){}}
   `,
-    },
-    sdk,
-  )
+  })
   const initial = await request('start', { bundle })
   const [first, second] = initial.hands[0]
   await assert.rejects(() => act(initial, 'play', { cards: { cards: [first.id] } }), /NG/)
@@ -762,8 +757,8 @@ required=true
 })
 
 async function withStrategy(id, source) {
-  const bundle = JSON.parse(read('../../rules/events.json'))[id]
-  bundle.botWasm = await compileBot(source, botSdk)
+  const bundle = example(id)
+  bundle.sources[bundle.preset.bot.source] = source
   return bundle
 }
 
@@ -775,22 +770,19 @@ function deckCards(counts) {
 
 test('the standalone bot validator checks the SDK and both exported signatures', async () => {
   const choose = 'export function choose(l:i32,s:i32):i32{return 0}'
-  const wasm = await compileBot(choose, botSdk)
-  assert.equal(await request('validateBot', { wasm }), true)
-  const old = Buffer.from(wasm, 'base64')
-  old[old.length - 1] = 1
-  await assert.rejects(() => request('validateBot', { wasm: old.toString('base64') }), /SDK/)
+  const buildId = await compileBot(choose)
+  assert.equal(await request('validateBot', { buildId }), true)
+  await assert.rejects(() => request('validateBot', { buildId, wasm: 'AA==' }))
   for (const [source, error] of [
     ['export function choose():i32{return 0}', /choose/],
     [choose + '\nexport function generate():void{}', /generate/],
   ]) {
-    const invalid = await compileBot(source, botSdk)
-    await assert.rejects(() => request('validateBot', { wasm: invalid }), error)
+    await assert.rejects(() => compileBot(source), error)
   }
 })
 
 test('per-turn limits and the original seat’s log survive a trial', async () => {
-  const bundle = await compile(
+  const bundle = fixture(
     toml +
       `
 [bot]
@@ -830,13 +822,12 @@ onClick="Pass"
           return 1
         }`,
     },
-    sdk,
-    botSdk,
   )
   const v = await act(await request('start', { bundle }), 'take')
   assert.equal(v.log[0].id, 'take')
   await assert.rejects(() => act(v, 'take'))
-  for (const viewer of [1, -1]) assert.equal((await request('view', { viewer })).log[0].id, undefined)
+  for (const viewer of [1, -1])
+    assert.equal((await request('view', { viewer })).log[0].id, undefined)
   const next = await request('bot', { revision: v.revision })
   assert.equal(next.turn, 1)
   assert.equal(next.hands[0].length, 1)
@@ -1064,7 +1055,7 @@ test('each strategy from the bot guide builds against the shipped SDK', async ()
   const examples = [...read('../../docs/bot.md').matchAll(/```ts\n([\s\S]*?)\n```/g)]
   assert.ok(examples.length >= 4)
   for (const [, source] of examples) {
-    await request('validateBot', { wasm: await compileBot(source, botSdk) })
+    await request('validateBot', { buildId: await compileBot(source) })
   }
 })
 

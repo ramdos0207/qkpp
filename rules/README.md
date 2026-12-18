@@ -4,14 +4,14 @@
 
 「ルールとプリセット」で [TOML と AssemblyScript](../docs/rule-preset.md) を編集します。[素数大富豪](presets/prime/)、[普通の大富豪](presets/classic/)、[ダウト](presets/doubt/) のソースを試せます。
 
-公式卓に同梱するデータは `build-events.mjs` がブラウザと同じコンパイラ、SDK、お手本から生成します。`mise run --skip-tools rules` で `rules/events.json` と[bot](../docs/bot.md)の `rules/bots.json` を更新し、`npm --prefix rules test` で再現性を確認します。
+公式卓に同梱するデータは `build-events.mjs` が[コンパイルサービス](compiler/server.mjs)と同じコンパイラ、SDK、お手本から生成します。`mise run --skip-tools rules` で `rules/events.json` と[bot](../docs/bot.md)の `rules/bots.json` を更新し、`npm --prefix rules test` で再現性を確認します。
 
 ## まずは画面で変更する
 
 1. [ルールとプリセット](http://localhost:8080/#/rules) の「素数大富豪（標準）」でバージョンを選び、「開く」を押します。「基本設定」で配札枚数や山札の補充方法を変更します。
 2. 「イベント」の「札を出したとき」を選びます。上から順に判定され、受理または拒否で終了します。「57で場流し」を外すと、57も通常の素数判定に進みます。「外す」はファイルを残すので、後から「＋ cut.ts を登録」で戻せます。
 3. 関数を書き換えるときは、該当行の「編集」を押します。「コード」からはすべてのファイルを開けます。組み込みオブジェクトと関数の使い方は [AssemblyScript の書き方](http://localhost:8080/#/guide/assemblyscript) で確認できます。たとえば [cut.ts](presets/prime/cut.ts) の 57 を別の値に変えられます。
-4. 「ビルドを確認」を押し、続けて「試し対局を始める」を押します。ブラウザでコンパイルしたルールをサーバーに送信し、一時卓で試します。同じ人数・配札番号で手順をやり直せます。試し対局では各席や観戦者に何が見えるかも確認できます。
+4. 「ビルドを確認」を押し、続けて「試し対局を始める」を押します。TOML と配置したファイルをサーバーに送信し、ビルド結果を一時卓で試します。ビルドだけでは公開されません。同じ人数・配札番号で手順をやり直せます。試し対局では各席や観戦者に何が見えるかも確認できます。
 
 各お手本には[botの戦略](../docs/bot.md#自動選択と強さ)も含まれます。「コード」で `[bot]` の `source` が示すファイル（標準なら [strategy.ts](presets/prime/strategy.ts)）を開き、編集後に試し対局で「botに1手任せる」を押します。複製して公開すると戦略も引き継ぎます。
 

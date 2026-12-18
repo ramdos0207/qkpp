@@ -43,10 +43,10 @@
     http: '外部HTTP',
   }
   let kind = 'auto',
-    wasm = '',
+    buildId = '',
     token = '',
     connecting = false
-  $: if (kind !== 'custom') wasm = ''
+  $: if (kind !== 'custom') buildId = ''
   $: if (kind === 'http') count = 1
   let level = 2
   let count = 1
@@ -140,7 +140,7 @@
       }
       return
     }
-    const policy = kind === 'custom' ? { custom: wasm } : kind
+    const policy = kind === 'custom' ? { buildId } : kind
     if (await send('bot', { level, count, policy })) count = 1
   }
   function openRules(mode: 'edit' | 'trial') {
@@ -280,7 +280,7 @@
               </select>
             {/if}
             <button
-              disabled={busy || connecting || (kind === 'custom' && !wasm)}
+              disabled={busy || connecting || (kind === 'custom' && !buildId)}
               on:click={addBots}
             >
               botを追加
@@ -288,7 +288,7 @@
           </div>
         {/if}
       </div>
-      {#if owner && kind === 'custom' && !cfg.ranked}<BotEditor bind:wasm />{/if}
+      {#if owner && kind === 'custom' && !cfg.ranked}<BotEditor bind:buildId />{/if}
       {#if owner && kind === 'http' && !cfg.ranked}
         <small>
           追加後に表示される接続鍵で /api/bot

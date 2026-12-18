@@ -61,6 +61,9 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   }
   const binary = buildServer()
   const dir = mkdtempSync(join(tmpdir(), 'qk-contract-'))
+  const { listen } = await import('../../rules/compiler/server.mjs')
+  const compilerPath = join(dir, 'compiler.sock')
+  let compiler = await listen(compilerPath)
   const done = new Set()
   const live = new Set()
   let processHandle,
@@ -75,6 +78,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
       env: {
         QK_BIND: '127.0.0.1:0',
         QK_DATA: join(dir, 'db.json'),
+        QK_COMPILER_SOCKET: compilerPath,
         QK_ADMIN_ID: admin,
       },
       stdio: ['ignore', 'pipe', 'inherit'],
@@ -108,6 +112,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   }
   t.after(async () => {
     await stopServer()
+    await new Promise((resolve) => compiler.close(resolve))
     rmSync(dir, { recursive: true, force: true })
   })
 
@@ -148,14 +153,15 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     ws.once('close', () => live.delete(ws))
     const messages = on(ws, 'message', { close: ['close'], signal: t.signal })
     await once(ws, 'open')
-    async function call(op, data = {}, success = true) {
+    async function call(op, data = {}, success = true, invalid = false) {
       // The real server enforces a 60 messages per second limit on each socket.
       await wait(20)
       const request = { id: ++seq, op, data }
       const schema = operations[op]
       assert(schema, '未定義の操作 ' + op)
       validate(socket.request, request, 'WebSocket request')
-      validate(schema.request, data, op + ' request')
+      if (invalid) assert.equal(ajv.compile(schema.request)(data), false, op + ' should be invalid')
+      else validate(schema.request, data, op + ' request')
       ws.send(JSON.stringify(request))
       const timeout = setTimeout(() => ws.terminate(), 20_000)
       try {
@@ -177,6 +183,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
         clearTimeout(timeout)
       }
     }
+    call.invalid = (op, data) => call(op, data, false, true)
     call.close = async () => {
       const closed = once(ws, 'close')
       ws.close()
@@ -279,23 +286,41 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   }
   const host = await account('first1', start.cookie),
     other = await account('other1')
-  // Build the same preset as the browser, then resume the game from disk.
-  const { compile } = await import('../../frontend/src/rules/events/compile.js')
+  const first = await connect(host.cookie),
+    second = await connect(other.cookie)
   const source = (file) => require('node:fs').readFileSync(join(root, file), 'utf8')
-  const eventBundle = await compile(
-    source('rules/presets/doubt/preset.toml'),
-    {
+  const project = {
+    toml: source('rules/presets/doubt/preset.toml'),
+    sources: {
       doubt: source('rules/presets/doubt/doubt.ts'),
       strategy: source('rules/presets/doubt/strategy.ts'),
     },
-    source('frontend/src/rules/events/sdk.as'),
-    source('rules/bots/sdk.ts'),
-  )
-  const first = await connect(host.cookie),
-    second = await connect(other.cookie)
+  }
+  const build = await first('rules.build', { project })
+  const reference = await first('rules.build', { project: { bot: project.sources.strategy } })
+  await t.test('only server-built modules are accepted, with owner and type checks', async () => {
+    assert.deepEqual(await first('rules.build', { project }), build)
+    await second('play.create', build, false)
+    await second('rules.save', { name: 'copy', ...build }, false)
+    await trial(second, 1, { op: 'events.start', ...build }, false)
+    await first('play.create', reference, false)
+    await trial(first, 1, { op: 'events.validateBot', ...build }, false)
+    await first('rules.build', { project: { bot: 'export function choose():i32{return 0}' } }, false)
+    await first('rules.build', { project: { bot: ' '.repeat(96 * 1024) + 'x' } }, false)
+    await first('rules.build', { project: { bot: 'import {load} from "../bots/sdk"\nexport function choose(l:i32,s:i32):i32{return 0}' } }, false)
+    await first.invalid('rules.build', { project: { ...project, wasm: 'AA==' } })
+    await first.invalid('rules.save', { name: 'swap', project, ...reference })
+    const bundle = JSON.parse(source('rules/events.json')).doubt
+    await first.invalid('play.create', { ...build, eventBundle: bundle })
+    await first.invalid('trial.run', { slot: 1, command: { op: 'events.start', bundle } })
+    await first.invalid('trial.run', { slot: 1, command: {
+      op: 'events.validateBot', ...reference, wasm: bundle.botWasm,
+    } })
+  })
+  const pinned = await first('rules.save', { name: 'pinned', ...build })
   await t.test('compiled rule trials mask hands and support undo', async () => {
-    await trial(first, 1, { op: 'events.validate', bundle: eventBundle })
-    const preview = await trial(first, 1, { op: 'events.start', bundle: eventBundle, players: 3 })
+    await trial(first, 1, { op: 'events.validate', ...build })
+    const preview = await trial(first, 1, { op: 'events.start', ...build, players: 3 })
     const observe = { op: 'events.view', viewer: -1 }
     await trial(second, 1, observe, false)
     const masked = await trial(first, 1, observe)
@@ -309,7 +334,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     await trial(first, 1, move, false)
     assert.equal((await trial(first, 1, { op: 'events.undo' })).revision, 0)
     assert.equal((await trial(first, 1, { op: 'events.redo' })).revision, 1)
-    await trial(first, 1, { op: 'events.reference', wasm: eventBundle.botWasm })
+    await trial(first, 1, { op: 'events.reference', ...reference })
     const deal = await trial(first, 1, { op: 'events.restart', batch: true, seed: 57 })
     assert.deepEqual(deal, { turn: 0, revision: 0, ranks: [] })
     const played = await trial(first, 1, {
@@ -319,12 +344,12 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     await first('trial.close', { slot: 1 })
   })
   const eventRoom = await first('play.create', {
-    eventBundle,
+    ...build,
     access: 'public',
     clock: { mode: 'none', seconds: 0, increment: 0 },
   })
   // Every preset accepts bots.
-  const botRoom = await first('play.create', { eventBundle, access: 'private' })
+  const botRoom = await first('play.create', { ...build, access: 'private' })
   await first('play.bot', { ...botRoom, level: 1 })
   await first('play.bot', { ...botRoom, level: 2, policy: 'auto' })
   const withBot = await first('play.room', botRoom)
@@ -333,36 +358,32 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await first('play.leave', botRoom)
   assert.equal(withBot.players[1].botKind, 'preset')
   assert.equal(withBot.players[2].botKind, 'preset')
-  assert(!JSON.stringify(withBot).includes(eventBundle.botWasm))
-  await first('play.create', { eventBundle: { ...eventBundle, botWasm: 'AA==' } }, false)
-  const { compileBot } = await import('../../frontend/src/rules/events/compile-bot.js')
+  assert(!JSON.stringify(withBot).includes('"botWasm"'))
   const bot = `import {json, submit, kind, count} from "./sdk"
     export function choose(level:i32, seed:i32):i32 {
       if (!json().includes('"hands"')) return -1
       for (let i = 0; i < count(); i++) if (kind(i) == 3) return submit(json(i))
       return -1
     }`
-  const wasm = await compileBot(bot, source('rules/bots/sdk.ts'))
-  const work = await first('rules.save', { name: 'bot', project: { bot } })
+  const strategy = await first('rules.build', { project: { bot } })
+  const work = await first('rules.save', { name: 'bot', ...strategy })
   assert.equal((await second('rules.list')).find(r => r.id === work.id).format, 'bot')
   assert.deepEqual((await second('rules.get', work)).project, { bot })
+  await trial(second, 1, { op: 'events.validateBot', buildId: work.id })
   await first('rules.delete', work)
+  await trial(second, 1, { op: 'events.validateBot', buildId: work.id }, false)
   const mine = await first('play.create')
   await first('play.bot', { ...mine, level: 3 })
   assert.equal((await first('play.room', mine)).players[1].botKind, 'preset')
   await first('play.remove', { ...mine, seat: 1 })
-  await first('play.bot', { ...mine, level: 2, policy: { custom: 'AA==' } }, false)
-  const outdated = Buffer.from(wasm, 'base64')
-  outdated[outdated.length - 1] = 1
-  const obsolete = outdated.toString('base64')
-  await trial(first, 1, { op: 'events.validateBot', wasm })
-  await trial(first, 1, { op: 'events.validateBot', wasm: obsolete }, false)
-  await first('play.bot', { ...mine, level: 2, policy: { custom: obsolete } }, false)
-  await first('play.create', { eventBundle: { ...eventBundle, botWasm: obsolete } }, false)
-  await first('play.bot', { ...mine, level: 2, policy: { custom: wasm } })
+  await first.invalid('play.bot', { ...mine, level: 2, policy: { custom: 'AA==' } })
+  await first('play.bot', { ...mine, level: 2, policy: build }, false)
+  await trial(first, 1, { op: 'events.validateBot', ...strategy })
+  await first('play.bot', { ...mine, level: 2, policy: strategy })
   const customSeat = await first('play.room', mine)
   assert.equal(customSeat.players[1].botKind, 'custom')
-  assert(!JSON.stringify(customSeat).includes(wasm))
+  assert(!JSON.stringify(customSeat).includes('"custom":{'))
+  assert(!JSON.stringify(customSeat).includes(bot))
   await first('play.config', { ...mine, config: { ranked: true } }, false)
   const ext = await first('play.create')
   const { botToken } = await first('play.bot', { ...ext, level: 1, remote: true })
@@ -400,10 +421,28 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await first.close()
   await second.close()
   await stopServer()
+  // Verify the actual output of the isolated compiler against the offline catalog.
+  const snapshot = JSON.parse(require('node:fs').readFileSync(join(dir, 'db.json'), 'utf8'))
+  const stored = snapshot.social.rules.find((r) => r.id === pinned.id)
+  assert.deepEqual(stored.project, project)
+  assert.deepEqual(stored.artifact.rules, JSON.parse(source('rules/events.json')).doubt)
+  assert(!('builds' in snapshot))
+  await new Promise((resolve) => compiler.close(resolve))
   await startServer(host.me.id)
   // Registration, friends, clubs and moderation.
   const owner = await connect(host.cookie),
     peer = await connect(other.cookie)
+  await owner('rules.build', { project }, false)
+  await owner('play.create', build, false)
+  const savedBuild = await peer('rules.get', pinned)
+  assert.deepEqual(savedBuild.project, project)
+  assert.equal(savedBuild.buildId, pinned.id)
+  assert(!('artifact' in savedBuild))
+  await trial(peer, 2, { op: 'events.start', buildId: savedBuild.buildId })
+  await peer('trial.close', { slot: 2 })
+  compiler = await listen(compilerPath)
+  await owner('rules.delete', pinned)
+  await peer('play.create', { buildId: savedBuild.buildId }, false)
   assert.equal((await owner('play.room', mine)).players[1].botKind, 'custom')
   await owner('play.config', { ...mine, config: { first: 1 } })
   await owner('play.start', mine)
@@ -503,25 +542,22 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const [report] = await owner('reports.list')
   await owner('reports.resolve', { id: report.report.id })
   // Room templates and a human match, including a rejected stale action.
-  const project = {
-    toml: source('rules/presets/doubt/preset.toml'),
-    sources: { doubt: source('rules/presets/doubt/doubt.ts') },
-  }
-  const created = await owner('rules.save', { name: 'bluff', project, previous: '' })
+  const original = await owner('rules.build', { project })
+  const created = await owner('rules.save', { name: 'bluff', ...original, previous: '' })
   const listing = (await owner('rules.list')).find(r => r.id === created.id)
   assert.equal(listing.format, 'toml')
   assert(!listing.project)
-  const edited = { ...project, toml: project.toml + '\n# v2' }
-  const updated = await owner('rules.save', { name: 'bluff', project: edited, previous: created.id })
-  await owner('rules.save', { name: 'bluff', project, previous: '' }, false)
-  await owner('rules.save', { name: 'bluff', project, previous: created.id }, false)
+  const edited = await owner('rules.build', { project: { ...project, toml: project.toml + '\n# v2' } })
+  const updated = await owner('rules.save', { name: 'bluff', ...edited, previous: created.id })
+  await owner('rules.save', { name: 'bluff', ...original, previous: '' }, false)
+  await owner('rules.save', { name: 'bluff', ...original, previous: created.id }, false)
   const published = await owner('rules.get', created)
   assert.deepEqual(published.project, project)
   assert.equal(published.latest, updated.id)
   assert.equal(published.history.length, 2)
   await owner('rules.delete', updated)
-  const rule = await owner('rules.save', { name: 'sample', project })
-  const revision = await owner('rules.save', { name: 'sample', previous: rule.id, project: edited, summary: '配札を調整' })
+  const rule = await owner('rules.save', { name: 'sample', ...original })
+  const revision = await owner('rules.save', { name: 'sample', previous: rule.id, ...edited, summary: '配札を調整' })
   const beforeUpdate = await peer('rules.get', rule)
   assert.equal(beforeUpdate.project.toml, project.toml)
   assert.equal(beforeUpdate.latest, revision.id)
@@ -539,7 +575,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.equal(listed.own, true)
   assert.deepEqual(shared.history, listed.history)
   assert(!catalog.some(r => r.id === rule.id))
-  await owner('rules.save', { name: 'sample', project, previous: rule.id }, false)
+  await owner('rules.save', { name: 'sample', ...original, previous: rule.id }, false)
   await peer('rules.delete', { ...rule, latest: revision.id }, false)
   await owner('rules.delete', { ...rule, latest: revision.id })
   const remaining = (await peer('rules.list')).find(r => r.id === revision.id)

@@ -1,4 +1,4 @@
-// The catalog build and the browser worker use the same single-file ABI.
+// The catalog build and the compiler service use the same single-file ABI.
 export const BOT_SDK_VERSION = 2
 
 export async function compileBot(source, sdk) {

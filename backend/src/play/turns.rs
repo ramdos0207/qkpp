@@ -15,7 +15,7 @@ impl Room {
             return Err("2人以上で全員の準備が整ってから開始してください。".into());
         }
         self.validate(db)?;
-        self.validate_saved_bots()?;
+        self.validate_saved_builds()?;
         let settings = &self.config.settings;
         let bundle = match &self.event_bundle {
             Some(bundle) => bundle.clone(),

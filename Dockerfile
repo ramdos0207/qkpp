@@ -29,6 +29,18 @@ CMD ["qk-server"]
 FROM rust AS wasm
 RUN rustup target add wasm32-unknown-unknown && cargo build --release --locked --target wasm32-unknown-unknown -p qk-math -j 1
 
+FROM node:24.21.0-bookworm-slim AS compiler
+WORKDIR /app/rules
+COPY rules/package*.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts && \
+    install -d -o 65534 -g 65534 -m 0700 /run/qk-compiler
+COPY rules/compiler ./compiler
+COPY rules/bots/sdk.ts ./bots/sdk.ts
+COPY frontend/src/rules/events/sdk.as /app/frontend/src/rules/events/sdk.as
+ENV QK_COMPILER_SOCKET=/run/qk-compiler/compiler.sock
+USER 65534:65534
+CMD ["node", "compiler/server.mjs"]
+
 FROM node:24.21.0-bookworm-slim AS ui
 WORKDIR /app/frontend
 COPY frontend/package*.json ./

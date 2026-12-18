@@ -13,7 +13,7 @@ async function openPreset(page: Page, name: string, version?: string) {
 const save = (page: Page) => page.getByRole('button', { name: '保存', exact: true }).click()
 const library = (page: Page) => page.getByRole('link', { name: 'プリセット一覧' }).click()
 
-test('TOML presets compile in the worker and play on the server, with per-viewer cards and undo', async ({
+test('TOML presets compile and play on the server, with per-viewer cards and undo', async ({
   page,
 }) => {
   const errors: string[] = []
@@ -23,7 +23,9 @@ test('TOML presets compile in the worker and play on the server, with per-viewer
       const { op, data } = JSON.parse(String(payload))
       if (op !== 'trial.run') return
       commands.push(data.command.op)
-      if (data.command.project || data.command.sources) errors.push('Unpublished source sent')
+      if (data.command.project || data.command.sources || data.command.bundle || data.command.wasm)
+        errors.push('Trial should only reference a server build')
+      if (data.command.op === 'events.start' && !data.command.buildId) errors.push('No build ID')
     })
   })
   page.on('pageerror', (e) => errors.push(e.message))

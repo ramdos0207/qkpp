@@ -45,6 +45,7 @@ export type Project = { toml: string; sources: Record<string, string> }
 export type Revision = { id: string; version: number; summary: string }
 export type PublishData = { name: string; summary: string; previous: string }
 export type Publication = Revision & {
+  buildId?: string
   name: string
   author: string
   own: boolean

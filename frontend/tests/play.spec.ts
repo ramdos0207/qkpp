@@ -1257,8 +1257,7 @@ test('A host builds a custom bot and edits invalidate the previous build', async
   page.on('websocket', (socket) => {
     socket.on('framesent', ({ payload }) => {
       const { op, data } = JSON.parse(String(payload))
-      if (op === 'trial.run' && data.command.op === 'events.validateBot')
-        validations.push(Object.keys(data.command).sort())
+      if (op === 'rules.build') validations.push(Object.keys(data.project))
     })
   })
   await room(page)
@@ -1292,10 +1291,7 @@ test('A host builds a custom bot and edits invalidate the previous build', async
   await expect(
     page.getByRole('alert').filter({ hasText: 'choose(level: i32, seed: i32)' }),
   ).toBeVisible({ timeout: 20000 })
-  expect(validations).toEqual([
-    ['op', 'wasm'],
-    ['op', 'wasm'],
-  ])
+  expect(validations).toEqual([['bot'], ['bot']])
   await expect(add).toBeDisabled()
   await source.fill(`import { json, submit } from './sdk'
 export function choose(level: i32, seed: i32): i32 {

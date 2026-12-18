@@ -1,5 +1,6 @@
 //! QK++ game server. Only data projected for the requesting identity is exposed.
 mod auth;
+mod compiler;
 mod events;
 mod learning;
 mod play;
@@ -67,6 +68,8 @@ fn registered(db: &Db, uid: &str) -> Result<(), String> {
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Db {
+    #[serde(skip)]
+    builds: compiler::Builds,
     pub users: Shared<HashMap<String, User>>,
     sessions: Shared<HashMap<String, auth::Session>>,
     pub play: play::Play,
@@ -117,6 +120,7 @@ struct Server {
     compute: Arc<Semaphore>,
     passwords: Arc<Semaphore>,
     limiter: transport::Limiter,
+    compiler: Semaphore,
 }
 type App = Arc<Server>;
 impl Server {
@@ -129,6 +133,7 @@ impl Server {
             compute: Arc::new(Semaphore::new(4)),
             passwords: Arc::new(Semaphore::new(2)),
             limiter: Default::default(),
+            compiler: Semaphore::new(1),
         })
     }
     fn refresh(&self) {
@@ -156,6 +161,7 @@ impl Server {
     }
     async fn tick(&self) {
         let mut db = self.db.write().await;
+        db.builds.expire();
         if let Some(next) = play::tick(&mut db) {
             let _ = self.commit(&mut db, next, None).await;
         }

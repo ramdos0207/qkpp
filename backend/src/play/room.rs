@@ -54,7 +54,7 @@ impl Default for Config {
 }
 
 // Old room snapshots stored the specific implementation selected at the time.
-// The wire format for newly added seats only accepts Auto or a custom Wasm.
+// New seats accept only auto or a server-issued build ID on the wire.
 pub(super) fn saved_policy<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Policy, D::Error> {
     let value = Value::deserialize(d)?;
     if matches!(value.as_str(), Some("general" | "family" | "prime")) {
@@ -70,6 +70,8 @@ pub struct Player {
     #[serde(default, deserialize_with = "saved_policy")]
     pub policy: Policy,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote: Option<String>,
     pub ready: bool,
     pub wins: usize,
@@ -80,6 +82,7 @@ impl Player {
             uid: uid.into(),
             level: 0,
             policy: Policy::Auto,
+            bot_hash: None,
             remote: None,
             ready,
             wins: 0,
@@ -136,6 +139,8 @@ pub struct Room {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_bundle: Option<qk_engine::events::Bundle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_game: Option<qk_engine::events::Table>,
     pub timer: Timers,
     pub result: Value,
@@ -174,6 +179,7 @@ impl Room {
             players: vec![Player::human(uid, true)],
             chat: Vec::new(),
             event_bundle: None,
+            rule_hash: None,
             event_game: None,
             timer: Timers::default(),
             result: Value::Null,
@@ -258,18 +264,27 @@ impl Room {
         cfg.settings.validate()
     }
 
-    // A saved room or template may predate this server's bot SDK.
-    pub(super) fn validate_saved_bots(&self) -> Result<(), String> {
+    // In-progress tables and replay frames remain readable. For a new game,
+    // pre-migration bytecode has no trusted source or compiler identity.
+    pub(super) fn validate_saved_builds(&self) -> Result<(), String> {
         let mut checked = HashSet::new();
         for player in &self.players {
-            if let Policy::Custom(wasm) = &player.policy
-                && checked.insert(wasm)
-            {
-                player.policy.validate()?;
+            if let Policy::Custom(wasm) = &player.policy {
+                if checked.insert(wasm) {
+                    player.policy.validate()?;
+                }
+                if player.bot_hash.is_none() {
+                    return Err(
+                        "旧版の自作botです。ソースを再ビルドして追加し直してください。".into(),
+                    );
+                }
             }
         }
         if let Some(bundle) = &self.event_bundle {
             bundle.validate_bot()?;
+            if self.rule_hash.is_none() {
+                return Err("旧版の自作ルールです。ソースを開いて再ビルドしてください。".into());
+            }
         }
         Ok(())
     }
@@ -294,6 +309,7 @@ impl Room {
                 uid,
                 level,
                 policy: Policy::Auto,
+                bot_hash: None,
                 remote: None,
                 ready: true,
                 wins: 0,
@@ -313,9 +329,11 @@ impl Room {
             // Keep the designated opener, but this bot has a new identity.
             let policy = bot.policy.clone();
             let remote = bot.remote.clone();
+            let bot_hash = bot.bot_hash.clone();
             self.add_bots([level])?;
             let p = self.players.last_mut().unwrap();
             p.policy = policy;
+            p.bot_hash = bot_hash;
             p.remote = remote;
             self.players.swap_remove(seat);
             self.reset_series();

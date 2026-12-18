@@ -11,6 +11,8 @@
 !Cargo.toml
 !Cargo.lock
 !rules/
+!rules/package*.json
+!rules/compiler/**
 !rules/events.json
 !rules/bots.json
 !rules/bots/**

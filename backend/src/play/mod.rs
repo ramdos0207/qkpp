@@ -34,6 +34,10 @@ struct Template {
         skip_serializing_if = "Option::is_none"
     )]
     event_bundle: Option<qk_engine::events::Bundle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rule_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    bot_hashes: Vec<Option<String>>,
     bots: Vec<u8>,
     #[serde(
         default,
@@ -171,8 +175,11 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
                 .into_iter()
                 .flatten()
                 .map(|t| {
-                    let mut row = json!(t);
-                    row.as_object_mut().unwrap().remove("policies");
+                    let mut row =
+                        json!({"id":t.id, "name":t.name, "config":t.config, "bots":t.bots});
+                    if let Some(bundle) = &t.event_bundle {
+                        row["eventBundle"] = json!({"preset":bundle.preset});
+                    }
                     row
                 })
                 .collect(),
@@ -328,16 +335,34 @@ pub fn tournament(db: &mut Db, players: &[String], preset: &str) -> Result<Strin
     Ok(id)
 }
 
-fn add_selected(room: &mut Room, data: &Value, level: u8, count: usize) -> Result<(), String> {
-    let policy: Policy = data
-        .get("policy")
-        .map(parse)
-        .transpose()?
-        .unwrap_or_default();
+fn add_selected(
+    db: &Db,
+    uid: &str,
+    room: &mut Room,
+    data: &Value,
+    level: u8,
+    count: usize,
+) -> Result<(), String> {
+    let (policy, hash) = match data.get("policy") {
+        None => (Policy::Auto, None),
+        Some(v) if v == "auto" => (Policy::Auto, None),
+        Some(v)
+            if v.as_object()
+                .is_some_and(|p| p.len() == 1 && p.contains_key("buildId")) =>
+        {
+            let build = db.build(uid, v)?;
+            (
+                Policy::Custom(build.bot()?.to_owned()),
+                build.hash().map(str::to_owned),
+            )
+        }
+        _ => return Err("botのビルドIDを指定してください。".into()),
+    };
     policy.validate()?;
     let from = room.players.len();
     room.add_bots(std::iter::repeat_n(level, count))?;
     for player in &mut room.players[from..] {
+        player.bot_hash = hash.clone();
         player.policy = policy.clone()
     }
     Ok(())
@@ -366,7 +391,7 @@ fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply
             pos.turn,
             pos.revolution,
         )?;
-        add_selected(&mut room, data, level, count - 1)?;
+        add_selected(db, uid, &mut room, data, level, count - 1)?;
         room.players.swap(0, seat);
         let table = Table::practice(&game, room.names(db))?;
         room.begin(db, table, now);
@@ -378,7 +403,7 @@ fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply
         if !(2..=16).contains(&seats) {
             return Err("bot対局は自分を含めて2〜16人で始められます。".into());
         }
-        add_selected(&mut room, data, level, seats - 1)?;
+        add_selected(db, uid, &mut room, data, level, seats - 1)?;
         room.config.first = Some(0);
         room.start(db, now)?;
     }
@@ -452,7 +477,7 @@ fn branch(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
     room.config.clock.mode = Mode::None;
     room.config.settings = game.settings.clone();
     room.previous = original.previous.clone();
-    add_selected(&mut room, data, level, game.hands.len() - 1)?;
+    add_selected(db, uid, &mut room, data, level, game.hands.len() - 1)?;
     room.players.swap(0, seat);
     table.set_names(room.names(db))?;
     room.begin(db, table, now);
@@ -471,12 +496,14 @@ fn apply_template(db: &Db, uid: &str, template: &str, room: &mut Room) -> Result
     }
     room.config = t.config.clone();
     room.event_bundle = t.event_bundle.clone();
+    room.rule_hash = t.rule_hash.clone();
     room.players.retain(|p| p.level == 0);
     room.add_bots(t.bots.iter().copied())?;
-    for (p, policy) in room.players.iter_mut().skip(1).zip(&t.policies) {
+    for (index, (p, policy)) in room.players.iter_mut().skip(1).zip(&t.policies).enumerate() {
+        p.bot_hash = t.bot_hashes.get(index).cloned().flatten();
         p.policy = policy.clone()
     }
-    room.validate_saved_bots()?;
+    room.validate_saved_builds()?;
     if room.config.first.is_some_and(|i| i >= room.players.len()) {
         room.config.first = None;
     }
@@ -495,6 +522,7 @@ fn save_template(db: &mut Db, uid: &str, room: &Room, data: &Value) -> Reply {
     if name.is_empty() || name.chars().count() > 32 {
         return Err("テンプレート名を1〜32文字で入力してください。".into());
     }
+    room.validate_saved_builds()?;
     let list = db.play.templates.entry(uid.into()).or_default();
     list.retain(|t| t.name != name);
     if list.len() >= 30 {
@@ -505,6 +533,13 @@ fn save_template(db: &mut Db, uid: &str, room: &Room, data: &Value) -> Reply {
         name: name.into(),
         config: room.config.clone(),
         event_bundle: room.event_bundle.clone(),
+        rule_hash: room.rule_hash.clone(),
+        bot_hashes: room
+            .players
+            .iter()
+            .filter(|p| p.level > 0)
+            .map(|p| p.bot_hash.clone())
+            .collect(),
         policies: room
             .players
             .iter()
@@ -525,11 +560,13 @@ fn new_room(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
     let mut room = Room::new(uid, now);
     let template = string(data, "template");
     let invite = string(data, "invite");
-    if let Some(bundle) = data.get("eventBundle") {
+    if data.get("buildId").is_some() {
         if !template.is_empty() || !invite.is_empty() || data.get("settings").is_some() {
             return Err("ルールの指定が重複しています。".into());
         }
-        let bundle: qk_engine::events::Bundle = parse(bundle)?;
+        let build = db.build(uid, data)?;
+        room.rule_hash = build.hash().map(str::to_owned);
+        let bundle = build.rules()?.clone();
         bundle.validate()?;
         room.event_bundle = Some(bundle);
         room.config.access = Access::Private;
@@ -690,10 +727,11 @@ impl Room {
             return Err("この連戦は終了しました。新しい部屋を作ってください。".into());
         }
         next.event_bundle = self.event_bundle.clone();
+        next.rule_hash = self.rule_hash.clone();
         next.previous = (0..self.players.len()).collect();
         next.previous.sort_by_key(|&i| g.ranks()[i]);
         next.validate_players(db)?;
-        next.validate_saved_bots()?;
+        next.validate_saved_builds()?;
         next.unready();
         for p in &next.players {
             if p.level == 0 && p.uid != uid {
@@ -744,6 +782,12 @@ pub fn withdraw(db: &mut Db, uid: &str) {
 }
 
 fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
+    if ["eventBundle", "bundle", "wasm", "botWasm"]
+        .iter()
+        .any(|k| data.get(k).is_some())
+    {
+        return Err("ビルドIDを指定してください。".into());
+    }
     match op {
         "play.create" => return new_room(db, uid, data, now),
         "play.branch" => return branch(db, uid, data, now),
@@ -864,10 +908,8 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                         {
                             room.reset_audience();
                         }
-                        let bundle: Option<qk_engine::events::Bundle> = if data["keepPreset"]
-                            == true
-                        {
-                            if data.get("eventBundle").is_some()
+                        let bundle = if data["keepPreset"] == true {
+                            if data.get("buildId").is_some()
                                 || config.settings != room.config.settings
                             {
                                 return Err(
@@ -875,8 +917,13 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                                 );
                             }
                             room.event_bundle.clone()
+                        } else if data.get("buildId").is_some() {
+                            let build = db.build(uid, data)?;
+                            room.rule_hash = build.hash().map(str::to_owned);
+                            Some(build.rules()?.clone())
                         } else {
-                            data.get("eventBundle").map(parse).transpose()?
+                            room.rule_hash = None;
+                            None
                         };
                         if let Some(b) = &bundle {
                             b.validate()?;
@@ -917,7 +964,7 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                                 "一度に追加できるbotは1〜15人です。人数を確認してください。".into(),
                             );
                         }
-                        add_selected(&mut room, data, parse(&data["level"])?, count)?;
+                        add_selected(db, uid, &mut room, data, parse(&data["level"])?, count)?;
                         if data
                             .get("remote")
                             .map(parse::<bool>)

@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { deepStrictEqual } from "node:assert";
-import { compile } from "../frontend/src/rules/events/compile.js";
+import { compile } from "./compiler/compile.js";
 import { example, titles } from "../frontend/src/rules/events/catalog.js";
 
 const dir = new URL("presets/", import.meta.url);
@@ -33,7 +33,7 @@ if (process.argv.includes("--check"))
   );
 else writeFileSync(output, JSON.stringify(catalog, null, 2) + "\n");
 
-const { compileBot } = await import("../frontend/src/rules/events/compile-bot.js");
+const { compileBot } = await import("./compiler/compile-bot.js");
 const { basicBook, compositeBook, primeBook, productBook } = await import("./bots/book.mjs");
 const bots = {
   auto: await compileBot(botSource("auto"), botSdk),

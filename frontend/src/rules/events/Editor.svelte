@@ -11,7 +11,7 @@
   import Workbench from './Workbench.svelte'
   import { takeLaunch } from '../launch'
   import Trial from '../Trial.svelte'
-  import { EventTrial } from './event-trial'
+  import { buildProject, EventTrial } from './event-trial'
   import { configure } from './configure'
   import Board from './Board.svelte'
   import TrialSeats from './TrialSeats.svelte'
@@ -85,6 +85,7 @@
   let scroll = 0
   let waiting: Room | undefined
   $: unchanged = JSON.stringify(original) === JSON.stringify(project)
+  $: publishedId = unchanged ? opened?.buildId : undefined
   $: title = opened
     ? opened.name + ' v' + opened.version
     : template
@@ -241,12 +242,17 @@
           const humans = bots.filter((b) => !b).length
           viewer = humans === 0 ? -1 : humans === 1 ? bots.indexOf(false) : -2
           paused = false
-          result = await session.start<EventView>(project, referenceSource, {
-            players: count,
-            seed: deal,
-            viewer,
-            bots,
-          })
+          result = await session.start<EventView>(
+            project,
+            referenceSource,
+            {
+              players: count,
+              seed: deal,
+              viewer,
+              bots,
+            },
+            publishedId,
+          )
         } else {
           result = await session.ask<EventView>('events.' + op, {
             seed: deal,
@@ -282,20 +288,15 @@
         Object.hasOwn(presets, template) &&
         version === versions(template)[0] &&
         unchanged
-      const { bundle } = await session.build(snapshot)
-      // Creation and configuration already validate the bundle on the server.
-      if (op === 'validate' || op === 'publish') await session.ask('events.validate', { bundle })
-      if (disposed) return
+      const useOfficial = official && (op === 'apply' || op === 'build')
+      const buildId = useOfficial ? undefined : (publishedId ?? (await buildProject(snapshot)))
+      if (op === 'validate' && publishedId) await session.ask('events.validate', { buildId })
+      if (disposed || trial !== session) return
       if (op === 'validate') toast('ビルドに成功しました。')
       else if (op === 'publish' && publication) {
-        const sources = Object.fromEntries(
-          bundle.preset.rules.map(({ id }) => [id, snapshot.sources[id]]),
-        )
-        const bot = bundle.preset.bot?.source
-        if (bot) sources[bot] = snapshot.sources[bot]
         const { id } = await call<{ id: string }>('rules.save', {
           ...publication,
-          project: { toml: snapshot.toml, sources },
+          buildId,
         })
         if (disposed) return
         if (id === opened?.id) toast('この版は公開済みです。')
@@ -309,13 +310,13 @@
             ranked: false,
             settings: preset(official ? (template as Preset) : 'standard'),
           },
-          ...(official ? {} : { eventBundle: bundle }),
+          ...(official ? {} : { buildId }),
         })
         if (!official) keepSource(waiting.id, snapshot)
         go('/room/' + waiting.id)
       } else if (op === 'build') {
         const room = await call<{ id: string }>('play.create', {
-          ...(official ? { settings: preset(template as Preset) } : { eventBundle: bundle }),
+          ...(official ? { settings: preset(template as Preset) } : { buildId }),
           access,
           clock: { mode: seconds ? 'perTurn' : 'none', seconds, increment: 0 },
         })
@@ -381,7 +382,7 @@
   />
 {:else}
   {#if series}
-    <TrialSeries plan={series} {project} {referenceSource} close={resumeEditing} />
+    <TrialSeries plan={series} {project} {referenceSource} {publishedId} close={resumeEditing} />
   {:else if view}
     <div class="page">
       <div class="spread">
@@ -533,7 +534,7 @@
             <div class="stack">
               <h2>試し対局</h2>
               <small class="muted">
-                サーバーで試します。接続が切れると終了し、履歴や成績には残りません。
+                ビルド時にソースをサーバーへ送信します。試し対局は接続が切れると終了し、履歴や成績には残りません。
               </small>
             </div>
             <div class="deal">

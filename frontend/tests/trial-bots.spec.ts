@@ -186,7 +186,7 @@ test('a published version supplies only the opponent strategy', async ({ page })
     const server = client.connectToServer()
     client.onMessage((frame) => {
       const request = JSON.parse(frame.toString())
-      if (!request.op.startsWith('rules.')) return server.send(frame)
+      if (!['rules.list', 'rules.get'].includes(request.op)) return server.send(frame)
       requests.push(request.op)
       const previous = request.data.id === 'previous'
       const data =

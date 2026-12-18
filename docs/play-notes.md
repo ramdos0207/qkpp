@@ -74,7 +74,7 @@
 | branch | 終局済みの部屋ID、index（0〜終局の1手前）、level（1〜5）、line?（reviewと同じ）、seat?（未指定なら手順を試した後の手番の人）。結果は新しい練習卓の {id} |
 | join / leave | 参加 / 退出。退出時の expectedPhase は待合室の退室なら waiting、確認済みの途中退出なら playing。旧クライアントが省略した場合は受信時の状態に従う |
 | config | config (部屋設定) |
-| bot | level（1〜5）、追加時はcount?（1〜15人、既定1人）、policy?（autoまたはcustomにWasmを指定したオブジェクト）。外部botはpolicyを省きremoteをtrueにして1席ずつ追加する。既存のbotの強さを変えるときはseatを指定する。保存済みの卓とテンプレートの旧指定（general、family、prime）は読み込み時にautoへ移し、levelを保つ |
+| bot | level（1〜5）、追加時はcount?（1〜15人、既定1人）、policy?（autoまたはbuildIdにサーバー発行のbotビルドIDを指定したオブジェクト）。外部botはpolicyを省きremoteをtrueにして1席ずつ追加する。既存のbotの強さを変えるときはseatを指定する。保存済みの卓とテンプレートの旧指定（general、family、prime）は読み込み時にautoへ移し、levelを保つ |
 | remove / seat | seat（退出させる席） / from, to（交換する席）。席番号は0始まり |
 | invite / ready | uid / ready (真偽値) |
 | start / resume / rematch | 開始 / 切断やbotの手詰まりから復帰 / 再戦 (結果は {id}) |

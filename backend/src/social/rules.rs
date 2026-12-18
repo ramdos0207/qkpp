@@ -1,7 +1,7 @@
 //! Lists include revision metadata. Only a request for a specific revision
 //! includes its source files.
 use super::*;
-use crate::Shared;
+use crate::{Shared, compiler::Build};
 
 const MAX_REVISIONS: usize = 10;
 
@@ -22,7 +22,8 @@ fn initial_version() -> u32 {
 #[derive(Clone, Serialize, Deserialize)]
 struct Version {
     id: String,
-    project: Value,
+    #[serde(flatten)]
+    build: Build,
     // Rules from the first storage format have no publication timestamp.
     #[serde(default)]
     at: i64,
@@ -45,12 +46,15 @@ impl Rule {
         row["own"] = json!(uid == self.owner);
         row["latest"] = json!(self.current.id);
         row["versions"] = json!(self.earlier.len() + 1);
-        let bot = item.project.get("bot").is_some();
+        let bot = item.build.project.get("bot").is_some();
         if with_source || !bot {
             row["history"] = Value::Array(self.revisions().map(metadata).collect());
         }
         if with_source {
-            row["project"] = item.project.clone();
+            row["project"] = item.build.project.clone();
+            if item.build.artifact.is_some() {
+                row["buildId"] = json!(item.id);
+            }
         } else {
             row["format"] = json!(if bot { "bot" } else { "toml" });
         }
@@ -81,6 +85,15 @@ pub(super) fn get(db: &Db, uid: &str, key: &str) -> Reply {
     Err("この版は公開されていません。一覧から最新のルールを選んでください。".into())
 }
 
+pub(crate) fn published<'a>(db: &'a Db, key: &str) -> Option<&'a Build> {
+    db.social
+        .rules
+        .iter()
+        .flat_map(|r| r.revisions())
+        .find(|v| v.id == key && v.build.artifact.is_some())
+        .map(|v| &v.build)
+}
+
 pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
     let name = text(data, "name", 40)?;
 
@@ -88,44 +101,17 @@ pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
     if summary.chars().count() > 160 || summary.chars().any(char::is_control) {
         return Err("説明は改行せず160文字以内で入力してください。".into());
     }
-    // The editable project is the whole publication. Clients compile the
-    // exact revision locally, so a second, unrelated binary cannot be attached.
-    let project = data["project"].clone();
-    let p = &project;
-    let bot = p.get("bot").is_some();
-    if bot {
-        if data.get("settings").is_some()
-            || data.get("source").is_some()
-            || p.as_object().is_none_or(|o| o.len() != 1)
-            || field(p, "bot").is_empty()
-            || p.to_string().len() > 96 * 1024
-        {
-            return Err("botのソースを96KiB以内で指定してください。".into());
-        }
-    } else {
-        let sources = p["sources"]
-            .as_object()
-            .ok_or("ルールのファイルを確認してください。")?;
-        if data.get("settings").is_some()
-            || data.get("source").is_some()
-            || p.to_string().len() > 160 * 1024
-            || p.as_object().is_none_or(|o| o.len() != 2)
-            || field(p, "toml").trim().is_empty()
-            || !(1..=32).contains(&sources.len())
-            || sources.iter().any(|(key, value)| {
-                key.is_empty()
-                    || key.len() > 64
-                    || key == "__proto__"
-                    || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                    || !value.is_string()
-            })
-        {
-            return Err("TOMLと配置ごとのソースを160KiB以内で指定してください。".into());
-        }
+    if data.as_object().is_none_or(|o| {
+        o.keys()
+            .any(|key| !matches!(key.as_str(), "name" | "summary" | "previous" | "buildId"))
+    }) {
+        return Err("公開するビルドIDを指定してください。".into());
     }
+    let build = db.build(uid, data)?.clone();
+    let bot = build.project.get("bot").is_some();
     let rules = &db.social.rules;
     let prior = rules.iter().find(|r| {
-        r.owner == uid && r.name == name && r.current.project.get("bot").is_some() == bot
+        r.owner == uid && r.name == name && r.current.build.project.get("bot").is_some() == bot
     });
     let latest = prior.map_or("", |r| r.current.id.as_str());
     if let Some(id) = data.get("previous")
@@ -143,7 +129,7 @@ pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
     let mut version = 1;
     if let Some(rule) = prior {
         let old = &rule.current;
-        if old.project == project && old.summary == summary {
+        if old.build.hash() == build.hash() && old.summary == summary {
             return Ok(json!({"id":old.id}));
         }
         version = old
@@ -160,14 +146,13 @@ pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
     let current = Version {
         id: id.clone(),
         at: now(),
-        project,
-
+        build,
         version,
         summary: summary.into(),
     };
     let rules = &mut db.social.rules;
     rules.retain(|r| {
-        r.name != name || r.owner != uid || r.current.project.get("bot").is_some() != bot
+        r.name != name || r.owner != uid || r.current.build.project.get("bot").is_some() != bot
     });
     rules.push(
         Rule {

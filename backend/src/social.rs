@@ -1,5 +1,5 @@
 mod clubs;
-mod rules;
+pub(crate) mod rules;
 use crate::{Db, Reply, User, field, id, now, registered, stats, text};
 use clubs::Club;
 use serde::{Deserialize, Serialize};

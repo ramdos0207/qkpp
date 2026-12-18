@@ -17,6 +17,7 @@
 
   export let plan: SeriesPlan
   export let project: Project
+  export let publishedId: string | undefined
   export let referenceSource: string | undefined
   export let close: () => void
 
@@ -50,11 +51,16 @@
   async function start() {
     try {
       if (!get(online)) throw Error('接続していません。通信が戻ってからお試しください。')
-      const first = await trial.start<SeriesState>(project, referenceSource, {
-        players: seats.length,
-        seed,
-        batch: true,
-      })
+      const first = await trial.start<SeriesState>(
+        project,
+        referenceSource,
+        {
+          players: seats.length,
+          seed,
+          batch: true,
+        },
+        publishedId,
+      )
       await playSeries(
         (op, args) => trial.ask<SeriesState>(op, args),
         first,

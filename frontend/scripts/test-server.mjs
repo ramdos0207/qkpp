@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process'
+import { listen } from '../../rules/compiler/server.mjs'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -27,9 +28,16 @@ export async function startServer(clock = {}) {
     .find((m) => m.target?.name === 'qk-server' && m.executable)?.executable
   if (!binary) throw Error('qk-server のビルド結果がありません。')
   const dir = await mkdtemp(join(tmpdir(), 'qk-browser-'))
+  const socket = join(dir, 'compiler.sock')
+  const compiler = await listen(socket)
   const api = spawn(binary, [], {
     cwd: dir,
-    env: { QK_BIND: '127.0.0.1:0', QK_DATA: join(dir, 'test.json'), ...clock },
+    env: {
+      QK_COMPILER_SOCKET: socket,
+      QK_BIND: '127.0.0.1:0',
+      QK_DATA: join(dir, 'test.json'),
+      ...clock,
+    },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
   async function stop() {
@@ -37,6 +45,7 @@ export async function startServer(clock = {}) {
       api.kill('SIGTERM')
       await once(api, 'exit')
     }
+    await new Promise((resolve) => compiler.close(resolve))
     await rm(dir, { recursive: true, force: true })
   }
   try {

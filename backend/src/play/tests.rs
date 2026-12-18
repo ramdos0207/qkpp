@@ -1200,11 +1200,25 @@ fn waiting_room_enforces_table_capacity_and_rejects_retired_rule_slots() {
     assert_eq!(db.play.rooms[&id].config.capacity, 16);
 }
 
+fn test_build(db: &mut Db, preset: &str) -> String {
+    use crate::compiler::{Artifact, Build, Output};
+    db.builds.insert(
+        "alice",
+        Build {
+            project: json!({}),
+            artifact: Some(Artifact {
+                hash: preset.into(),
+                output: Output::Rules(qk_engine::events::Bundle::builtin(preset).unwrap()),
+            }),
+        },
+    )
+}
+
 #[test]
 fn a_user_bundle_with_official_code_stays_custom_through_templates_and_history() {
     let (mut db, id) = setup();
-    let bundle = qk_engine::events::Bundle::builtin("standard").unwrap();
-    let request = json!({"id":id,"config":{"ranked":true,"first":0},"eventBundle":bundle});
+    let build = test_build(&mut db, "standard");
+    let request = json!({"id":id,"config":{"ranked":true,"first":0},"buildId":build});
     write(&mut db, "alice", "play.config", &request).unwrap();
     let room = json!({"id":id});
     let waiting = read(&db, "alice", "play.room", &room).unwrap();
@@ -1215,7 +1229,7 @@ fn a_user_bundle_with_official_code_stays_custom_through_templates_and_history()
     let changed = read(&db, "alice", "play.room", &room).unwrap();
     assert_eq!(changed["eventPreset"], waiting["eventPreset"]);
     assert!(!changed["eventPreset"].is_null());
-    let conflict = json!({"id":id,"config":{},"eventBundle":bundle,"keepPreset":true});
+    let conflict = json!({"id":id,"config":{},"buildId":build,"keepPreset":true});
     assert!(write(&mut db, "alice", "play.config", &conflict).is_err());
     write(
         &mut db,
@@ -1225,6 +1239,7 @@ fn a_user_bundle_with_official_code_stays_custom_through_templates_and_history()
     )
     .unwrap();
     let saved = read(&db, "alice", "play.templates", &json!({})).unwrap();
+    assert!(saved[0]["eventBundle"].get("wasm").is_none());
     let copy = write(
         &mut db,
         "alice",
@@ -1257,7 +1272,7 @@ fn bots_finish_every_preset_and_only_standard_tables_keep_a_score_sheet() {
         let mut config = json!({"id":id,"config":{"first":0}});
         let custom = preset == "doubt";
         if custom {
-            config["eventBundle"] = json!(qk_engine::events::Bundle::builtin(preset).unwrap());
+            config["buildId"] = json!(test_build(&mut db, preset));
             // The accelerated clock must not resolve checks on behalf of the bots.
             config["config"]["clock"] = json!({"mode":"none","seconds":0,"increment":0});
         } else {
@@ -1437,4 +1452,104 @@ fn human_rating_uses_the_disclosed_fixed_bot_strength() {
     };
     assert_eq!(crate::stats::bot_rating(3), 1500);
     assert!(loss(1) < loss(5));
+}
+
+#[test]
+fn new_tables_require_build_provenance_even_for_valid_legacy_wasm() {
+    let (mut db, id) = setup();
+    let bundle = qk_engine::events::Bundle::builtin("doubt").unwrap();
+    let old_rules = json!({"id":"oldRules","name":"rules","config":Config::default(),"bots":[],
+        "eventBundle":bundle});
+    let old_bot = json!({"id":"oldBot","name":"bot","config":Config::default(),"bots":[2],
+        "policies":[{"custom":bundle.bot_wasm}]});
+    db.play.templates.insert(
+        "alice".into(),
+        serde_json::from_value(json!([old_rules, old_bot])).unwrap(),
+    );
+    for template in ["oldRules", "oldBot"] {
+        let error = write(
+            &mut db,
+            "alice",
+            "play.create",
+            &json!({"template":template}),
+        )
+        .unwrap_err();
+        assert!(error.contains("再ビルド"), "{error}");
+    }
+    assert!(
+        write(
+            &mut db,
+            "alice",
+            "play.config",
+            &json!({"id":id,"config":{},"eventBundle":bundle})
+        )
+        .is_err()
+    );
+    assert!(
+        write(
+            &mut db,
+            "alice",
+            "play.solo",
+            &json!({"level":2,"policy":{"custom":bundle.bot_wasm}})
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn custom_bot_builds_survive_a_level_change_and_template_reload() {
+    use crate::compiler::{Artifact, Build, Output};
+    let (mut db, id) = setup();
+    let build = db.builds.insert(
+        "alice",
+        Build {
+            project: json!({"bot":"private bot source"}),
+            artifact: Some(Artifact {
+                hash: "b".repeat(64),
+                output: Output::Bot(
+                    qk_engine::events::Bundle::builtin("doubt")
+                        .unwrap()
+                        .bot_wasm
+                        .unwrap(),
+                ),
+            }),
+        },
+    );
+    write(
+        &mut db,
+        "alice",
+        "play.bot",
+        &json!({"id":id,"policy":{"buildId":build},"level":1}),
+    )
+    .unwrap();
+    let revision = db.play.rooms[&id].setup_revision;
+    write(
+        &mut db,
+        "alice",
+        "play.bot",
+        &json!({"id":id,"seat":1,"setupRevision":revision,"level":2}),
+    )
+    .unwrap();
+    write(
+        &mut db,
+        "alice",
+        "play.saveTemplate",
+        &json!({"id":id,"name":"bot"}),
+    )
+    .unwrap();
+    let stored = serde_json::to_string(&db).unwrap();
+    assert!(!stored.contains("private bot source"));
+    let mut db: Db = serde_json::from_str(&stored).unwrap();
+    let templates = read(&db, "alice", "play.templates", &json!({})).unwrap();
+    assert!(templates[0].get("bot_hashes").is_none());
+    let copy = write(
+        &mut db,
+        "alice",
+        "play.create",
+        &json!({"template":templates[0]["id"]}),
+    )
+    .unwrap();
+    let room = read(&db, "alice", "play.room", &copy).unwrap();
+    assert_eq!(room["players"][1]["botKind"], "custom");
+    assert_eq!(room["players"][1]["level"], 2);
 }

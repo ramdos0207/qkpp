@@ -30,6 +30,10 @@ run = [
 description = "Rebuild the official rules offline from AssemblyScript"
 run = "npm --prefix rules run build"
 
+[tasks.compiler]
+description = "Start the private AssemblyScript compiler"
+run = "node rules/compiler/server.mjs"
+
 [tasks.api]
 description = "Start the local game server"
 run = "cargo run --locked -p qk-server"
@@ -41,7 +45,7 @@ run = "npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPor
 
 [tasks.dev]
 description = "Run QK++ locally"
-depends = ["api", "ui"]
+depends = ["compiler", "api", "ui"]
 
 [tasks.check]
 description = "Test the game, math, server and client"

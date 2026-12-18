@@ -322,19 +322,13 @@ paths:
             effect: write
             request:
               type: object
+              not: {anyOf: [{required: [eventBundle]}, {required: [bundle]}, {required: [wasm]}, {required: [botWasm]}]}
               properties:
                 template: {type: string}
                 club: {type: string}
                 invite: {type: string}
                 settings: {$ref: '#/components/schemas/Settings', description: template・inviteと併用不可}
-                eventBundle: &eventBundle
-                  type: object
-                  description: TOMLから組み立てた非レート卓。settings・template・inviteと併用不可。
-                  required: [preset, wasm]
-                  properties:
-                    preset: {type: object}
-                    wasm: {type: string, maxLength: 140000, contentEncoding: base64}
-                    botWasm: {type: string, maxLength: 98304, contentEncoding: base64, description: 自動選択の席で使うSDK v2のbot用Wasm。qk.bot.sdk セクションが必要}
+                buildId: {$ref: '#/components/schemas/BuildId', description: 非レート卓のルール。settings・template・inviteと併用不可}
                 clock: {$ref: '#/components/schemas/Clock'}
                 access: {$ref: '#/components/schemas/Access', description: settingsを指定したときの既定はprivate。clubならclubのIDも必要}
                 title: {type: string}
@@ -485,12 +479,13 @@ paths:
             request:
               type: object
               required: [id, config]
+              not: {anyOf: [{required: [eventBundle]}, {required: [bundle]}, {required: [wasm]}, {required: [botWasm]}]}
               properties:
                 id: {type: string}
                 key: {type: string}
                 config: {$ref: '#/components/schemas/Config'}
                 keepPreset: {type: boolean, description: プリセットを維持して卓の設定だけを変更する}
-                eventBundle: *eventBundle
+                buildId: {$ref: '#/components/schemas/BuildId', description: keepPresetと併用不可}
                 setupRevision: {type: integer, minimum: 0, description: 編集開始時の設定の版。現在と異なると上書きを拒否します。}
             result: {$ref: '#/components/schemas/Id'}
           play.applyTemplate:
@@ -597,17 +592,34 @@ paths:
             effect: read
             request: {$ref: '#/components/schemas/Id'}
             result: {$ref: '#/components/schemas/SharedRule'}
+          rules.build:
+            summary: ルール一式（JSONで160KiB以内）またはbot（96KiB以内）をビルドして検証する
+            description: 未公開のソースと生成物は一時保持し、本人だけが使えるビルドIDを返す。同時実行は1件。混雑時は時間をおいて再試行する。
+            access: 全員
+            effect: temporary
+            request:
+              type: object
+              required: [project]
+              additionalProperties: false
+              properties:
+                project: {$ref: '#/components/schemas/RuleProject'}
+            result:
+              type: object
+              required: [buildId]
+              additionalProperties: false
+              properties:
+                buildId: {$ref: '#/components/schemas/BuildId'}
           rules.save:
-            summary: ルールは160KiB以内、botは96KiB以内でソースを共有する。同名の作品は新しい10版まで
+            summary: 指定したビルドとそのソースを公開する。同名の作品は新しい10版まで
             access: 全員
             effect: write
             request:
               type: object
-              required: [name, project]
+              required: [name, buildId]
               additionalProperties: false
               properties:
                 name: {type: string, maxLength: 40, minLength: 1}
-                project: {$ref: '#/components/schemas/RuleProject'}
+                buildId: {$ref: '#/components/schemas/BuildId'}
                 previous: {type: string, description: 編集時点での最新版ID。新規は空文字}
                 summary: {type: string, maxLength: 160, description: 説明。改行不可}
             result: {$ref: '#/components/schemas/Id'}
@@ -1481,6 +1493,7 @@ components:
             - play.start
             - rules.list
             - rules.get
+            - rules.build
             - rules.save
             - rules.delete
             - events.list
@@ -1872,15 +1885,19 @@ components:
             data: {$ref: '#/components/schemas/MathData'}
         - {$ref: '#/components/schemas/Failure'}
     Preset: {type: string, enum: [standard, beginner, composite, semiprime, classic]}
+    BuildId:
+      type: string
+      pattern: '^[a-f0-9]{32}$'
+      description: rules.build が発行する本人用の一時ID（最長30分、再起動や件数上限で失効）、または rules.get が返す公開版ID。
     BotPolicy:
-      description: 省略時とレート戦はauto。customはSDK v2のコンパイル済みWasm。カスタムセクション qk.bot.sdk は1つで、内容は値2の1バイト。未指定・非対応の版は参加時に拒否する。
+      description: 省略時とレート戦はauto。自作botには単体のbotビルドを指定する。
       oneOf:
         - {type: string, const: auto}
         - type: object
-          required: [custom]
+          required: [buildId]
           additionalProperties: false
           properties:
-            custom: {type: string, contentEncoding: base64, maxLength: 98304}
+            buildId: {$ref: '#/components/schemas/BuildId'}
     Level: {type: integer, minimum: 1, maximum: 5}
     Card:
       type: string
@@ -1942,6 +1959,7 @@ components:
           type: object
           minProperties: 1
           maxProperties: 32
+          propertyNames: {pattern: '^[A-Za-z0-9_]{1,64}$', not: {const: __proto__}}
           additionalProperties: {type: string}
     SharedRule:
       type: object
@@ -1951,6 +1969,7 @@ components:
         name: {type: string}
         format: {enum: [toml, bot], description: 作品の一覧に付く。編集用の内容はrules.getで取得}
         project: {$ref: '#/components/schemas/RuleProject'}
+        buildId: {$ref: '#/components/schemas/BuildId', description: rules.getで生成物が保存済みの版に付く。旧版はソースを再ビルドする}
         author: {type: string}
         own: {type: boolean}
         at: {type: integer, minimum: 0, description: 公開日時。記録がない旧データは0}
@@ -2001,7 +2020,12 @@ components:
         id: {type: string}
         name: {type: string}
         config: {$ref: '#/components/schemas/Config'}
-        eventBundle: *eventBundle
+        eventBundle:
+          type: object
+          required: [preset]
+          additionalProperties: false
+          properties:
+            preset: {type: object}
         bots:
           type: array
           items: {$ref: '#/components/schemas/Level'}
@@ -2058,6 +2082,7 @@ components:
     TrialCommand:
       type: object
       required: [op]
+      not: {anyOf: [{required: [eventBundle]}, {required: [bundle]}, {required: [wasm]}, {required: [botWasm]}]}
       properties:
         op: {type: string}
         seed: {type: integer, minimum: 0, maximum: 4294967295}
@@ -2085,8 +2110,7 @@ components:
               drew: {type: boolean}
               revolution: {type: boolean}
               history: {type: array, maxItems: 8, items: {type: object, required: [cards, seat]}}
-        bundle: *eventBundle
-        wasm: {type: string, maxLength: 98304, contentEncoding: base64, description: 単体検証・比較に使うSDK v2のコンパイル済みbot戦略}
+        buildId: {$ref: '#/components/schemas/BuildId'}
         bots: {type: array, maxItems: 16, items: {type: boolean}, description: 手番に合わせた視点でbotの手番を観戦表示にする}
         reference: {type: boolean, description: 比較用botを使用する}
         botsOnly: {type: boolean, description: 対局中の全席がbot}
@@ -2119,10 +2143,8 @@ components:
         - properties: {op: {enum: [seek, inspectPlay]}}
           required: [index]
         - properties: {op: {enum: [spectate, hints, analyze]}}
-        - properties: {op: {enum: [events.validate, events.start]}}
-          required: [bundle]
-        - properties: {op: {enum: [events.validateBot, events.reference]}}
-          required: [wasm]
+        - properties: {op: {enum: [events.validate, events.start, events.validateBot, events.reference]}}
+          required: [buildId]
         - properties: {op: {const: events.restart}}
           description: 同じルールと比較用botで、前局の結果を引き継がず配り直す。
         - properties: {op: {const: events.act}}
