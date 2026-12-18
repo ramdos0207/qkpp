@@ -2,11 +2,16 @@
   import { onDestroy, onMount } from 'svelte'
   import { call, toast } from '../app'
   import auto from '../../../rules/bots/auto.ts?raw'
+  import prime from '../../../rules/presets/prime/strategy.ts?raw'
+  import composite from '../../../rules/presets/prime/compositeStrategy.ts?raw'
+  import semiprime from '../../../rules/presets/prime/semiprimeStrategy.ts?raw'
+  import classic from '../../../rules/presets/classic/strategy.ts?raw'
+  import minimal from '../../../rules/presets/minimal/strategy.ts?raw'
   import doubt from '../../../rules/presets/doubt/strategy.ts?raw'
   import sdk from '../../../rules/bots/sdk.ts?raw'
 
   export let wasm = ''
-  const examples = { auto, doubt }
+  const examples = { auto, prime, composite, semiprime, classic, doubt, minimal }
   type Entry = { id: string; name: string; author: string; own: boolean; format: string }
   let list: Entry[] = []
   let opened: Entry | undefined
@@ -118,8 +123,13 @@
   <small>コードを編集してビルドすると、この卓で使えます。公開は任意です。</small>
   <div class="row">
     <select aria-label="botのお手本と公開作品" bind:value={selected} disabled={busy}>
-      <option value="auto">自動選択の戦略</option>
+      <option value="auto">汎用の戦略</option>
+      <option value="prime">素数大富豪（標準・初心者向け）</option>
+      <option value="composite">合成数大富豪</option>
+      <option value="semiprime">半素数大富豪</option>
+      <option value="classic">普通の大富豪</option>
       <option value="doubt">ダウトの戦略</option>
+      <option value="minimal">最小構成</option>
       {#each list as item}
         <option value={item.id}>{item.name}（{item.author}）</option>
       {/each}

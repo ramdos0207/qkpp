@@ -6,8 +6,7 @@ use super::*;
 const REJECTED: i32 = -1_000_000;
 const FOUL: i32 = -500_000;
 
-pub(super) fn unseen(table: &Table, view: &Value) -> Result<Vec<String>> {
-    let mut pool = table.undealt(table.names.len(), 0)?.cards;
+fn remove_visible(pool: &mut Vec<String>, view: &Value) {
     let visible = items(&view["hands"])
         .iter()
         .flat_map(items)
@@ -27,14 +26,13 @@ pub(super) fn unseen(table: &Table, view: &Value) -> Result<Vec<String>> {
             pool.swap_remove(i);
         }
     }
-    Ok(pool)
 }
 
 pub(super) struct Simulation {
     pub(super) root: Table,
     pub(super) pool: Vec<String>,
+    pub(super) deck_counts: [i32; 15],
     hidden: Vec<usize>,
-    pub(super) settings: Option<Settings>,
     pub(super) forms: forms::Options,
     pub(super) rng: StdRng,
     steps: usize,
@@ -43,13 +41,7 @@ pub(super) struct Simulation {
 }
 
 impl Simulation {
-    pub(super) fn new(
-        table: &Table,
-        v: &Value,
-        settings: Option<&Settings>,
-        level: u8,
-        rng: StdRng,
-    ) -> Result<Self> {
+    pub(super) fn new(table: &Table, v: &Value, steps: usize, rng: StdRng) -> Result<Self> {
         let seat = table.turn();
         let hands = items(&v["hands"]);
         let size = hands.iter().map(|h| items(h).len()).sum::<usize>()
@@ -122,7 +114,12 @@ impl Simulation {
                 ..Default::default()
             })
         }
-        let mut pool = unseen(table, v)?;
+        let mut pool = table.undealt(hands.len(), 0)?.cards;
+        let mut deck_counts = [0; 15];
+        for card in &pool {
+            deck_counts[crate::cards::rank(card) as usize] += 1;
+        }
+        remove_visible(&mut pool, v);
         // Edited positions need not be subsets of a single physical deck.
         if hidden.len() > pool.len() {
             let deck = table.undealt(hands.len(), 0)?.cards;
@@ -130,7 +127,7 @@ impl Simulation {
                 pool.extend_from_slice(&deck)
             }
         }
-        restore_public_state(&mut p, v, table.preset(), settings);
+        restore_public_state(&mut p, v, table.preset());
         let root = Table {
             bundle: table.bundle.clone(),
             names: table.names.clone(),
@@ -143,15 +140,11 @@ impl Simulation {
         Ok(Self {
             root,
             pool,
+            deck_counts,
             hidden,
-            settings: settings.cloned(),
             forms: forms::Options::default(),
             rng,
-            steps: if settings.is_none() {
-                4 + level as usize * 2
-            } else {
-                18 + level as usize * 9
-            },
+            steps,
             #[cfg(not(target_arch = "wasm32"))]
             deadline: std::time::Instant::now() + std::time::Duration::from_millis(900),
         })
@@ -253,7 +246,7 @@ impl Simulation {
     }
 }
 
-fn restore_public_state(p: &mut Position, v: &Value, preset: &Value, settings: Option<&Settings>) {
+fn restore_public_state(p: &mut Position, v: &Value, preset: &Value) {
     for d in items(&v["displays"]) {
         let Some(spec) = items(&preset["displays"])
             .iter()
@@ -271,8 +264,14 @@ fn restore_public_state(p: &mut Position, v: &Value, preset: &Value, settings: O
         };
         state.insert(string(&src["key"]).into(), string(&d["value"]).into());
     }
-    if let Some(settings) = settings {
-        standard::restore_public_state(p, v, settings);
+    let mode = string(&preset["bot"]["simulation"]);
+    if matches!(mode, "numbers" | "classic") {
+        standard::restore_public_state(
+            p,
+            v,
+            mode == "classic",
+            preset["params"]["openHands"] == true,
+        );
     }
 }
 
@@ -282,9 +281,8 @@ mod tests {
 
     #[test]
     fn resampling_preserves_the_exact_exposed_hand_and_randomizes_penalty_draws() {
-        let settings = Settings::default();
         let g = Game::position(
-            settings.clone(),
+            crate::Settings::default(),
             vec![
                 vec!["Ks".into(), "4h".into(), "6s".into()],
                 vec!["8d".into()],
@@ -307,8 +305,7 @@ mod tests {
             )
             .unwrap();
         let view = table.view(Some(1), Input::default()).unwrap();
-        let mut sim =
-            Simulation::new(&table, &view, Some(&settings), 5, StdRng::seed_from_u64(57)).unwrap();
+        let mut sim = Simulation::new(&table, &view, 5, StdRng::seed_from_u64(57)).unwrap();
         let mut draws = BTreeSet::new();
         for _ in 0..24 {
             let t = sim.deal();

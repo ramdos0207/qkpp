@@ -2189,7 +2189,7 @@ components:
         handle: {type: string}
         icon: {type: string}
         guest: {type: boolean}
-        botKind: {enum: [auto, custom, http, preset]}
+        botKind: {enum: [auto, custom, http, preset], description: 自動選択で同梱戦略を使う席はpreset、戦略を省略した卓の自動選択はauto}
         botRating: {type: integer}
         level: {type: integer, minimum: 0}
         ready: {type: boolean}

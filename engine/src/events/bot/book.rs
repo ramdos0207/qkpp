@@ -31,7 +31,6 @@ pub(super) struct Book {
     sampled: Vec<i32>,
     sample_pool: Option<Vec<String>>,
     forms_added: bool,
-    analysis_added: bool,
     loaded: HashSet<String>,
     order: Vec<String>,
 }
@@ -348,13 +347,6 @@ impl Search {
             return None;
         }
         match key {
-            26 => put(sim.settings.as_ref().map_or("", |s| {
-                if a != 0 || s.official() {
-                    &s.preset
-                } else {
-                    "configured"
-                }
-            })),
             27 if !book.forms_added => {
                 book.forms_added = true;
                 let moves =
@@ -364,32 +356,6 @@ impl Search {
                         .into_iter()
                         .take(MAX_CHOICES.saturating_sub(self.choices.len())),
                 );
-                Some(self.choices.len() as i32)
-            }
-            28 if !book.analysis_added => {
-                book.analysis_added = true;
-                let Some(settings) = &sim.settings else {
-                    return Some(0);
-                };
-                if !settings.official() || sim.root.pos.seats[sim.root.turn()].hand.len() > 16 {
-                    return Some(0);
-                }
-                let game = standard::public_position(&self.view, settings.clone()).ok()?;
-                for (plan, c) in crate::advice::strategy::known(&game, self.level)
-                    .into_iter()
-                    .take(i.min(32).min(MAX_CHOICES - self.choices.len()))
-                    .rev()
-                {
-                    self.choices.insert(
-                        0,
-                        Choice {
-                            input: sim.root.action_input(game.turn, c.action).ok()?,
-                            number: c.value,
-                            plan,
-                            ..Default::default()
-                        },
-                    );
-                }
                 Some(self.choices.len() as i32)
             }
             29 => book.reset(sim, a != 0),

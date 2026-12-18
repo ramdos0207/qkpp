@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { compile } from '../src/rules/events/compile.js'
+import { example as project, titles, versions } from '../src/rules/events/catalog.js'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const sdk = read('../src/rules/events/sdk.as')
@@ -32,6 +33,45 @@ async function example(id) {
   )
   return compile(read(dir + 'preset.toml'), sources, sdk, botSdk)
 }
+test('every preset version includes an editable strategy that can play a renamed copy', async () => {
+  const dir = '../../rules/presets/'
+  const files = Object.fromEntries(
+    readdirSync(new URL(dir, import.meta.url), { recursive: true })
+      .filter((f) => /\.(ts|toml)$/.test(f))
+      .map((f) => ['/' + f, read(dir + f)]),
+  )
+  const catalog = JSON.parse(read('../../rules/events.json'))
+  for (const id of Object.keys(titles)) {
+    for (const version of versions(id)) {
+      const { toml, sources } = project(id, files, version)
+      const bundle = await compile(toml, sources, sdk, botSdk)
+      assert.ok(bundle.botWasm, id)
+      assert.match(sources[bundle.preset.bot.source], /export function choose/)
+      if (version === versions(id)[0]) assert.equal(bundle.botWasm, catalog[id].botWasm)
+      bundle.preset.name = 'コピー'
+      const start = request('start', { bundle, players: 2, seed: 11 })
+      assert.equal(start.hasBot, true, id)
+      const turn = request('bot', { revision: start.revision })
+      assert.equal(turn.revision, 1, id)
+      if (id === 'minimal') assert.equal(turn.hands[0].length, 0)
+      const undo = request('undo')
+      const retry = request('bot', { revision: undo.revision })
+      assert.deepEqual(retry.hands, turn.hands, id)
+      assert.deepEqual(retry.field, turn.field, id)
+    }
+  }
+
+  // Changing the strategy's scoring produces new bytecode. The browser
+  // still needs enough fuel to match the full book against hands with X.
+  const { toml, sources } = project('standard', files)
+  sources.strategy = sources.strategy.replace('use * 90', 'use * 95')
+  const edited = await compile(toml, sources, sdk, botSdk)
+  assert.notEqual(edited.botWasm, catalog.standard.botWasm)
+  for (const seed of [1, 2, 3, 11, 57, 1729]) {
+    request('start', { bundle: edited, players: 2, seed })
+    assert.equal(request('bot', { revision: 0, seed }).revision, 1)
+  }
+})
 test('doubt hides the play, restores the exact position, rejects stale, hidden and duplicate inputs', async () => {
   const bundle = await example('doubt')
   const opening = request('start', { bundle, players: 3 })
@@ -185,6 +225,18 @@ function dealWith(bundle, wanted) {
   }
   throw Error('no matching seed')
 }
+test('a copied composite strategy can shed its face cards and finish with legal equations', () => {
+  const { composite: bundle } = JSON.parse(read('../../rules/events.json'))
+  bundle.preset.name = '合成数のコピー'
+  for (const seed of [11, 57, 1729]) {
+    let view = request('start', { bundle, players: 2, seed })
+    while (!view.ranks.length && view.revision < 180) {
+      view = request('bot', { revision: view.revision, seed })
+      assert.doesNotMatch(view.log.at(-1).text, /,P\(/)
+    }
+    assert.equal(view.ranks.length, 2, 'seed ' + seed)
+  }
+})
 test('composite requires an equation except for X, 57 and 1729', () => {
   const { composite: bundle } = JSON.parse(read('../../rules/events.json'))
   const deal = (wanted) => dealWith(bundle, wanted)
@@ -384,9 +436,9 @@ test('a custom game can rank book matches, plan a finish and count sampled ranks
       export function onResolve():void {}
       export function onGameEnd():void {}`,
       picker: `import { startBook, remember, rank, matchCardId, cardId, cover, prioritize, addBookCandidates,
-        matches, matchWidth, count, plan, preset, sampleCounts, sampledCount, value, shortlist } from "./sdk"
+        matches, matchWidth, count, plan, sampleCounts, sampledCount, value, shortlist } from "./sdk"
       export function generate(level:i32, seed:i32):void {
-        assert(preset() == "" && startBook() == 3)
+        assert(startBook() == 3)
         const symbols = "0A23456789TJQKX"
         const pair = symbols.charAt(rank(0)) + symbols.charAt(rank(1))
         remember(pair + " " + symbols.charAt(rank(2)))

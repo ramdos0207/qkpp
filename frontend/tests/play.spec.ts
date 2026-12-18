@@ -1263,6 +1263,9 @@ test('A host builds a custom bot and edits invalidate the previous build', async
   await page.getByLabel('botの種類').selectOption('custom')
   const source = page.getByLabel('AssemblyScript', { exact: true })
   await expect(source).toHaveValue(/export function choose/)
+  await page.getByLabel('botのお手本と公開作品').selectOption('prime')
+  await button(page, 'コードを読み込む').click()
+  await expect(source).toHaveValue(/function prepareNumbers/)
   await page.getByText('使える関数', { exact: true }).click()
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '125%'

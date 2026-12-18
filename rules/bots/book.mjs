@@ -69,3 +69,47 @@ export const compositeBook = [
   [3, "77=7*J"],
   [3, "9A=7*K"],
 ].sort(([a], [b]) => a - b);
+
+// One product can be written with ranks or face cards, e.g. 121 as A2A or QA.
+// A literal 0 requires X. Enumerate spellings once, independently of the deal.
+function spellings(n) {
+  if (!n) return [""];
+  const words = spellings(Math.floor(n / 10)).map((s) => s + symbols[n % 10]);
+  const face = n % 100;
+  if (face >= 10 && face <= 13)
+    for (const s of spellings(Math.floor(n / 100))) words.push(s + symbols[face]);
+  return words;
+}
+
+// Extra practice for the factors-only game. Keep the shared special plays
+// and short equations available separately to other strategies.
+export function productBook() {
+  const primes = [];
+  for (let n = 2; n <= 131; n++) if (prime(n)) primes.push(n);
+  const rows = new Map();
+  for (const a of primes) {
+    for (const b of primes) {
+      if (a > b) continue;
+      const level = b <= 13 ? 1 : b <= 47 ? 2 : 3;
+      for (const left of spellings(a * b))
+        for (const p of spellings(a))
+          for (const q of spellings(b)) {
+            rows.set(left + "=" + p + "*" + q, level);
+            if (a === b) rows.set(left + "=" + p + "^2", level);
+          }
+      for (const c of primes) {
+        if (c > 31) break;
+        if (c < b) continue;
+        for (const left of spellings(a * b * c))
+          for (const p of spellings(a))
+            for (const q of spellings(b))
+              for (const r of spellings(c)) {
+                rows.set(left + "=" + p + "*" + q + "*" + r, 3);
+                if (a === b) rows.set(left + "=" + p + "^2*" + r, 3);
+                if (b === c) rows.set(left + "=" + p + "*" + r + "^2", 3);
+              }
+      }
+    }
+  }
+  return Array.from(rows, ([text, level]) => [level, text]);
+}

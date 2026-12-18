@@ -346,7 +346,7 @@ pub(super) fn ranked(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
     rank_options(g, level, true)
 }
 
-pub(crate) fn known(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
+pub(super) fn known(g: &Game, level: u8) -> Vec<(i32, Candidate)> {
     rank_options(g, level, false)
 }
 

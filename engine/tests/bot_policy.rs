@@ -22,9 +22,7 @@ fn the_five_levels_keep_their_openings_and_delays() {
         (4, 3532, vec![25, 19, 21, 16, 10, 41, 40, 13, 37, 42, 39], 0),
         (5, 3532, vec![37, 39, 40, 21, 13, 41, 10, 42, 19, 16, 25], 0),
     ] {
-        let (input, delay) = table
-            .bot_turn(0, level, 11 * 1051, &Policy::Auto, Some(&settings))
-            .unwrap();
+        let (input, delay) = table.bot_turn(0, level, 11 * 1051, &Policy::Auto).unwrap();
         assert_eq!(input.id, "play");
         assert_eq!(input.cards["cards"], main);
         assert_eq!(input.rows.get("factors").copied().unwrap_or(0), rows);
@@ -35,13 +33,12 @@ fn the_five_levels_keep_their_openings_and_delays() {
 
 #[test]
 fn many_wildcard_matches_still_fit_the_automatic_turn_budget() {
-    let settings = Settings::default();
     let mut hand = vec!["X".to_owned(), "X".to_owned()];
     for suit in "sh".chars() {
         hand.extend("A23456789TJQK".chars().map(|rank| format!("{rank}{suit}")));
     }
     let game = Game::position(
-        settings.clone(),
+        Settings::default(),
         vec![hand, vec!["Ac".into(), "3d".into()]],
         vec![],
         None,
@@ -50,9 +47,7 @@ fn many_wildcard_matches_still_fit_the_automatic_turn_budget() {
     )
     .unwrap();
     let mut table = Table::practice(&game, vec!["a".into(), "b".into()]).unwrap();
-    let (input, _) = table
-        .bot_turn(0, 5, 57, &Policy::Auto, Some(&settings))
-        .unwrap();
+    let (input, _) = table.bot_turn(0, 5, 57, &Policy::Auto).unwrap();
     assert_eq!(input.id, "play");
     table.act(0, table.revision(), input, 0).unwrap();
 }
@@ -84,9 +79,7 @@ fn each_policy_is_independent_of_the_real_hidden_cards() {
         custom(r#"(module (func (export "choose") (param i32 i32) (result i32) i32.const 0))"#),
     ] {
         let decide = |t: &mut Table| {
-            let action = t
-                .bot_turn(0, 3, 57, &policy, Some(&Settings::default()))
-                .unwrap();
+            let action = t.bot_turn(0, 3, 57, &policy).unwrap();
             serde_json::to_value(action).unwrap()
         };
         assert_eq!(decide(&mut a), decide(&mut b));
@@ -120,19 +113,37 @@ fn user_code_only_gets_the_bot_abi_and_limited_resources() {
             (func (export "choose") (param i32 i32) (result i32) {body}))"#
         ));
         policy.validate().unwrap();
-        assert!(t.bot_turn(0, 1, 57, &policy, None).is_err());
+        assert!(t.bot_turn(0, 1, 57, &policy).is_err());
         assert_eq!(t.revision(), 0);
     }
     assert!(t.bot_input(0, 2, 42).is_ok());
 }
 
 #[test]
+fn retired_bot_queries_are_rejected_even_during_generation() {
+    let mut table = edited("Qs", "X");
+    for key in [26, 28, 29] {
+        let policy = custom(&format!(
+            r#"(module
+            (import "bot" "query" (func $query (param i32 i32 i32) (result i32)))
+            (func (export "generate") (param i32 i32)
+                i32.const 27 i32.const 0 i32.const 0 call $query drop
+                i32.const {key} i32.const 0 i32.const 0 call $query drop)
+            (func (export "choose") (param i32 i32) (result i32) i32.const 0))"#
+        ));
+        policy.validate().unwrap();
+        // Key 29 still starts the book after key 27 has generated form candidates.
+        assert_eq!(
+            table.bot_turn(0, 3, 57, &policy).is_ok(),
+            key == 29,
+            "{key}"
+        );
+    }
+}
+
+#[test]
 fn only_automatic_seats_use_a_presets_strategy_after_restore() {
-    let mut bundle = Bundle::builtin("minimal").unwrap();
-    assert!(serde_json::to_value(&bundle)
-        .unwrap()
-        .get("botWasm")
-        .is_none());
+    let mut bundle = Bundle::builtin("standard").unwrap();
     let Policy::Custom(wasm) = custom(
         r#"(module
         (import "bot" "query" (func $query (param i32 i32 i32) (result i32)))
@@ -145,11 +156,98 @@ fn only_automatic_seats_use_a_presets_strategy_after_restore() {
     bundle.bot_wasm = Some(wasm);
     let original = Table::new(bundle, vec!["A".into(), "B".into()], 57, Some(0)).unwrap();
     let mut t: Table = serde_json::from_value(serde_json::to_value(original).unwrap()).unwrap();
-    let (input, delay) = t.bot_turn(0, 3, 57, &Policy::Auto, None).unwrap();
+    assert!(t.uses_custom_bot(&Policy::Auto));
+    let (input, delay) = t.bot_turn(0, 3, 57, &Policy::Auto).unwrap();
     assert_eq!(delay, 4217);
     let other =
         custom(r#"(module (func (export "choose") (param i32 i32) (result i32) i32.const 0))"#);
-    assert_eq!(t.bot_turn(0, 3, 57, &other, None).unwrap().1, 750);
+    assert_eq!(t.bot_turn(0, 3, 57, &other).unwrap().1, 750);
+    t.act(0, 0, input, 0).unwrap();
+}
+
+#[test]
+fn automatic_seats_keep_the_bundled_strategy_in_a_renamed_copy() {
+    for id in [
+        "standard",
+        "beginner",
+        "composite",
+        "semiprime",
+        "classic",
+        "doubt",
+        "minimal",
+    ] {
+        let mut bundle = Bundle::builtin(id).unwrap();
+        assert!(bundle.preset["bot"]["source"].is_string(), "{id}");
+        assert!(bundle.bot_wasm.is_some(), "{id}");
+        let new_table = |b| Table::new(b, vec!["A".into(), "B".into()], 11, Some(0)).unwrap();
+        let mut original = new_table(bundle.clone());
+        bundle.preset["name"] = "コピー".into();
+        let mut copy = new_table(bundle);
+        assert!(!copy.uses_custom_bot(&Policy::Auto));
+        for seed in 0..8 {
+            if original.finished() {
+                break;
+            }
+            let seat = original.turn();
+            let a = original
+                .bot_turn(seat, 3, seed, &Policy::Auto)
+                .unwrap_or_else(|err| panic!("{id} {seed}: {err}"));
+            let b = copy.bot_turn(seat, 3, seed, &Policy::Auto).unwrap();
+            assert_eq!(
+                serde_json::to_value(&a).unwrap(),
+                serde_json::to_value(&b).unwrap(),
+                "{id} {seed}"
+            );
+            original.act(seat, original.revision(), a.0, 0).unwrap();
+            copy.act(seat, copy.revision(), b.0, 0).unwrap();
+        }
+    }
+}
+
+#[test]
+fn preset_strategies_find_finishes_from_the_seat_view_alone() {
+    for (id, hand) in [
+        ("standard", vec!["4s", "7h"]),
+        ("beginner", vec!["4s", "7h"]),
+        ("composite", vec!["9c", "3h", "3d"]), // 9 = 3 * 3
+        ("semiprime", vec!["Qs", "Ah"]),       // QA = 121 = 11 * 11
+        ("classic", vec!["3s", "4s", "5s"]),
+    ] {
+        let game = Game::position(
+            Settings::preset(id),
+            vec![
+                hand.into_iter().map(String::from).collect(),
+                vec!["Ks".into()],
+            ],
+            vec![],
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        let mut t = Table::practice(&game, vec!["A".into(), "B".into()]).unwrap();
+        let input = t.bot_input(0, 3, 57).unwrap();
+        assert_eq!(input.id, "play", "{id}");
+        if id == "composite" {
+            assert_eq!(input.rows["factors"], 2);
+        }
+        t.act(0, 0, input, 0).unwrap();
+        assert_eq!(t.ranks(), &[1, 2], "{id}");
+    }
+}
+
+#[test]
+fn missing_strategy_uses_form_candidates() {
+    let mut bundle = Bundle::builtin("minimal").unwrap();
+    bundle.bot_wasm = None;
+    bundle.preset.as_object_mut().unwrap().remove("bot");
+    assert!(serde_json::to_value(&bundle)
+        .unwrap()
+        .get("botWasm")
+        .is_none());
+    let mut t = Table::new(bundle, vec!["A".into(), "B".into()], 57, Some(0)).unwrap();
+    assert!(!t.has_bot());
+    let (input, _) = t.bot_turn(0, 3, 57, &Policy::Auto).unwrap();
     t.act(0, 0, input, 0).unwrap();
 }
 
@@ -194,16 +292,9 @@ fn timed_custom_turn_can_resume_generation_choice_and_many_samples() {
     );
     p.validate().unwrap();
     let mut t = checking();
-    assert!(t.bot_turn(1, 1, 12, &p, None).is_err());
+    assert!(t.bot_turn(1, 1, 12, &p).is_err());
     let mut turn = t
-        .start_custom_bot(
-            1,
-            12,
-            &p,
-            None,
-            false,
-            Instant::now() + Duration::from_secs(10),
-        )
+        .start_custom_bot(1, 12, &p, false, Instant::now() + Duration::from_secs(10))
         .unwrap();
     for i in 0..200 {
         if let Some((input, _)) = turn.step().unwrap_or_else(|e| panic!("slice {i}: {e}")) {
@@ -234,9 +325,7 @@ fn timed_custom_turn_returns_saved_candidate_only_on_deadline() {
             (func (export "choose") (param i32 i32) (result i32) {body}))"#
         ));
         let deadline = Instant::now() + Duration::from_millis(100);
-        let mut turn = t
-            .start_custom_bot(1, 12, &p, None, false, deadline)
-            .unwrap();
+        let mut turn = t.start_custom_bot(1, 12, &p, false, deadline).unwrap();
         assert!(turn.step().unwrap().is_none());
         std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
         if saved {

@@ -3,7 +3,10 @@ use super::{
     clock::{Clock, Mode, Timers},
 };
 use crate::Db;
-use qk_engine::{Game, Settings, events::bot::Policy};
+use qk_engine::{
+    Game, Settings,
+    events::{Bundle, bot::Policy},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -483,6 +486,13 @@ impl Room {
         let record = if self.done() { self.record() } else { None };
         let view = record.as_ref().map(|game| game.view(me, 0));
         let names = self.names(db);
+        let has_bot = if let Some(table) = &self.event_game {
+            table.has_bot()
+        } else if let Some(bundle) = &self.event_bundle {
+            bundle.bot_wasm.is_some()
+        } else {
+            Bundle::builtin_has_bot(&self.config.settings.preset)
+        };
         let players: Vec<Value> = self
             .players
             .iter()
@@ -492,12 +502,7 @@ impl Room {
                 if p.level > 0 {
                     value["botKind"] = if p.remote.is_some() {
                         json!("http")
-                    } else if p.policy == Policy::Auto
-                        && self
-                            .event_bundle
-                            .as_ref()
-                            .is_some_and(|b| b.bot_wasm.is_some())
-                    {
+                    } else if p.policy == Policy::Auto && has_bot {
                         json!("preset")
                     } else {
                         match p.policy {

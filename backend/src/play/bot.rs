@@ -1,12 +1,9 @@
 //! Off-lock bot workers. Built-ins keep their own pool. User strategies share
 //! one time-sliced worker and cannot queue behind or occupy either built-in worker.
 use super::room::Room;
-use qk_engine::{
-    Settings,
-    events::{
-        Input, Table,
-        bot::{Policy, Thinking},
-    },
+use qk_engine::events::{
+    Input, Table,
+    bot::{Policy, Thinking},
 };
 use serde_json::{Value, json};
 use std::{
@@ -30,7 +27,6 @@ struct Request {
     seat: usize,
     level: u8,
     policy: Policy,
-    settings: Option<Settings>,
     built_in_bots_only: bool,
     ready: Weak<Answer>,
     deadline: Option<Instant>,
@@ -46,7 +42,6 @@ impl Request {
                     self.level,
                     rand::random(),
                     &self.policy,
-                    self.settings.as_ref(),
                     self.built_in_bots_only,
                 )
                 .map(Some);
@@ -59,7 +54,6 @@ impl Request {
                 self.level,
                 rand::random(),
                 &self.policy,
-                self.settings.as_ref(),
                 self.built_in_bots_only,
                 deadline,
             )?);
@@ -156,8 +150,7 @@ pub fn start(room: &Room, now: i64) -> Option<Job> {
     let table = room.event_game.as_ref()?;
     let seat = table.turn();
     let player = &room.players[seat];
-    let settings = room.standard().then(|| room.config.settings.clone());
-    let custom = table.uses_custom_bot(&player.policy, settings.as_ref());
+    let custom = table.uses_custom_bot(&player.policy);
     let limit = custom.then(|| budget(room.timer.deadline, now));
     let deadline = limit.map(|duration| Instant::now() + duration);
     let job = Job {
@@ -173,7 +166,6 @@ pub fn start(room: &Room, now: i64) -> Option<Job> {
             seat,
             level: player.level,
             policy: player.policy.clone(),
-            settings,
             built_in_bots_only: room.players.iter().enumerate().all(|(seat, p)| {
                 !table.active(seat)
                     || (p.level > 0 && p.remote.is_none() && !matches!(p.policy, Policy::Custom(_)))
@@ -223,7 +215,6 @@ mod tests {
             seat: 0,
             level: 3,
             policy,
-            settings: None,
             built_in_bots_only: true,
             ready: Arc::downgrade(ready),
             deadline: Some(Instant::now() + Duration::from_secs(10)),
@@ -239,7 +230,8 @@ mod tests {
         sender
             .send(make(Policy::Custom(STANDARD.encode(spin)), &slow))
             .unwrap();
-        sender.send(make(Policy::Auto, &fast)).unwrap();
+        let fast_bot = Bundle::builtin("doubt").unwrap().bot_wasm.unwrap();
+        sender.send(make(Policy::Custom(fast_bot), &fast)).unwrap();
         drop(sender);
         let worker = std::thread::spawn(move || schedule(receiver));
         let end = Instant::now() + Duration::from_secs(3);

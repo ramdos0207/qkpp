@@ -3,7 +3,7 @@
 //! masks private data at the boundary.
 pub(crate) mod repertoire;
 mod review;
-pub(crate) mod strategy;
+mod strategy;
 pub(crate) mod tactics;
 #[cfg(test)]
 mod tests;

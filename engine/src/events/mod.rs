@@ -767,7 +767,7 @@ impl Trial {
                             .as_u64()
                             .ok_or("局面番号を指定してください。")?;
                         let seed = cmd["seed"].as_u64().unwrap_or(57).wrapping_add(revision);
-                        let (input, _) = table.bot_turn(seat, 3, seed, &bot::Policy::Auto, None)?;
+                        let (input, _) = table.bot_turn(seat, 3, seed, &bot::Policy::Auto)?;
                         table.act(seat, revision as usize, input, 0)?;
                     }
                     "events.leave" => table.leave(seat)?,

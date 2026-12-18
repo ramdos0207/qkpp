@@ -5,7 +5,7 @@ mod forms;
 mod simulation;
 mod vm;
 use super::*;
-use crate::{Action, Candidate, Game, Settings};
+use crate::{Action, Candidate, Game};
 use simulation::Simulation;
 pub(crate) use vm::patterns;
 pub(super) use vm::validate;
@@ -63,15 +63,8 @@ impl Table {
         }
     }
 
-    // Convenience for standalone engine callers. Room code supplies the
-    // server's own settings explicitly (None for uploaded presets).
     pub fn bot_input(&mut self, seat: usize, level: u8, seed: u64) -> Result<Input> {
-        let settings = ["standard", "beginner", "composite", "semiprime", "classic"]
-            .into_iter()
-            .find(|id| Bundle::builtin(id).is_ok_and(|b| b == self.bundle))
-            .map(Settings::preset);
-        self.bot_turn(seat, level, seed, &Policy::Auto, settings.as_ref())
-            .map(|v| v.0)
+        self.bot_turn(seat, level, seed, &Policy::Auto).map(|v| v.0)
     }
 
     pub fn bot_turn(
@@ -80,9 +73,8 @@ impl Table {
         level: u8,
         seed: u64,
         policy: &Policy,
-        settings: Option<&Settings>,
     ) -> Result<(Input, u64)> {
-        self.bot_turn_in_room(seat, level, seed, policy, settings, false)
+        self.bot_turn_in_room(seat, level, seed, policy, false)
     }
 
     pub fn bot_turn_in_room(
@@ -91,19 +83,25 @@ impl Table {
         level: u8,
         seed: u64,
         policy: &Policy,
-        settings: Option<&Settings>,
         built_in_bots_only: bool,
     ) -> Result<(Input, u64)> {
-        let (program, search) =
-            self.bot_search(seat, level, seed, policy, settings, built_in_bots_only)?;
+        let (program, search) = self.bot_search(seat, level, seed, policy, built_in_bots_only)?;
         let mut turn = program.start(search, level, seed, None)?;
         turn.step()?
             .ok_or_else(|| "botの処理量が上限を超えました。".into())
     }
 
-    pub fn uses_custom_bot(&self, policy: &Policy, settings: Option<&Settings>) -> bool {
+    pub fn has_bot(&self) -> bool {
+        self.bundle.bot_wasm.is_some()
+    }
+
+    pub fn uses_custom_bot(&self, policy: &Policy) -> bool {
         matches!(policy, Policy::Custom(_))
-            || (*policy == Policy::Auto && settings.is_none() && self.bundle.bot_wasm.is_some())
+            || self
+                .bundle
+                .bot_wasm
+                .as_deref()
+                .is_some_and(|wasm| !vm::is_packaged(wasm))
     }
 
     /// Prepare a server-side turn that can be paused and resumed off the room lock.
@@ -113,21 +111,14 @@ impl Table {
         level: u8,
         seed: u64,
         policy: &Policy,
-        settings: Option<&Settings>,
         built_in_bots_only: bool,
         deadline: std::time::Instant,
     ) -> Result<Thinking> {
-        if !self.uses_custom_bot(policy, settings) {
+        if !self.uses_custom_bot(policy) {
             return Err("自作botを指定してください。".into());
         }
-        let (program, mut search) = self.bot_search(
-            self.turn(),
-            level,
-            seed,
-            policy,
-            settings,
-            built_in_bots_only,
-        )?;
+        let (program, mut search) =
+            self.bot_search(self.turn(), level, seed, policy, built_in_bots_only)?;
         search.simulation.use_deadline(deadline);
         program.start(search, level, seed, Some(deadline))
     }
@@ -138,7 +129,6 @@ impl Table {
         level: u8,
         seed: u64,
         policy: &Policy,
-        settings: Option<&Settings>,
         built_in_bots_only: bool,
     ) -> Result<(vm::Program, Search)> {
         if self.finished() || self.turn() != seat || !(1..=5).contains(&level) {
@@ -146,15 +136,14 @@ impl Table {
         }
         self.restore()?;
         let view = self.view(Some(seat), Input::default())?;
-        // Only automatic seats use the strategy bundled with a custom preset.
-        let policy = match (policy, settings, &self.bundle.bot_wasm) {
-            (Policy::Auto, None, Some(wasm)) => Policy::Custom(wasm.clone()),
-            _ => policy.clone(),
+        let wasm = match policy {
+            Policy::Auto => self.bundle.bot_wasm.as_deref(),
+            Policy::Custom(wasm) => Some(wasm.as_str()),
         };
-        let program = vm::Program::new(&policy)?;
+        let program = vm::Program::new(wasm)?;
         let rng = StdRng::seed_from_u64(seed);
         let mut search = Search {
-            simulation: Simulation::new(self, &view, settings, level, rng)?,
+            simulation: Simulation::new(self, &view, program.steps(level), rng)?,
             book: book::Book::default(),
             level,
             view,
@@ -165,8 +154,8 @@ impl Table {
             play_count: self.play_count(),
         };
         if !program.generates() {
-            // Legacy choose-only Wasm consumes the automatic strategy's menu.
-            search = vm::Program::automatic().generate(search, level, seed)?;
+            // A choose-only strategy can always use the generic form candidates.
+            search = vm::Program::new(None)?.generate(search, level, seed)?;
         }
         Ok((program, search))
     }
@@ -217,7 +206,7 @@ pub(crate) fn play(g: &Game, level: u8, seed: u64) -> Result<(Action, u64)> {
             table.pos.game_state.insert("recycled".into(), "1".into());
         }
     }
-    let (input, delay) = table.bot_turn(g.turn, level, seed, &Policy::Auto, Some(&g.settings))?;
+    let (input, delay) = table.bot_turn(g.turn, level, seed, &Policy::Auto)?;
     let action = match input.id.as_str() {
         "pass" => Action::Pass,
         "draw" => Action::Draw,
@@ -230,7 +219,7 @@ pub(crate) fn play(g: &Game, level: u8, seed: u64) -> Result<(Action, u64)> {
 // Review excludes speculative declarations. Use a stable seed for both
 // batch and single-position suggestions, independent of the real deal.
 pub(crate) fn preferred(g: &Game, level: u8, plans: &[(i32, Candidate)]) -> Result<usize> {
-    if plans.len() < 2 || !g.settings.official() {
+    if plans.len() < 2 {
         return Ok(0);
     }
     let table = Table::from_board(g)?;
@@ -248,13 +237,8 @@ pub(crate) fn preferred(g: &Game, level: u8, plans: &[(i32, Candidate)]) -> Resu
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    let simulation = Simulation::new(
-        &table,
-        &view,
-        Some(&g.settings),
-        1,
-        StdRng::seed_from_u64(seed),
-    )?;
+    let program = vm::Program::new(table.bundle.bot_wasm.as_deref())?;
+    let simulation = Simulation::new(&table, &view, program.steps(1), StdRng::seed_from_u64(seed))?;
     let search = Search {
         view,
         choices,
@@ -266,6 +250,6 @@ pub(crate) fn preferred(g: &Game, level: u8, plans: &[(i32, Candidate)]) -> Resu
         built_in_bots_only: false,
         play_count: table.play_count(),
     };
-    let i = vm::Program::automatic().review(search, level, seed)? as usize;
+    let i = program.review(search, level, seed)? as usize;
     Ok(if i < plans.len() { i } else { 0 })
 }

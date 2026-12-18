@@ -269,7 +269,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await first('rules.delete', work)
   const mine = await first('play.create')
   await first('play.bot', { ...mine, level: 3 })
-  assert.equal((await first('play.room', mine)).players[1].botKind, 'auto')
+  assert.equal((await first('play.room', mine)).players[1].botKind, 'preset')
   await first('play.remove', { ...mine, seat: 1 })
   await first('play.bot', { ...mine, level: 2, policy: { custom: 'AA==' } }, false)
   await first('play.bot', { ...mine, level: 2, policy: { custom: wasm } })

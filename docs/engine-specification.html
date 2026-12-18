@@ -1197,7 +1197,7 @@
         </p>
 
         <p>
-          自動選択では自作卓の同梱戦略を優先します。それ以外の卓には <code>rules/bots/auto.ts</code> を使います。
+          自動選択はどの卓でもプリセットの <code>[bot]</code> に指定された戦略を使います。省略したときは <code>rules/bots/auto.ts</code> を使います。
           自作戦略にも同じ SDK、候補生成と選択の手順、強さの 5 段階を提供します。
         </p>
         <div class="grid-3">
@@ -1257,9 +1257,9 @@
           <ul>
             <li>必須エクスポート：<code>export function choose(level: i32, seed: i32): i32</code>（候補インデックス <code>0..N-1</code>、または <code>submit(json)</code> 後に <code>-2</code> を返す）。</li>
             <li>インポート：<code>bot.query(key, a, b)</code>（候補数・手札・場・戦術評価値・<code>sample(i, depth)</code>・JSON 取得・思考時間 500〜4500ms 設定）と <code>bot.submit(ptr)</code>。</li>
-            <li>Base64 化した Wasm は最大 96 KiB、メモリは 1 MiB。初期化と試し対局の自作コードは 200 万 fuel、組み込み戦略は 2,400 万 fuel が上限です。</li>
-            <li>サーバーの自作・同梱戦略は対局時計に応じて最大 60 秒考えられます。25 万 fuel ごと、または試行が終わるたびに別の卓へ実行を譲ります。<code>saveBest</code> で暫定手を保存できます。</li>
-            <li>通常の試行回数は追加の応手を含め自作卓で <code>4 + 2 * level</code>、公式系で <code>18 + 9 * level</code> です。サーバーの自作・同梱戦略では思考期限まで試行を繰り返せます。</li>
+            <li>Base64 化した Wasm は最大 96 KiB、メモリは 1 MiB。初期化は 200 万 fuel、ブラウザの試し対局と配布済み戦略の自動選択は 2,400 万 fuel が上限です。</li>
+            <li>サーバーの自作戦略と配布版から変更した同梱戦略は対局時計に応じて最大 60 秒考えられます。25 万 fuel ごと、または試行が終わるたびに別の卓へ実行を譲ります。<code>saveBest</code> で暫定手を保存できます。</li>
+            <li>ブラウザの試し対局と配布済み戦略の自動選択では、追加の応手を含め <code>18 + 9 * level</code> 操作まで試せます。サーバー上の自作戦略は思考期限まで試行できます。</li>
           </ul>
         </div>
       </section>
@@ -1344,7 +1344,7 @@ let spectator_delayed = table.delayed()?; // 2手前の観戦遅延ビュー
 // 3. 着手（revision と手番・所有札を厳密検証）
 let turn = table.turn();
 let rev = table.revision();
-let (bot_input, delay_ms) = table.bot_turn(turn, /* level */ 3, /* seed */ 100, &amp;Policy::Auto, Some(&amp;settings))?;
+let (bot_input, delay_ms) = table.bot_turn(turn, /* level */ 3, /* seed */ 100, &amp;Policy::Auto)?;
 table.act(turn, rev, bot_input, delay_ms as u32)?;
 
 // 4. DB 等から復元した後は Wasm モジュールを再コンパイル
@@ -1502,7 +1502,7 @@ cargo test --locked --release -p qk-engine --lib calibrate_two_seat -- --ignored
               </tr>
               <tr>
                 <td>Bot 探索</td><td>通常のサーバー試行時間 / 深さ / 操作数</td><td class="num">900 ms / 深さ 3 / 最大 63 回</td>
-                <td><code>simulation.rs</code>（自作卓 <code>4+2*lv</code>、公式系 <code>18+9*lv</code>）。自作・同梱戦略は思考期限まで</td>
+                <td><code>vm.rs</code> と <code>simulation.rs</code>。ブラウザの試し対局と配布済み戦略の自動選択は <code>18 + 9 * level</code> 操作まで。サーバー上の自作戦略は思考期限まで</td>
               </tr>
               <tr>
                 <td>詰め探索</td><td>総札数 / 状態数 / チェック数 / 時間</td><td class="num">16 枚 / 12,000 / 180,000 / 1.2 秒</td>

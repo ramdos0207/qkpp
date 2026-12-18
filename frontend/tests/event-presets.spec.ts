@@ -20,7 +20,12 @@ test('TOML presets compile in the worker, with per-viewer cards and undo', async
   await openPreset(page, standard)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await expect(page.getByLabel('プリセットのTOML')).toHaveValue(/素数大富豪/)
+  await button('コード').click()
+  await page.getByLabel('編集するファイル').selectOption('strategy')
+  await expect(page.getByLabel('AssemblyScript')).toHaveValue(/loadBook\("prime"/)
   await button('試し対局を始める').click()
+  await button('botに1手任せる').click({ timeout: 25000 })
+  await button('1手戻す').click()
   await expect(button('1枚引く')).toBeEnabled({ timeout: 25000 })
   await button('1枚引く').click()
   await expect(button('1枚引く')).toBeDisabled()
@@ -299,6 +304,10 @@ test('saving a preset creates a personal publication and keeps old revisions edi
   await expect(item(page, name).locator('option')).toHaveCount(2)
   await openPreset(page, name, 'v1')
   await expect(hand).toHaveValue('6')
+  await page.getByRole('button', { name: 'コード', exact: true }).click()
+  await page.getByLabel('編集するファイル').selectOption('strategy')
+  await expect(page.getByLabel('AssemblyScript')).toHaveValue(/function prepareNumbers/)
+  await page.getByRole('button', { name: '基本設定', exact: true }).click()
   await expect(link).toHaveAttribute('href', href!)
   await hand.fill('8')
   await save(page)
@@ -421,6 +430,9 @@ test('a new strategy can play a custom button in the trial and be removed', asyn
   await page.goto('/#/rules/compose/empty')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('コード').click()
+  await page.getByLabel('編集するファイル').selectOption('strategy')
+  page.once('dialog', (dialog) => dialog.accept())
+  await button('ファイルを削除').click()
   for (const [name, template] of [
     ['take', 'draw'],
     ['myBot', 'bot'],

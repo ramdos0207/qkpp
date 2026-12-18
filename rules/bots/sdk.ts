@@ -64,6 +64,15 @@ export function hasAction(id: string): bool {
   for (let i = 0; i < n; i++) if (value("/actions/" + i.toString() + "/id") == id) return true
   return false
 }
+// 表示中の操作が有効かを調べる。
+export function enabled(id: string): bool {
+  for (let i = 0; i < size("/actions"); i++) {
+    const path = "/actions/" + i.toString()
+    if (value(path + "/id") == id && value(path + "/enabled") == "true") return true
+  }
+  return false
+}
+
 // 対局中の全席が自動選択のときだけ真。卓の情報がなければ偽。
 export function localBotsOnly(): bool { return query(20, 0, 0) != 0 }
 // この局で受理された play の回数。時間切れや別の操作は含まない。
@@ -75,9 +84,12 @@ export function saveBest(i: i32): i32 { return query(25, i, 0) }
 export const rejected = -1000000
 export const foul = -500000
 
-// サーバーが選んだ公式プリセットID。設定変更時は configured、自作卓は空文字。
-// base が真なら設定変更時も変更元のIDを返す。
-export function preset(base: bool = false): string { return read(query(26, i32(base), 0)) }
+// プリセットの公開設定。卓の作成方法や作品名によらず、同じ設定を参照する。
+export function param(name: string): string { return read(query(53, changetype<i32>(name), 0)) }
+export function hasPlayRule(id: string): bool { return query(54, changetype<i32>(id), 0) != 0 }
+// 配る前のデッキ全体に含まれる指定ランクの総数。ビット r がランク r に対応する。
+export function deckCount(mask: i32): i32 { return query(55, mask, 0) }
+
 // フォーム候補と試行中の応手を同じ条件で作る。
 // groupsOnly は同ランクの組・階段に限定、preferWidth は場と同枚数の組を優先する。
 export function formOptions(groupsOnly: bool, preferWidth: bool): void {
@@ -85,8 +97,6 @@ export function formOptions(groupsOnly: bool, preferWidth: bool): void {
 }
 // 以下は generate から使う。画面の入力欄から組み立てる候補を追加する。
 export function addFormCandidates(): i32 { return query(27, 0, 0) }
-// 公式卓の自席からの検討候補を先頭に加える。
-export function addReviewCandidates(limit: i32): i32 { return query(28, limit, 0) }
 
 // 札の組み合わせを照合する。公開済みの次の札を加えて調べる場合は true。
 // その場合は予測専用で、候補には追加できない。

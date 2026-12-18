@@ -2,6 +2,12 @@
 
 [標準ルール](../../../docs/specification.md#標準ルール)を[AssemblyScript API](../../../docs/rule-api.md)で記述した例。[TOMLプリセット](../../../docs/rule-preset.md#tomlプリセットを試す)から選んで遊べる。[preset.toml](preset.toml) の各 `[[rules]]` の `id` に `.ts` を付けたファイルが、その名前付きルールの実装に対応する。
 
+## botの戦略
+
+標準と初心者向けは [strategy.ts](strategy.ts) を使う。デッキの絵札とXの枚数から相手が返せる桁数を見積もる。罰札の枚数が固定なら、誤宣言で手札をまとめて補充する手を選ばない。進数や出せる数の種類、特殊役の登録が変わったときは、表示された操作を試す。
+
+[カタログ](../../../frontend/src/rules/events/catalog.js)は合成数大富豪には [compositeStrategy.ts](compositeStrategy.ts)、半素数大富豪には [semiprimeStrategy.ts](semiprimeStrategy.ts) を同梱する。各作品では `[bot]` の `source` で指定したファイルを編集できる。
+
 ## 出し札の判定
 
 `onPlay` はプリセットの順に実行する。判定を見送ったら次のルールへ進み、最初の `accept` または `reject` で止まる。

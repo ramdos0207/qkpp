@@ -185,7 +185,7 @@ fn doubt_bots_finish_after_the_human_leaves_without_timeouts() {
         }
         let seat = t.turn();
         let (input, _) = t
-            .bot_turn_in_room(seat, 3, seed, &Policy::Auto, None, true)
+            .bot_turn_in_room(seat, 3, seed, &Policy::Auto, true)
             .unwrap();
         if t.play_count() >= 52 {
             assert_ne!(input.id, "doubt");

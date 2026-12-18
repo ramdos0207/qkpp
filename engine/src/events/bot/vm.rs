@@ -65,7 +65,7 @@ fn load(module: &Module, search: Option<Search>) -> Vm<(Store<Host>, InstancePre
     Ok((store, instance))
 }
 pub(in crate::events) fn validate(wasm: &str) -> Result<()> {
-    let module = compile(wasm)?;
+    let module = module(wasm)?;
     load(&module, None).map_err(|_| bad().to_string())?;
     use wasmi::core::ValType::I32;
     if let Some(export) = module.get_export("generate") {
@@ -94,30 +94,57 @@ pub(crate) fn patterns(name: &str) -> Option<&'static [(u8, String)]> {
     catalog().books.get(name).map(Vec::as_slice)
 }
 
+// Never cache arbitrary uploads. Match distributed strategies by their full
+// bytecode, independently of the room type or author-supplied metadata.
+fn packaged(wasm: &str) -> Option<&'static OnceLock<Module>> {
+    static CACHE: OnceLock<BTreeMap<&'static str, OnceLock<Module>>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            Bundle::catalog()
+                .values()
+                .filter_map(|bundle| bundle.bot_wasm.as_deref())
+                .chain([catalog().auto.as_str()])
+                .map(|wasm| (wasm, OnceLock::new()))
+                .collect()
+        })
+        .get(wasm)
+}
+
+pub(super) fn is_packaged(wasm: &str) -> bool {
+    packaged(wasm).is_some()
+}
+
+fn module(wasm: &str) -> Result<Module> {
+    match packaged(wasm) {
+        Some(cell) => Ok(cell
+            .get_or_init(|| compile(wasm).expect("bot catalog"))
+            .clone()),
+        None => compile(wasm),
+    }
+}
+
 pub(super) struct Program {
     module: Module,
-    built_in: bool,
+    extended_budget: bool,
 }
 
 impl Program {
-    pub(super) fn automatic() -> Self {
-        static BUILT: OnceLock<Module> = OnceLock::new();
-        Self {
-            module: BUILT
-                .get_or_init(|| compile(&catalog().auto).expect("bot catalog"))
-                .clone(),
-            built_in: true,
-        }
+    pub(super) fn new(wasm: Option<&str>) -> Result<Self> {
+        let wasm = wasm.unwrap_or(&catalog().auto);
+        Ok(Self {
+            module: module(wasm)?,
+            // The preview runs in a disposable browser Worker. Editing an
+            // example must not reduce the budget needed to run it there.
+            extended_budget: cfg!(target_arch = "wasm32") || is_packaged(wasm),
+        })
     }
 
-    pub(super) fn new(policy: &Policy) -> Result<Self> {
-        Ok(match policy {
-            Policy::Auto => Self::automatic(),
-            Policy::Custom(wasm) => Self {
-                module: compile(wasm)?,
-                built_in: false,
-            },
-        })
+    pub(super) fn steps(&self, level: u8) -> usize {
+        if self.extended_budget {
+            18 + level as usize * 9
+        } else {
+            4 + level as usize * 2
+        }
     }
 
     pub(super) fn generate(self, search: Search, level: u8, seed: u64) -> Result<Search> {
@@ -150,8 +177,7 @@ impl Program {
         let (mut store, instance) = load(&self.module, Some(search)).map_err(|e| e.to_string())?;
         // Instantiation and the optional Wasm start function always have a hard limit.
         let instance = instance.start(&mut store).map_err(|e| e.to_string())?;
-        if self.built_in {
-            // Only the checked-in strategy gets a larger synchronous budget.
+        if self.extended_budget {
             store.set_fuel(24_000_000).map_err(|e| e.to_string())?;
         }
         store.data_mut().deadline = deadline;
@@ -295,9 +321,9 @@ fn query(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
     let cost = match key {
         16 => 100000,
         17 => 1000 + c.data().buffer.len() as u64,
-        18 | 19 => 5000,
+        18 | 19 | 53 | 54 => 5000,
         22 => 10000,
-        27 | 28 | 31 => 250000,
+        27 | 31 => 250000,
         30 | 36 | 49 => 50000,
         29 | 38..=40 | 42 | 48 => 5000,
         _ => 100,
@@ -311,8 +337,8 @@ fn query(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
     Ok(value)
 }
 fn answer(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
-    if (26..=52).contains(&key) {
-        if !c.data().generating && !matches!(key, 26 | 40 | 41 | 44..=46 | 52) {
+    if matches!(key, 27 | 29..=52) {
+        if !c.data().generating && !matches!(key, 40 | 41 | 44..=46 | 52) {
             return Err(bad());
         }
         let text = if matches!(key, 30 | 31 | 38 | 39 | 47 | 51) {
@@ -344,20 +370,27 @@ fn answer(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
             .copy_from_slice(&h.buffer);
         return Ok(0);
     }
-    // Only traverse the projection for this seat, never the live position.
-    if matches!(key, 18 | 19) {
+    // Only traverse this seat's projection and static preset data.
+    if matches!(key, 18 | 19 | 53 | 54) {
         let mem = c
             .get_export("memory")
             .and_then(|m| m.into_memory())
             .ok_or_else(bad)?;
         let path = host::read(mem.data(&c), a)?;
         let h = c.data_mut();
-        let view = if b == 0 {
-            &h.search.as_ref().ok_or_else(bad)?.view
-        } else {
-            h.after.as_ref().ok_or_else(bad)?
+        let search = h.search.as_ref().ok_or_else(bad)?;
+        let preset = search.simulation.root.preset();
+        let value = match key {
+            53 => preset["params"].get(&path),
+            54 => {
+                return Ok(items(&preset["events"]["onPlay"])
+                    .iter()
+                    .any(|id| id == &path)
+                    .into())
+            }
+            _ if b == 0 => search.view.pointer(&path),
+            _ => h.after.as_ref().ok_or_else(bad)?.pointer(&path),
         };
-        let value = view.pointer(&path);
         if key == 19 {
             return Ok(value
                 .and_then(Value::as_array)
@@ -443,6 +476,14 @@ fn answer(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
             h.buffer = json.encode_utf16().flat_map(u16::to_le_bytes).collect();
             h.buffer.len() as i32
         }
+        55 => s
+            .simulation
+            .deck_counts
+            .iter()
+            .enumerate()
+            .filter(|(rank, _)| a & (1 << rank) != 0)
+            .map(|(_, n)| n)
+            .sum(),
         20 => s.built_in_bots_only.into(),
         21 => s.play_count as i32,
         24 => h.deadline.map_or(0, |end| {

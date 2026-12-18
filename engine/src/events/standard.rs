@@ -6,13 +6,22 @@ use crate::{cards, Action, Factor, Field, Game, MoveRecord, Settings};
 use std::sync::OnceLock;
 
 impl Bundle {
-    pub fn builtin(id: &str) -> Result<Self> {
+    pub(super) fn catalog() -> &'static BTreeMap<String, Bundle> {
         static CATALOG: OnceLock<BTreeMap<String, Bundle>> = OnceLock::new();
-        CATALOG
-            .get_or_init(|| {
-                serde_json::from_str(include_str!("../../../rules/events.json"))
-                    .expect("generated event catalog")
-            })
+        CATALOG.get_or_init(|| {
+            serde_json::from_str(include_str!("../../../rules/events.json"))
+                .expect("generated event catalog")
+        })
+    }
+
+    pub fn builtin_has_bot(id: &str) -> bool {
+        Self::catalog()
+            .get(id)
+            .is_some_and(|b| b.bot_wasm.is_some())
+    }
+
+    pub fn builtin(id: &str) -> Result<Self> {
+        Self::catalog()
             .get(id)
             .cloned()
             .ok_or("プリセットがありません。".into())
@@ -620,64 +629,10 @@ impl Table {
     }
 }
 
-pub(super) fn public_position(view: &Value, settings: Settings) -> Result<Game> {
-    let displays = items(&view["displays"]);
-    let shown = |id: &str| displays.iter().find(|d| d["id"] == id);
-    let field = items(&view["field"]).last().map(|f| Field {
-        cards: items(&f["cards"])
-            .iter()
-            .map(|c| string(c).into())
-            .collect(),
-        jokers: items(&f["declarations"])
-            .iter()
-            .filter_map(|n| n.as_u64().map(|v| v as u8))
-            .collect(),
-        value: shown("number").map_or("", |d| string(&d["value"])).into(),
-        seat: f["seat"].as_u64().unwrap_or_default() as usize,
-        stair: false,
-    });
-    let mut public = crate::View {
-        hands: items(&view["hands"])
-            .iter()
-            .map(|h| items(h).iter().map(|c| string(&c["card"]).into()).collect())
-            .collect(),
-        turn: view["turn"].as_u64().unwrap() as usize,
-        remaining: items(&view["deck"]).len()
-            + if settings.refill == "none" {
-                0
-            } else {
-                items(&view["discard"]).len()
-            },
-        field,
-        revolution: shown("revolution").is_some(),
-        drew: shown("drawn").is_some(),
-        rank: vec![],
-        left: vec![],
-        passed: vec![],
-        log: vec![],
-        single_jokers: 0,
-        no_draw: false,
-        team: false,
-        finished: false,
-        reverse: false,
-        give_to: None,
-        can_discard: false,
-    };
-    for (i, p) in items(&view["players"]).iter().enumerate() {
-        if p["left"] == true {
-            public.left.push(i)
-        } else if p["active"] == false {
-            public.rank.push(i)
-        }
-    }
-    Game::from_public(settings, public, &[])
-}
-
-// Rebuild only the public effects encoded by the official notation and displays.
-// Other presets expose public State through their own display bindings.
-pub(super) fn restore_public_state(p: &mut Position, v: &Value, settings: &Settings) {
+// Rebuild only effects encoded by the public notation and displays.
+pub(super) fn restore_public_state(p: &mut Position, v: &Value, classic: bool, open_hands: bool) {
     let shown = |id: &str| items(&v["displays"]).iter().any(|d| d["id"] == id);
-    if !settings.is_classic() && !settings.open_hands {
+    if !classic && !open_hands {
         for (i, hand) in items(&v["hands"]).iter().enumerate() {
             if i == p.turn {
                 continue;
@@ -698,7 +653,6 @@ pub(super) fn restore_public_state(p: &mut Position, v: &Value, settings: &Setti
     if revolution {
         p.game_state.insert("revolution".into(), "1".into());
     }
-    let classic = settings.is_classic();
     let Some(top) = p.field.last_mut() else {
         return;
     };
