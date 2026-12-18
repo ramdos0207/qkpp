@@ -50,14 +50,8 @@ impl Game {
         let (mistake, comment) = self.log.get(index).map_or_else(Default::default, |m| {
             review::feedback(&public, m, &candidates)
         });
-        let estimate = if crate::estimate::supported(&g) {
-            "標準ルールのbot対局から、手札枚数や場の数など公開情報をもとに推定した目安です。"
-        } else if g.team() {
-            "味方2人の手札枚数と手番から推定するチームの勝率です。"
-        } else {
-            "各席の手札枚数と手番から推定した目安です。"
-        };
-        let win_rates = g.win_rates();
+        let estimator = crate::estimate::Estimator::for_game(&g);
+        let win_rates = estimator.rates(&g);
         let deck = g
             .deck
             .iter()
@@ -78,7 +72,7 @@ impl Game {
             candidates,
             mistake,
             comment,
-            estimate: estimate.into(),
+            estimate: estimator.description(),
         }
     }
 
@@ -118,40 +112,8 @@ impl Game {
         rows
     }
 
-    pub(crate) fn win_rates(&self) -> Vec<f32> {
-        let g = self;
-        if !g.finished() && crate::estimate::supported(g) {
-            return crate::estimate::rates(g);
-        }
-        // Fallback for variants without held-out simulation data.
-        let mut win_rates = g
-            .hands
-            .iter()
-            .enumerate()
-            .map(|(i, h)| {
-                if let Some(&winner) = g.rank.first() {
-                    return if i == winner { 1.0 } else { 0.0 };
-                }
-                if g.left.contains(&i) {
-                    return 0.0;
-                }
-                let lead = if i == g.turn && g.field.is_none() {
-                    1.4
-                } else {
-                    1.0
-                };
-                lead / (h.len() as f32 + 2.0)
-            })
-            .collect::<Vec<_>>();
-        let sum = win_rates.iter().sum::<f32>();
-        for v in &mut win_rates {
-            *v = 100.0 * *v / sum;
-        }
-        if self.team() {
-            let a = win_rates[0] + win_rates[2];
-            let b = win_rates[1] + win_rates[3];
-            return vec![a, b, a, b];
-        }
-        win_rates
+    /// Hints never need a win estimate or an unmasked review.
+    pub fn hints(&self) -> Vec<crate::Candidate> {
+        review::candidates(&self.bot_position(), 5)
     }
 }

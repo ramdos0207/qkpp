@@ -1,11 +1,13 @@
 //! Each policy gets a fresh Wasm store. No rule imports, live position,
 //! original shuffle seed, credentials or replay frames cross this boundary.
 mod book;
+mod estimate;
 mod forms;
 mod simulation;
 mod vm;
 use super::*;
 use crate::{cards, Action, Candidate, Game};
+pub(crate) use estimate::Model;
 use simulation::Simulation;
 pub(crate) use vm::patterns;
 pub(super) use vm::validate;
@@ -103,8 +105,8 @@ impl Table {
         policy: &Policy,
         built_in_bots_only: bool,
     ) -> Result<(Input, u64)> {
-        let (program, search) =
-            self.bot_search(seat, level, seed, policy, built_in_bots_only, false)?;
+        let program = vm::Program::new(self.bot_wasm(policy), false)?;
+        let search = self.bot_search(seat, level, seed, &program, built_in_bots_only)?;
         let mut turn = program.start(search, level, seed, None)?;
         turn.step()?
             .ok_or_else(|| "botの処理量が上限を超えました。".into())
@@ -118,12 +120,31 @@ impl Table {
         policy: &Policy,
         bots_only: bool,
     ) -> Result<Input> {
-        let (program, search) = self.bot_search(seat, level, seed, policy, bots_only, true)?;
+        let program = vm::Program::new(self.bot_wasm(policy), true)?;
+        self.trial_input(seat, level, seed, program, bots_only)
+    }
+
+    fn trial_input(
+        &mut self,
+        seat: usize,
+        level: u8,
+        seed: u64,
+        program: vm::Program,
+        bots_only: bool,
+    ) -> Result<Input> {
+        let search = self.bot_search(seat, level, seed, &program, bots_only)?;
         program
             .start(search, level, seed, None)?
             .step()?
             .map(|turn| turn.0)
             .ok_or_else(|| "botの処理量が上限を超えました。".into())
+    }
+
+    fn bot_wasm<'a>(&'a self, policy: &'a Policy) -> Option<&'a str> {
+        match policy {
+            Policy::Auto => self.default_bot(),
+            Policy::Custom(wasm) => Some(wasm),
+        }
     }
 
     fn default_bot(&self) -> Option<&str> {
@@ -158,8 +179,8 @@ impl Table {
         if !self.uses_custom_bot(policy) {
             return Err("自作botを指定してください。".into());
         }
-        let (program, mut search) =
-            self.bot_search(self.turn(), level, seed, policy, built_in_bots_only, false)?;
+        let program = vm::Program::new(self.bot_wasm(policy), false)?;
+        let mut search = self.bot_search(self.turn(), level, seed, &program, built_in_bots_only)?;
         search.simulation.use_deadline(deadline);
         program.start(search, level, seed, Some(deadline))
     }
@@ -169,20 +190,14 @@ impl Table {
         seat: usize,
         level: u8,
         seed: u64,
-        policy: &Policy,
+        program: &vm::Program,
         built_in_bots_only: bool,
-        trial: bool,
-    ) -> Result<(vm::Program, Search)> {
+    ) -> Result<Search> {
         if self.finished() || self.turn() != seat || !(1..=5).contains(&level) {
             return Err("botの手番と強さを確認してください。".into());
         }
         self.restore()?;
         let view = self.view(Some(seat), Input::default())?;
-        let wasm = match policy {
-            Policy::Auto => self.default_bot(),
-            Policy::Custom(wasm) => Some(wasm.as_str()),
-        };
-        let program = vm::Program::new(wasm, trial)?;
         let rng = StdRng::seed_from_u64(seed);
         let mut search = Search {
             simulation: Simulation::new(self, &view, program.steps(level), rng)?,
@@ -199,7 +214,7 @@ impl Table {
             // A choose-only strategy can always use the generic form candidates.
             search = vm::Program::new(None, false)?.generate(search, level, seed)?;
         }
-        Ok((program, search))
+        Ok(search)
     }
 }
 

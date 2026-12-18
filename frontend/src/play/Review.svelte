@@ -34,7 +34,8 @@
   import { saveScore } from './download'
   import { eventLabel } from './draft'
   import { queueRefresh } from './refresh'
-  import { replayPath, swing } from './replay'
+  import { replayPath } from './replay'
+  import WinGraph from './WinGraph.svelte'
 
   export let room: Active
   export let secret: string
@@ -133,8 +134,6 @@
     if (index !== cursor || error || loadedLevel !== repertoire) await load(index)
   })
   $: if ($online || cache.has(index)) void queue.load(index)
-  $: points = history.map((rates, i) => x(i) + ',' + y(rates[followed])).join(' ')
-  $: change = swing(room.view.log, history, followed)
   $: if (auto && !busy && cursor === index) schedule(index, interval)
   onDestroy(() => clearTimeout(timer))
   onDestroy(queue.stop)
@@ -229,9 +228,6 @@
       busy = false
     }
   }
-  function x(i: number) {
-    return 52 + (340 * i) / Math.max(1, len)
-  }
   function pause() {
     auto = false
     clearTimeout(timer)
@@ -269,9 +265,6 @@
   function inspect(value: string) {
     pause()
     numberInfo(value)
-  }
-  function y(percent: number) {
-    return 108 - percent
   }
   function edit() {
     if (!pos || pos.view.finished) return
@@ -785,81 +778,15 @@
           </section>
           {#if !predict || index === len}
             {#if history[index]}
-              <section class="graph">
-                <div class="spread">
-                  <h2>推定勝率</h2>
-                  <strong class="accent num">{history[index][followed].toFixed(1)}%</strong>
-                </div>
-                <select bind:value={followed} aria-label="勝率を表示する人">
-                  {#each room.players as p, i}<option value={i}>{p.name}</option>{/each}
-                </select>
-                <div class="plot">
-                  <svg
-                    viewBox="0 0 400 116"
-                    role="img"
-                    aria-label={room.players[followed].name + 'の推定勝率の推移'}
-                  >
-                    {#each [0, 50, 100] as line}
-                      <text
-                        x="44"
-                        y={y(line) + 4}
-                        text-anchor="end"
-                        stroke="none"
-                        fill="var(--muted)"
-                        font-size="14"
-                      >
-                        {line}%
-                      </text>
-                      <line
-                        x1="52"
-                        x2="392"
-                        y1={y(line)}
-                        y2={y(line)}
-                        stroke="var(--line)"
-                      />{/each}
-                    <polyline {points} fill="none" stroke="var(--accent)" stroke-linejoin="round" />
-                    <line
-                      x1={x(index)}
-                      x2={x(index)}
-                      y1="8"
-                      y2="108"
-                      stroke="var(--muted)"
-                      stroke-dasharray="4 4"
-                    />
-                    <circle
-                      cx={x(index)}
-                      cy={y(history[index][followed])}
-                      r="6"
-                      fill="var(--accent)"
-                    />
-                  </svg>
-                  <input
-                    type="range"
-                    min="0"
-                    max={len}
-                    value={index}
-                    aria-label="勝率グラフで局面を選択"
-                    aria-valuetext={index +
-                      '手後、推定勝率' +
-                      history[index][followed].toFixed(1) +
-                      '%'}
-                    on:input={(e) => seek(+e.currentTarget.value)}
-                  />
-                </div>
-                {#if change}
-                  <small>
-                    上がりを除く出し手で最大の変化
-                    <button class="link" on:click={() => change && seek(change.index)}>
-                      {change.index + 1}手目（{change.delta > 0 ? '+' : ''}{change.delta.toFixed(
-                        1,
-                      )}ポイント）
-                    </button>
-                  </small>
-                {/if}
-                <small class="muted">
-                  {pos.estimate || '残り枚数と手番から算出した目安です。'}
-                </small>
-              </section>
+              <WinGraph
+                players={room.players}
+                bind:followed
+                {history}
+                log={room.view.log}
+                estimate={pos.estimate}
+                {index}
+                {seek}
+              />
             {/if}
             <Score {room} {seek} {index} {flagged} />
           {/if}
@@ -943,16 +870,6 @@
   .suggestion > small {
     display: block;
   }
-  .graph {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-  svg {
-    display: block;
-    width: 100%;
-    stroke-width: 2;
-  }
   .move {
     font-size: var(--sm);
   }
@@ -962,24 +879,6 @@
   .panel,
   .controls {
     scroll-margin-top: 16px;
-  }
-  .plot {
-    position: relative;
-  }
-  .plot input {
-    position: absolute;
-    left: 13%;
-    width: 85%;
-    top: 0;
-    height: 100%;
-    margin: 0;
-    padding: 0;
-    opacity: 0;
-    cursor: crosshair;
-  }
-  .plot:focus-within {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
   }
   @media (max-width: 767px) {
     .layout {

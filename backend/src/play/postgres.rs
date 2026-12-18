@@ -163,7 +163,13 @@ pub(crate) async fn load(
     }
     if !matches!(
         op,
-        "play.leave" | "play.action" | "play.review" | "play.decisions" | "play.chat" | "play.hint"
+        "play.leave"
+            | "play.action"
+            | "play.review"
+            | "play.estimates"
+            | "play.decisions"
+            | "play.chat"
+            | "play.hint"
     ) {
         let mut hosts = vec![uid.to_owned()];
         hosts.extend(

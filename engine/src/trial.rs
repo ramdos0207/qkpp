@@ -441,7 +441,7 @@ impl Trial {
                 }
                 Command::Hints => {
                     trial.can_act()?;
-                    return Ok(json!(trial.game.review(trial.game.log.len()).candidates));
+                    return Ok(json!(trial.game.hints()));
                 }
                 Command::Analyze { level } => {
                     return Ok(json!(trial

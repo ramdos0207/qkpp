@@ -5,7 +5,11 @@ use serde_json::json;
 // Minimal Wasm fixture using the same length-prefixed UTF-16 ABI as sdk.as.
 // No Node installation or generated rule files are needed for cargo test.
 fn table() -> Table {
-    let wasm = wat::parse_str(
+    table_with_second_rank(2)
+}
+
+fn table_with_second_rank(rank: usize) -> Table {
+    let wasm = wat::parse_str(format!(
         r#"(module
         (import "events" "call" (func $call (param i32 i32 i32 i32) (result i32)))
         (memory (export "memory") 1)
@@ -28,10 +32,10 @@ fn table() -> Table {
         (func (export "onResolve_0") (param i32) (result i32)
             local.get 0 if
                 i32.const 52 i32.const 0 i32.const 1 i32.const 0 call $call drop
-                i32.const 52 i32.const 1 i32.const 2 i32.const 0 call $call drop
+                i32.const 52 i32.const 1 i32.const {rank} i32.const 0 call $call drop
             end
             i32.const 0))"#,
-    )
+    ))
     .unwrap();
     let bundle = Bundle {
         preset: json!({
@@ -43,6 +47,22 @@ fn table() -> Table {
         bot_wasm: None,
     };
     Table::new(bundle, vec!["A".into(), "B".into()], 57, Some(0)).unwrap()
+}
+
+#[test]
+fn estimates_follow_the_rules_ranking_including_shared_first_place() {
+    use qk_engine::events::bot::Policy;
+    let mut table = table_with_second_rank(1);
+    for seat in 0..2 {
+        let view = table.view(Some(seat), Input::default()).unwrap();
+        let card = &view["hands"][seat][0]["id"];
+        let input = serde_json::from_value(json!({"id":"play","cards":{"cards":[card]}})).unwrap();
+        table.act(seat, seat, input, 0).unwrap();
+    }
+    assert_eq!(table.ranks(), &[1, 1]);
+    let rates = table.win_estimates(&Policy::Auto, 3).unwrap();
+    assert!(!rates.estimate.contains("概算"));
+    assert_eq!(rates.history[2], [50., 50.]);
 }
 
 #[test]

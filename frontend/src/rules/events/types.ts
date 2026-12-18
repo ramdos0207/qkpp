@@ -18,6 +18,7 @@ export type Field = {
   options?: (number | { label: string; value: number })[]
 }
 export type Controls = { id: string; label: string; enabled: boolean; inputs: Field[] }
+export type WinEstimates = { from: number; history: number[][]; estimate: string }
 export type EventView = {
   name: string
   names: string[]

@@ -55,12 +55,17 @@ test('TOML presets compile and play on the server, with per-viewer cards and und
   await openPreset(page, 'ダウト')
   await button('試し対局を始める').click()
   await expect(button('1枚伏せる')).toBeDisabled({ timeout: 25000 })
+  await button('推定勝率を表示').click()
+  const rates = page.getByRole('region', { name: '推定勝率' })
+  await expect(rates).toContainText(/bot対局[1-9]/, { timeout: 15000 })
+  await expect(rates.locator('b')).toHaveCount(3)
   await expect(button('因数を追加')).toHaveCount(0)
   await expect(button('伏せる札　0枚')).toBeVisible()
   await page.locator('.hand button').first().focus()
   await page.keyboard.press('Enter')
   await expect(button('1枚伏せる')).toBeEnabled()
   await button('1枚伏せる').click()
+  await expect(rates).toHaveCount(0)
   const field = page.locator('section[aria-label="場"]')
   await expect(field.getByLabel('伏せ札')).toHaveCount(1)
   await expect(field).toContainText('席1の宣言 A')
@@ -117,6 +122,7 @@ test('online table uses the server view and the viewer cannot act', async ({ pag
     await page.getByRole('button', { name: '対局を始める' }).click()
     await observer.goto(url.replace('#/room/', '#/watch/'))
     await expect(observer.getByText('場は空です')).toBeVisible()
+    await expect(observer.getByRole('button', { name: '推定勝率を表示' })).toHaveCount(0)
     const hostFirst = await page.getByRole('button', { name: '1枚伏せる' }).count()
     const [actor, opponent] = hostFirst ? [page, peer] : [peer, page]
     await actor.locator('.hand button').first().click()
@@ -135,6 +141,26 @@ test('online table uses the server view and the viewer cannot act', async ({ pag
     await peer.getByRole('button', { name: '投了する' }).click()
     await expect(page.getByText('終局', { exact: true })).toBeVisible()
     await expect(page.locator('.pile')).not.toContainText(/次の宣言|引き取ります/)
+    await observer.getByRole('button', { name: '推定勝率を表示' }).click()
+    const graph = observer.getByLabel('勝率グラフで局面を選択')
+    await expect(graph).toHaveValue('3', { timeout: 15000 })
+    await expect(graph).toHaveAttribute('aria-valuetext', '3手後、推定勝率100.0%')
+    await observer.getByLabel('勝率を表示する人').selectOption('1')
+    await expect(graph).toHaveAttribute('aria-valuetext', '3手後、推定勝率0.0%')
+    await graph.focus()
+    await observer.keyboard.press('ArrowLeft')
+    await expect(observer.locator('.pile')).toContainText(/ダウト(成功|失敗)/)
+    await expect(graph).toHaveValue('2')
+    await observer.evaluate(() => {
+      document.documentElement.style.fontSize = '140%'
+      document.documentElement.dataset.theme = 'dark'
+    })
+    for (const width of [360, 767, 768, 769, 1280]) {
+      await observer.setViewportSize({ width, height: 820 })
+      expect(
+        await observer.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      ).toBeTruthy()
+    }
     await observer.getByRole('button', { name: '最初へ' }).click()
     await expect(observer.getByText('場は空です')).toBeVisible()
     await observer.getByRole('button', { name: '1手進める' }).click()

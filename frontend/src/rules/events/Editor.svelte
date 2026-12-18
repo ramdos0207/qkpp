@@ -22,7 +22,7 @@
   import TrialSeats from './TrialSeats.svelte'
   import TrialSeries from './TrialSeries.svelte'
   import { botOptions, strategy, type SeriesPlan, type TrialSeat } from './trial-bots'
-  import type { EventView, Form, Project, Publication, PublishData } from './types'
+  import type { EventView, Form, Project, Publication, PublishData, WinEstimates } from './types'
 
   const files = import.meta.glob<string>('../../../../rules/presets/**/*.{toml,ts}', {
     eager: true,
@@ -51,6 +51,8 @@
     seed = 57,
     seconds = 60,
     access = 'private'
+  let estimates: WinEstimates | undefined
+  let estimating = false
   let view: EventView | undefined,
     viewer = -2
   let seats: TrialSeat[] = Array.from({ length: 16 }, () => ({ kind: 'human', level: 3 }))
@@ -239,6 +241,8 @@
     clearTimeout(botTimer)
     trial?.close()
     trial = undefined
+    estimating = false
+    estimates = undefined
   }
   let disposed = false
   onDestroy(() => {
@@ -263,6 +267,15 @@
     try {
       if (!$online) throw Error('接続していません。通信が戻ってからお試しください。')
       if (op === 'start' || view) {
+        if (op === 'estimates' && view) {
+          estimating = true
+          const result = await session.ask<WinEstimates>('events.estimates', {
+            revision: view.revision,
+            level: botLevel,
+          })
+          if (!disposed && trial === session) estimates = result
+          return
+        }
         const deal = op === 'next' ? (seed + 1) >>> 0 : seed
         let result: EventView
         if (op === 'start') {
@@ -303,6 +316,7 @@
           seed = deal
           paused = false
         }
+        if (op !== 'view') estimates = undefined
         view = result
         if (op === 'start') {
           await tick()
@@ -367,7 +381,10 @@
         void reportBuildError(e)
       else error = (e as Error).message
     } finally {
-      if (trial === session) busy = false
+      if (trial === session) {
+        estimating = false
+        busy = false
+      }
     }
   }
 </script>
@@ -454,6 +471,11 @@
           <button disabled={busy || !view.redo} on:click={() => run('redo')}>1手進める</button>
         </div>
         <div class="row">
+          {#if !estimates}
+            <button disabled={busy || moving} on:click={() => run('estimates')}>
+              {estimating ? '勝率を推定中…' : '推定勝率を表示'}
+            </button>
+          {/if}
           {#if !view.ranks.length}
             {#if bots.some(Boolean)}
               <button on:click={() => (paused = !paused)}>
@@ -485,6 +507,17 @@
           {/each}
           {#if paused && !view.ranks.length}<small role="status">botは一時停止中です。</small>{/if}
         </div>
+      {/if}
+      {#if estimates}
+        <section class="stack" aria-label="推定勝率">
+          <h2>推定勝率</h2>
+          <div class="row">
+            {#each estimates.history[view.revision - estimates.from] as rate, i}
+              <span>{view.names[i]} <b class="num">{rate.toFixed(1)}%</b></span>
+            {/each}
+          </div>
+          <small class="muted">{estimates.estimate}</small>
+        </section>
       {/if}
       {#key view.turnNumber + '-' + viewer + '-' + view.turn}
         <Board

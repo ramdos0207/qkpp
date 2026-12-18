@@ -120,3 +120,30 @@ fn position_estimate_is_public_and_review_flags_a_missed_finish() {
     assert_eq!(alt.win_history()[1], vec![100., 0.]);
     assert!(!alt.review(0).mistake);
 }
+
+#[test]
+fn modified_multiplayer_review_and_history_share_one_public_model() {
+    let settings = Settings {
+        hand_size: 2,
+        ..Settings::preset("beginner")
+    };
+    let mut game = Game::new(settings.clone(), 3, Some(1)).unwrap();
+    let other = Game::new(settings, 3, Some(1)).unwrap();
+    let start = game.review_at_level(0, 1);
+    assert!(start.estimate.contains("bot対局"));
+    assert!(!start.estimate.contains("概算"));
+    assert_eq!(start.win_rates, other.win_history()[0]);
+    game.act(2, Action::Leave).unwrap();
+    game.act(1, Action::Leave).unwrap();
+    let history = game.win_history();
+    assert_eq!(history.len(), 3);
+    assert_eq!(history[0], start.win_rates);
+    assert_eq!(history[1][2], 0.);
+    assert_eq!(history[2], vec![100., 0., 0.]);
+    for (i, rates) in history.iter().enumerate() {
+        let review = game.review(i);
+        assert_eq!(review.estimate, start.estimate);
+        assert_eq!(&review.win_rates, rates);
+        assert!((rates.iter().sum::<f32>() - 100.).abs() < 0.001);
+    }
+}

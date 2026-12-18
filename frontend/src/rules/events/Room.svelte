@@ -2,7 +2,8 @@
   import { onMount } from 'svelte'
   import { call, go, toast, route, me as user } from '../../app'
   import { clockLabel, type Room, type Send } from '../../play/api'
-  import type { Form, EventView } from './types'
+  import type { Form, EventView, WinEstimates } from './types'
+  import WinGraph from '../../play/WinGraph.svelte'
   import { prefs } from '../../app'
   import RuleLink from '../../play/RuleLink.svelte'
   import { streamSettings } from '../../play/broadcast'
@@ -45,6 +46,19 @@
   let draft: EventView | undefined
   let replay: EventView | undefined
   let pending = false
+  let estimates: WinEstimates | undefined
+  let estimating = false
+  async function estimate() {
+    running = false
+    estimating = true
+    try {
+      estimates = await call<WinEstimates>('play.estimates', { id: room.id, key: secret })
+    } catch (e) {
+      toast((e as Error).message, true)
+    } finally {
+      estimating = false
+    }
+  }
   let now = Date.now()
   onMount(() => {
     if ($route[0] === 'replay' && room.phase === 'finished' && /^\d+$/.test($route[2]))
@@ -220,18 +234,20 @@
             .map((name, i) => ({ name, rank: room.eventView!.players[i].place }))
             .sort((a, b) => a.rank - b.rank) as p}<b>{p.rank}位　{p.name}</b>{/each}
         </div>
-        <input
-          type="range"
-          aria-label="再生位置"
-          min={first}
-          max={last}
-          value={view.revision}
-          disabled={pending}
-          on:change={(e) => {
-            running = false
-            void seek(+e.currentTarget.value)
-          }}
-        />
+        {#if !estimates}
+          <input
+            type="range"
+            aria-label="再生位置"
+            min={first}
+            max={last}
+            value={view.revision}
+            disabled={pending}
+            on:change={(e) => {
+              running = false
+              void seek(+e.currentTarget.value)
+            }}
+          />
+        {/if}
         <div class="row">
           <button
             disabled={pending || first === last}
@@ -269,7 +285,29 @@
             1手進める
           </button>
           <button disabled={pending || !replay} on:click={() => seek(last)}>終局へ</button>
+          {#if !estimates}
+            <button disabled={estimating || syncing} on:click={estimate}>
+              {estimating ? '勝率を推定中…' : '推定勝率を表示'}
+            </button>
+          {/if}
         </div>
+        {#if estimates}
+          <div class="estimates">
+            <WinGraph
+              players={room.players}
+              followed={room.me ?? 0}
+              history={estimates.history}
+              from={estimates.from}
+              estimate={estimates.estimate}
+              index={view.revision}
+              disabled={pending}
+              seek={(i) => {
+                running = false
+                void seek(i)
+              }}
+            />
+          </div>
+        {/if}
       {/if}
       {#key replay?.revision ?? 'live'}
         <Board
@@ -328,6 +366,9 @@
 </div>
 
 <style>
+  .estimates {
+    width: min(100%, 480px);
+  }
   .heading {
     font-size: var(--sm);
     gap: 8px;

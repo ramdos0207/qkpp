@@ -216,6 +216,17 @@ paths:
             result:
               type: array
               items: {$ref: '#/components/schemas/Template'}
+          play.estimates:
+            summary: 終局後、再生可能な全局面の席別推定勝率を取得する
+            access: 対局を閲覧できる人
+            effect: read
+            request:
+              type: object
+              required: [id]
+              properties:
+                id: {type: string}
+                key: {type: string}
+            result: {$ref: '#/components/schemas/WinEstimates'}
           play.review:
             summary: 終局後の指定手数で局面と候補手を取得する
             access: 全員
@@ -1436,6 +1447,7 @@ components:
             - play.room
             - play.templates
             - play.review
+            - play.estimates
             - play.decisions
             - play.hint
             - play.create
@@ -2142,6 +2154,9 @@ components:
           description: 同じルールと比較用botで、前局の結果を引き継がず配り直す。
         - properties: {op: {const: events.act}}
           required: [revision, input]
+        - properties: {op: {const: events.estimates}}
+          description: 試し対局の現在のbotで、再生可能な範囲から現在までの推定勝率を取得する。levelの既定値は3。
+          required: [revision]
         - properties: {op: {const: events.bot}}
           required: [revision]
         - properties: {op: {enum: [events.view, events.undo, events.redo, events.next, events.timeout, events.leave]}}
@@ -2158,6 +2173,7 @@ components:
         - {$ref: '#/components/schemas/EventView'}
         - {$ref: '#/components/schemas/View'}
         - {$ref: '#/components/schemas/Review'}
+        - {$ref: '#/components/schemas/WinEstimates'}
         - type: object
           required: [view, round, length, previous, seed, score]
           properties:
@@ -2338,6 +2354,22 @@ components:
       description: 指定局面から実際に試す仮の手順。元の対局や記録に影響しない。各操作は手番の席が行い、検討の推定勝率と数譜にはこの手順を含む。
       maxItems: 32
       items: {$ref: '#/components/schemas/Action'}
+    WinEstimates:
+      type: object
+      required: [from, history, estimate]
+      additionalProperties: false
+      properties:
+        from: {type: integer, minimum: 0, description: historyの先頭の操作数}
+        estimate: {type: string, description: 推定方法と使用したbot対局数または概算の理由}
+        history:
+          type: array
+          description: fromから現在までの各席の推定勝率。1位が同順位の場合は均等に配分する。
+          minItems: 1
+          items:
+            type: array
+            minItems: 2
+            maxItems: 16
+            items: {type: number, minimum: 0, maximum: 100}
     Review:
       type: object
       description: history は全局面における各席の推定勝率。値は0〜100です。estimate は計算方法、comment は対局の解説です。visibleSeats は手番の本人を含め手札が見えていた席番号の一覧です。

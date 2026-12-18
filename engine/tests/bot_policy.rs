@@ -542,3 +542,63 @@ fn timed_custom_turn_returns_saved_candidate_only_on_deadline() {
         assert_eq!(t.revision(), 1);
     }
 }
+
+#[test]
+fn custom_estimates_use_the_selected_bot_and_only_public_facts() {
+    let mut bundle = Bundle::builtin("minimal").unwrap();
+    bundle.preset["name"] = "独自の卓".into();
+    bundle.preset["params"]["handSize"] = 3.into();
+    let deal = |seed| {
+        Table::new(
+            bundle.clone(),
+            vec!["A".into(), "B".into(), "C".into()],
+            seed,
+            Some(1),
+        )
+        .unwrap()
+    };
+    let mut t = deal(57);
+    assert!(!t.has_bot());
+    let policy = Policy::Custom(strategy("minimal").unwrap().into());
+    let original = serde_json::to_value(&t).unwrap();
+    let initial = t.win_estimates(&policy, 3).unwrap();
+    assert_eq!(original, serde_json::to_value(&t).unwrap());
+    assert_eq!(initial.from, 0);
+    assert_eq!(
+        initial.history,
+        deal(1234).win_estimates(&policy, 3).unwrap().history
+    );
+    // This strategy always takes first place immediately at level 3.
+    assert!(initial.estimate.contains("bot対局32局"));
+    assert!(initial.history[0][1] > 80.);
+    assert_eq!(initial.history[0][0], initial.history[0][2]);
+    assert_ne!(
+        initial.history,
+        t.win_estimates(&policy, 1).unwrap().history
+    );
+    assert!(t.win_estimates(&policy, 0).is_err());
+
+    // A strategy that cannot act must never be credited with a win.
+    let bad =
+        custom(r#"(module (func (export "choose") (param i32 i32) (result i32) i32.const -1))"#);
+    let fallback = t.win_estimates(&bad, 3).unwrap();
+    assert!(fallback.estimate.contains("概算"));
+    assert_ne!(fallback.history, initial.history);
+    t.leave(2).unwrap();
+    let input = t.bot_turn(1, 3, 1, &policy).unwrap().0;
+    t.act(1, 1, input, 0).unwrap();
+    let mut saved = serde_json::to_value(&t).unwrap();
+    let restored: Table = serde_json::from_value(saved.clone()).unwrap();
+    let full = restored.win_estimates(&policy, 3).unwrap();
+    assert_eq!(full.history[0], initial.history[0]);
+    assert_eq!(full.history[1][2], 0.);
+    assert_eq!(full.history[2], vec![0., 100., 0.]);
+    for rates in &full.history {
+        assert!((rates.iter().sum::<f32>() - 100.).abs() < 0.001);
+    }
+    saved["replay"].as_array_mut().unwrap().remove(0);
+    let shortened: Table = serde_json::from_value(saved).unwrap();
+    let tail = shortened.win_estimates(&policy, 3).unwrap();
+    assert_eq!(tail.from, 1);
+    assert_eq!(tail.history, full.history[1..]);
+}

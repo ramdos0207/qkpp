@@ -248,7 +248,7 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
                 )?;
             // Even in a practice game do not send the rest of Review: it
             // contains the exact draw order and all the bots' hands.
-            Ok(json!(game.review(index).candidates))
+            Ok(json!(game.hints()))
         }
         "play.decisions" => {
             let room = find(db, uid, data)?;
@@ -268,6 +268,25 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
                 ));
             }
             Ok(json!(game.review_decisions(&indices, review_level(data)?)))
+        }
+        "play.estimates" => {
+            let room = find(db, uid, data)?;
+            let table = room
+                .event_game
+                .as_ref()
+                .filter(|t| t.finished())
+                .ok_or("まだ対局中です。終局後に検討できます。")?;
+            if let Some(game) = room.record() {
+                return Ok(json!(game.win_estimates()));
+            }
+            // A custom table may only have a strategy on a bot seat. Never
+            // take a program from the viewer or return a seat's private view.
+            let (policy, level) = room
+                .players
+                .iter()
+                .find(|p| p.level > 0 && p.policy != Policy::Auto)
+                .map_or((&Policy::Auto, 3), |p| (&p.policy, p.level));
+            Ok(json!(table.win_estimates(policy, level)?))
         }
         "play.review" => {
             let room = find(db, uid, data)?;

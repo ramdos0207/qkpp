@@ -1,6 +1,60 @@
-//! Public-position win estimates for standard heads-up review.
-//! No card identity from the current hand or future state is an input.
-use crate::Game;
+//! Public-position win estimates for review. Keep the calibrated two-seat
+//! model and use the event engine's self-play model for all other settings.
+use crate::{events::bot, Game, WinEstimates};
+
+pub(crate) enum Estimator {
+    Standard,
+    Bot(bot::Model),
+}
+
+impl Estimator {
+    pub(crate) fn for_game(g: &Game) -> Self {
+        if g.hands.len() == 2 && g.settings.preset == "standard" && g.settings.official() {
+            Self::Standard
+        } else {
+            Self::Bot(bot::Model::for_game(g))
+        }
+    }
+
+    pub(crate) fn rates(&self, g: &Game) -> Vec<f32> {
+        if let Some(&winner) = g.rank.first() {
+            return (0..g.hands.len())
+                .map(|i| if i == winner { 100. } else { 0. })
+                .collect();
+        }
+        match self {
+            Self::Standard => rates(g),
+            Self::Bot(model) => model.rates(g),
+        }
+    }
+
+    pub(crate) fn description(&self) -> String {
+        match self {
+            Self::Standard => {
+                "標準ルールのbot対局から、手札枚数や場の数など公開情報をもとに推定した目安です。"
+                    .into()
+            }
+            Self::Bot(model) => model.description(),
+        }
+    }
+}
+
+impl Game {
+    pub fn win_estimates(&self) -> WinEstimates {
+        let model = Estimator::for_game(self);
+        let mut history = Vec::with_capacity(self.log.len() + 1);
+        self.replay(self.log.len(), |g| history.push(model.rates(g)));
+        WinEstimates {
+            from: 0,
+            history,
+            estimate: model.description(),
+        }
+    }
+
+    pub fn win_history(&self) -> Vec<Vec<f32>> {
+        self.win_estimates().history
+    }
+}
 
 const N: usize = 76;
 type Row = [f64; N];
@@ -143,11 +197,7 @@ const WEIGHTS: Row = [
     -0.5022958, -0.0554953, 0.6325184, 0.0735613,
 ];
 
-pub(crate) fn supported(g: &Game) -> bool {
-    g.hands.len() == 2 && g.settings.preset == "standard" && g.settings.official()
-}
-
-pub(crate) fn rates(g: &Game) -> Vec<f32> {
+fn rates(g: &Game) -> Vec<f32> {
     let p = (100. * logistic(&WEIGHTS, &features(g)).clamp(0.02, 0.98)) as f32;
     if g.turn == 0 {
         vec![p, 100. - p]

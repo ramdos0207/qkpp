@@ -157,3 +157,11 @@ pub struct Review {
     #[serde(default)]
     pub comment: String,
 }
+
+/// One row per retained position, starting at operation number `from`.
+#[derive(Serialize)]
+pub struct WinEstimates {
+    pub from: usize,
+    pub history: Vec<Vec<f32>>,
+    pub estimate: String,
+}

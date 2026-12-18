@@ -21,6 +21,8 @@ enum Projection {
 }
 enum Recording<'a> {
     Commit,
+    // Keep each seat's notation for subsequent bots without replay frames.
+    SelfPlay,
     Trace(&'a mut Vec<String>),
     Trial(Option<usize>),
 }
@@ -623,7 +625,7 @@ impl Table {
         }
         r.p.history.push(r.pending.clone());
         let viewers = match recording {
-            Recording::Commit => 0..self.names.len() + 1,
+            Recording::Commit | Recording::SelfPlay => 0..self.names.len() + 1,
             Recording::Trial(Some(i)) => i..i + 1,
             _ => 0..0,
         };
@@ -808,6 +810,17 @@ impl Trial {
         }
         let mut form = Input::default();
         match op {
+            "events.estimates" => {
+                if cmd.get("revision").is_none() {
+                    return Err("局面番号を指定してください。".into());
+                }
+                let level = cmd
+                    .get("level")
+                    .map_or(Some(3), Value::as_u64)
+                    .filter(|n| (1..=5).contains(n))
+                    .ok_or("botの強さは1〜5で指定してください。")?;
+                return Ok(json!(table.win_estimates(&self.current, level as u8)?));
+            }
             "events.reference" => {
                 let policy = bot::Policy::Custom(string(&cmd["wasm"]).into());
                 policy.validate()?;

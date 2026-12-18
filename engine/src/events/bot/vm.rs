@@ -163,6 +163,7 @@ fn module(wasm: &str) -> Result<Module> {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Program {
     module: Module,
     extended_budget: bool,

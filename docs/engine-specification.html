@@ -815,8 +815,8 @@
                 <td>素数大富豪の暗記表（<code>repertoire.rs</code> / <code>rules/bots/repertoire.ts</code>）、戦術・切り札・組み切り評価（<code>strategy.rs</code>, <code>tactics.rs</code>）、亜種対応（<code>variants/</code>）、局後検討・悪手解説（<code>review/</code>）。</td>
               </tr>
               <tr>
-                <td><code>src/estimate.rs</code></td>
-                <td>標準 2 人戦の公開情報 76 変数ロジスティック回帰による推定勝率モデルと学習・検証ハーネス（<code>calibrate_two_seat</code>）。</td>
+                <td><code>src/estimate.rs</code> &amp; <code>src/events/bot/estimate.rs</code></td>
+                <td>標準 2 人戦の学習済みモデルと検証（<code>calibrate_two_seat</code>）、各ルールでの bot 同士の対局を使う勝率推定。</td>
               </tr>
               <tr>
                 <td><code>src/solve.rs</code> &amp; <code>solve/*</code></td>
@@ -1287,13 +1287,14 @@
           <div class="card">
             <div class="card-title">勝率推定（<code>estimate.rs</code>）</div>
             <p>
-              <code>Game::win_rates()</code> および全手順推移 <code>Game::win_history()</code> で各席の勝率を算出します。
+              <code>Game::win_estimates()</code> と <code>Table::win_estimates(policy, level)</code> で各席の勝率の推移と推定方法を取得できます。
             </p>
             <ul>
               <li><strong>標準 2 人戦</strong>：公開情報のみから作る <strong>76 特徴量</strong>のロジスティック回帰モデル（手札の中身・山札順・未来手順・レベルは不使用）。</li>
-              <li>終局前は <code>2%〜98%</code> にクリップ、終局後は勝者 100% / 敗者 0%。</li>
+              <li>標準 2 人戦の局後検討では終局前の推定値を <code>2%〜98%</code> に収めます。</li>
               <li>学習データ：標準 2 人戦 Bot 対局 15,964 局（274,111 局面）で学習、3,988 局（67,680 局面）で検証。検証 Brier スコア <code>0.216238714</code>（初期先手推定 <code>56.25%</code>）。</li>
-              <li><strong>その他プリセット / 多人数</strong>：手札枚数 <code>h</code> と親ボーナス（場空の手番は <code>1.4</code>）による簡易推定 <code>lead / (h + 2)</code> を正規化。</li>
+              <li><strong>自作卓・その他の設定・多人数戦</strong>では同じルールと人数で bot 同士が最大 32 局対戦します。手札枚数や手番、場の情報から多項ロジスティック回帰で推定します。1 位が決まった局がなければ手札枚数と手番から概算します。</li>
+              <li>1 位が確定したらその席が 100% です。同率 1 位では 100% を均等に分けます。</li>
             </ul>
           </div>
 

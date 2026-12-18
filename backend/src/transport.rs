@@ -206,6 +206,7 @@ async fn process(
             | "play.lobby"
             | "play.templates"
             | "play.review"
+            | "play.estimates"
             | "play.decisions"
             | "play.hint"
             | "stats.profile"
@@ -289,6 +290,7 @@ async fn process(
     if matches!(
         op.as_str(),
         "play.review"
+            | "play.estimates"
             | "play.decisions"
             | "play.hint"
             | "stats.book"

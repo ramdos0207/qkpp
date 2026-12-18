@@ -365,6 +365,13 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
       op: 'events.act', revision: 0, input: { id: 'play', cards: { cards: [preview.hands[0][0].id] } },
     }
     assert.equal((await trial(first, 1, move)).field[0].cards[0], '?')
+    const estimate = { op: 'events.estimates', revision: 1, level: 1 }
+    await trial(first, 1, { ...estimate, revision: 0 }, false)
+    const rates = await trial(first, 1, estimate)
+    assert.equal(rates.from, 0)
+    assert.deepEqual(rates.history.map((row) => row.length), [3, 3])
+    assert.match(rates.estimate, /bot対局[1-9]/)
+    assert.deepEqual(await trial(first, 1, estimate), rates)
     await trial(first, 1, move, false)
     assert.equal((await trial(first, 1, { op: 'events.undo' })).revision, 0)
     assert.equal((await trial(first, 1, { op: 'events.redo' })).revision, 1)
@@ -490,6 +497,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   }
   await play('play.action', eventAction)
   await first('play.room', { ...eventRoom, replayIndex: 0 }, false)
+  await first('play.estimates', eventRoom, false)
   await first.close()
   await second.close()
   await stopServer()
@@ -565,6 +573,13 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   })
   await peer('play.leave', { ...eventRoom, expectedPhase: 'playing' })
   assert.deepEqual((await owner('play.room', eventRoom)).eventView.ranks, [1, 2])
+  const rates = await owner('play.estimates', eventRoom)
+  assert.deepEqual(rates, await peer('play.estimates', eventRoom))
+  assert.equal(rates.from, 0)
+  assert.equal(rates.history.length, 5)
+  assert.match(rates.estimate, /bot対局[1-9]/)
+  assert.deepEqual(rates.history.at(-1), [100, 0])
+  for (const row of rates.history) assert(Math.abs(row[0] + row[1] - 100) < 0.001)
   const rewind = async (replayIndex) =>
     (await owner('play.room', { ...eventRoom, spectator: true, replayIndex })).eventView
   assert.equal((await rewind(0)).field.length, 0)
@@ -733,6 +748,9 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await peer('play.leave', { ...room, expectedPhase: 'playing' })
   await owner('play.room', room)
   const regular = await owner('play.review', { ...room, index: 1, history: true })
+  assert.deepEqual(await owner('play.estimates', room), {
+    from: 0, history: regular.history, estimate: regular.estimate,
+  })
   const checked = await owner('play.decisions', { ...room, indices: [0, 1], level: 5 })
   assert.equal(checked[1].options, regular.candidates.length)
   assert.equal(checked[1].comment, regular.comment)

@@ -493,7 +493,7 @@ impl Table {
 // Training positions and branches have card names, not the original IDs.
 // Allocate one ID per physical card and restore the official rules' State.
 impl Table {
-    fn standard(settings: &Settings, n: usize) -> Result<Self> {
+    pub(super) fn standard(settings: &Settings, n: usize) -> Result<Self> {
         use std::cell::RefCell;
         thread_local! {static CACHE:RefCell<Option<(Settings,Bundle,Module)>>=const{RefCell::new(None)};}
         let (bundle, module) = CACHE.with(|cell| -> Result<_> {

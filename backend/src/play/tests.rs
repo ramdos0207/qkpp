@@ -1790,3 +1790,28 @@ fn custom_bot_builds_survive_a_level_change_and_template_reload() {
     assert_eq!(room["players"][1]["botKind"], "custom");
     assert_eq!(room["players"][1]["level"], 2);
 }
+
+#[test]
+fn estimates_require_a_finished_visible_room_and_hide_every_private_field() {
+    let (mut db, id) = setup();
+    let build = test_build(&mut db, "minimal");
+    let query = json!({"id":id});
+    let config = json!({"id":id, "buildId":build, "config":{"first":0, "access":"private"}});
+    write(&mut db, "alice", "play.config", &config).unwrap();
+    let key = db.play.rooms[&id].key.clone();
+    let invited = json!({"id":id,"key":key});
+    write(&mut db, "bob", "play.join", &invited).unwrap();
+    write(&mut db, "bob", "play.ready", &json!({"id":id,"ready":true})).unwrap();
+    write(&mut db, "alice", "play.start", &query).unwrap();
+    assert!(read(&db, "alice", "play.estimates", &query).is_err());
+    assert!(read(&db, "eve", "play.estimates", &invited).is_err());
+    write(&mut db, "bob", "play.leave", &query).unwrap();
+    assert!(read(&db, "eve", "play.estimates", &query).is_err());
+    let rates = read(&db, "eve", "play.estimates", &invited).unwrap();
+    assert_eq!(rates, read(&db, "alice", "play.estimates", &query).unwrap());
+    assert_eq!(rates.as_object().unwrap().len(), 3);
+    assert!(rates["estimate"].as_str().unwrap().contains("bot対局32局"));
+    assert_eq!(rates["from"], 0);
+    assert_eq!(rates["history"][1], json!([100.0, 0.0]));
+    assert!(read(&db, "alice", "play.review", &json!({"id":id,"index":0})).is_err());
+}

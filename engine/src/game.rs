@@ -218,12 +218,6 @@ impl Game {
         self.replay(index, |_| {})
     }
 
-    pub fn win_history(&self) -> Vec<Vec<f32>> {
-        let mut history = Vec::with_capacity(self.log.len() + 1);
-        self.replay(self.log.len(), |g| history.push(g.win_rates()));
-        history
-    }
-
     pub(crate) fn replay(&self, index: usize, mut visit: impl FnMut(&Self)) -> Self {
         let mut game = Self::open(self.settings.clone(), self.opening.clone());
         visit(&game);
