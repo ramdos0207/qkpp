@@ -23,12 +23,6 @@ test('header links reveal one list at a time and still open the section on click
   await link('ホーム').hover()
   await expect(link('ホーム')).not.toHaveAttribute('aria-expanded')
   await expect(list).toHaveCount(0)
-  const footer = page.getByRole('navigation', { name: '関連ページ' })
-  await footer.getByRole('link', { name: '使い方' }).click()
-  await expect(page).toHaveURL(/#\/guide$/)
-  await footer.getByRole('link', { name: 'クラブ' }).click()
-  await expect(page).toHaveURL(/#\/clubs$/)
-  await expect(list).toHaveCount(0)
   await link('プレイ').click()
   const cards = page.getByRole('navigation', { name: 'プレイ' })
   await expect(cards.getByRole('link')).toHaveText(['大会', '対戦履歴', 'ルールとプリセット'])
@@ -40,6 +34,21 @@ test('header links reveal one list at a time and still open the section on click
   await cards.getByRole('link', { name: '対戦履歴' }).click()
   await expect(page).toHaveURL(/#\/history$/)
   await expect(page.getByRole('heading', { name: '対戦履歴', exact: true })).toBeVisible()
+})
+
+test('footer pages leave all main menu links unselected', async ({ page }) => {
+  await page.goto('/')
+  const menu = page.getByRole('navigation', { name: 'メインメニュー' })
+  const current = menu.locator('[aria-current="page"]')
+  await expect(current).toHaveText('ホーム')
+  const footer = page.getByRole('navigation', { name: '関連ページ' })
+  const pages = { 使い方: 'guide', クラブ: 'clubs', ユーザー: 'user' }
+  await expect(footer.getByRole('link')).toHaveText(Object.keys(pages))
+  for (const [name, path] of Object.entries(pages)) {
+    await footer.getByRole('link', { name }).click()
+    await expect(page).toHaveURL('/#/' + path)
+    await expect(current).toHaveCount(0)
+  }
 })
 
 test('keyboard users can enter and dismiss a section list', async ({ page }) => {

@@ -57,11 +57,9 @@
     searching = true
   }
   $: section = $route[0] === 'presets' ? 'rules' : $route[0]
-  $: active = ['room', 'watch', 'replay', 'events', 'history', 'rules', 'clubs'].includes(section)
+  $: active = ['room', 'watch', 'replay', 'events', 'history', 'rules'].includes(section)
     ? 'play'
-    : section === 'guide'
-      ? ''
-      : section
+    : section
   $: overlay = section === 'overlay'
   $: document.body.classList.toggle('overlay', overlay)
   // Numbers handles both routes. Re-importing it on a change between them
