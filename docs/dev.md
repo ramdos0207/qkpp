@@ -100,10 +100,17 @@ QK_PORT=8081 docker compose -p qkpp-restore up -d --build
 ## テスト
 
 - `mise run --skip-tools check` はルールの再現性、一時サーバーでの試し対局、Rust のテスト、Svelte の型、フロントのビルドを確認します。
+- `mise run --skip-tools verify` は `check` に加え、書式、Clippy、JSON ファイルを使った API 契約、Chromium を使ったブラウザ操作を確認します。API 契約とブラウザの各テストが専用のサーバーを起動します。
 - `QK_CONTRACT_POSTGRES=1 mise run --skip-tools contract` は専用の PostgreSQL 16 を Docker で起動し、[移行・ロールバックと API 契約](../scripts/contract/README.md) を確認します。
-- `mise run --skip-tools verify` は上記に加え、書式、Clippy、API 契約、Chromium を使ったブラウザ操作を確認します。API 契約とブラウザの各テストが専用のサーバーを起動します。
-- ビルド済みの画面だけ再検査する場合は `npm --prefix frontend run test:browser -- platform.spec.ts` のようにファイル名を指定できます。Service Worker は本番ビルドで生成します。
+- ビルド済みの画面だけ再検査する場合は `npm --prefix frontend run test:browser -- platform.spec.ts` のようにファイル名を指定できます。Service Worker は本番ビルドで生成します。`test:browser` では、登録やログインの回数制限がほかのテストに影響しないよう、`platform.spec.ts` の各テストで個別の一時サーバーを起動します。
 - `mise run --skip-tools e2e` は起動中の開発用インスタンスにデータを書き込みます。初期の接続先は `http://127.0.0.1:5173` です。
+
+### GitHub Actions
+
+[CI](../.github/workflows/ci.yml) はプルリクエストと `main` への push で次の2ジョブを並行して実行します。Actions 画面から手動でも実行できます。
+
+- **Verify** は `mise.toml` のツールを使い、`setup`、Chromium のインストール、`verify`、PostgreSQL 版の `contract` を実行します。Playwright の `test.only` が残っていると CI は失敗します。ブラウザテストの失敗箇所は GitHub 上で確認でき、スクリーンショットなどは実行結果の `playwright-results` に7日間保存されます。
+- **Docker Compose** は配布用イメージをビルドし、全サービスの起動後に nginx 経由で API、Service Worker、Wasm、アイコンを取得します。失敗時はサービスのログを表示し、終了時に CI 専用のコンテナとボリュームを削除します。
 
 ### 実時間での追加検証
 

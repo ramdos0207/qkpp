@@ -38,6 +38,9 @@ test('choosing a local preset, reusing its rules with a guest and switching back
   page,
   browser,
 }) => {
+  // The closed rule guide also contains the preset name.
+  const doubtLabel = (viewer: Page) =>
+    viewer.getByText('ダウト（1枚出し・順番に確認）', { exact: true }).filter({ visible: true })
   const writes: { op: string; data: { ruleTemplate?: string } }[] = []
   page.on('websocket', (socket) =>
     socket.on('framesent', ({ payload }) => {
@@ -69,7 +72,7 @@ test('choosing a local preset, reusing its rules with a guest and switching back
   await button(page, '設定を保存').click()
   await expect(room).toBeHidden({ timeout: 25000 })
   expect(writes.map((w) => w.op)).toEqual(['rules.build', 'play.config'])
-  await expect(page.getByText('ダウト（1枚出し・順番に確認）', { exact: true })).toBeVisible()
+  await expect(doubtLabel(page)).toBeVisible()
   await saveTemplate(page, '下書きのダウト')
   await button(page, '設定を変更').click()
   await room.getByLabel('公式に切り替え').selectOption('standard')
@@ -102,7 +105,7 @@ test('choosing a local preset, reusing its rules with a guest and switching back
     await expect(room).toContainText('下書きのダウト')
     await button(page, '設定を保存').click()
     await expect(page.getByRole('heading', { name: '参加中の卓' })).toBeVisible()
-    await expect(guest.getByText('ダウト（1枚出し・順番に確認）', { exact: true })).toBeVisible()
+    await expect(doubtLabel(guest)).toBeVisible()
     await expect(guest.getByRole('log')).toContainText('このまま遊ぼう')
     await expect(button(guest, '準備完了')).toBeVisible()
     expect(writes.at(-1)?.data.ruleTemplate).toBeTruthy()

@@ -6,9 +6,31 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+const ui = fileURLToPath(new URL('../', import.meta.url))
+
+export async function withPreview(use, clock = {}) {
+  const { preview } = await import('vite')
+  const api = await startServer(clock)
+  let server
+  try {
+    server = await preview({
+      root: ui,
+      preview: {
+        host: '127.0.0.1',
+        port: 0,
+        strictPort: true,
+        proxy: { '/api': { target: api.origin, ws: true } },
+      },
+    })
+    await use('http://127.0.0.1:' + server.httpServer.address().port)
+  } finally {
+    await api.stop()
+    if (server) await server.close()
+  }
+}
+
 // Use a fresh file store on loopback even if DATABASE_URL is configured.
 export async function startServer(clock = {}) {
-  const ui = fileURLToPath(new URL('../', import.meta.url))
   const built = execFileSync(
     'cargo',
     [

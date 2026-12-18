@@ -1,5 +1,12 @@
 import { test, expect, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
+import { withPreview } from '../scripts/test-server.mjs'
+
+// Each account scenario gets its own store and per-IP authentication limit.
+// Keep using the supplied instance for test:e2e.
+if (process.env.QK_ISOLATE_ACCOUNTS === '1') {
+  test.use({ baseURL: async ({}, use) => withPreview(use) })
+}
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const link = (page: Page, name: string) =>

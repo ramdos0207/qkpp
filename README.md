@@ -67,6 +67,8 @@ mise run --skip-tools verify
 
 インストール済みの Chrome を使う場合は、代わりに `CHROME_PATH=/usr/bin/google-chrome mise run --skip-tools verify` を実行できます。検証用のサーバーと記録は一時的に作られます。
 
+[GitHub Actions の CI](docs/dev.md#github-actions) では、プルリクエストと `main` への push で `verify` に加えて PostgreSQL 16 の移行と API 契約、Docker Compose の起動を確認します。
+
 ## 関連資料
 
 - [機能と資料の一覧](docs/specification.md)・[操作例](docs/guide.md)・[自作ルールの書き方](rules/README.md)

@@ -23,6 +23,9 @@
 !frontend/vite.config.ts
 !frontend/index.html
 !frontend/src/**
+!frontend/public/apple-touch-icon.png
+!frontend/public/icon-192.png
+!frontend/public/icon-512.png
 !frontend/public/icon.svg
 !frontend/public/manifest.webmanifest
 !deploy/nginx.conf

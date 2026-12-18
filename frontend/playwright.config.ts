@@ -1,6 +1,8 @@
 import { defineConfig } from '@playwright/test'
 export default defineConfig({
   testDir: './tests',
+  forbidOnly: !!process.env.CI,
+  reporter: process.env.GITHUB_ACTIONS ? [['list'], ['github']] : undefined,
   timeout: 60000,
   expect: { timeout: 10000 },
   workers: 1,
