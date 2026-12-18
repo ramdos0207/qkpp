@@ -214,7 +214,7 @@ fn doubt_bots_finish_after_the_human_leaves_without_timeouts() {
 }
 
 #[test]
-fn a_certain_bluff_still_gets_challenged_after_52_plays() {
+fn only_the_introductory_bot_lets_a_certain_bluff_pass_after_52_plays() {
     let mut t = Table::new(Bundle::builtin("doubt").unwrap(), names(2), 4, Some(0)).unwrap();
     for step in 0..114 {
         let seat = t.turn();
@@ -244,7 +244,7 @@ fn a_certain_bluff_still_gets_challenged_after_52_plays() {
             let (input, _) = t
                 .bot_turn_in_room(seat, level, 57, &Policy::Auto, bots_only)
                 .unwrap();
-            assert_eq!(input.id, "doubt");
+            assert_eq!(input.id, if level == 1 { "pass" } else { "doubt" });
         }
     }
 }

@@ -15,8 +15,9 @@ function groups(rows) {
 }
 
 // The editor and the distribution compile the same source for all five levels.
-export function strategySource(name, source, books) {
-  const parts = [source]
+export function strategySource(name, read, books) {
+  const parts = [read(name)]
+  if (['prime', 'semiprime', 'composite'].includes(name)) parts.push(read('intro-numbers'))
   function table(fn, rows) {
     const calls = groups(rows).map(({ level, wild, text }) => {
       const guard = level > 1 ? 'if (level >= ' + level + ') ' : ''

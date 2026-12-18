@@ -2,7 +2,7 @@
 import {
   startBook, remember, width, shortlist, matchUsed, prioritize, addBookCandidates,
   cover, addFormCandidates, formOptions, compareTrials, param, enabled, hasPlayRule,
-  addCandidate, addRandomPlay, display, size, value, candidateValue, matchValue, matchEquation,
+  addCandidate, addRandomPlay, display, candidateValue, matchValue, matchEquation,
   hand, used, count, kind, guess, plan, delay, digits
 } from "./sdk"
 
@@ -12,9 +12,7 @@ let before = ""
 let ready = false
 
 function beats(n: string): bool {
-  if (!width() || n == "X") return true
-  if (n == before) return false
-  return (n.length == before.length ? n > before : n.length > before.length) != reversed
+  return !width() || stronger(n, before, reversed)
 }
 
 export function generate(level: i32, seed: i32): void {
@@ -25,9 +23,7 @@ export function generate(level: i32, seed: i32): void {
     if (enabled("draw")) addCandidate('{"id":"draw"}')
     if (enabled("pass")) addCandidate('{"id":"pass"}')
     before = display("number")
-    for (let i = 0; i < size("/displays"); i++) {
-      if (value("/displays/" + i.toString() + "/id") == "revolution") reversed = true
-    }
+    reversed = shown("revolution")
   }
   startBook()
   rememberEquations(level)
@@ -51,8 +47,9 @@ export function generate(level: i32, seed: i32): void {
       remember(row.join(" "), true)
     }
   }
+  if (prepared && gentlePlay(level) && offerGentlePlay(before, reversed)) return
   const n = shortlist(256, width())
-  ready = level >= 3 && cover(-1) == 1
+  ready = (level >= 3 || level == 1) && cover(-1) == 1
   for (let i = 0; i < n; i++) {
     const number = matchValue(i)
     if (prepared && !beats(number)) continue
@@ -62,7 +59,7 @@ export function generate(level: i32, seed: i32): void {
     const bonus = take == hand() ? 10000 : finish ? (cut ? 1500 : 300) : 0
     prioritize(i, take * 90 + bonus + (cut ? 50 : 0))
   }
-  addBookCandidates(24)
+  if (addBookCandidates(24) && level == 1 && prepared) return
   if (!prepared) {
     formOptions(false, true)
     addFormCandidates()

@@ -57,8 +57,8 @@ fn the_five_levels_keep_their_openings_and_delays() {
     )
     .unwrap();
     for (level, wait, main, rows) in [
-        (1, 1317, vec![42], 3),
-        (2, 1964, vec![19, 39, 25], 0),
+        (1, 683, vec![10], 0),
+        (2, 1513, vec![42], 3),
         (3, 1648, vec![16, 39], 1),
         (4, 1167, vec![], 0),
         (5, 1167, vec![], 0),
@@ -73,6 +73,42 @@ fn the_five_levels_keep_their_openings_and_delays() {
         assert_eq!(input.rows.get("factors").copied().unwrap_or(0), rows);
         assert_eq!(delay, wait);
         table.sandbox().act(0, table.revision(), input, 0).unwrap();
+    }
+}
+
+#[test]
+fn introductory_bots_finish_seeded_games_of_each_preset() {
+    for (id, deal, levels) in [
+        ("standard", 0, [1, 1]),
+        ("beginner", 0, [1, 1]),
+        ("semiprime", 0, [1, 1]),
+        ("composite", 0, [1, 1]),
+        // This deal used to cycle through the deck after playing small products.
+        ("composite", 15, [2, 1]),
+        ("classic", 0, [1, 1]),
+        ("doubt", 0, [1, 1]),
+        ("minimal", 0, [1, 1]),
+    ] {
+        let mut t = Table::new(
+            Bundle::builtin(id).unwrap(),
+            vec!["A".into(), "B".into()],
+            deal,
+            Some(0),
+        )
+        .unwrap();
+        while !t.finished() && t.revision() < 512 {
+            let seat = t.turn();
+            let seed = deal * 1051 + t.revision() as u64;
+            let action = t
+                .bot_turn_in_room(seat, levels[seat], seed, &Policy::Auto, true)
+                .unwrap()
+                .0;
+            if id == "minimal" {
+                assert_eq!(action.cards["cards"].len(), 1);
+            }
+            t.act(seat, t.revision(), action, 0).unwrap();
+        }
+        assert!(t.finished(), "{id} deal {deal}");
     }
 }
 

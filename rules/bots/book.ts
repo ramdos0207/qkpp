@@ -11,20 +11,45 @@ function prime(n: i32): bool {
   return true
 }
 
-function difficulty(width: i32, n: i32): i32 {
-  if (n <= 99 || (width <= 2 && n <= 999)) return 1
-  if (width <= 2 || n <= 299) return 2
-  if (n <= 999) return n % 5 == 1 ? 3 : 2
-  if (width == 3) return n % 4 == 1 ? 3 : 4
-  if (n % 11 == 1) return 3
-  return n % 7 < 3 ? 4 : 5
+// 同じ札の並べ替えは、通常時に一番強い形から覚える。
+// 参考にした練習順と、各段階への割り当ては docs/bot.md を参照。
+const strongest = new Map<string, i32>()
+function difficulty(text: string, n: i32, best: bool): i32 {
+  const width = text.length
+  if (width <= 2) {
+    // 小さい数、TにA・3・7・9を付ける形、2枚出しの上位5つ。
+    return n <= 139 || n >= 613 ? 1 : 2
+  }
+  let faces = 0, awkward = 0, distinct = true
+  for (let i = 0; i < width; i++) {
+    const c = text.charAt(i)
+    if ("TJQK".includes(c)) faces++
+    // 5も複数枚の末尾には置けない。
+    if ("24568TQ".includes(c)) awkward++
+    if (text.indexOf(c) < i) distinct = false
+  }
+  if (width == 3) {
+    // 四つ子素数は末尾をまとめて覚える。次は偶数消費型、絵札の切り札、
+    // 数札だけで作れて札の重複がない組、語呂で対にできる形。
+    if (text.startsWith("82")) return 1
+    if ((!faces && text.startsWith("A9")) || text == "AT3" || text == "AT9" || text == "9T3" || text == "9T9") return 2
+    if (best && (awkward == 2 || n >= 20000 || (!faces && distinct))) return 2
+    return best || !faces ? 3 : 4
+  }
+  // 4枚では数札だけの組、余りやすい札を3枚使う組、絵札だけの組を先に。
+  if (best && ((!faces && distinct) || awkward == 3 || faces == 4)) return 3
+  return best || (!faces && distinct) || faces == 4 ? 4 : 5
 }
 
-function visit(text: string, n: i32): void {
-  if (prime(n)) add("prime", difficulty(text.length, n), text)
+function visit(text: string, n: i32, emit: bool): void {
+  if (prime(n)) {
+    const key = text.split("").sort().join("")
+    if (emit) add("prime", difficulty(text, n, strongest.get(key) == n), text)
+    else if (!strongest.has(key) || strongest.get(key) < n) strongest.set(key, n)
+  }
   if (text.length == 4) return
   for (let r = 13; r >= 1; r--)
-    visit(text + symbols.charAt(r), n * (r >= 10 ? 100 : 10) + r)
+    visit(text + symbols.charAt(r), n * (r >= 10 ? 100 : 10) + r, emit)
 }
 
 // 特殊役と式は素数大富豪と合成数大富豪で共用する。
@@ -41,12 +66,14 @@ function basic(level: i32, patterns: string): void {
 function tactics(): void {
   basic(1, "X 57 A729 4=2^2 6=2*3 8=2^3 T=2*5 Q=2*2*3 QK")
   basic(1, "223 227 263 269 463 467 487 643 647 683 827 863")
-  basic(2, "QTA QT7 QT9 88A 883 887")
+  basic(2, "QTA QT7 QT9 88A 883 887 KTQJ")
   basic(2, "9=3^2 Q=2^2*3 A6=2^4 A4=2*7 25=5^2 57=3*A9 A729=7*K*A9 KKJ KJQJ")
   basic(3, "4=2^2 8=2*2*2 A4=2*7 A5=3*5 A6=2^4 A8=2*3^2 2A=3*7 25=5^2 27=3^3 32=2^5 35=5*7 49=7^2 64=2^6 8A=3^4 A28=2^7 256=2^8 5A2=2^9 32768=2^A5 2T=2*3*5*7")
   basic(4, "KK=A3*TA KKQ=2^4*29*283 KKKQ=2^4*3*273569 KKJQ=2^3*A64K89 KKJQ=2^3*A64A389 KKQT=2*3*5*A67*262A KKQK=3*379*J549 KKJK=29*452797 KQJK=683*A92J")
   basic(4, "KK=TA*K KQ=2^5*4A KJ=3*A9*23 KT=2*5*KA 5QJ=6A7*83")
-  basic(4, "443KJQJ 263KJQJ 383KJQJ 587KJQJ 349KKJ 367KKJ 739KKJ 883KKJ")
+  // 末尾の切り札を分けても使える形と、偶数をまとめて出せる定型。
+  basic(3, "443KJQJ 263KJQJ 349KKJ 367KKJ 24683 86423 6644227 8855QQTT9")
+  basic(4, "383KJQJ 587KJQJ 739KKJ 883KKJ")
   basic(5, "KKK=3*7*K^2*37 KJKQ=2^4*8A9457 KKKK=K*73*TA*K7")
   basic(5, "AA3KJQJ A37KJQJ A49KJQJ 293KJQJ 359KJQJ 4A9KJQJ 6A7KJQJ 953KJQJ 97AKJQJ")
   basic(5, "A27KKJ 757KKJ 823KKJ A39KTQJ 277KTQJ 283KTQJ 499KTQJ 547KTQJ 57AKTQJ 577KTQJ 6A3KTQJ 883KTQJ 997KTQJ")
@@ -173,7 +200,8 @@ function products(): void {
 
 export function build(): void {
   tactics()
-  visit("", 0)
+  visit("", 0, false)
+  visit("", 0, true)
   repertoire()
   products()
 }

@@ -58,11 +58,6 @@ function passes(i: i32, level: i32): bool {
   return level < 5 || b % 23 != 0
 }
 
-function novice(i: i32): i32 {
-  const n = candidateValue(i)
-  const familiar = !equation(i) && (n == "57" || n == "1213")
-  return used(i) * 45 + random(140) + (familiar ? 95 : 0) - (n == "1729" ? 100 : 0)
-}
 function learner(i: i32): i32 {
   return used(i) * 60 + plan(i) / 4 + random(50)
 }
@@ -92,7 +87,7 @@ function selectNumber(level: i32, seed: i32): i32 {
       continue
     }
     const score = used(i) == hand() ? 100000 + plan(i)
-      : level == 1 ? novice(i)
+      : level == 1 ? plan(i)
       : level == 2 ? learner(i)
       : level == 3 ? gold(i)
       : level == 4 ? expert(i)
@@ -101,7 +96,8 @@ function selectNumber(level: i32, seed: i32): i32 {
   }
   // 覚えている上がりや組み切りを優先。返せない場、または多枚数の全出しで挑戦する。
   if (attempt >= 0 && high < 100000 && !keepHand) {
-    if (level < 3 && (random(32) == 0 || best < 0 && width() == 0 && hand() >= 3)) best = attempt
+    if (level == 1 && best < 0 && (!width() || draw < 0)) best = attempt
+    if (level == 2 && (random(32) == 0 || best < 0 && width() == 0 && hand() >= 3)) best = attempt
     if (level >= 3 && best < 0 && (width() > 0 || draw < 0 || hand() >= 5)) best = attempt
     if (level >= 4 && width() == 0 && hand() >= 7 && high < (level == 5 ? 950 : 650)
         && random(4) < (variablePenalty ? level - 2 : 1)) best = attempt
@@ -136,13 +132,6 @@ let keepHand = false
 let drawForRefill = false
 let preferredWidth = 0
 
-function shown(id: string): bool {
-  for (let i = 0; i < size("/displays"); i++) {
-    if (value("/displays/" + i.toString() + "/id") == id) return true
-  }
-  return false
-}
-
 function inspect(): void {
   reversed = shown("revolution")
   before = display("number")
@@ -175,14 +164,8 @@ function inspect(): void {
   if (log > 48) opening = false
 }
 
-// 十進の桁列は整数に収まらないことがある。
-function greater(a: string, b: string): bool {
-  return a.length == b.length ? a > b : a.length > b.length
-}
 function beats(n: string): bool {
-  if (!width() || n == "X") return true
-  if (before == "X" || before == n) return false
-  return greater(n, before) != reversed
+  return !width() || stronger(n, before, reversed)
 }
 
 // ランク r はビット r に対応する。
@@ -218,6 +201,8 @@ function scoreBook(level: i32, draw: bool): i32 {
   const total = startBook(draw)
   if (!total) return 0
   recall(level)
+  if (level == 1 && width()) keepHand = cover(-1) == 1
+  if (gentlePlay(level)) return offerGentlePlay(before, reversed)
   const current = width()
   const cycles = level >= 4 ? 4 : 0
   const groups = new Array<Array<Trump>>()
@@ -440,6 +425,7 @@ function prepareNumbers(level: i32): void {
   }
   if (enabled("pass")) addCandidate('{"id":"pass"}')
   const best = scoreBook(level, false)
+  if (level == 1 && best > 0) return
   estimateReplies(level)
   if (level == 5 && best < 830) replenish()
   let w = width() || (level < 4 ? min(hand(), 3) : hand())

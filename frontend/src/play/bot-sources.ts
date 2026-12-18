@@ -18,7 +18,11 @@ export const examples = [
     id,
     name: id === 'prime' ? '素数大富豪' : titles[id as keyof typeof titles],
     source: (): string =>
-      strategySource(id, files['../../../rules/bots/strategies/' + id + '.ts'], patterns),
+      strategySource(
+        id,
+        (name: string) => files['../../../rules/bots/strategies/' + name + '.ts'],
+        patterns,
+      ),
   })),
 ]
 

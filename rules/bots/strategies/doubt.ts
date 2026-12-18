@@ -37,7 +37,7 @@ export function generate(level: i32, seed: i32): void {
     claim = numberOf(display("claim"))
     pass = addCandidate('{"id":"pass"}')
     estimate(level)
-    // 長期戦で推測を控える場合でも、宣言が成り立たないときは必ず疑う。
+    // 長期戦で推測を控える場合でも、宣言が成り立たないときは候補に残す。
     if (certain || !localBotsOnly() || playCount() < 52)
       challenge = addCandidate('{"id":"doubt"}')
   }
@@ -128,6 +128,14 @@ export function choose(level: i32, seed: i32): i32 {
   const pause = 510 + (seed & 255)
   delay(pause)
   if (n == 1) return 0
+  // 入門が疑うのは序盤の少量の場で嘘と断定できたときだけ。
+  // 最後の宣言は見送り、引き取りの繰り返しを防ぐ。
+  if (level == 1) {
+    if (pass >= 0)
+      return certain && remaining > 0 && size("/field") <= players && playCount() <= 13 ? challenge : pass
+    for (let i = 0; i < n; i++) if (plan(i) == claim) return i
+    return (seed & 0xffff) % n
+  }
   if (certain) return challenge
   strength = level
   if (pass >= 0) delay(pause + 500 - abs(500 - bluff))

@@ -2,7 +2,7 @@
 import {
   startBook, remember, width, shortlist, matchUsed, matchCount, matchTotal, cover,
   matchWidth, matchValue, matchEquation, matches, prioritize, addBookCandidates,
-  addCandidate, addFormCandidates, formOptions, compareTrials, param, enabled,
+  addCandidate, addFormCandidates, formOptions, compareTrials, param, enabled, display,
   count, kind, plan, hand, used, sample, foul, exhausted, delay, size, leftoverMask, hasPlayRule
 } from "./sdk"
 
@@ -11,6 +11,8 @@ let ready = false
 let improves = false
 let completes = false
 let practice = 0
+let gentle = false
+let closing = false
 const products = new Array<string>()
 
 // 積の各行は「覚えるlevel 式…」。同点の候補の順を保ち、remember の上限までまとめる。
@@ -34,7 +36,7 @@ function prepareProducts(): void {
 }
 
 function recall(level: i32): i32 {
-  rememberEquations(level)
+  rememberEquations(level == 1 ? practice : level)
   for (let i = 0; i < products.length; i++) remember(products[i], true)
   return matches()
 }
@@ -68,17 +70,23 @@ export function generate(level: i32, seed: i32): void {
   // 手が進まない局では、入門・初級も短い積を少しずつ計算して候補を広げる。
   const turns = size("/log")
   practice = max(level, turns > 40 ? 3 : turns > 16 ? 2 : 1)
+  gentle = gentlePlay(level, 16)
+  closing = level >= 3 || (level == 1 && !gentle)
   if (prepared) prepareProducts()
   let preview = 0
-  if (prepared && level >= 3 && enabled("draw") && startBook(true)) {
+  if (prepared && closing && enabled("draw") && startBook(true)) {
     preview = recall(level)
     completes = shortlist(32, width()) > 0
   }
   startBook()
   const available = recall(level)
+  ready = (level == 1 || level >= 3) && cover(-1) == 1
+  if (prepared && gentle) {
+    offerGentlePlay(display("number"), shown("revolution"))
+    return
+  }
   improves = preview > available
-  ready = level >= 3 && cover(-1) == 1
-  const n = shortlist(128)
+  const n = shortlist(128, level == 1 ? width() : 0)
   for (let i = 0; i < n; i++) {
     if (width() && matchWidth(i) != width()) continue
     const take = matchUsed(i)
@@ -115,12 +123,18 @@ export function choose(level: i32, seed: i32): i32 {
     break
   }
   const score = best < 0 ? -1 : plan(best)
-  if (score < 10000 && completes && draw >= 0) best = draw
-  else if (score < 2600) {
+  const stock = size("/deck") > 0 || (size("/discard") > 0 && param("refill") != "none")
+  // 小さな式を出すたびに端数が残り、山札を何周もする局がある。
+  // 長期戦で上がりまで組めないときだけ、1枚ずつ補って最大11枚で組み直す。
+  const regroup = level == 1 && size("/log") > 100 && hand() < 11 && stock
+  if (regroup && score < 2600 && (draw >= 0 || (pass >= 0 && shown("drawn"))))
+    best = draw >= 0 ? draw : pass
+  else if (score < 10000 && completes && draw >= 0) best = draw
+  // 入門は序盤に出せる手を見送らない。
+  else if (score < 2600 && (!gentle || best < 0)) {
     if (width() && ready && pass >= 0) best = pass
-    else if (draw >= 0 && (score < 0 || improves || (level >= 3 && hand() <= 8))) best = draw
-    else if (score < 0 && hand() < 11 && pass >= 0 &&
-        (size("/deck") > 0 || (size("/discard") > 0 && param("refill") != "none"))) best = pass
+    else if (draw >= 0 && (score < 0 || improves || (closing && hand() <= 8))) best = draw
+    else if (score < 0 && hand() < 11 && pass >= 0 && stock) best = pass
   }
   if (best < 0) best = draw >= 0 ? draw : pass
   delay(540 + (seed & 255) + (best < 0 ? 0 : used(best) * 140) +

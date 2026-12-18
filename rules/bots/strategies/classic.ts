@@ -8,6 +8,18 @@ export function generate(level: i32, seed: i32): void {
   formOptions(true, true)
   addFormCandidates()
   if (width() > 1 || !hasPlayRule("classic")) return
+  // 親のフォーム候補が組や階段で埋まっても、弱い単札を出せるようにする。
+  if (level == 1 && !width() && hand() <= 128) {
+    inspect()
+    let weakest = -1, low = 100
+    for (let j = 0; j < hand(); j++) {
+      const score = ranks[j] == 8 ? 14 : strength(ranks[j])
+      if (score < low) { weakest = j; low = score }
+    }
+    if (weakest >= 0)
+      addCandidate('{"id":"play","cards":{"cards":[' + cardId(weakest).toString() + ']}}')
+    return
+  }
   // 同じランクの先頭がスペードの3なら、他の3を単独で出す手も残す。
   const path = "/hands/" + value("/turn") + "/"
   for (let j = 0; j < hand(); j++) {
@@ -27,8 +39,11 @@ const ranks = new StaticArray<i32>(128)
 const taken = new StaticArray<bool>(128)
 let reversed = false
 let last = false
+let inspected = false
 
 function inspect(): void {
+  if (inspected) return
+  inspected = true
   const me = value("/turn")
   for (let j = 0; j < size("/players"); j++) {
     const seat = j.toString()
@@ -80,15 +95,15 @@ function evaluate(i: i32, level: i32, cut: bool): i32 {
   }
   const close = popcnt(mask) <= 1 || (run && left >= 3 && end - start < left)
   const flip = n >= (high > low ? 5 : 4)
+  // 入門は返せる最小の単札・組を優先。8切りや革命も、それしかなければ出す。
+  if (level == 1) return 1000 - (cut || flip ? 500 : 0) - n * 16 - low
   let score = 320 + n * 95 - low * 7
-  if (level >= 2) {
-    score -= popcnt(mask) * (12 + 10 * level)
-    if (wild) score -= 110 + 48 * level
-    if (spade && !cut) score -= 26 * level
-    if (flip) score += min(300, max(-300, balance * level * 2))
-    if (close) score += cut ? 2400 : 340
-    if (last) score += cut || n > 1 ? 1150 : low * 90
-  }
+  score -= popcnt(mask) * (12 + 10 * level)
+  if (wild) score -= 110 + 48 * level
+  if (spade && !cut) score -= 26 * level
+  if (flip) score += min(300, max(-300, balance * level * 2))
+  if (close) score += cut ? 2400 : 340
+  if (last) score += cut || n > 1 ? 1150 : low * 90
   if (cut) score += 145
   return score
 }

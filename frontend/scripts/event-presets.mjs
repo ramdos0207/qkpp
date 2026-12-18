@@ -45,7 +45,11 @@ const { strategies } = JSON.parse(read('../../rules/bots/catalog.json'))
 const patterns = JSON.parse(read('../../rules/bots/patterns.json'))
 const strategy = (id) => {
   const name = strategies[id]
-  return strategySource(name, read('../../rules/bots/strategies/' + name + '.ts'), patterns)
+  return strategySource(
+    name,
+    (file) => read('../../rules/bots/strategies/' + file + '.ts'),
+    patterns,
+  )
 }
 function fixture(toml, { picker, ...sources }, bot = picker) {
   return { preset: parse(toml), sources, bot }
@@ -327,7 +331,10 @@ test('doubt waits for the last card to be settled and stops prompting after the 
     const passed = await act(last, 'pass')
     assert.deepEqual(passed.ranks, [1, 2, 2])
     assert.deepEqual(passed.displays, [])
-    // The last checker must challenge a play that would otherwise win.
+    // The introductory bot lets the last declaration through, even for a provable bluff.
+    const intro = await request('bot', { revision: (await request('undo')).revision, level: 1 })
+    assert.deepEqual(intro.ranks, [1, 2, 2])
+    // The standard checker challenges a play that would otherwise win.
     const open = await request('bot', { revision: (await request('undo')).revision })
     assert.ok(open.actions.some((a) => a.id === 'collect'))
     assert.deepEqual(open.ranks, [])

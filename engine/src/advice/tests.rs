@@ -37,7 +37,53 @@ fn recall_is_finite_and_every_stored_sequence_is_prime() {
     for i in 1..=5 {
         sizes[i] += sizes[i - 1];
     }
-    assert_eq!(sizes, [0, 43, 151, 577, 1721, 4637]);
+    assert_eq!(sizes, [0, 46, 152, 622, 1805, 4637]);
+}
+
+#[test]
+fn recall_groups_related_primes_and_learns_one_order_before_variants() {
+    let mut levels = std::collections::HashMap::new();
+    for name in ["prime", "basic"] {
+        for (level, text) in crate::events::bot::patterns(name).unwrap() {
+            if text.contains('=') || matches!(text.as_str(), "X" | "57" | "A729") {
+                continue;
+            }
+            levels
+                .entry(text.as_str())
+                .and_modify(|l: &mut u8| *l = (*l).min(*level))
+                .or_insert(*level);
+        }
+    }
+    // Include tactical primes once, at the first level where they appear.
+    let totals = [1, 2, 3, 4, 5].map(|level| levels.values().filter(|&&l| l <= level).count());
+    assert_eq!(totals, [57, 157, 630, 1839, 4684]);
+    for (level, group) in [
+        (1, "QK TK 9J 8J 6K TA T3 T7 T9 82A 823 827 829"),
+        (2, "2J 3J 3K A9A A93 A97 A99 AT3 AT9 9T3 9T9"),
+        (
+            2,
+            "88A 883 887 QTA QT7 QT9 QTK KKJ KQK KJJ KTJ JQJ TJJ KJQJ KTQJ",
+        ),
+        (3, "642A 24683 86423 443KJQJ"),
+        (4, "TJK"),
+    ] {
+        for text in group.split_whitespace() {
+            assert_eq!(levels[text], level, "{text}");
+        }
+    }
+    // By level n every n-card hand that makes a prime has its strongest order.
+    let mut strongest = std::collections::HashMap::new();
+    for p in book().iter().filter(|p| p.text.len() <= 4) {
+        let mut ranks = p.text.as_bytes().to_vec();
+        ranks.sort();
+        let entry = strongest.entry(ranks).or_insert(p);
+        if p.value > entry.value {
+            *entry = p;
+        }
+    }
+    for (ranks, p) in strongest {
+        assert!(usize::from(p.level) <= ranks.len(), "{}", p.text);
+    }
 }
 
 #[test]
@@ -210,6 +256,56 @@ fn fixture(preset: &str, hand: &str, opponent: &str, field: &str, rev: bool) -> 
         rev,
     )
     .unwrap()
+}
+
+#[test]
+fn intro_plays_a_soft_legal_reply_in_both_directions_and_takes_a_finish() {
+    for (id, hand, field, reversed, expected) in [
+        ("standard", "2357QK", "", false, "2"),
+        ("beginner", "357J", "2", false, "3"),
+        ("standard", "357J", "K", true, "J"),
+        ("standard", "457QK", "23", false, "47"),
+        ("standard", "57", "23", false, "57"),
+        ("standard", "X", "X", false, "X"),
+        ("standard", "47", "", false, "47"),
+        ("standard", "QK", "23", false, "QK"),
+        ("semiprime", "469T", "4", false, "6"),
+        ("semiprime", "469T", "T", true, "9"),
+        ("semiprime", "QA", "", false, "QA"),
+        ("composite", "4226833", "", false, "4=2^2"),
+        ("composite", "4226833", "4", false, "6=2*3"),
+        ("composite", "422", "", false, "4=2^2"),
+        ("classic", "4489K", "", false, "4"),
+        ("classic", "489K", "7", false, "9"),
+        ("classic", "489J", "K", true, "J"),
+        ("classic", "44", "", false, "44"),
+    ] {
+        let game = fixture(id, hand, "7", field, reversed);
+        let action = crate::events::bot::play(&game, 1, 57).unwrap().0;
+        let want = crate::cards::assemble(&game.hands[0], expected).unwrap();
+        assert_eq!(action, want, "{id} {hand} on {field}");
+        assert!(!game.evaluate(0, &action).unwrap().penalty);
+    }
+}
+
+#[test]
+fn introductory_number_bots_play_before_drawing_and_only_pass_when_stuck() {
+    for (preset, hand) in [
+        ("standard", "357QK"),
+        ("beginner", "357QK"),
+        ("semiprime", "469T"),
+        ("composite", "42283"),
+    ] {
+        let choose = |game: &Game| crate::events::bot::play(game, 1, 57).unwrap().0;
+        let mut playable = fixture(preset, hand, "7", "", false);
+        playable.deck.push_back("J".into());
+        assert!(matches!(choose(&playable), Action::Play { .. }), "{preset}");
+
+        let mut stuck = fixture(preset, "A", "7", "", false);
+        assert_eq!(choose(&stuck), Action::Pass, "{preset}");
+        stuck.deck.push_back("J".into());
+        assert_eq!(choose(&stuck), Action::Draw, "{preset}");
+    }
 }
 
 #[test]
@@ -499,7 +595,9 @@ fn a_conditional_line_includes_every_pass_and_can_finish_with_an_equation() {
     let start = |a: &str, b: &str, deck: &str| {
         Game::position(
             Settings::default(),
-            vec![cards("QK823"), cards(a), cards(b)],
+            // The introductory bot also knows 823 as a plain prime. Use
+            // 422 so that the last play still requires a factorization.
+            vec![cards("QK422"), cards(a), cards(b)],
             cards(deck),
             Some(crate::Field {
                 seat: 1,
@@ -521,7 +619,7 @@ fn a_conditional_line_includes_every_pass_and_can_finish_with_an_equation() {
         serde_json::to_value(other.review_at_level(0, 1).candidates).unwrap()
     );
     let c = choices.iter().find(|c| c.text == "QK").unwrap();
-    let closing = crate::cards::assemble(&game.hands[0], "8=2^3").unwrap();
+    let closing = crate::cards::assemble(&game.hands[0], "4=2^2").unwrap();
     assert_eq!(c.line, [play("QK"), Action::Pass, Action::Pass, closing]);
     assert!(c.reason.contains("パス"));
     for a in &c.line {
