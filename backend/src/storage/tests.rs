@@ -1,0 +1,328 @@
+//! Run against an isolated PostgreSQL instance. All DDL is scoped to a
+//! randomly named schema, including the deliberately failing migration.
+use super::*;
+use crate::{User, auth::Session, encounter, id, now};
+use serde_json::json;
+
+fn fixture() -> (Db, Value, Value) {
+    let mut db = Db::default();
+    for uid in ["alice", "bob"] {
+        db.users.insert(
+            uid.into(),
+            User {
+                id: uid.into(),
+                name: uid.into(),
+                handle: uid.into(),
+                email: format!("{uid}@example.invalid"),
+                prefs: json!({"custom":"a\0b"}),
+                created: now(),
+                ..Default::default()
+            },
+        );
+    }
+    db.sessions.insert(
+        "token".into(),
+        Session {
+            uid: "alice".into(),
+            expires: now() + 600_000,
+        },
+    );
+    let room = db.write("alice", "play.solo", &json!({"level":1})).unwrap();
+    db.write("alice", "play.leave", &room).unwrap();
+    let live = db.write("alice", "play.create", &json!({})).unwrap();
+    db.write(
+        "alice",
+        "play.chat",
+        &json!({"id":live["id"],"body":"Hello"}),
+    )
+    .unwrap();
+    encounter(&mut db, "alice", "play", "47", "47", "/math");
+    encounter(&mut db, "bob", "lookup", "1213", "QK", "/math");
+    db.write("alice", "users.follow", &json!({"id":"bob","follow":true}))
+        .unwrap();
+    db.write("bob", "users.follow", &json!({"id":"alice","follow":true}))
+        .unwrap();
+    let event = db
+        .write(
+            "alice",
+            "events.create",
+            &json!({
+                "name":"Test", "preset":"standard", "start": now(), "mode":"league"
+            }),
+        )
+        .unwrap();
+    db.write(
+        "bob",
+        "events.enter",
+        &json!({"id":event["id"], "enter":true}),
+    )
+    .unwrap();
+    db.write(
+        "bob",
+        "events.check",
+        &json!({"id":event["id"], "checked":true}),
+    )
+    .unwrap();
+    db.write("alice", "events.cancel", &event).unwrap();
+    // Legacy match summaries may have no play count. Keep their hand
+    // details, relative order and statistics when importing them.
+    let mut root = json!(db);
+    let summary = &mut root["stats"]["games"][0];
+    summary["plays"] = Value::Null;
+    summary["hands"] = json!([
+        {"uid":"alice","number":"1213","prime":true,"cards":"QK","penalty":false,"out":false,"factors":false,"revolution":false,"step":1},
+        {"uid":"alice","number":"57","prime":false,"cards":"57","penalty":false,"out":false,"factors":false,"revolution":false,"cut":true,"step":2},
+        {"uid":"alice","number":"9","prime":false,"cards":"9","penalty":true,"out":false,"factors":false,"revolution":false,"step":3}
+    ]);
+    (serde_json::from_value(root).unwrap(), room, live)
+}
+
+async fn old_items(client: &Client, db: &Db) -> Result {
+    client.batch_execute("CREATE TABLE qk_items(section text,id text,payload bytea,PRIMARY KEY(section,id));
+        INSERT INTO qk_items SELECT 'users',i::text,convert_to(json_build_object('id',i::text)::text,'UTF8')
+        FROM generate_series(1,100) i;").await?;
+    let root = json!(db);
+    let mut rows = vec![];
+    for (key, items) in [
+        ("users", &root["users"]),
+        ("sessions", &root["sessions"]),
+        ("play.rooms", &root["play"]["rooms"]),
+        ("stats.logs", &root["stats"]["logs"]),
+    ] {
+        for (id, v) in items.as_object().unwrap() {
+            rows.push((key, id.as_str(), v));
+        }
+    }
+    rows.extend([
+        ("stats.games", "0", &root["stats"]["games"][0]),
+        ("stats.ratings", "", &root["stats"]["ratings"]),
+        ("stats.first", "", &root["stats"]["first"]),
+        ("stats.awards", "", &root["stats"]["awards"]),
+        ("social", "", &root["social"]),
+        ("events", "", &root["events"]),
+    ]);
+    for (section, id, value) in rows {
+        client
+            .execute(
+                "INSERT INTO qk_items VALUES($1,$2,$3)",
+                &[&section, &id, &serde_json::to_vec(value)?],
+            )
+            .await?;
+    }
+    Ok(())
+}
+
+async fn read(app: &Server, op: &str, data: &Value) -> Value {
+    let (snapshot, reply) = app
+        .snapshot("token", Some("alice"), op, data)
+        .await
+        .unwrap();
+    reply
+        .unwrap_or_else(|| snapshot.read("alice", op, data))
+        .unwrap()
+}
+
+async fn write(app: &Server, op: &str, data: &Value) -> std::result::Result<(), String> {
+    let mut live = app.db.write().await;
+    let mut writer = app.store.writer().await;
+    let mut change = writer.begin(&live).await?;
+    change.load("token", "alice", Some(op), data).await?;
+    let mut next = change.before.clone();
+    next.write("alice", op, data)?;
+    app.commit(&mut live, change, next, None).await
+}
+
+#[tokio::test]
+#[ignore = "requires QK_TEST_POSTGRES_SOCKET (dedicated PostgreSQL 16)"]
+async fn postgres_migration_roundtrip_and_rollback() -> Result {
+    let socket = env::var("QK_TEST_POSTGRES_SOCKET")?;
+    let base = format!("host={socket} user=postgres dbname=postgres");
+    let control = connect(&base, Default::default()).await?;
+    let (expected, finished, live) = fixture();
+    for items in [true, false] {
+        let schema = format!("qk_test_{}", id());
+        control
+            .batch_execute(&format!("CREATE SCHEMA {schema}; SET search_path={schema}"))
+            .await?;
+        let url = format!("{base} options='-c search_path={schema}'");
+        if items {
+            old_items(&control, &expected).await?;
+            control
+                .batch_execute("INSERT INTO qk_items VALUES('unsupported','','{}')")
+                .await?;
+            assert!(Postgres::open(&url).await.is_err());
+            assert!(
+                control
+                    .query_one(
+                        "SELECT to_regclass('qk_schema') IS NULL AND (SELECT count(*)>100 FROM
+                        qk_items)",
+                        &[]
+                    )
+                    .await?
+                    .get::<_, bool>(0)
+            );
+            control
+                .batch_execute("DELETE FROM qk_items WHERE section='unsupported'")
+                .await?;
+        } else {
+            control
+                .batch_execute("CREATE TABLE qk_state(id integer,payload json)")
+                .await?;
+            control
+                .execute("INSERT INTO qk_state VALUES(1,$1)", &[&document(&expected)])
+                .await?;
+        }
+        let (pg, db) = Postgres::open(&url).await?;
+        assert!(db.users.is_empty() && db.sessions.is_empty());
+        assert_eq!(json!(db)["stats"], json!(Db::default())["stats"]);
+        assert_eq!(json!(db)["play"]["rooms"].as_object().unwrap().len(), 1);
+        let app = Server::new(Store::Postgres(Box::new(pg)), db);
+        assert!(Postgres::open(&url).await.is_err());
+        for op in [
+            "me",
+            "stats.history",
+            "stats.profile",
+            "stats.numbers",
+            "stats.leaders",
+            "stats.awards",
+            "stats.book",
+            "play.lobby",
+            "events.list",
+        ] {
+            assert_eq!(
+                read(&app, op, &json!({})).await,
+                expected.read("alice", op, &json!({})).unwrap(),
+                "{op}"
+            );
+        }
+        for number in ["1213", "9", "47"] {
+            let data = json!({"number": number});
+            assert_eq!(
+                read(&app, "stats.detail", &data).await,
+                expected.read("alice", "stats.detail", &data).unwrap()
+            );
+        }
+        assert_eq!(
+            read(&app, "play.room", &live).await["chat"][0]["body"],
+            "Hello"
+        );
+        assert_eq!(
+            read(&app, "play.room", &finished).await["phase"],
+            "finished"
+        );
+        let (scoped, _) = app
+            .snapshot("token", Some("alice"), "me", &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(scoped.users.len(), 2);
+        assert_eq!(json!(scoped)["stats"]["games"], json!([]));
+        for filters in [
+            json!({"scope":"all"}),
+            json!({"matchType":"bot","people":2}),
+            json!({"days":7,"matchType":"rated"}),
+            json!({"matchType":"human"}),
+        ] {
+            assert_eq!(
+                read(&app, "stats.numbers", &filters).await,
+                expected.read("alice", "stats.numbers", &filters).unwrap()
+            );
+        }
+        // Failure after staging a room must leave both SQL and the clock intact.
+        control
+            .batch_execute("ALTER TABLE qk_rooms ADD CONSTRAINT reject_new CHECK (false) NOT VALID")
+            .await?;
+        assert!(write(&app, "play.create", &json!({})).await.is_err());
+        assert_eq!(
+            read(&app, "play.lobby", &json!({})).await["rooms"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        control
+            .batch_execute("ALTER TABLE qk_rooms DROP CONSTRAINT reject_new")
+            .await?;
+        write(&app, "math.mark", &json!({"kind":"lookup","number":"101"}))
+            .await
+            .unwrap();
+        write(&app, "play.leave", &live).await.unwrap();
+
+        // Force failure after the room UPDATE, while inserting the results.
+        // A retry must finish the same game exactly once.
+        write(&app, "play.solo", &json!({"level":1})).await.unwrap();
+        let game = read(&app, "play.lobby", &json!({})).await["rooms"][0].clone();
+        control
+            .batch_execute(
+                "ALTER TABLE qk_results ADD CONSTRAINT reject_results CHECK(false) NOT VALID",
+            )
+            .await?;
+        assert!(write(&app, "play.leave", &game).await.is_err());
+        assert_eq!(read(&app, "play.room", &game).await["phase"], "playing");
+        assert!(
+            !control
+                .query_one(
+                    "SELECT finished FROM qk_rooms WHERE id=$1",
+                    &[&game["id"].as_str().unwrap()]
+                )
+                .await?
+                .get::<_, bool>(0)
+        );
+        control
+            .batch_execute("ALTER TABLE qk_results DROP CONSTRAINT reject_results")
+            .await?;
+        write(&app, "play.leave", &game).await.unwrap();
+        assert!(app.db.read().await.users.is_empty());
+        assert_eq!(json!(&*app.db.read().await)["play"]["rooms"], json!({}));
+        assert_eq!(
+            read(&app, "stats.history", &json!({})).await[0]["id"],
+            game["id"]
+        );
+        // Unrelated history should not increase the resident or per-user state.
+        control
+            .batch_execute(
+                "INSERT INTO
+                    qk_encounters(uid,at_ms,kind,number,prime,cards,link,hnp,discovery)
+                SELECT 'bob',i,'lookup','47',true,'','','f','f' FROM
+                    generate_series(1,20000) i",
+            )
+            .await?;
+        drop(app);
+        let (pg, db) = Postgres::open(&url).await?;
+        let app = Server::new(Store::Postgres(Box::new(pg)), db);
+        assert_eq!(
+            json!(&*app.db.read().await)["stats"],
+            json!(Db::default())["stats"]
+        );
+        assert_eq!(read(&app, "stats.profile", &json!({})).await["games"], 2);
+        assert_eq!(
+            read(&app, "stats.book", &json!({})).await["entries"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            read(&app, "play.lobby", &json!({})).await["rooms"],
+            json!([])
+        );
+        // Cross a portal boundary. A game with only the resignation move
+        // still matches an unrestricted move search.
+        for _ in 0..7 {
+            write(&app, "play.solo", &json!({"level":1})).await.unwrap();
+            let room = read(&app, "play.lobby", &json!({})).await["rooms"][0].clone();
+            write(&app, "play.leave", &room).await.unwrap();
+        }
+        let history = read(&app, "stats.history", &json!({})).await;
+        let searched = read(&app, "stats.history", &json!({"search":{}})).await;
+        assert_eq!(searched.as_array().unwrap().len(), 9);
+        assert_eq!(searched[8]["id"], finished["id"]);
+        for (i, row) in searched.as_array().unwrap().iter().enumerate() {
+            assert_eq!(row["id"], history[i]["id"]);
+        }
+        drop(app);
+        control
+            .batch_execute(&format!("DROP SCHEMA {schema} CASCADE"))
+            .await?;
+    }
+    Ok(())
+}

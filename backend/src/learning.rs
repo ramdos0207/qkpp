@@ -1,5 +1,6 @@
 //! Learning and in-person games are intentionally isolated from ranked rooms.
 //! A self-reported score sheet never becomes a verified online achievement.
+pub(crate) mod postgres;
 mod puzzles;
 mod race;
 mod records;

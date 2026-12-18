@@ -94,6 +94,9 @@ async fn math(State(state): State<App>, Json(data): Json<Value>) -> Json<Value> 
     .unwrap_or_else(|_| Err("計算に失敗しました。入力を短くしてお試しください。".into()));
     Json(response(0, reply))
 }
+// Account-wide revocation and individual token rotation are rare. Ordinary
+// game broadcasts must not issue one SQL query per open socket.
+pub(crate) type Revocation = (Option<String>, Vec<String>);
 async fn upgrade(
     State(state): State<App>,
     ws: WebSocketUpgrade,
@@ -108,12 +111,13 @@ async fn upgrade(
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
     let token = auth::cookie(&headers);
-    let Some(uid) = auth::identify(&*state.db.read().await, &token) else {
+    let revocations = state.revocations.subscribe();
+    let Some(session) = state.session(&token).await else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
     ws.max_message_size(192 * 1024)
         .max_frame_size(192 * 1024)
-        .on_upgrade(move |socket| run(state, socket, uid, token, ip))
+        .on_upgrade(move |socket| run(state, socket, session, token, ip, revocations))
 }
 
 #[derive(Deserialize)]
@@ -174,14 +178,10 @@ async fn process(
         return Err("操作を確認できません。再読み込みしてください。".into());
     }
     let Request { op, mut data, .. } = request;
-    // A read never triggers a broadcast. A write revalidates the session after
-    // lock promotion so a revoked identity cannot mutate state.
-    let view = server.db.read().await;
-    if auth::identify(&view, token).as_deref() != Some(uid) {
-        return Err("再度ログインしてください。".into());
-    }
     if op == "rules.build" {
-        drop(view);
+        if server.identify(token).await.as_deref() != Some(uid) {
+            return Err("再度ログインしてください。".into());
+        }
         if !server.limiter.allow(ip, "build", 90) || !server.limiter.allow(uid, "author", 45) {
             return Err("ビルドの間隔を空けてください。".into());
         }
@@ -191,10 +191,84 @@ async fn process(
             .map_err(|_| "ビルドが混み合っています。少し待ってからお試しください。")?;
         let build = crate::compiler::compile(data).await?;
         let mut current = server.db.write().await;
-        if auth::identify(&current, token).as_deref() != Some(uid) {
+        let mut writer = server.store.writer().await;
+        let mut change = writer.begin(&current).await?;
+        change.load(token, uid, Some(&op), &Value::Null).await?;
+        return Ok(json!({"buildId": current.builds.insert(uid, build)}));
+    }
+    // Writes load their inputs once, after taking the writer lock. A read
+    // snapshot can outlive that lock and never triggers a broadcast.
+    if !matches!(
+        op.as_str(),
+        "me" | "trial.run"
+            | "trial.close"
+            | "play.room"
+            | "play.lobby"
+            | "play.templates"
+            | "play.review"
+            | "play.decisions"
+            | "play.hint"
+            | "stats.profile"
+            | "stats.history"
+            | "stats.notes"
+            | "stats.numbers"
+            | "stats.awards"
+            | "stats.book"
+            | "stats.detail"
+            | "stats.leaders"
+            | "math.inbox"
+            | "math.records"
+            | "math.preview"
+            | "math.cast"
+            | "math.screen"
+            | "learn.catalog"
+            | "learn.puzzle"
+            | "learn.verify"
+            | "learn.analyze"
+            | "learn.poll"
+            | "learn.move"
+            | "learn.scores"
+            | "events.list"
+            | "events.get"
+            | "events.table"
+            | "clubs.list"
+            | "clubs.get"
+            | "users.search"
+            | "users.profile"
+            | "notices.list"
+            | "rules.list"
+            | "rules.get"
+            | "reports.list"
+    ) {
+        let mut current = server.db.write().await;
+        let mut writer = server.store.writer().await;
+        let mut change = writer.begin(&current).await?;
+        change.load(token, uid, Some(&op), &data).await?;
+        let mut db = change.before.clone();
+        let result = db.write(uid, &op, &data)?;
+        let private = matches!(
+            op.as_str(),
+            "math.mark"
+                | "math.import"
+                | "stats.note"
+                | "play.saveTemplate"
+                | "play.deleteTemplate"
+                | "notices.read"
+                | "prefs.save"
+        )
+        .then_some(uid);
+        server.commit(&mut current, change, db, private).await?;
+        return Ok(result);
+    }
+    let (view, projected) = server.snapshot(token, Some(uid), &op, &data).await?;
+    if auth::identify(&view, token).as_deref() != Some(uid) {
+        return Err("再度ログインしてください。".into());
+    }
+    if let Some(reply) = projected {
+        if server.identify(token).await.as_deref() != Some(uid) {
             return Err("再度ログインしてください。".into());
         }
-        return Ok(json!({"buildId": current.builds.insert(uid, build)}));
+        return reply;
     }
     if matches!(op.as_str(), "trial.run" | "trial.close") {
         if op == "trial.run" {
@@ -205,7 +279,7 @@ async fn process(
         }
         drop(view);
         let result = trial(server, trials, &op, data).await;
-        if auth::identify(&*server.db.read().await, token).as_deref() != Some(uid) {
+        if server.identify(token).await.as_deref() != Some(uid) {
             return Err("再度ログインしてください。".into());
         }
         return result;
@@ -226,8 +300,7 @@ async fn process(
             | "learn.verify"
             | "learn.move"
     ) {
-        let snapshot = view.clone();
-        drop(view);
+        let snapshot = view;
         let who = uid.to_owned();
         let slot = server
             .compute
@@ -241,35 +314,12 @@ async fn process(
         })
         .await
         .map_err(|_| "計算に失敗しました。時間をおいてお試しください。")?;
-        if auth::identify(&*server.db.read().await, token).as_deref() != Some(uid) {
+        if server.identify(token).await.as_deref() != Some(uid) {
             return Err("再度ログインしてください。".into());
         }
         return result;
     }
-    let result = view.read(uid, &op, &data);
-    if result.as_ref().err().map(String::as_str) != Some("unknown") {
-        return result;
-    }
-    drop(view);
-    let mut current = server.db.write().await;
-    if auth::identify(&current, token).as_deref() != Some(uid) {
-        return Err("再度ログインしてください。".into());
-    }
-    let mut db = current.clone();
-    let result = db.write(uid, &op, &data)?;
-    let private = matches!(
-        op.as_str(),
-        "math.mark"
-            | "math.import"
-            | "stats.note"
-            | "play.saveTemplate"
-            | "play.deleteTemplate"
-            | "notices.read"
-            | "prefs.save"
-    )
-    .then_some(uid);
-    server.commit(&mut current, db, private).await?;
-    Ok(result)
+    view.read(uid, &op, &data)
 }
 
 async fn send(ws: &mut WebSocket, msg: Message) -> bool {
@@ -278,7 +328,15 @@ async fn send(ws: &mut WebSocket, msg: Message) -> bool {
         Ok(Ok(()))
     )
 }
-async fn run(server: App, mut socket: WebSocket, uid: String, token: String, ip: IpAddr) {
+async fn run(
+    server: App,
+    mut socket: WebSocket,
+    session: auth::Session,
+    token: String,
+    ip: IpAddr,
+    mut revocations: tokio::sync::broadcast::Receiver<Revocation>,
+) {
+    let uid = session.uid;
     let mut trials = Trials::new();
     let mut changes = server.changed.subscribe();
     let mut personal = {
@@ -315,11 +373,16 @@ async fn run(server: App, mut socket: WebSocket, uid: String, token: String, ip:
                 }
             }
             _=async {tokio::select! { _=changes.changed()=>{}, _=personal.changed()=>{} }}=>{
-                if auth::identify(&*server.db.read().await,&token).as_deref()!=Some(&uid){break}
+                if session.expires<=crate::now(){break}
                 if !send(&mut socket,Message::Text(r#"{"changed":true}"#.into())).await {break}
             }
+            revoked=revocations.recv()=>match revoked {
+                Ok((user,tokens)) if user.as_ref()==Some(&uid) || tokens.contains(&token)=>break,
+                Ok(_)=>{},
+                Err(_) => if server.identify(&token).await.as_deref()!=Some(&uid){break}
+            },
             _=ping.tick()=>{
-                if last.elapsed().as_secs()>55 || !send(&mut socket,Message::Ping(Default::default())).await{break}
+                if session.expires<=crate::now() || last.elapsed().as_secs()>55 || !send(&mut socket,Message::Ping(Default::default())).await{break}
             }
         }
     }

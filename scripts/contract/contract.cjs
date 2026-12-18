@@ -1,10 +1,10 @@
 // Exercise the documented JSON contracts through real HTTP and WebSocket clients.
-// The server is always a new process on loopback with a fresh file store.
+// The server is always a new process on loopback with a fresh store.
 const assert = require('node:assert/strict')
 const { execFileSync, spawn } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const { on, once } = require('node:events')
-const { mkdtempSync, rmSync } = require('node:fs')
+const { mkdirSync, mkdtempSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { test } = require('node:test')
@@ -66,6 +66,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   let compiler = await listen(compilerPath)
   const done = new Set()
   const live = new Set()
+  const storage = { QK_DATA: join(dir, 'db.json') }
+  let postgres
   let processHandle,
     origin,
     seq = 0
@@ -77,7 +79,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
       cwd: dir,
       env: {
         QK_BIND: '127.0.0.1:0',
-        QK_DATA: join(dir, 'db.json'),
+        ...storage,
         QK_COMPILER_SOCKET: compilerPath,
         QK_ADMIN_ID: admin,
       },
@@ -113,8 +115,40 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   t.after(async () => {
     await stopServer()
     await new Promise((resolve) => compiler.close(resolve))
+    if (postgres) execFileSync('docker', ['stop', postgres])
     rmSync(dir, { recursive: true, force: true })
   })
+
+  // Use a new, network-isolated cluster. Never accept an external DB URL.
+  if (process.env.QK_CONTRACT_POSTGRES === '1') {
+    const socket = join(dir, 'pg')
+    mkdirSync(socket)
+    postgres = execFileSync('docker', [
+      'run', '--rm', '--detach', '--network', 'none',
+      '--tmpfs', '/var/lib/postgresql/data',
+      '--mount', `type=bind,source=${socket},target=/var/run/postgresql`,
+      '-e', 'POSTGRES_HOST_AUTH_METHOD=trust', 'postgres:16',
+      '-c', 'listen_addresses=',
+    ], { encoding: 'utf8' }).trim()
+    for (let i = 0; i < 100; i++) {
+      const logs = execFileSync('docker', ['logs', postgres], {
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+      })
+      if (logs.includes('init process complete')) break
+      await wait(150)
+    }
+    execFileSync('docker', ['exec', postgres, 'pg_isready', '-U', 'postgres'])
+    execFileSync('cargo', [
+      'test', '--locked', '-p', 'qk-server',
+      'storage::tests::postgres_migration_roundtrip_and_rollback',
+      '--', '--ignored', '--exact',
+    ], {
+      cwd: root,
+      env: { ...process.env, QK_TEST_POSTGRES_SOCKET: socket },
+      stdio: 'inherit',
+    })
+    storage.DATABASE_URL = `host='${socket}' user=postgres dbname=postgres`
+  }
 
   async function post(path, data, cookie = '', success = true) {
     const shape = spec.paths[path].post
@@ -460,11 +494,22 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await second.close()
   await stopServer()
   // Verify the actual output of the isolated compiler against the offline catalog.
-  const snapshot = JSON.parse(require('node:fs').readFileSync(join(dir, 'db.json'), 'utf8'))
-  const stored = snapshot.social.rules.find((r) => r.id === pinned.id)
+  let stored
+  if (postgres) {
+    stored = JSON.parse(execFileSync('docker', [
+      'exec', '-i', postgres, 'psql', '-U', 'postgres', '-At',
+      '-v', 'ON_ERROR_STOP=1', '-v', 'id=' + pinned.id,
+    ], {
+      input: "SELECT source FROM qk_versions WHERE id=:'id';",
+      encoding: 'utf8',
+    }))
+  } else {
+    const snapshot = JSON.parse(require('node:fs').readFileSync(storage.QK_DATA, 'utf8'))
+    stored = snapshot.social.rules.find((r) => r.id === pinned.id)
+    assert(!('builds' in snapshot))
+  }
   assert.deepEqual(stored.project, project)
   assert.deepEqual(stored.artifact.rules, JSON.parse(source('rules/events.json')).doubt)
-  assert(!('builds' in snapshot))
   await new Promise((resolve) => compiler.close(resolve))
   await startServer(host.me.id)
   // Registration, friends, clubs and moderation.

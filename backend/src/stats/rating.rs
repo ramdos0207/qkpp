@@ -5,11 +5,11 @@ use serde::{Deserialize, Serialize};
 
 pub(super) const INITIAL_RATING: i32 = 1500;
 
-#[derive(Clone, Copy, Serialize, Deserialize, Debug)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub struct Rating {
     pub rating: f64,
     pub deviation: f64,
-    volatility: f64,
+    pub(super) volatility: f64,
     pub games: usize,
 }
 impl Default for Rating {

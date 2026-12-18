@@ -1,4 +1,5 @@
 mod clubs;
+pub(crate) mod postgres;
 pub(crate) mod rules;
 use crate::{Db, Reply, User, field, id, now, registered, stats, text};
 use clubs::Club;
@@ -6,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Notice {
     id: String,
     kind: String,
@@ -15,7 +16,7 @@ struct Notice {
     at: i64,
     read: bool,
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Report {
     id: String,
     from: String,
@@ -36,6 +37,17 @@ pub struct Social {
 }
 
 pub fn notify(db: &mut Db, uid: &str, kind: &str, message: &str, path: &str) {
+    if let Some(batch) = &mut db.pending {
+        if !uid.starts_with("bot:") {
+            batch.notices.push(postgres::Delivery::Send(
+                uid.into(),
+                kind.into(),
+                message.into(),
+                path.into(),
+            ));
+        }
+        return;
+    }
     if !db.users.get(uid).is_some_and(|u| !u.deleted) {
         return;
     }
@@ -59,6 +71,14 @@ pub fn notify(db: &mut Db, uid: &str, kind: &str, message: &str, path: &str) {
     notices.truncate(200)
 }
 pub fn clear_turn(db: &mut Db, uid: &str, room: &str) {
+    if let Some(batch) = &mut db.pending {
+        if !uid.starts_with("bot:") {
+            batch
+                .notices
+                .push(postgres::Delivery::Clear(uid.into(), room.into()));
+        }
+        return;
+    }
     if !db.social.notices.contains_key(uid) {
         return;
     }
@@ -404,7 +424,8 @@ fn write_member(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
             {
                 u.suspended = suspended;
                 if suspended {
-                    db.sessions.retain(|_, s| s.uid != r.uid)
+                    let target = r.uid.clone();
+                    db.revoke(&target)
                 }
             }
         }

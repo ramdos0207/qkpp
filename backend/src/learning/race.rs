@@ -9,12 +9,12 @@ use std::collections::HashMap;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Races {
-    runs: HashMap<String, Run>,
-    scores: HashMap<String, HashMap<String, Score>>,
+    pub(super) runs: HashMap<String, Run>,
+    pub(super) scores: HashMap<String, HashMap<String, Score>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Run {
+pub(super) struct Run {
     id: String,
     key: String,
     start: i64,
@@ -25,10 +25,10 @@ struct Run {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Score {
-    time: i64,
-    steps: usize,
-    at: i64,
+pub(super) struct Score {
+    pub(super) time: i64,
+    pub(super) steps: usize,
+    pub(super) at: i64,
 }
 
 impl Races {
@@ -48,7 +48,7 @@ impl Races {
     }
 }
 
-fn key(daily: bool, at: i64) -> String {
+pub(super) fn key(daily: bool, at: i64) -> String {
     if daily {
         format!("daily-{}", day(at))
     } else {

@@ -1,4 +1,4 @@
-mod official;
+pub(super) mod official;
 mod review;
 
 use crate::{Db, Reply, day, encounter, field, id, now, registered, text};
@@ -13,16 +13,16 @@ use std::{
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Puzzles {
     #[serde(deserialize_with = "official::load")]
-    items: BTreeMap<String, Puzzle>,
-    attempts: HashMap<String, Attempt>,
-    students: HashMap<String, Student>,
+    pub(super) items: BTreeMap<String, Puzzle>,
+    pub(super) attempts: HashMap<String, Attempt>,
+    pub(super) students: HashMap<String, Student>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Puzzle {
-    id: String,
+pub(super) struct Puzzle {
+    pub(super) id: String,
     title: String,
-    author: String,
+    pub(super) author: String,
     collection: String,
     position: Position,
     intended: String,
@@ -35,10 +35,10 @@ struct Puzzle {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Student {
-    rating: i32,
+pub(super) struct Student {
+    pub(super) rating: i32,
     attempted: HashSet<String>,
-    solved: HashSet<String>,
+    pub(super) solved: HashSet<String>,
     #[serde(default)]
     history: VecDeque<review::Record>,
     // Guest history is private and provisional until registration. Rating
@@ -46,7 +46,7 @@ struct Student {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     guest_day: Option<i64>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pending: HashMap<String, i32>,
+    pub(super) pending: HashMap<String, i32>,
 }
 
 impl Default for Student {
@@ -63,9 +63,9 @@ impl Default for Student {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Attempt {
+pub(super) struct Attempt {
     nonce: String,
-    puzzle: String,
+    pub(super) puzzle: String,
     game: Game,
     gave_up: bool,
     delta: i32,

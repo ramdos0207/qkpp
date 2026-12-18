@@ -173,7 +173,7 @@ async fn perform(
     data: &Value,
 ) -> Result<(Value, Option<String>), String> {
     let action = field(data, "action");
-    let snapshot = server.db.read().await;
+    let (snapshot, _) = server.snapshot(token, None, "", data).await?;
     let existing = identify(&snapshot, token);
     if action == "start"
         && let Some(ref uid) = existing
@@ -222,16 +222,20 @@ async fn perform(
         String::new()
     };
     let mut current = server.db.write().await;
-    if existing != identify(&current, token)
+    let mut writer = server.store.writer().await;
+    let mut change = writer.begin(&current).await?;
+    change.load(token, &target, None, data).await?;
+    let before = &change.before;
+    if existing != identify(before, token)
         || (!old.is_empty()
-            && !current
+            && !before
                 .users
                 .get(&target)
                 .is_some_and(|u| u.password == old && !u.deleted && !u.suspended))
     {
         return Err("認証情報が変わりました。再度ログインしてください。".into());
     }
-    let mut db = current.clone();
+    let mut db = before.clone();
     let mut uid = target;
     if action == "register" || action == "change" {
         let mail = email(data)?;
@@ -257,15 +261,24 @@ async fn perform(
         user.email = mail;
         user.password = hash;
         if action == "register" {
+            if let Some(batch) = &mut db.pending {
+                batch.transfer = Some(uid.clone());
+            }
             stats::transfer(&mut db, &uid);
             crate::learning::transfer(&mut db, &uid);
         }
     }
     if action == "delete" || action == "change" {
-        db.sessions.retain(|_, s| s.uid != uid);
+        db.revoke(&uid);
     }
     if action == "delete" {
         crate::play::withdraw(&mut db, &uid);
+        // Apply resignations before transferring tournament ownership and
+        // anonymizing this seat, just as for an ordinary leave command.
+        change
+            .finish_games(&mut db)
+            .await
+            .map_err(crate::storage::unavailable)?;
         crate::events::withdraw(&mut db, &uid);
         stats::withdraw(&mut db, &uid);
         social::remove(&mut db, &uid);
@@ -297,7 +310,7 @@ async fn perform(
         },
     );
     let result = me(&db, &uid);
-    server.commit(&mut current, db, None).await?;
+    server.commit(&mut current, change, db, None).await?;
     Ok((result, Some(secret)))
 }
 pub async fn session(

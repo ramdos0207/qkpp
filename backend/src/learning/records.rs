@@ -8,24 +8,24 @@ use std::{
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Records {
-    sheets: Vec<Sheet>,
+    pub(super) sheets: Vec<Sheet>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Sheet {
-    id: String,
+pub(super) struct Sheet {
+    pub(super) id: String,
     at: i64,
-    recorder: String,
+    pub(super) recorder: String,
     text: String,
     title: String,
-    offline: bool,
-    parties: BTreeMap<String, Party>,
+    pub(super) offline: bool,
+    pub(super) parties: BTreeMap<String, Party>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Party {
-    uid: String,
-    decision: String,
+pub(super) struct Party {
+    pub(super) uid: String,
+    pub(super) decision: String,
 }
 
 #[derive(Default, Serialize)]

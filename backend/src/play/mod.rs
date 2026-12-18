@@ -2,6 +2,7 @@
 //! a socket: the public projections in room.rs hide the deck and private hands.
 mod bot;
 mod clock;
+pub(crate) mod postgres;
 mod room;
 mod turns;
 
@@ -143,6 +144,9 @@ pub(crate) fn checked_line(
 }
 
 pub fn public(db: &Db, room: &str) -> bool {
+    if db.stats.is_public(room) {
+        return true;
+    }
     db.play
         .rooms
         .get(room)
@@ -1125,17 +1129,6 @@ pub(crate) fn bot_level(db: &Db, id: &str, uid: &str) -> Option<u8> {
 }
 
 pub use turns::tick;
-
-impl Play {
-    pub(crate) fn changes(
-        &self,
-        before: &Self,
-        diff: &mut crate::storage::Changes,
-    ) -> Result<(), serde_json::Error> {
-        diff.entries("play.rooms", &before.rooms, &self.rooms, Shared::same)?;
-        diff.section("play.templates", &before.templates, &self.templates)
-    }
-}
 
 #[cfg(test)]
 mod tests;

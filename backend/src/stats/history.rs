@@ -189,7 +189,13 @@ pub(super) fn history(db: &Db, uid: &str, data: &Value) -> Reply {
     for g in db.stats.games.iter().rev() {
         let public = play::public(db, &g.id);
         let hall = db.stats.hall.contains(&g.id);
-        let votes = counts.get(&g.id).copied().unwrap_or(0);
+        let votes = db
+            .stats
+            .votes
+            .get(&g.id)
+            .or_else(|| counts.get(&g.id))
+            .copied()
+            .unwrap_or(0);
         let starred = stars.is_some_and(|s| s.contains(&g.id));
         if archive {
             if !public || (!hall && votes == 0) {

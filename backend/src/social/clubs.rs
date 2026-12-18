@@ -3,22 +3,22 @@
 use super::*;
 #[derive(Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-enum Admission {
+pub(super) enum Admission {
     #[default]
     Open,
     Request,
     Closed,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Club {
     pub(super) id: String,
     pub(super) name: String,
-    description: String,
+    pub(super) description: String,
     pub(super) owner: String,
     pub(super) members: Vec<String>,
     #[serde(default)]
-    admission: Admission,
+    pub(super) admission: Admission,
     #[serde(default)]
     pub(super) pending: Vec<String>,
 }

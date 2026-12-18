@@ -8,11 +8,11 @@ const MAX_REVISIONS: usize = 10;
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Rule {
     pub(super) owner: String,
-    name: String,
+    pub(super) name: String,
     #[serde(flatten)]
-    current: Version,
+    pub(super) current: Version,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    earlier: Vec<Shared<Version>>,
+    pub(super) earlier: Vec<Shared<Version>>,
 }
 
 fn initial_version() -> u32 {
@@ -20,15 +20,15 @@ fn initial_version() -> u32 {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Version {
-    id: String,
+pub(super) struct Version {
+    pub(super) id: String,
     #[serde(flatten)]
-    build: Build,
+    pub(super) build: Build,
     // Rules from the first storage format have no publication timestamp.
     #[serde(default)]
     at: i64,
     #[serde(default = "initial_version")]
-    version: u32,
+    pub(super) version: u32,
     #[serde(default)]
     summary: String,
     // A preset key or an immutable published rule revision. Legacy bots
@@ -70,7 +70,7 @@ impl Rule {
         }
         row
     }
-    fn revisions(&self) -> impl Iterator<Item = &Version> {
+    pub(super) fn revisions(&self) -> impl Iterator<Item = &Version> {
         std::iter::once(&self.current).chain(self.earlier.iter().rev().map(|v| &**v))
     }
 }

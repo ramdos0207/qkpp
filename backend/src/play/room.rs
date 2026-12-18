@@ -119,7 +119,7 @@ impl Player {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Message {
     pub uid: String,
     pub body: String,

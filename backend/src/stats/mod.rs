@@ -1,5 +1,6 @@
 mod history;
 mod notes;
+pub(crate) mod postgres;
 mod rating;
 mod views;
 use crate::{Db, Reply, Shared, User, day, events, field, now, play, registered, social};
@@ -95,6 +96,22 @@ pub struct Stats {
     ratings: Shared<HashMap<String, HashMap<String, Rating>>>,
     stars: Shared<HashMap<String, HashSet<String>>>,
     hall: Shared<HashSet<String>>,
+    #[serde(skip)]
+    public: HashSet<String>,
+    #[serde(skip)]
+    totals: HashMap<String, [i64; 4]>,
+    #[serde(skip)]
+    votes: HashMap<String, usize>,
+    #[serde(skip)]
+    completed: HashMap<String, i64>,
+}
+impl Stats {
+    pub(crate) fn is_public(&self, room: &str) -> bool {
+        self.public.contains(room)
+    }
+    pub(crate) fn completed(&mut self, room: String, at: i64) {
+        self.completed.insert(room, at);
+    }
 }
 
 pub fn encounter(db: &mut Db, uid: &str, kind: &str, value: &str, cards: &str, link: &str) {
@@ -186,6 +203,9 @@ fn logs<'a>(db: &'a Db, uid: &str) -> &'a [Encounter] {
 // A guest may register days later, then an opponent can still load an old
 // public replay. Use completion, not last activity (e.g. a rematch), as cutoff.
 pub(crate) fn finished_at(db: &Db, room: &str) -> Option<i64> {
+    if let Some(at) = db.stats.completed.get(room) {
+        return Some(*at);
+    }
     db.stats
         .games
         .iter()
@@ -299,8 +319,17 @@ pub fn profile(db: &Db, uid: &str) -> Value {
         Some(0) => "初段".to_string(),
         Some(step) => format!("{}段", (step + 1).min(10)),
     };
-    json!({"games":games.len(),"wins":wins,"count":logs.iter().filter(|e|e.hnp).count(),
-        "discoveries":logs.iter().filter(|e|e.discovery).count(),"rank":rank,"ratedGames":total,
+    let [games, wins, count, discoveries] =
+        db.stats.totals.get(uid).copied().unwrap_or_else(|| {
+            [
+                games.len() as i64,
+                wins as i64,
+                logs.iter().filter(|e| e.hnp).count() as i64,
+                logs.iter().filter(|e| e.discovery).count() as i64,
+            ]
+        });
+    json!({"games":games,"wins":wins,"count":count,
+        "discoveries":discoveries,"rank":rank,"ratedGames":total,
         "awards":db.stats.awards.get(uid),"ratings":ratings,"standard":club_rating(db,uid)})
 }
 
@@ -533,28 +562,6 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
 
 pub fn withdraw(db: &mut Db, uid: &str) {
     db.stats.notes.remove(uid);
-}
-
-impl Stats {
-    pub(crate) fn changes(
-        &self,
-        before: &Self,
-        diff: &mut crate::storage::Changes,
-    ) -> Result<(), serde_json::Error> {
-        diff.entries("stats.notes", &before.notes, &self.notes, Shared::same)?;
-        diff.entries("stats.logs", &before.logs, &self.logs, Shared::same)?;
-        diff.section("stats.first", &before.first, &self.first)?;
-        diff.section("stats.awards", &before.awards, &self.awards)?;
-        diff.section("stats.ratings", &before.ratings, &self.ratings)?;
-        diff.section("stats.stars", &before.stars, &self.stars)?;
-        diff.section("stats.hall", &before.hall, &self.hall)?;
-        // Match summaries are immutable. The order is the order in which
-        // ratings were computed, even if two games finished in one tick.
-        for (index, game) in self.games.iter().enumerate().skip(before.games.len()) {
-            diff.put("stats.games", &index.to_string(), game)?;
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]

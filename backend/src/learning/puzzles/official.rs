@@ -93,6 +93,11 @@ pub(super) fn load<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<BTreeMap<String, Puzzle>, D::Error> {
     let mut items = BTreeMap::<String, Puzzle>::deserialize(deserializer)?;
+    refresh(&mut items);
+    Ok(items)
+}
+
+pub(in crate::learning) fn refresh(items: &mut BTreeMap<String, Puzzle>) {
     for (key, example) in OFFICIAL.iter() {
         // Preserve rating, votes and results, including records made before
         // the current set of lessons was shipped.
@@ -108,7 +113,6 @@ pub(super) fn load<'de, D: Deserializer<'de>>(
             items.insert(key.clone(), example.clone());
         }
     }
-    Ok(items)
 }
 
 #[cfg(test)]

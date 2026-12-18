@@ -70,6 +70,8 @@ fn registered(db: &Db, uid: &str) -> Result<(), String> {
 pub struct Db {
     #[serde(skip)]
     builds: compiler::Builds,
+    #[serde(skip)]
+    pending: Option<storage::Pending>,
     pub users: Shared<HashMap<String, User>>,
     sessions: Shared<HashMap<String, auth::Session>>,
     pub play: play::Play,
@@ -84,6 +86,12 @@ pub struct Db {
 }
 
 impl Db {
+    fn revoke(&mut self, uid: &str) {
+        self.sessions.retain(|_, s| s.uid != uid);
+        if let Some(batch) = &mut self.pending {
+            batch.revoke = Some(uid.into());
+        }
+    }
     fn read(&self, uid: &str, op: &str, data: &Value) -> Reply {
         match op {
             "me" => Ok(auth::me(self, uid)),
@@ -117,6 +125,7 @@ struct Server {
     store: storage::Store,
     db: RwLock<Db>,
     changed: watch::Sender<u64>,
+    revocations: tokio::sync::broadcast::Sender<transport::Revocation>,
     compute: Arc<Semaphore>,
     passwords: Arc<Semaphore>,
     limiter: transport::Limiter,
@@ -130,6 +139,7 @@ impl Server {
             store,
             db: RwLock::new(db),
             changed,
+            revocations: tokio::sync::broadcast::channel(64).0,
             compute: Arc::new(Semaphore::new(4)),
             passwords: Arc::new(Semaphore::new(2)),
             limiter: Default::default(),
@@ -142,14 +152,32 @@ impl Server {
     async fn commit(
         &self,
         current: &mut Db,
+        change: storage::Change<'_>,
         updated: Db,
         private: Option<&str>,
     ) -> Result<(), String> {
-        self.store.save(current, &updated).await.map_err(|error| {
-            eprintln!("Failed to save state: {error}");
-            "記録を保存できませんでした。時間をおいて再度お試しください。".to_string()
-        })?;
-        *current = updated;
+        let invalidated = if updated.sessions.same(&change.before.sessions) {
+            vec![]
+        } else {
+            change
+                .before
+                .sessions
+                .keys()
+                .filter(|key| !updated.sessions.contains_key(*key))
+                .cloned()
+                .collect()
+        };
+        let revoked = updated.pending.as_ref().and_then(|p| p.revoke.clone());
+        self.store
+            .save(current, change, updated)
+            .await
+            .map_err(|error| {
+                eprintln!("Failed to save state: {error}");
+                "記録を保存できませんでした。時間をおいて再度お試しください。".to_string()
+            })?;
+        if revoked.is_some() || !invalidated.is_empty() {
+            let _ = self.revocations.send((revoked, invalidated));
+        }
         if let Some(uid) = private {
             if let Some(peer) = current.peers.get(uid) {
                 peer.send_modify(|n| *n = n.wrapping_add(1));
@@ -163,7 +191,10 @@ impl Server {
         let mut db = self.db.write().await;
         db.builds.expire();
         if let Some(next) = play::tick(&mut db) {
-            let _ = self.commit(&mut db, next, None).await;
+            let mut writer = self.store.writer().await;
+            if let Ok(change) = writer.begin(&db).await {
+                let _ = self.commit(&mut db, change, next, None).await;
+            }
         }
     }
 }

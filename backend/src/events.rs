@@ -2,6 +2,7 @@
 //! from game completion. For in-person tables the host enters the winner.
 mod lineups;
 mod pairing;
+pub(crate) mod postgres;
 #[cfg(test)]
 mod tests;
 
@@ -24,7 +25,7 @@ fn individual() -> usize {
     1
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Event {
     id: String,
     name: String,
@@ -53,7 +54,7 @@ struct Event {
     cancelled: bool,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Team {
     club: String,
     name: String,
@@ -61,7 +62,7 @@ struct Team {
     members: Vec<String>,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Table {
     id: String,
     table: usize,

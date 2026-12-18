@@ -5,8 +5,8 @@ use super::*;
 
 #[derive(Serialize, Deserialize, Clone)]
 pub(super) struct Note {
-    id: String,
-    index: usize,
+    pub(super) id: String,
+    pub(super) index: usize,
     state: String,
     memo: String,
     at: i64,

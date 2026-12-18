@@ -1,7 +1,12 @@
 use super::*;
 use crate::social::{identity, visible};
 
-fn target<'a>(db: &'a Db, uid: &'a str, data: &Value, kind: &str) -> Result<&'a str, String> {
+pub(super) fn target<'a>(
+    db: &'a Db,
+    uid: &'a str,
+    data: &Value,
+    kind: &str,
+) -> Result<&'a str, String> {
     let handle = field(data, "handle");
     if handle.is_empty() {
         return Ok(uid);
@@ -283,8 +288,8 @@ fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
         json!({"games":count,"wins":wins,"lists":lists,"tactic":tactic,"strategy":strategy,"supplemental":supplemental}),
     )
 }
-fn leaders(db: &Db, data: &Value) -> Reply {
-    let key = field(data, "key")
+pub(super) fn leaderboard_key(data: &Value) -> String {
+    field(data, "key")
         .split_once(':')
         .and_then(|(preset, size)| {
             size.parse::<usize>()
@@ -292,7 +297,10 @@ fn leaders(db: &Db, data: &Value) -> Reply {
                 .filter(|n| (2..=16).contains(n))
                 .map(|n| rating_key(preset, n))
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+fn leaders(db: &Db, data: &Value) -> Reply {
+    let key = leaderboard_key(data);
     let mut largest = vec![];
     let mut counts = vec![];
     let mut ratings = vec![];

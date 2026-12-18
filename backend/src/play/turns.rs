@@ -96,7 +96,11 @@ impl Room {
             if finished {
                 self.timer.deadline = None;
                 self.paused = false;
-                self.conclude(db);
+                if let Some(batch) = &mut db.pending {
+                    batch.finished.push(self.id.clone());
+                } else {
+                    self.conclude(db);
+                }
             } else {
                 let to = game.turn();
                 self.timer
@@ -134,7 +138,7 @@ impl Room {
         );
     }
 
-    fn conclude(&mut self, db: &mut Db) {
+    pub(super) fn conclude(&mut self, db: &mut Db) {
         let table = self.event_game.as_ref().unwrap();
         for (p, &rank) in self.players.iter_mut().zip(table.ranks()) {
             if rank == 1 {
