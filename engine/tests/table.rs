@@ -148,6 +148,19 @@ fn doubt_replay_keeps_the_claim_after_collecting_a_bluff() {
     let play = serde_json::json!({"id":"play","cards":{"cards":[bluff["id"]]}});
     t.act(0, 0, serde_json::from_value(play).unwrap(), 0)
         .unwrap();
+    let hidden = t.view(None, Input::default()).unwrap();
+    let mut shown = t.spectator_with_hands().unwrap();
+    for hand in shown["hands"].as_array().unwrap() {
+        for card in hand.as_array().unwrap() {
+            assert_ne!(card["card"], "?");
+            assert!(card["id"].is_null());
+        }
+    }
+    // The bluff, notation, displays and all other zones remain identical.
+    assert_eq!(shown["field"][0]["cards"][0], "?");
+    shown["hands"] = hidden["hands"].clone();
+    assert_eq!(shown, hidden);
+    assert_eq!(t.view(None, Input::default()).unwrap(), hidden);
     t.act(
         1,
         1,

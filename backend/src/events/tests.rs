@@ -12,6 +12,7 @@ fn event(n: usize, mode: &str) -> Event {
         venue: String::new(),
         rounds: 4,
         preset: "standard".into(),
+        spectator_hands: false,
         club: String::new(),
         team_size: 1,
         teams: vec![],

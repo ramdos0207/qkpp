@@ -974,7 +974,7 @@ test('An explicitly open table can hide both hands and names on a prepared strea
   const stream = page.getByRole('link', { name: '配信用画面を開く' })
   const original = new URL((await stream.getAttribute('href'))!, page.url()).href
   await page.getByLabel('名前とアイコンを伏せる').check()
-  await page.getByLabel('オープン戦の手札を隠す').check()
+  await page.getByLabel('公開された手札を隠す').check()
   await page.getByLabel('配信に載せる数譜').selectOption('3')
   const masked = new URL((await stream.getAttribute('href'))!, page.url()).href
   expect(masked).toBe(original + '/~nh3')
@@ -988,7 +988,7 @@ test('An explicitly open table can hide both hands and names on a prepared strea
     await expect(page.getByRole('group', { name: /の公開手札/ })).toHaveCount(1)
     await page.getByText('観戦・配信リンク').click()
     await expect(page.getByLabel('名前とアイコンを伏せる')).toBeChecked()
-    await expect(page.getByLabel('オープン戦の手札を隠す')).toBeChecked()
+    await expect(page.getByLabel('公開された手札を隠す')).toBeChecked()
     await expect(page.getByLabel('配信に載せる数譜')).toHaveValue('3')
     expect(new URL((await stream.getAttribute('href'))!, page.url()).href).toBe(masked)
     await expect(overlay.getByText('席1の手番')).toBeVisible()

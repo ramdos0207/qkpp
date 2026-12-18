@@ -15,7 +15,6 @@
   export let timer: Timer | undefined = undefined
   export let now = 0
   export let me: number | null = null
-  export let delayed = false
   export let paused = false
   export let syncing = false
   export let inspect: ((value: string) => void) | undefined = undefined
@@ -109,7 +108,6 @@
           <strong>休止中</strong>
         {:else}
           <strong class:own={mine}>{mine ? 'あなた' : player.name}の手番</strong>
-          {#if delayed}<small>2手遅れ</small>{/if}
           {#if view.reverse}<small>逆回り</small>{/if}
           {#if view.noDraw && drawEnabled}<small>ドローなし</small>{/if}
           {#if view.revolution}<strong class="flip">革命中</strong>{/if}

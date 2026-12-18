@@ -54,7 +54,6 @@
       {subtitle}
       {hideDeck}
       {hint}
-      delayed={room.delay > 0}
       paused={room.paused}
     />
     <slot />

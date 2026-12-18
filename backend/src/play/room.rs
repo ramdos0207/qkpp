@@ -29,6 +29,7 @@ pub struct Config {
     pub title: String,
     pub capacity: usize, // Zero means no fixed seat count.
     pub ranked: bool,
+    pub spectator_hands: bool,
     pub access: Access,
     pub club: String,
     pub first: Option<usize>,
@@ -42,6 +43,7 @@ impl Default for Config {
             title: String::new(),
             capacity: 0,
             ranked: false,
+            spectator_hands: false,
             access: Access::Public,
             club: String::new(),
             first: None,
@@ -122,6 +124,9 @@ pub struct Message {
     pub uid: String,
     pub body: String,
     pub at: i64,
+    // Never publish earlier private conversations when a host enables ratings.
+    #[serde(default)]
+    pub spectators: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -449,6 +454,9 @@ impl Room {
     pub fn started(&self) -> bool {
         self.event_game.is_some()
     }
+    pub fn spectator_chat(&self) -> bool {
+        self.config.ranked || self.tournament
+    }
     pub fn done(&self) -> bool {
         self.event_game.as_ref().is_some_and(|g| g.finished())
     }
@@ -530,6 +538,7 @@ impl Room {
             "label": self.label(),
             "official": self.standard() && cfg.settings.official(),
             "openHands": cfg.settings.open_hands,
+            "spectatorHands": cfg.spectator_hands,
             "restriction": self.restriction(db, uid),
             "phase": self.phase(),
             "paused": self.paused,
@@ -546,11 +555,6 @@ impl Room {
     pub fn view(&self, db: &Db, uid: &str) -> Value {
         let me = self.seat(uid);
         let watch = me.is_none();
-        let delay = if watch && !self.done() && (self.config.ranked || self.tournament) {
-            2
-        } else {
-            0
-        };
         // Play always uses the table's own view. A finished standard table
         // also carries the score sheet used by the result and review pages.
         let record = if self.done() { self.record() } else { None };
@@ -607,7 +611,8 @@ impl Room {
             "official": self.standard() && self.config.settings.official(), "custom": !self.standard(), "label": self.label(),
             "tournament": self.tournament, "practice": self.practice,
             "practiceFrom": self.practice_from, "previous": self.previous,
-            "round": self.round, "rematch": rematch, "delay": delay, "paused": self.paused,
+            "round": self.round, "rematch": rematch, "delay": 0, "paused": self.paused,
+            "timer": self.timer,
             "view": view,
         });
         // Never turn a stream link or an invitation to one table into an
@@ -624,15 +629,15 @@ impl Room {
         }
         if !watch {
             out["key"] = json!(self.key);
-            out["chat"] = json!(self.chat.iter().map(|msg| {
+        }
+        if !watch || self.spectator_chat() {
+            let messages = self.chat.iter().filter(|msg| !watch || msg.spectators);
+            out["chat"] = json!(messages.map(|msg| {
                 json!({
                     "uid": self.display_id(db,&msg.uid), "body": msg.body, "at": msg.at,
                     "name": if self.former_guest(db,&msg.uid) {"ゲスト"} else {self.seat(&msg.uid).map(|i|names[i].as_str()).unwrap_or_else(|| db.users.get(&msg.uid).map_or("退会したユーザー", |u| u.name.as_str()))},
                 })
             }).collect::<Vec<_>>());
-        }
-        if delay == 0 {
-            out["timer"] = json!(self.timer);
         }
         if self.done() {
             if let Some(game) = &record {

@@ -298,6 +298,20 @@
               レート戦には全員の登録と公式プリセットが必要です。
             </small>{/if}
         </div>
+        <div>
+          <label class="check">
+            <input type="checkbox" bind:checked={draft.spectatorHands} />観戦者に手札を公開
+          </label>
+          <small class="muted">
+            {#if !room.eventPreset && draft.settings.openHands}
+              オープン戦では、この設定にかかわらず対局者と観戦者に手札を公開します。
+            {:else if draft.spectatorHands && draft.access === 'public'}
+              公開卓ではゲストも全員の手札を見られます。観戦者を限定するには公開範囲を変更してください。
+            {:else}
+              観戦者に全員の手札を表示します。対局者の画面やレートの扱いは変わりません。
+            {/if}
+          </small>
+        </div>
       </section>
       <section
         class="stack preset"

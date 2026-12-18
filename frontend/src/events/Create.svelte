@@ -12,6 +12,7 @@
   let teamSize: TeamSize = 1
   let rounds = 4
   let onsite = false
+  let spectatorHands = false
   let saving = false
   let start = new Date(Date.now() + 3600000 - new Date().getTimezoneOffset() * 60000)
     .toISOString()
@@ -27,6 +28,7 @@
       rounds: mode === 'swiss' ? rounds : 4,
       preset,
       onsite,
+      spectatorHands: !onsite && spectatorHands,
       teamSize,
       club: teamSize === 1 ? club : '',
       start: new Date(start).getTime(),
@@ -73,6 +75,11 @@
       </select>
     </label>
   </div>
+  {#if !onsite}
+    <label class="check">
+      <input type="checkbox" bind:checked={spectatorHands} />全卓で観戦者に手札を公開
+    </label>
+  {/if}
   {#if teamSize > 1}
     <section class="panel stack">
       <h2>{teamSize === 3 ? '先鋒・中堅・大将' : '先鋒・次鋒・中堅・副将・大将'}</h2>

@@ -1,5 +1,5 @@
 //! Transactional turn engine for TOML presets. Serialize Table only to trusted
-//! storage. The only wire projection of a live game is Table::view.
+//! storage. All live views go through the same per-viewer projection.
 pub mod bot;
 mod host;
 mod standard;
@@ -14,6 +14,11 @@ use wasmi::{Config, Engine, Module};
 type Result<T> = std::result::Result<T, String>;
 type State = BTreeMap<String, String>;
 type Cards = Vec<usize>;
+enum Projection {
+    Live,
+    SpectatorHands,
+    Replay,
+}
 enum Recording<'a> {
     Commit,
     Trace(&'a mut Vec<String>),
@@ -398,8 +403,16 @@ impl Table {
         if viewer.is_some_and(|s| s >= self.names.len()) {
             return Err("席がありません。".into());
         }
+        self.current_view(viewer, form, Projection::Live)
+    }
+    /// Reveal only current hand faces to an authorized spectator. Keep the
+    /// spectator's onView, notation, hidden field cards and lack of card IDs.
+    pub fn spectator_with_hands(&self) -> Result<Value> {
+        self.current_view(None, Input::default(), Projection::SpectatorHands)
+    }
+    fn current_view(&self, viewer: Option<usize>, form: Input, mode: Projection) -> Result<Value> {
         let mut r = self.run(self.pos.clone())?;
-        let mut view = r.project(viewer, form, false)?;
+        let mut view = r.project(viewer, form, mode)?;
         if self.finished() {
             view["replayFrom"] = json!(self.revision() - self.replay.len());
         }
@@ -411,12 +424,6 @@ impl Table {
         if !self.finished() || viewer.is_some_and(|i| i >= self.names.len()) {
             return Err("終局した卓を指定してください。".into());
         }
-        self.frame(viewer, index)
-    }
-    pub fn delayed(&self) -> Result<Value> {
-        self.frame(None, self.revision().saturating_sub(2))
-    }
-    fn frame(&self, viewer: Option<usize>, index: usize) -> Result<Value> {
         if index == self.revision() {
             return self.view(viewer, Input::default());
         }
@@ -429,10 +436,8 @@ impl Table {
         p.history = self.pos.history[..index].to_vec();
         let mut r = self.run(p)?;
         // The current result was not yet known at this point.
-        if self.finished() {
-            r.games = &self.games[..self.games.len() - 1];
-        }
-        let mut view = r.project(viewer, Input::default(), true)?;
+        r.games = &self.games[..self.games.len() - 1];
+        let mut view = r.project(viewer, Input::default(), Projection::Replay)?;
         view["seriesFinished"] = json!(false);
         view["seriesRanks"] = Value::Null;
         Ok(view)

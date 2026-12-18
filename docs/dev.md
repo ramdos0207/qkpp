@@ -105,7 +105,7 @@ npm --prefix frontend run test:browser -- --midnight
 export QK_URL=http://127.0.0.1:8081
 # 1時間単位で不在、再接続、時間切れ、通知を確認
 node frontend/scripts/correspondence.mjs 2
-# フィッシャーで10秒ずつ4手進め、常時接続と再接続・2操作遅延・終局を確認
+# フィッシャーで10秒ずつ4手進め、常時接続と再接続・観戦者の局面と時計とチャット・終局を確認
 # 例として 16 600 を指定すると実時間160分の試験
 node frontend/scripts/long-table.mjs 4 10
 # 3人がそれぞれ10局。5段階のbotと対戦し、各局で再接続

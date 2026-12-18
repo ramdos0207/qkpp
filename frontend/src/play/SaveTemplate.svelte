@@ -76,11 +76,13 @@
         .config.ranked
         ? 'レート戦'
         : 'レートなし'} ・ bot {bots.length}人
+      {#if room.config.spectatorHands}
+        ・ 観戦者に手札を公開{/if}
     </small>
     {#if room.config.title}<small>部屋名　{room.config.title}</small>{/if}
   {/if}
   <small class="muted">
-    部屋名・ルール・時計・公開範囲・定員・レートの設定・先手の席・botを自分用に保存します。ほかの人は招待されません。
+    部屋名・ルール・時計・公開範囲・観戦者への手札公開・定員・レートの設定・先手の席・botを自分用に保存します。ほかの人は招待されません。
   </small>
   <form class="row" on:submit|preventDefault={save}>
     <input

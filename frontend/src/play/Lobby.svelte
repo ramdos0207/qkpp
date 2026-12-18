@@ -89,7 +89,7 @@
             : 0
   }
   async function inspect(row: Summary) {
-    // Reuse the delayed spectator view, even for a room in which I am seated.
+    // Request the spectator view, even for a room in which I am seated.
     // Do not retain hands, chat, invitation credentials or the game log here.
     const room = await call<Room>('play.room', { id: row.id, spectator: true })
     if (!queue.active) return
@@ -100,7 +100,10 @@
         accessLabels[room.config.access],
         clockLabel(room.config.clock),
         room.players.length + '人',
-      ].join(' ・ '),
+        room.config.spectatorHands ? '観戦者に手札を公開' : '',
+      ]
+        .filter(Boolean)
+        .join(' ・ '),
       settings: room.config.settings,
       seats: seating(room.config.settings, room.players.length, [], room.config.capacity).seats,
     }
@@ -117,6 +120,7 @@
         accessLabels[t.config.access],
         clockLabel(t.config.clock),
         t.config.ranked ? 'レート戦' : '',
+        t.config.spectatorHands ? '観戦者に手札を公開' : '',
         ...bots,
       ]
         .filter(Boolean)
@@ -294,7 +298,8 @@
                 >
                   {row.label}{row.official ? '' : '（改変あり）'}
                 </button>
-                {#if row.openHands}<span class="tag">手札公開</span>{/if}
+                {#if row.openHands}<span class="tag">手札公開</span>
+                {:else if row.spectatorHands}<span class="tag">観戦者に手札を公開</span>{/if}
                 <div class="muted"><small>{clockLabel(row.clock)}</small></div>
               </div>
               <b class="num">

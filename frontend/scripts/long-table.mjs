@@ -22,6 +22,7 @@ try {
   await b.request('play.join', { id })
   await b.request('play.ready', { id, ready: true })
   await a.request('play.start', { id })
+  await a.request('play.chat', { id, body: 'よろしく' })
   const start = await read(a, id)
   assert(start.config.ranked)
   let previous = start.timer
@@ -32,21 +33,21 @@ try {
     const seat = i % 2
     const actor = players[seat]
     const begin = await read(actor, id)
-    assert.equal(begin.view.turn, seat)
-    assert.equal(begin.view.log.length, index)
+    assert.equal(begin.eventView.turn, seat)
+    assert.equal(begin.eventView.revision, index)
     assert.deepEqual(begin.timer, previous)
     await actor.request('play.action', { id, index: index++, action: { type: 'draw' } })
     const drawn = await read(actor, id)
     assert.deepEqual(drawn.timer, previous)
-    assert.equal(drawn.view.hands[seat].length, 12 + Math.floor(i / 2))
+    assert.equal(drawn.eventView.hands[seat].length, 12 + Math.floor(i / 2))
     if (seat === 1) b.disconnect()
     await delay(Math.max(0, epoch + (i + 1) * seconds * 1000 - Date.now()))
     const current = await read(actor, id)
-    assert.deepEqual(current.view, drawn.view)
+    assert.deepEqual(current.eventView, drawn.eventView)
     assert.deepEqual(current.timer, previous)
     await actor.request('play.action', { id, index: index++, action: { type: 'pass' } })
     const next = await read(a, id)
-    assert.equal(next.view.turn, 1 - seat)
+    assert.equal(next.eventView.turn, 1 - seat)
     assert.equal(
       next.timer.bank[seat],
       previous.bank[seat] - (next.timer.since - previous.since) + 5000,
@@ -55,15 +56,16 @@ try {
     assert.equal(next.timer.deadline, next.timer.since + next.timer.bank[1 - seat])
     previous = next.timer
     const audience = await read(watch, id)
-    assert.equal(audience.delay, 2)
-    assert.equal(audience.view.log.length, index - 2)
-    assert(audience.view.hands.flat().every((c) => c === '?'))
-    assert(audience.view.log.every((m) => m.drawn.every((c) => c === '?')))
-    assert(!audience.timer && !audience.chat)
+    assert.equal(audience.delay, 0)
+    assert.equal(audience.eventView.revision, index)
+    assert(audience.eventView.hands.flat().every((c) => c.card === '?' && c.id === null))
+    assert.equal(audience.eventView.log[index - 2].text, 'D(?)')
+    assert.deepEqual(audience.timer, next.timer)
+    assert.equal(audience.chat[0].body, 'よろしく')
     log(
       'Turn ' +
         (i + 1) +
-        ' clock, hand and delayed view verified in ' +
+        ' clock, hand and live spectator view verified in ' +
         Math.round((Date.now() - epoch) / 1000) +
         ' s.',
     )

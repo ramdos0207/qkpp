@@ -228,7 +228,7 @@ fn private_link_required_but_a_member_can_reconnect_without_it() {
         &mut db,
         "alice",
         "play.config",
-        &json!({"id":id,"config":{"access":"private"}}),
+        &json!({"id":id,"config":{"access":"private","spectatorHands":true}}),
     )
     .unwrap();
     assert!(!public(&db, &id));
@@ -255,6 +255,13 @@ fn private_link_required_but_a_member_can_reconnect_without_it() {
         read(&db, "alice", "play.room", &room).unwrap()["chat"][0]["body"],
         "こんにちは"
     );
+    let ready = json!({"id":id,"ready":true,"setupRevision":visitor["setupRevision"]});
+    write(&mut db, "guest", "play.ready", &ready).unwrap();
+    write(&mut db, "alice", "play.start", &room).unwrap();
+    assert!(read(&db, "eve", "play.room", &room).is_err());
+    let visitor = read(&db, "eve", "play.room", &token).unwrap();
+    assert_ne!(visitor["eventView"]["hands"][0][0]["card"], "?");
+    assert!(visitor.get("chat").is_none() && visitor.get("key").is_none());
 }
 
 #[test]
@@ -472,7 +479,7 @@ fn stale_moves_are_rejected_draw_spends_the_same_clock_and_overlay_is_blind() {
 }
 
 #[test]
-fn rated_spectators_see_the_table_two_operations_late_and_overlays_stay_blind() {
+fn rated_spectators_follow_live_moves_clocks_and_chat_without_private_information() {
     let (mut db, id) = setup();
     start(&mut db, &id, true);
     let room = json!({"id":id});
@@ -484,8 +491,21 @@ fn rated_spectators_see_the_table_two_operations_late_and_overlays_stay_blind() 
     assert!(active["view"].is_null());
     let before = json!(db.play.rooms[&id]);
     let observer = read(&db, "eve", "play.room", &room).unwrap();
-    assert_eq!(observer["delay"], 2);
-    assert_eq!(observer["eventView"]["revision"], 1);
+    assert_eq!(observer["delay"], 0);
+    assert_eq!(observer["timer"], active["timer"]);
+    assert_eq!(observer["eventView"]["revision"], 3);
+    assert_eq!(observer["eventView"]["log"][0]["text"], "D(?)");
+    assert!(observer.get("key").is_none());
+    assert!(read(&db, "eve", "play.room", &json!({"id":id,"replayIndex":0})).is_err());
+    assert!(
+        write(
+            &mut db,
+            "eve",
+            "play.chat",
+            &json!({"id":id,"body":"送信不可"})
+        )
+        .is_err()
+    );
     assert_eq!(before, json!(db.play.rooms[&id]));
     write(
         &mut db,
@@ -502,13 +522,16 @@ fn rated_spectators_see_the_table_two_operations_late_and_overlays_stay_blind() 
     )
     .unwrap();
     assert_eq!(observer["eventView"], overlay["eventView"]);
-    assert!(overlay.get("chat").is_none() && overlay.get("timer").is_none());
+    assert_eq!(overlay["timer"], active["timer"]);
+    assert!(overlay.get("key").is_none());
+    assert_eq!(overlay["chat"][0]["body"], "よろしく");
     let player = read(&db, "alice", "play.room", &room).unwrap();
     assert_eq!(active["eventView"], player["eventView"]);
     assert_eq!(player["chat"][0]["body"], "よろしく");
     play(&mut db, &id, "alice", 3, json!({"type":"pass"})).unwrap();
     let updated = read(&db, "eve", "play.room", &room).unwrap();
-    assert_eq!(updated["eventView"]["revision"], 2);
+    assert_eq!(updated["eventView"]["revision"], 4);
+    assert_eq!(updated["chat"], player["chat"]);
     let restored: Db = serde_json::from_value(json!(db)).unwrap();
     assert_eq!(
         read(&restored, "eve", "play.room", &room).unwrap()["eventView"],
@@ -523,7 +546,7 @@ fn rated_spectators_see_the_table_two_operations_late_and_overlays_stay_blind() 
 }
 
 #[test]
-fn ranked_viewers_have_a_delay_and_rematch_preserves_immutable_replay() {
+fn ranked_viewers_see_live_turns_and_rematch_preserves_immutable_replay() {
     let (mut db, id) = setup();
     start(&mut db, &id, true);
     let room = json!({"id":id});
@@ -532,9 +555,9 @@ fn ranked_viewers_have_a_delay_and_rematch_preserves_immutable_replay() {
     }
     let watcher = read(&db, "eve", "play.room", &room).unwrap();
     assert!(watcher["view"].is_null());
-    assert_eq!(watcher["eventView"]["revision"], 1);
+    assert_eq!(watcher["eventView"]["revision"], 3);
     assert_eq!(watcher["eventView"]["hands"][0][0]["card"], "?");
-    assert!(watcher.get("timer").is_none());
+    assert!(watcher["timer"]["deadline"].is_number());
     write(&mut db, "alice", "play.leave", &room).unwrap();
     let result = read(&db, "eve", "play.room", &room).unwrap();
     assert_eq!(result["view"]["rank"], json!([1, 0]));
@@ -780,7 +803,7 @@ fn event_forfeit_only_cancels_unstarted_tournament_rooms() {
     assert!(cancel_tournament(&mut db, &casual).is_err());
     assert!(tournament_title(&mut db, &casual, "大会卓").is_err());
     let players = vec!["alice".to_string(), "bob".to_string()];
-    let waiting = tournament(&mut db, &players, "standard").unwrap();
+    let waiting = tournament(&mut db, &players, "standard", false).unwrap();
     assert_eq!(
         db.play.rooms[&waiting].restriction(&db, "eve"),
         Some("tournament")
@@ -789,7 +812,7 @@ fn event_forfeit_only_cancels_unstarted_tournament_rooms() {
     assert_eq!(db.play.rooms[&waiting].config.title, "対戦会 第1回戦");
     cancel_tournament(&mut db, &waiting).unwrap();
     assert!(!db.play.rooms.contains_key(&waiting));
-    let active = tournament(&mut db, &players, "standard").unwrap();
+    let active = tournament(&mut db, &players, "standard", false).unwrap();
     for uid in players {
         write(
             &mut db,
@@ -855,6 +878,120 @@ fn many_players_have_distinct_names_even_when_some_suffixes_already_exist() {
         names.iter().collect::<std::collections::HashSet<_>>().len(),
         names.len()
     );
+}
+
+#[test]
+fn spectator_hands_preserve_ratings_and_require_fresh_consent() {
+    let (mut db, id) = setup();
+    let room = json!({"id":id});
+    write(&mut db, "bob", "play.join", &room).unwrap();
+    let mut ready = json!({"id":id,"ready":true,"setupRevision":db.play.rooms[&id].setup_revision});
+    write(&mut db, "bob", "play.ready", &ready).unwrap();
+    let change = json!({"id":id,"config":{"first":0,"ranked":true,"spectatorHands":true}});
+    assert!(write(&mut db, "bob", "play.config", &change).is_err());
+    write(&mut db, "alice", "play.config", &change).unwrap();
+    assert!(write(&mut db, "alice", "play.start", &room).is_err());
+    assert!(write(&mut db, "bob", "play.ready", &ready).is_err());
+    assert!(write(&mut db, "bob", "play.ready", &json!({"id":id,"ready":true})).is_err());
+    let summary = &read(&db, "eve", "play.lobby", &json!({})).unwrap()["rooms"][0];
+    assert_eq!(summary["spectatorHands"], true);
+    assert_eq!(summary["openHands"], false);
+    assert_eq!(summary["ranked"], true);
+    assert_eq!(summary["official"], true);
+    ready["setupRevision"] = json!(db.play.rooms[&id].setup_revision);
+    write(&mut db, "bob", "play.ready", &ready).unwrap();
+    write(&mut db, "alice", "play.start", &room).unwrap();
+    assert!(write(&mut db, "alice", "play.config", &change).is_err());
+    play(&mut db, &id, "alice", 0, json!({"type":"draw"})).unwrap();
+
+    let db: Db = serde_json::from_value(json!(db)).unwrap();
+    let observer = read(&db, "eve", "play.room", &room).unwrap();
+    let view = &observer["eventView"];
+    assert_eq!(view["log"][0]["text"], "D(?)");
+    assert_eq!(view["actions"], json!([]));
+    assert!(view["deck"].as_array().unwrap().iter().all(|c| c == "?"));
+    for (i, uid) in ["alice", "bob"].into_iter().enumerate() {
+        let player = read(&db, uid, "play.room", &room).unwrap();
+        let hands = &player["eventView"]["hands"];
+        assert_eq!(hands[1 - i][0]["card"], "?");
+        for (j, card) in hands[i].as_array().unwrap().iter().enumerate() {
+            assert_eq!(view["hands"][i][j]["card"], card["card"]);
+            assert!(view["hands"][i][j]["id"].is_null());
+        }
+        let watch = read(&db, uid, "play.room", &json!({"id":id,"spectator":true})).unwrap();
+        assert!(watch["me"].is_null());
+        assert_eq!(watch["eventView"]["hands"][1 - i][0]["card"], "?");
+    }
+}
+
+#[test]
+fn switching_to_ranked_never_publishes_older_messages_or_legacy_snapshots() {
+    let (mut db, id) = setup();
+    let room = json!({"id":id});
+    write(
+        &mut db,
+        "alice",
+        "play.chat",
+        &json!({"id":id,"body":"参加者のみ"}),
+    )
+    .unwrap();
+    start(&mut db, &id, true);
+    write(
+        &mut db,
+        "bob",
+        "play.chat",
+        &json!({"id":id,"body":"観戦者にも"}),
+    )
+    .unwrap();
+    let before = read(&db, "eve", "play.room", &room).unwrap();
+    assert_eq!(before["chat"].as_array().unwrap().len(), 1);
+    assert_eq!(before["chat"][0]["body"], "観戦者にも");
+    let mut snapshot = json!(db);
+    let saved = &mut snapshot["play"]["rooms"][&id];
+    saved["config"]
+        .as_object_mut()
+        .unwrap()
+        .remove("spectatorHands");
+    saved["chat"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("spectators");
+    let db: Db = serde_json::from_value(snapshot).unwrap();
+    let watch = read(&db, "eve", "play.room", &room).unwrap();
+    assert_eq!(watch["config"]["spectatorHands"], false);
+    assert_eq!(watch["chat"], before["chat"]);
+    assert_eq!(
+        read(&db, "bob", "play.room", &room).unwrap()["chat"][0]["body"],
+        "参加者のみ"
+    );
+}
+
+#[test]
+fn tournament_spectators_follow_the_first_draw_with_optional_hands() {
+    let (mut db, _) = setup();
+    let players = ["alice".to_owned(), "bob".to_owned()];
+    for reveal in [false, true] {
+        let id = tournament(&mut db, &players, "standard", reveal).unwrap();
+        let ready = json!({"id":id,"ready":true,"setupRevision":0});
+        for uid in &players {
+            write(&mut db, uid, "play.ready", &ready).unwrap();
+        }
+        let first = game(&db, &id).turn;
+        play(&mut db, &id, &players[first], 0, json!({"type":"draw"})).unwrap();
+        write(
+            &mut db,
+            "bob",
+            "play.chat",
+            &json!({"id":id,"body":"よろしく"}),
+        )
+        .unwrap();
+        let watch = read(&db, "eve", "play.room", &json!({"id":id,"spectator":true})).unwrap();
+        assert_eq!(watch["delay"], 0);
+        assert!(watch["timer"]["deadline"].is_number());
+        assert_eq!(watch["chat"][0]["body"], "よろしく");
+        assert_eq!(watch["eventView"]["revision"], 1);
+        assert_eq!(watch["eventView"]["hands"][first][0]["card"] != "?", reveal);
+    }
 }
 
 #[test]

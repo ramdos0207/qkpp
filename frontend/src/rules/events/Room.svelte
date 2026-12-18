@@ -61,6 +61,7 @@
     !status && $prefs.liveClock && room.timer?.deadline
       ? Math.max(0, room.timer.deadline - now - clockOffset)
       : undefined
+  $: bank = remaining != null && room.config.clock.mode === 'fischer' ? room.timer?.bank : undefined
   $: last = room.eventView?.revision ?? 0
   $: first = room.eventView?.replayFrom ?? last
   $: bots = room.players.map((p) => !!p.level && room.config.ranked)
@@ -164,7 +165,8 @@
         {#if room.tournament}<span class="tag">大会</span>{/if}
         {#if room.config.ranked}<span class="tag">レート戦</span>{/if}
         {#if !room.official && !room.custom}<span class="tag">改変あり</span>{/if}
-        {#if room.config.settings.openHands && !room.custom}<span class="tag">手札公開</span>{/if}
+        {#if room.config.settings.openHands && !room.custom}<span class="tag">手札公開</span>
+        {:else if room.config.spectatorHands}<span class="tag">観戦者に手札を公開</span>{/if}
         <small class="muted">
           第{room.round}局 ・ {room.config.ranked ? 'レート戦' : '非レート'} ・ {clockLabel(
             room.config.clock,
@@ -199,10 +201,17 @@
         busy
         {settings}
         {remaining}
+        {bank}
         {status}
         {preview}
         {act}
-      />
+      >
+        {#snippet side()}
+          {#if room.chat && !stream.anonymous && !stream.hideHands}
+            <Chat {room} {send} {busy} messages={room.chat} overlay />
+          {/if}
+        {/snippet}
+      </Board>
     {:else}
       {#if room.phase === 'finished' && room.eventView}
         <h2>対局結果</h2>
@@ -272,18 +281,16 @@
           {settings}
           {remaining}
           {status}
-          bank={remaining != null && room.config.clock.mode === 'fischer'
-            ? room.timer?.bank
-            : undefined}
+          {bank}
           {preview}
           {act}
         >
           {#snippet side()}
             {#if room.phase === 'playing'}
-              {#if room.me != null && room.chat}
+              {#if room.chat}
                 <Chat {room} {send} {busy} messages={room.chat} />
               {/if}
-              <StreamLinks id={room.id} access={room.config.access} {accessKey} />
+              <StreamLinks {room} {accessKey} />
               <div class="spread">
                 {#if settings}<RuleLink {room} compact />{/if}
                 {#if room.me != null && view.players[room.me].active}

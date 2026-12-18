@@ -797,11 +797,33 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const competitive = await peer('stats.numbers', {onsite: true, matchType: 'rated'})
   assert.deepEqual(competitive.supplemental, [0, 0])
   const ranked = await owner('play.create')
-  await owner('play.config', { ...ranked, config: { ranked: true, first: 0 } })
+  await owner('play.config', { ...ranked, config: { ranked: true, first: 0, spectatorHands: true } })
   await owner('play.bot', { ...ranked, level: 3 })
   await peer('play.join', ranked)
-  await peer('play.ready', { ...ranked, ready: true })
+  const audience = await connect((await auth({ action: 'start' })).cookie)
+  const summary = (await audience('play.lobby')).rooms.find((r) => r.id === ranked.id)
+  assert(summary.ranked && summary.official && summary.spectatorHands && !summary.openHands)
+  await peer('play.ready', { ...ranked, ready: true }, false)
+  const rankedSetup = await peer('play.room', ranked)
+  await peer('play.ready', { ...ranked, ready: true, setupRevision: rankedSetup.setupRevision })
   await owner('play.start', ranked)
+  await owner('play.chat', { ...ranked, body: '観戦中' })
+  await owner('play.action', { ...ranked, index: 0, action: { type: 'draw' } })
+  const liveRoom = await owner('play.room', ranked)
+  const watched = await audience('play.room', { ...ranked, spectator: true })
+  assert.equal(watched.delay, 0)
+  assert.equal(watched.eventView.revision, 1)
+  assert.deepEqual(watched.timer, liveRoom.timer)
+  assert.equal(watched.chat[0].body, '観戦中')
+  assert.equal(watched.key, undefined)
+  assert.equal(watched.eventView.log[0].text, 'D(?)')
+  assert(watched.eventView.hands.flat().every((c) => c.card !== '?' && c.id === null))
+  assert(watched.eventView.deck.every((c) => c === '?'))
+  assert(liveRoom.eventView.hands[1].every((c) => c.card === '?'))
+  const sameUser = await owner('play.room', { ...ranked, spectator: true })
+  assert(sameUser.eventView.hands.flat().every((c) => c.card === '?'))
+  await audience('play.chat', { ...ranked, body: '閲覧のみ' }, false)
+  await audience.close()
   await peer('play.leave', ranked)
   await owner('play.leave', ranked)
   const { ratings } = await owner('stats.profile')
@@ -868,6 +890,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
       preset: 'standard',
       mode: 'league',
       onsite,
+      spectatorHands: !onsite,
     })
   const cancel = await createEvent(true)
   await owner('events.cancel', cancel)
@@ -880,7 +903,12 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     }
     await owner('events.notify', event)
     await owner('events.advance', event)
-    const { tables } = await owner('events.get', event)
+    const { tables, spectatorHands } = await owner('events.get', event)
+    assert.equal(spectatorHands, !onsite)
+    if (!onsite) {
+      const waiting = await owner('play.room', { id: tables[0].room })
+      assert(waiting.config.spectatorHands)
+    }
     const table = { eventId: event.id, tableId: tables[0].id }
     await owner('events.table', table)
     await owner(onsite ? 'events.result' : 'events.forfeit', {

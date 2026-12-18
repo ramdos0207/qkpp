@@ -98,7 +98,11 @@
               {t.config.title ? t.config.title + ' ・ ' : ''}{clockLabel(t.config.clock)} ・ bot {t
                 .bots.length}人 ・ {accessLabels[t.config.access]}{t.config.ranked
                 ? ' ・ レート戦'
-                : ''}{t.config.settings.openHands ? ' ・ 手札公開' : ''}
+                : ''}{t.config.settings.openHands
+                ? ' ・ 手札公開'
+                : t.config.spectatorHands
+                  ? ' ・ 観戦者に手札を公開'
+                  : ''}
             </small>
           </div>
           <div class="row">

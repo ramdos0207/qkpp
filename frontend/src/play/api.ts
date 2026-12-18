@@ -23,6 +23,7 @@ export interface Config {
   club: string
   first: number | null
   ranked: boolean
+  spectatorHands: boolean
   settings: Settings
   clock: Clock
 }
@@ -129,7 +130,6 @@ export interface Room {
   previousId?: string
   round: number
   rematch: string | null
-  delay: number
   paused: boolean
   timer?: Timer
   view: View | null

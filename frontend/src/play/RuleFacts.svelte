@@ -33,7 +33,7 @@
                 : 'なし'}
         </dd>
       {/if}
-      <dt>手札公開</dt>
+      <dt>オープン戦</dt>
       <dd>{settings.openHands ? 'あり' : 'なし'}</dd>
       {#if hasRule(settings, 'exchange')}
         <dt>再戦時の交換</dt>

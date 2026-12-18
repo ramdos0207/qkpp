@@ -408,12 +408,12 @@ impl Run<'_> {
         &mut self,
         viewer: Option<usize>,
         form: Input,
-        replay: bool,
+        mode: Projection,
     ) -> Result<Value> {
         self.mask(viewer)?;
         self.phase = Phase::Query;
         let t = self.p.turn;
-        let mine = !replay && viewer == Some(t) && self.p.ranks.is_empty();
+        let mine = matches!(mode, Projection::Live) && viewer == Some(t) && self.p.ranks.is_empty();
         if mine {
             self.pending.input = form;
             self.prepare()?;
@@ -457,9 +457,12 @@ impl Run<'_> {
                 p.hand
                     .iter()
                     .map(|&id| {
-                        json!({
-                            "card":card(id), "id":(viewer==Some(seat)).then_some(id)
-                        })
+                        let face = if matches!(mode, Projection::SpectatorHands) {
+                            self.p.cards[id].as_str()
+                        } else {
+                            card(id)
+                        };
+                        json!({"card": face, "id": (viewer == Some(seat)).then_some(id)})
                     })
                     .collect::<Vec<_>>()
             })

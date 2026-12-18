@@ -204,7 +204,7 @@ paths:
               properties:
                 id: {type: string}
                 key: {type: string}
-                spectator: {type: boolean}
+                spectator: {type: boolean, description: 参加者が観戦表示に切り替えても spectatorHands で相手の手札は取得できません。}
                 form: {$ref: '#/components/schemas/EventInput'}
                 replayIndex: {type: integer, minimum: 0, description: TOML卓の終局後に表示する確定操作数。0は初期局面}
             result: {$ref: '#/components/schemas/Room'}
@@ -360,7 +360,7 @@ paths:
                   description: 退出操作をした画面の状態。指定時は一致しないと拒否します。待合室からは waiting、投了確認後は playing を送ります。省略時は受信時の状態で処理します。
             result: {$ref: '#/components/schemas/Id'}
           play.chat:
-            summary: 部屋のチャットに投稿する。送信間隔は500ミリ秒以上
+            summary: 部屋のチャットに投稿する。レート戦と大会卓での投稿は観戦者にも表示。送信間隔は500ミリ秒以上
             access: 参加者
             effect: write
             request:
@@ -651,6 +651,7 @@ paths:
                 about: {type: string, maxLength: 1000}
                 venue: {type: string, maxLength: 80}
                 onsite: {type: boolean}
+                spectatorHands: {type: boolean, default: false, description: オンライン大会の全卓で観戦者に手札を公開します。対面では無効です。}
             result: {$ref: '#/components/schemas/Id'}
           events.enter:
             summary: 個人戦に登録または辞退する。団体戦では本人の辞退のみ
@@ -1981,6 +1982,7 @@ components:
         title: {type: string}
         capacity: {type: integer, minimum: 0, maximum: 16, not: {const: 1}}
         ranked: {type: boolean}
+        spectatorHands: {type: boolean, default: false, description: 対局中、着席していない観戦者に全席の現在の手札を公開します。対局者の表示やレート対象の判定は変わりません。}
         access: {$ref: '#/components/schemas/Access'}
         club: {type: string}
         first:
@@ -2389,7 +2391,7 @@ components:
       description: 参加不可の理由です。入室可能な場合、入室済み、対局開始後は null です。
     RoomSummary:
       type: object
-      required: [id, host, title, seats, capacity, ranked, access, club, clock, label, official, openHands, phase, joined, invited,
+      required: [id, host, title, seats, capacity, ranked, access, club, clock, label, official, openHands, spectatorHands, phase, joined, invited,
         myTurn, tournament, round, created, bots]
       properties:
         id: {type: string}
@@ -2404,7 +2406,8 @@ components:
         clock: {$ref: '#/components/schemas/Clock'}
         label: {type: string}
         official: {type: boolean}
-        openHands: {type: boolean}
+        openHands: {type: boolean, description: 対局者にも手札を公開するオープン戦}
+        spectatorHands: {type: boolean, description: 部屋の観戦者向け手札公開設定}
         phase: {type: string}
         joined: {type: boolean}
         invited: {type: boolean}
@@ -2464,9 +2467,9 @@ components:
           items: {type: string}
     Room:
       type: object
-      description: me は自分の席、観戦者は null。key と chat は参加者だけに返します。遅延観戦時に timer は返しません。score と result は終局後のみです。対局中の局面は全卓とも eventView で返します。
+      description: me は自分の席、観戦者は null。key は参加者だけに返します。score と result は終局後のみです。観戦者にも現在の局面と時計を eventView と timer で返します。
       required: [id, me, host, players, config, phase, official, custom, label, tournament, practice, round, rematch, delay, paused,
-        view, now, setupRevision, practiceFrom, previous]
+        view, now, timer, setupRevision, practiceFrom, previous]
       properties:
         id: {type: string}
         me:
@@ -2497,7 +2500,7 @@ components:
           anyOf:
             - {type: string}
             - {type: 'null'}
-        delay: {type: integer, minimum: 0}
+        delay: {type: integer, const: 0, description: 互換性のため常に0です。}
         paused: {type: boolean}
         botTarget: {oneOf: [{$ref: '#/components/schemas/BotTarget'}, {type: 'null'}]}
         eventPreset: {type: object, description: TOMLの設定。Wasm・局面の内部状態を含まない}
@@ -2511,6 +2514,7 @@ components:
         key: {type: string}
         chat:
           type: array
+          description: 参加者には部屋の履歴、レート戦と大会卓の観戦者には観戦者にも公開して送信されたメッセージだけを返します。
           items: {$ref: '#/components/schemas/Chat'}
         timer: {$ref: '#/components/schemas/Timer'}
         score: {type: string}
@@ -2535,7 +2539,7 @@ components:
       type: object
       description: entries、checkedは人数です。団体戦ではteamCountが登録クラブ数、qualifiedが全員の受付を終えたクラブ数です。
       required: [id, name, owner, start, status, entries, checked, round, rounds, onsite, venue, mode, preset, club, joined, ready,
-        canAdvance, teamSize, teamCount, qualified]
+        canAdvance, teamSize, teamCount, qualified, spectatorHands]
       properties:
         id: {type: string}
         name: {type: string}
@@ -2547,6 +2551,7 @@ components:
         round: {type: integer, minimum: 0}
         rounds: {type: integer, minimum: 0}
         onsite: {type: boolean}
+        spectatorHands: {type: boolean}
         venue: {type: string}
         mode: {$ref: '#/components/schemas/EventMode'}
         preset: {$ref: '#/components/schemas/Preset'}

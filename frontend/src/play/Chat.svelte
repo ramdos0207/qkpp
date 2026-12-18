@@ -6,9 +6,11 @@
 
   export let room: Room
   export let send: Send
+  export let overlay = false
   const key = 'chat.' + room.id + '.' + $me.id
   let override = cached<boolean | null>(key, null)
   $: muted = override ?? $prefs.hideChat
+  $: shared = room.config.ranked || room.tournament
   let report = false
   let reason = ''
   let target = ''
@@ -69,8 +71,8 @@
     down()
   }
   async function submit() {
-    if (!body.trim() || busy) return
-    const uid = room.me == null ? $me.id : room.players[room.me].uid
+    if (room.me == null || !body.trim() || busy) return
+    const uid = room.players[room.me].uid
     const after = Math.max(0, ...messages.filter((m) => m.uid === uid).map((m) => m.at))
     const draft = { text: body, uid, after }
     outgoing = draft
@@ -78,71 +80,83 @@
   }
 </script>
 
-<div class="chat">
-  <div class="spread">
-    <h2>チャット</h2>
-    {#if !muted && unread}<button class="link" on:click={down}>新着を表示</button>{/if}
-    <button
-      class="link"
-      on:click={() => {
-        override = !muted === $prefs.hideChat ? null : !muted
-        remember(key, override)
-        previous = 0
-      }}
-    >
-      {muted ? '表示' : '非表示'}
-    </button>
-  </div>
-  {#if !muted}
-    <div class="messages" bind:this={log} role="log" aria-label="チャットの履歴">
-      {#each messages as m}
-        <p><strong>{m.name}</strong> {m.body}</p>
-      {:else}
-        <p class="muted">メッセージは参加者にだけ届きます。</p>
-      {/each}
-    </div>
-    <form on:submit|preventDefault={submit}>
-      <input
-        aria-label="メッセージ"
-        bind:value={body}
-        on:input={() => (outgoing = undefined)}
-        placeholder="メッセージ"
-        maxlength="280"
-      />
-      <button class="icon" aria-label="送信" title="送信" disabled={!body.trim() || busy}>
-        <SendHorizontal size={20} />
-      </button>
-    </form>
-    <details>
-      <summary>スタンプ</summary>
-      <div class="row">
-        {#each stamps as stamp}
-          <button disabled={busy} on:click={() => send('chat', { body: stamp })}>{stamp}</button>
+{#if !overlay || (!muted && messages.length)}
+  <div class="chat">
+    {#if !overlay}
+      <div class="spread">
+        <h2>チャット</h2>
+        {#if room.me == null}<small class="muted">閲覧のみ</small>{/if}
+        {#if !muted && unread}<button class="link" on:click={down}>新着を表示</button>{/if}
+        <button
+          class="link"
+          on:click={() => {
+            override = !muted === $prefs.hideChat ? null : !muted
+            remember(key, override)
+            previous = 0
+          }}
+        >
+          {muted ? '表示' : '非表示'}
+        </button>
+      </div>
+    {/if}
+    {#if !muted}
+      <div class="messages" bind:this={log} role="log" aria-label="チャットの履歴">
+        {#each messages as m}
+          <p><strong>{m.name}</strong> {m.body}</p>
+        {:else}
+          <p class="muted">
+            {shared ? 'メッセージはまだありません。' : 'メッセージは参加者にだけ届きます。'}
+          </p>
         {/each}
       </div>
-    </details>
-  {/if}
-  {#if !$me.guest && others.length}
-    <details bind:open={report}>
-      <summary>対局者を通報</summary>
-      <form class="report" on:submit|preventDefault={submitReport}>
-        <select bind:value={target} aria-label="通報する人" required>
-          <option value="" disabled>プレイヤーを選択</option>
-          {#each others as p}<option value={p.uid}>{p.name}</option>{/each}
-        </select>
-        <textarea
-          aria-label="通報理由"
-          bind:value={reason}
-          maxlength="500"
-          required
-          placeholder="状況を説明してください"></textarea>
-        <button class="danger" disabled={busy || !target || !reason.trim() || reporting}>
-          運営に通報
-        </button>
-      </form>
-    </details>
-  {/if}
-</div>
+      {#if room.me != null}
+        {#if shared}<small class="muted">観戦者にもメッセージが表示されます。</small>{/if}
+        <form on:submit|preventDefault={submit}>
+          <input
+            aria-label="メッセージ"
+            bind:value={body}
+            on:input={() => (outgoing = undefined)}
+            placeholder="メッセージ"
+            maxlength="280"
+          />
+          <button class="icon" aria-label="送信" title="送信" disabled={!body.trim() || busy}>
+            <SendHorizontal size={20} />
+          </button>
+        </form>
+        <details>
+          <summary>スタンプ</summary>
+          <div class="row">
+            {#each stamps as stamp}
+              <button disabled={busy} on:click={() => send('chat', { body: stamp })}>
+                {stamp}
+              </button>
+            {/each}
+          </div>
+        </details>
+      {/if}
+    {/if}
+    {#if !overlay && !$me.guest && others.length}
+      <details bind:open={report}>
+        <summary>対局者を通報</summary>
+        <form class="report" on:submit|preventDefault={submitReport}>
+          <select bind:value={target} aria-label="通報する人" required>
+            <option value="" disabled>プレイヤーを選択</option>
+            {#each others as p}<option value={p.uid}>{p.name}</option>{/each}
+          </select>
+          <textarea
+            aria-label="通報理由"
+            bind:value={reason}
+            maxlength="500"
+            required
+            placeholder="状況を説明してください"></textarea>
+          <button class="danger" disabled={busy || !target || !reason.trim() || reporting}>
+            運営に通報
+          </button>
+        </form>
+      </details>
+    {/if}
+  </div>
+{/if}
 
 <style>
   .chat {

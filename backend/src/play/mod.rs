@@ -208,10 +208,15 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
                     let mut table = g.clone();
                     table.restore()?;
                     let seat = room.seat(viewer);
-                    let mut view = if out["delay"] == 2 {
-                        table.delayed()?
-                    } else if let Some(index) = data.get("replayIndex") {
+                    let mut view = if let Some(index) = data.get("replayIndex") {
                         table.replay(seat, parse(index)?)?
+                    } else if room.config.spectator_hands
+                        && !table.finished()
+                        && room.seat(uid).is_none()
+                    {
+                        // Opening a watch or overlay link cannot grant a seated
+                        // account the other players' hands.
+                        table.spectator_with_hands()?
                     } else {
                         let form = data.get("form").map(parse).transpose()?.unwrap_or_default();
                         table.view(seat, form)?
@@ -323,12 +328,18 @@ pub fn tournament_title(db: &mut Db, room: &str, title: &str) -> Result<(), Stri
     Ok(())
 }
 
-pub fn tournament(db: &mut Db, players: &[String], preset: &str) -> Result<String, String> {
+pub fn tournament(
+    db: &mut Db,
+    players: &[String],
+    preset: &str,
+    spectator_hands: bool,
+) -> Result<String, String> {
     if players.len() < 2 {
         return Err("参加者が不足しています。2人以上で組み合わせを作ってください。".into());
     }
     let mut room = Room::new(&players[0], now());
     room.tournament = true;
+    room.config.spectator_hands = spectator_hands;
     room.config.settings = Settings::preset(preset);
     room.config.capacity = players.len();
     room.config.title = "大会卓".into();
@@ -710,6 +721,7 @@ impl Room {
             uid: uid.into(),
             body: body.into(),
             at: now,
+            spectators: self.spectator_chat(),
         });
         if self.chat.len() > 100 {
             self.chat.remove(0);
@@ -900,7 +912,7 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
             );
         if check_setup
             && (data.get("setupRevision").is_some()
-                || ready && room.config.settings.open_hands
+                || ready && (room.config.settings.open_hands || room.config.spectator_hands)
                 || op == "play.bot" && data.get("seat").is_some())
             && data["setupRevision"].as_u64() != Some(room.setup_revision)
         {

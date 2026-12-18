@@ -136,6 +136,117 @@ test('account settings sync, privacy works, follows become friends and clubs can
   }
 })
 
+test('rated spectators see live clocks, read-only chat and optional hands', async ({
+  page,
+  browser,
+}) => {
+  const watch = await browser.newPage({ viewport: { width: 360, height: 820 } })
+  try {
+    await register(page)
+    await page.goto('/#/play')
+    await button(page, '部屋を作る').click()
+    await button(page, '設定を変更').click()
+    const config = page.getByRole('dialog')
+    await config.getByLabel('先手').selectOption({ index: 1 })
+    await config.getByLabel('時計').selectOption('fischer')
+    await config.getByLabel('レート戦').check()
+    const reveal = config.getByLabel('観戦者に手札を公開')
+    await expect(reveal).not.toBeChecked()
+    await reveal.press('Space')
+    await expect(config.getByLabel('レート戦')).toBeChecked()
+    await button(page, '設定を保存').click()
+    await button(page, 'botを追加').click()
+    await watch.addInitScript(() => {
+      localStorage.setItem(
+        'qk.prefs',
+        JSON.stringify({ textSize: 140, cardSize: 140, theme: 'dark' }),
+      )
+    })
+    await watch.goto(page.url().replace('/room/', '/watch/'))
+    await expect(watch.getByText('観戦者に手札を公開', { exact: true })).toBeVisible()
+    const chat = watch.getByRole('log', { name: 'チャットの履歴' })
+    await expect(chat).toBeVisible()
+    await expect(watch.getByLabel('メッセージ', { exact: true })).toHaveCount(0)
+    await button(page, '対局開始').click()
+    await expect(watch.getByRole('timer')).toBeVisible()
+    const hands = watch.getByRole('group', { name: /の公開手札/ })
+    await expect(hands).toHaveCount(2)
+    await expect(page.getByRole('group', { name: /の公開手札/ })).toHaveCount(0)
+    await expect(page.getByText('観戦者にもメッセージが表示されます。')).toBeVisible()
+    await page.getByLabel('メッセージ', { exact: true }).fill('よろしくお願いします')
+    await button(page, '送信').click()
+    await expect(chat).toContainText('よろしくお願いします')
+    await expect(watch.getByText('スタンプ', { exact: true })).toHaveCount(0)
+    await expect(button(watch, '送信')).toHaveCount(0)
+    await button(page, '1枚引く').click()
+    await expect(watch.getByRole('log', { name: '対局中の数譜' })).toContainText('D(?)')
+    await expect(hands.first().locator('.card')).toHaveCount(12)
+    for (const width of [360, 767, 768, 1280]) {
+      await watch.setViewportSize({ width, height: 820 })
+      await fits(watch)
+      expect(
+        await hands.evaluateAll((rows) => rows.every((r) => r.scrollWidth <= r.clientWidth)),
+      ).toBe(true)
+    }
+    const overlay = page.url().replace('/room/', '/overlay/')
+    await watch.goto(overlay)
+    await expect(watch.getByRole('timer')).toBeVisible()
+    await expect(chat).toContainText('よろしくお願いします')
+    await expect(hands).toHaveCount(2)
+    await expect(hands.first().locator('.card').last()).toBeInViewport()
+    for (const flag of ['n', 'h']) {
+      await watch.goto(overlay + '/~' + flag)
+      await expect(watch.getByRole('timer')).toBeVisible()
+      await expect(chat).toHaveCount(0)
+      await expect(hands).toHaveCount(flag === 'h' ? 0 : 2)
+    }
+    page.once('dialog', (d) => d.accept())
+    await button(page, '投了する').click()
+  } finally {
+    await watch.close()
+  }
+})
+
+test('online tournament publishes the organizer’s hand setting and live chat', async ({
+  page,
+  browser,
+}) => {
+  const other = await browser.newPage()
+  const watch = await browser.newPage()
+  try {
+    await Promise.all([register(page), register(other)])
+    await page.goto('/#/events/new')
+    await page.getByLabel('大会名').fill('観戦テスト')
+    await page.getByLabel('全卓で観戦者に手札を公開').check()
+    await button(page, '大会を公開').click()
+    await expect(page).toHaveURL(/#\/events\/[a-f0-9]+$/)
+    await other.goto(page.url())
+    for (const p of [page, other]) {
+      await expect(p.getByText('観戦者に手札を公開')).toBeVisible()
+      await button(p, '参加登録').click()
+      await button(p, 'チェックイン').click()
+    }
+    page.on('dialog', (d) => d.accept())
+    await button(page, '大会開始').click()
+    await link(page, '卓に入る').waitFor()
+    await watch.goto(page.url())
+    await link(watch, '観戦').click()
+    for (const p of [page, other]) {
+      await link(p, '卓に入る').click()
+      await button(p, '準備完了').click()
+    }
+    await expect(watch.getByRole('timer')).toBeVisible()
+    await expect(watch.getByRole('group', { name: /の公開手札/ })).toHaveCount(2)
+    await page.getByLabel('メッセージ', { exact: true }).fill('大会の対局です')
+    await button(page, '送信').click()
+    await expect(watch.getByRole('log', { name: 'チャットの履歴' })).toContainText('大会の対局です')
+    await button(page, '投了する').click()
+  } finally {
+    await other.close()
+    await watch.close()
+  }
+})
+
 test('in-person event runs from enrollment to a PDF award', async ({ page, browser }) => {
   const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
   try {

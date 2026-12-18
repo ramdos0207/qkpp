@@ -35,7 +35,6 @@ export function localTable(
     practiceFrom: 0,
     label: title,
     tournament: false,
-    delay: 0,
     paused: false,
     rematch: null,
     config: {
@@ -45,6 +44,7 @@ export function localTable(
       access: 'private',
       club: '',
       ranked: false,
+      spectatorHands: false,
       title,
       clock: { mode: 'none', seconds: 60, increment: 0 },
     },

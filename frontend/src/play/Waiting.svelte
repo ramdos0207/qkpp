@@ -201,6 +201,10 @@
     <p class="warning" role="status">
       <b> オープン戦 </b>　{openHandsNotice(settings)}
     </p>
+  {:else if cfg.spectatorHands}
+    <p class="warning" role="status">
+      <b>観戦者に手札を公開</b>　対局中は観戦・配信画面に全員の手札が表示されます。
+    </p>
   {/if}
   {#if !mine && (spectator || room.tournament || room.restriction || (cfg.ranked && $me.guest) || full)}
     <div class="panel stack">
@@ -540,7 +544,7 @@
           </small>
         {/if}
         {#if mine || spectator}
-          <StreamLinks id={room.id} access={cfg.access} accessKey={key} />
+          <StreamLinks {room} accessKey={key} />
         {/if}
         {#if mine}
           <details bind:open={templatePanel}>
@@ -559,6 +563,8 @@
                     <p class="muted">
                       {accessLabels[selected.config.access]} ・ {clockLabel(selected.config.clock)} ・
                       bot {selected.bots.length}人
+                      {#if selected.config.spectatorHands}
+                        ・ 観戦者に手札を公開{/if}
                     </p>
                     {#if !selected.eventBundle}<RuleDetails
                         settings={selected.config.settings}
@@ -596,7 +602,7 @@
       </div>
     </section>
     {#if room.chat}
-      {#key room.key}
+      {#key room.key + ':' + cfg.ranked}
         <div class="stack"><Chat {room} {send} {busy} messages={room.chat} /></div>
       {/key}
     {/if}

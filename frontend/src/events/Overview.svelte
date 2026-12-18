@@ -20,6 +20,7 @@
     </strong>
     <span>{event.onsite ? '対面' + (event.venue ? ' ・ ' + event.venue : '') : 'オンライン'}</span>
     <span>{modes[event.mode]}</span><span>{presets[event.preset]}</span>
+    {#if event.spectatorHands}<span class="tag">観戦者に手札を公開</span>{/if}
     <span>主催　{event.owner.name}</span>
   </div>
 </div>

@@ -13,12 +13,13 @@
 
 <script lang="ts">
   import { streamPath } from './broadcast'
-  import type { Config } from './api'
+  import type { Room } from './api'
   import Share from './Share.svelte'
 
-  export let id: string
-  export let access: Config['access']
+  export let room: Room
   export let accessKey: string
+  $: id = room.id
+  $: access = room.config.access
   const display = readDisplay()
   $: path = streamPath(id, accessKey, $display.anonymous, $display.hideHands, $display.recent)
   $: labels = [
@@ -45,6 +46,9 @@
         クラブ限定の卓です。配信側でも所属メンバーとしてログインしてください。
       </small>
     {/if}
+    {#if room.config.spectatorHands && (room.custom || !room.config.settings.openHands)}
+      <small>対局者のアカウントでリンクを開いても、観戦者向けの手札公開は適用されません。</small>
+    {/if}
     <Share path={'/watch/' + id + (accessKey ? '/' + accessKey : '')} label="観戦リンク" />
     <hr />
     <h3>配信用画面の表示</h3>
@@ -52,8 +56,11 @@
       <input type="checkbox" bind:checked={$display.anonymous} />名前とアイコンを伏せる
     </label>
     <label class="check">
-      <input type="checkbox" bind:checked={$display.hideHands} />オープン戦の手札を隠す
+      <input type="checkbox" bind:checked={$display.hideHands} />公開された手札を隠す
     </label>
+    {#if room.config.ranked || room.tournament}
+      <small>名前か手札を隠すと、チャットも配信画面から消えます。</small>
+    {/if}
     <label class="field">
       配信に載せる数譜
       <select bind:value={$display.recent}>

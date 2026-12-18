@@ -36,6 +36,8 @@ struct Event {
     venue: String,
     rounds: usize,
     preset: String,
+    #[serde(default)]
+    spectator_hands: bool,
     club: String,
     #[serde(default = "individual")]
     team_size: usize,
@@ -110,7 +112,8 @@ impl Event {
         json!({"id":self.id,"name":self.name,"owner":identity(db,&self.owner),"start":self.start,
             "status":self.status(),"entries":self.entries.len(),"checked":self.checked.len(),
             "round":self.round,"rounds":self.rounds,"onsite":self.onsite,"venue":self.venue,
-            "mode":self.mode,"preset":self.preset,"club":self.club,"joined":self.entries.iter().any(|p|p==uid),
+            "mode":self.mode,"preset":self.preset,"spectatorHands":self.spectator_hands,
+            "club":self.club,"joined":self.entries.iter().any(|p|p==uid),
             "teamSize":self.team_size,"teamCount":self.teams.len(),"qualified":qualified,
             "ready":self.checked.iter().any(|p|p==uid),"canAdvance":qualified>=2&&self.done()&&!self.ended&&!self.cancelled})
     }
@@ -219,7 +222,7 @@ impl Event {
                 let room = if self.onsite || bye {
                     String::new()
                 } else {
-                    let room = play::tournament(db, &players, &self.preset)?;
+                    let room = play::tournament(db, &players, &self.preset, self.spectator_hands)?;
                     let title = format!("第{}回戦 第{number}卓 {role} {}", self.round, self.name);
                     let title: String = title.chars().take(40).collect();
                     play::tournament_title(db, &room, &title)?;
@@ -344,6 +347,7 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
             venue: venue.into(),
             rounds,
             preset: preset.into(),
+            spectator_hands: data["onsite"] != true && data["spectatorHands"] == true,
             club: club.into(),
             team_size,
             teams: vec![],

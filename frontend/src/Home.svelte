@@ -159,7 +159,8 @@
                   )}{room.ranked ? ' ・ レート戦' : ''}
                 </small>
                 {#if entry.reason}<small class="muted">{entry.reason}</small>{/if}
-                {#if room.openHands}<span class="tag">手札公開</span>{/if}
+                {#if room.openHands}<span class="tag">手札公開</span>
+                {:else if room.spectatorHands}<span class="tag">観戦者に手札を公開</span>{/if}
               </div>
               <div class="status">
                 <b class:accent={room.phase === 'waiting' || room.myTurn}>

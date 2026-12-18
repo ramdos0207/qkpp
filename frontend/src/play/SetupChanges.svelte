@@ -23,6 +23,7 @@
         プリセット: state.label,
         公開範囲: accessLabels[cfg.access],
         レート戦: cfg.ranked ? 'あり' : 'なし',
+        観戦者への手札公開: cfg.spectatorHands ? 'あり' : 'なし',
         時計: clockLabel(cfg.clock),
         定員: cfg.capacity ? cfg.capacity + '人' : '最大16人',
         先手:

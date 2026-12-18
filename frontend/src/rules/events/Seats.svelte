@@ -31,6 +31,8 @@
       {@const p = view.players[i]}
       {@const hand = view.hands[i]}
       {@const open = i !== seat ? hand.filter((c) => c.card !== '?') : []}
+      {@const revealed = seat < 0 && open.length > 0 && open.length === hand.length}
+      {@const time = bank ? clockText(i === active && remaining != null ? remaining : bank[i]) : ''}
       <li
         class:turn={active === i}
         class:out={!p.active}
@@ -44,26 +46,30 @@
             {#if active === i}<strong class="marker">手番</strong>{/if}
             {#if p.left}<b>退出</b>{:else if p.place}<b>{p.place}位</b>{/if}
             {#if view.seriesRanks?.[i]}<small>総合{view.seriesRanks[i]}位</small>{/if}
+            {#if revealed && time}<b class="num">{time}</b>{/if}
           </div>
           <strong class="num count">{hand.length}<small>枚</small></strong>
         </div>
-        {#if hand.length || bank}
+        {#if !revealed && (hand.length || bank)}
           <div class="person">
             <div class="backs" aria-hidden="true">
               {#each hand as _}
                 <span><Card card="?" size={16} /></span>
               {/each}
             </div>
-            {#if bank}<b class="num">
-                {clockText(i === active && remaining != null ? remaining : bank[i])}
-              </b>{/if}
+            {#if time}<b class="num">{time}</b>{/if}
           </div>
         {/if}
         {#each view.displays.filter((d) => d.position === 'player' && d.seat === i) as d}
           <span>{d.label ?? ''} {d.value ?? ''}</span>
         {/each}
         {#if open.length}
-          <div role="group" aria-label={name + 'の公開手札'} class="public-hand scroll">
+          <div
+            role="group"
+            aria-label={name + 'の公開手札'}
+            class="public-hand scroll"
+            class:revealed
+          >
             {#each open as c}<Card card={c.card} size={32} />{/each}
           </div>
         {/if}
@@ -153,6 +159,13 @@
   .public-hand {
     gap: 4px;
   }
+  /* A broadcast cannot scroll sideways to show the rest of a hand. */
+  .revealed {
+    flex-wrap: wrap;
+  }
+  ul:has(.revealed) {
+    max-height: 64dvh;
+  }
   @media (max-width: 767px) {
     .spread {
       display: none;
@@ -160,6 +173,9 @@
     ul {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       max-height: 24dvh;
+    }
+    ul:has(.revealed) {
+      max-height: 36dvh;
     }
     li {
       padding: 4px 8px;

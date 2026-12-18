@@ -25,7 +25,7 @@
   let saving = false
   let customizing = false
   $: moments = highlights(room)
-  $: chat = room.chat && room.players.filter((p) => !p.level).length > 1
+  $: chat = room.chat && (room.chat.length > 0 || room.players.filter((p) => !p.level).length > 1)
   async function image() {
     saving = true
     try {

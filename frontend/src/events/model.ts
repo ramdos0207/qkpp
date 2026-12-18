@@ -49,6 +49,7 @@ export type EventInfo = {
   round: number
   rounds: number
   onsite: boolean
+  spectatorHands: boolean
   venue: string
   mode: keyof typeof modes
   preset: Preset
