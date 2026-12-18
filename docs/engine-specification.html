@@ -1197,8 +1197,7 @@
         </p>
 
         <p>
-          自動選択はどの卓でもプリセットの <code>[bot]</code> に指定された戦略を使います。省略したときは <code>rules/bots/auto.ts</code> を使います。
-          自作戦略にも同じ SDK、候補生成と選択の手順、強さの 5 段階を提供します。
+          公式botは <code>rules/bots/catalog.json</code> に登録した5体から選びます。非レート卓では選んだプリセットに対応する公開botや、自分でビルドした戦略も席ごとに指定できます。ルールとbotは別々にビルドし、公開します。
         </p>
         <div class="grid-3">
           <div class="card">
@@ -1260,7 +1259,7 @@
             <li>必須エクスポート：<code>export function choose(level: i32, seed: i32): i32</code>（候補インデックス <code>0..N-1</code>、または <code>submit(json)</code> 後に <code>-2</code> を返す）。</li>
             <li>インポート：<code>bot.query(key, a, b)</code>（候補数・手札・場・戦術評価値・<code>sample(i, depth)</code>・JSON 取得・思考時間 500〜4500ms 設定）と <code>bot.submit(ptr)</code>。</li>
             <li>Base64 化した Wasm は最大 96 KiB、メモリは 1 MiB。初期化は 200 万 fuel、試し対局と配布済み戦略の自動選択は 2,400 万 fuel が上限です。</li>
-            <li>通常の卓の自作戦略と配布版から変更した同梱戦略は対局時計に応じて最大 60 秒考えられます。25 万 fuel ごと、または試行が終わるたびに別の卓へ実行を譲ります。<code>saveBest</code> で暫定手の入力を保存できます。候補の削除や番号の再利用は保存済みの入力に影響しません。</li>
+            <li>通常の卓の自作botと公開botは対局時計に応じて最大 60 秒考えられます。25 万 fuel ごと、または試行が終わるたびに別の卓へ実行を譲ります。<code>saveBest</code> で暫定手の入力を保存できます。候補の削除や番号の再利用は保存済みの入力に影響しません。</li>
             <li>試し対局と配布済み戦略の自動選択では、追加の応手を含め <code>18 + 9 * level</code> 操作まで試せます。通常の卓の自作戦略は思考期限まで試行できます。<code>sample</code> と <code>sampleWith</code> は拒否された候補には <code>rejected</code>、上限で試せなかった候補には <code>exhausted</code> を返します。</li>
           </ul>
         </div>

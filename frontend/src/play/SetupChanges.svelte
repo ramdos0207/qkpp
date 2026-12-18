@@ -13,6 +13,9 @@
       revision: state.setupRevision,
       ids: state.players.map((p) => p.uid),
       bots: state.players.map((p) => p.level),
+      publications: state.players.map((p) =>
+        p.botKind === 'published' ? p.name + ' v' + p.botVersion : '',
+      ),
       host: state.host,
       club: cfg.club,
       settings: cfg.settings,
@@ -46,7 +49,16 @@
       lines.push('参加者・席順の変更')
     else
       a.bots.forEach((level, i) => {
-        if (level !== b.bots[i])
+        if (a.publications[i] !== b.publications[i])
+          lines.push(
+            i +
+              1 +
+              '席のbot　' +
+              (a.publications[i] || levels[level]) +
+              ' → ' +
+              (b.publications[i] || levels[b.bots[i]]),
+          )
+        else if (level !== b.bots[i])
           lines.push(i + 1 + '席のbot　' + levels[level] + ' → ' + levels[b.bots[i]])
       })
     lines.push(...proposalChanges(a.settings, b.settings))

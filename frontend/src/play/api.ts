@@ -1,3 +1,4 @@
+import { botRequest, profiles } from './bots'
 import { get } from 'svelte/store'
 import { call, go, me, identityVersion } from '../app'
 import type { Action, Field, Settings, View } from '../rules/types'
@@ -31,6 +32,12 @@ export interface Template {
   name: string
   config: Config
   bots: number[]
+  publications?: ({ id: string; name: string; author: string; version: number } | null)[]
+}
+
+export function templateBot(t: Template, i: number) {
+  const bot = t.publications?.[i]
+  return bot ? bot.name + '（' + bot.author + '）v' + bot.version : levels[t.bots[i]] + 'bot'
 }
 
 const limits = {
@@ -64,7 +71,9 @@ export interface Lobby {
   rooms: Summary[]
 }
 export interface Player {
-  botKind?: 'auto' | 'custom' | 'preset'
+  botKind?: 'auto' | 'custom' | 'official' | 'published'
+  botId?: string
+  botVersion?: number
   botRating?: number
   uid: string
   name: string
@@ -95,6 +104,7 @@ export interface Outcome {
 }
 export type EventPreset = { name: string; actions: { id: string; label?: string }[] }
 export interface Room {
+  botTarget?: string | null
   eventPreset?: EventPreset
   eventView?: import('../rules/events/types').EventView
   id: string
@@ -188,10 +198,10 @@ async function open(op: string, data: object) {
   go('/room/' + id)
 }
 export async function quickBot(level: number) {
-  await open('solo', { level })
+  await open('solo', botRequest(profiles[level - 1].id))
 }
-export async function solo(settings: Settings, level: number, seats: number) {
-  await open('solo', { settings, level, seats })
+export async function solo(settings: Settings, bot: string, seats: number) {
+  await open('solo', { settings, ...botRequest(bot), seats })
 }
 export async function practiceBot(position: Position, level = 3, seat = 0) {
   await open('practice', { position, level, seat })
@@ -255,7 +265,10 @@ export async function rematch(source: Room, quick: boolean) {
     next.round === source.round + 1 &&
     next.players.length === source.players.length &&
     next.players.every(
-      (p, i) => p.uid === source.players[i].uid && p.level === source.players[i].level,
+      (p, i) =>
+        p.uid === source.players[i].uid &&
+        p.level === source.players[i].level &&
+        p.botId === source.players[i].botId,
     ) &&
     JSON.stringify(source.config) === JSON.stringify(next.config)
   await enterPrepared(
@@ -270,7 +283,13 @@ export async function startTemplate(item: Template) {
     next.me === 0 &&
     next.round === 1 &&
     next.players.length === item.bots.length + 1 &&
-    item.bots.every((level, i) => next.players[i + 1].level === level) &&
+    item.bots.every((level, i) => {
+      const p = next.players[i + 1]
+      return (
+        p.level === level &&
+        (p.botKind === 'published' ? p.botId : undefined) === item.publications?.[i]?.id
+      )
+    }) &&
     JSON.stringify(item.config) === JSON.stringify(next.config)
   await enterPrepared('play.create', { template: item.id }, same)
 }

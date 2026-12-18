@@ -1,7 +1,5 @@
 name = "素数大富豪（標準）"
 
-[bot]
-source = "strategy"
 simulation = "numbers"
 
 [book]

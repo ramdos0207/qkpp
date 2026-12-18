@@ -7,7 +7,6 @@
   import { EventTrial } from './event-trial'
   import {
     playSeries,
-    strategy,
     summarize,
     type GameResult,
     type SeriesPlan,
@@ -23,7 +22,8 @@
 
   const { seats, seed, deals, limit } = plan
   const total = deals * seats.length
-  const current = strategy(project)
+  export let current: string
+  export let botBuildId: string
   const labels = seats.map(
     (seat, i) =>
       'bot' +
@@ -60,6 +60,7 @@
           batch: true,
         },
         publishedId,
+        { source: current, buildId: botBuildId },
       )
       await playSeries(
         (op, args) => trial.ask<SeriesState>(op, args),

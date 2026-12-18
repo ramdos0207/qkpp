@@ -3,8 +3,6 @@
   import { Undo2, Redo2 } from 'lucide-svelte'
   import { tick } from 'svelte'
   import drawButton from './draw.as?raw'
-  import exampleBot from '../../../../rules/bots/example.ts?raw'
-  import botSdk from '../../../../rules/bots/sdk.ts?raw'
   import { identifierError, controlError } from './identifier'
   import FileName from './FileName.svelte'
   import Parameters from './Parameters.svelte'
@@ -268,16 +266,6 @@
   }
   function create() {
     if (!p || !check(newFile, usedFiles, true)) return
-    if (kind === 'bot') {
-      const id = newFile
-      p.bot = { ...p.bot, source: id }
-      project.sources[id] = exampleBot
-      newFile = ''
-      kind = 'common'
-      commit()
-      void edit(id)
-      return
-    }
     const target = kind === 'event' ? event : ''
     const src =
       kind === 'draw'
@@ -537,7 +525,7 @@
           bind:invalid={invalidParams}
         />
         <section class="stack group">
-          <h2>図鑑とbot</h2>
+          <h2>図鑑と仮配札</h2>
           <label class="check">
             <input
               type="checkbox"
@@ -547,43 +535,16 @@
             />
             十進数の出し札を図鑑に自己申告する
           </label>
-          <div class="grid">
-            <label class="field">
-              botの戦略<select
-                value={p.bot?.source ?? ''}
-                on:change={(e) =>
-                  set(
-                    p!,
-                    'bot',
-                    e.currentTarget.value ? { ...p!.bot, source: e.currentTarget.value } : null,
-                  )}
-              >
-                <option value="">同梱しない</option>
-                {#each unplaced as id}<option value={id}>{id}.ts</option>{/each}
-              </select>
-            </label>
-            {#if p.bot?.source}
-              <label class="field">
-                botの仮配札で復元する情報<select
-                  value={p.bot.simulation ?? ''}
-                  on:change={(e) => set(p!.bot, 'simulation', e.currentTarget.value || null)}
-                >
-                  <option value="">指定なし</option>
-                  <option value="numbers">素数大富豪</option>
-                  <option value="classic">普通の大富豪</option>
-                </select>
-              </label>
-              <Identifier
-                label="戦略のファイル名"
-                value={p.bot.source}
-                used={usedFiles}
-                change={(v) => rename(p!.bot.source, v)}
-              />
-            {/if}
-          </div>
-          <small class="muted">
-            「ファイル」で戦略を読み込むか、「イベント」の「ルールを追加」でひな形「botの戦略」を選べます。
-          </small>
+          <label class="field">
+            botの仮配札で復元する情報<select
+              value={p.simulation ?? ''}
+              on:change={(e) => set(p!, 'simulation', e.currentTarget.value || null)}
+            >
+              <option value="">指定なし</option>
+              <option value="numbers">素数大富豪</option>
+              <option value="classic">普通の大富豪</option>
+            </select>
+          </label>
         </section>
       </div>
       <PresetDeck deck={p.deck} {commit} />
@@ -831,20 +792,12 @@
           {@render ruleInfo(r)}
         </div>
       {/each}
-      {#if file === p?.bot?.source}
-        <p class="muted">「自動選択」の席で使うbotの戦略です。自席に見える情報で手を選びます。</p>
-        <details>
-          <summary>botで使える関数</summary>
-          <pre>{botSdk}</pre>
-        </details>
-      {:else}
-        <p class="muted">
-          {Object.entries(p?.events ?? {})
-            .filter(([, list]) => Array.isArray(list) && list.includes(file))
-            .map(([k]) => k)
-            .join(' ・ ') || 'イベントへの直接登録なし'}
-        </p>
-      {/if}
+      <p class="muted">
+        {Object.entries(p?.events ?? {})
+          .filter(([, list]) => Array.isArray(list) && list.includes(file))
+          .map(([k]) => k)
+          .join(' ・ ') || 'イベントへの直接登録なし'}
+      </p>
     {/if}
     {#key file}
       {#if file}<textarea
@@ -892,7 +845,6 @@
           <option value="draw">1枚引くボタン</option><option value="cut">
             57で場を流す
           </option><option value="common"> 共通関数 </option>
-          <option value="bot">botの戦略</option>
         </select>
       </label>
       <button>ルールを追加</button>
@@ -1056,10 +1008,6 @@
     tab-size: 2;
     margin: 12px 0;
     white-space: pre;
-  }
-  .source pre {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
   @media (max-width: 767px) {
     .back {

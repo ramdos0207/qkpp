@@ -42,7 +42,6 @@ export function example(id, files, version = versions(id)[0]) {
     return {
       toml: stringify({
         name: titles.minimal,
-        bot: { source: 'strategy' },
         deck: preset.deck,
         params: preset.params,
         rules: [
@@ -59,7 +58,6 @@ export function example(id, files, version = versions(id)[0]) {
         actions: [{ id: 'play', type: 'button', label: '出す' }],
       }),
       sources: {
-        strategy: read('minimal', 'strategy.ts'),
         stock: sources.stock,
         ranking: sources.ranking,
         play: `export function onPlay(): void {
@@ -73,7 +71,6 @@ export function example(id, files, version = versions(id)[0]) {
   }
   if (['beginner', 'composite', 'semiprime'].includes(id)) {
     preset.name = titles[id]
-    if (id === 'composite' || id === 'semiprime') preset.bot.source = id + 'Strategy'
     // No ordinary numbers without a factorization. Special plays run before this check.
     if (id === 'composite') preset.params.kind = ''
     if (id === 'beginner') {
@@ -89,7 +86,6 @@ export function example(id, files, version = versions(id)[0]) {
     if (id === 'semiprime') preset.params.kind = 'semiprime'
     toml = stringify(preset)
   }
-  if (preset.bot) sources[preset.bot.source] = read(directory, preset.bot.source + '.ts')
   return { toml, sources }
 }
 
@@ -97,7 +93,12 @@ export function example(id, files, version = versions(id)[0]) {
 export function placedFiles({ toml, sources }) {
   const preset = parse(toml)
   const ids = new Set((preset.rules ?? []).map(({ id }) => id))
-  if (preset.bot?.source) ids.add(preset.bot.source)
+  // Legacy projects may still have a strategy. Keep it for local trials only.
+  if (preset.bot?.source) {
+    if (preset.bot.simulation) preset.simulation = preset.bot.simulation
+    delete preset.bot
+    toml = stringify(preset)
+  }
   return {
     toml,
     sources: Object.fromEntries(Object.entries(sources).filter(([id]) => ids.has(id))),

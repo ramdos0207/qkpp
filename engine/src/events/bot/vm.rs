@@ -94,6 +94,9 @@ pub(in crate::events) fn validate(wasm: &str) -> Result<()> {
 }
 #[derive(Deserialize)]
 struct Catalog {
+    profiles: Vec<Profile>,
+    strategies: BTreeMap<String, String>,
+    programs: BTreeMap<String, String>,
     auto: String,
     books: BTreeMap<String, Vec<(u8, String)>>,
 }
@@ -101,6 +104,24 @@ fn catalog() -> &'static Catalog {
     static DATA: OnceLock<Catalog> = OnceLock::new();
     DATA.get_or_init(|| serde_json::from_str(include_str!("../../../../rules/bots.json")).unwrap())
 }
+#[derive(Deserialize)]
+pub struct Profile {
+    pub id: String,
+    pub name: String,
+    pub level: u8,
+}
+
+pub fn profiles() -> &'static [Profile] {
+    &catalog().profiles
+}
+
+pub fn strategy(preset: &str) -> Option<&'static str> {
+    catalog()
+        .programs
+        .get(catalog().strategies.get(preset)?)
+        .map(String::as_str)
+}
+
 pub(crate) fn patterns(name: &str) -> Option<&'static [(u8, String)]> {
     catalog().books.get(name).map(Vec::as_slice)
 }
@@ -111,9 +132,10 @@ fn packaged(wasm: &str) -> Option<&'static OnceLock<Module>> {
     static CACHE: OnceLock<BTreeMap<&'static str, OnceLock<Module>>> = OnceLock::new();
     CACHE
         .get_or_init(|| {
-            Bundle::catalog()
+            catalog()
+                .programs
                 .values()
-                .filter_map(|bundle| bundle.bot_wasm.as_deref())
+                .map(String::as_str)
                 .chain([catalog().auto.as_str()])
                 .map(|wasm| (wasm, OnceLock::new()))
                 .collect()

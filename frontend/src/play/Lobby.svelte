@@ -21,6 +21,7 @@
     create,
     quickBot,
     levels,
+    templateBot,
     type Lobby,
     type Room,
     type Template,
@@ -105,10 +106,10 @@
     }
   }
   function inspectTemplate(t: Template) {
-    const bots = levels.slice(1).flatMap((level, i) => {
-      const n = t.bots.filter((b) => b === i + 1).length
-      return n ? [level + 'bot ' + n + '人'] : []
-    })
+    const names = t.bots.map((_, i) => templateBot(t, i))
+    const bots = [...new Set(names)].map(
+      (name) => name + ' ' + names.filter((n) => n === name).length + '人',
+    )
     preview = {
       title: t.name,
       event: t.eventBundle?.preset,
@@ -199,8 +200,8 @@
           標準ルール・持ち時間なし　<a href="#/learn/tutorial">遊び方を試す</a>
         </small>
       </div>
-      <div class="row strengths" role="group" aria-label="対局するbotの強さ">
-        <small>botの強さ</small>
+      <div class="row strengths" role="group" aria-label="対局する公式bot">
+        <small>公式bot</small>
         {#each levels.slice(1) as level, i}
           <button
             disabled={busy || !$online}

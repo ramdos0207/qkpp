@@ -33,9 +33,8 @@ test('TOML presets compile and play on the server, with per-viewer cards and und
   await openPreset(page, standard)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await expect(page.getByLabel('プリセットのTOML')).toHaveValue(/素数大富豪/)
-  await button('コード').click()
-  await page.getByLabel('編集するファイル').selectOption('strategy')
-  await expect(page.getByLabel('AssemblyScript')).toHaveValue(/loadBook\("prime"/)
+  await page.getByText('botを作る・公開する').click()
+  await expect(page.getByLabel('botのAssemblyScript')).toHaveValue(/loadBook\("prime"/)
   await button('試し対局を始める').click()
   await button('botに1手任せる').click({ timeout: 25000 })
   await button('1手戻す').click()
@@ -340,8 +339,7 @@ test('saving a preset creates a personal publication and keeps old revisions edi
   await openPreset(page, name, 'v1')
   await expect(hand).toHaveValue('6')
   await page.getByRole('button', { name: 'コード', exact: true }).click()
-  await page.getByLabel('編集するファイル').selectOption('strategy')
-  await expect(page.getByLabel('AssemblyScript')).toHaveValue(/function prepareNumbers/)
+  await expect(page.getByLabel('編集するファイル').locator('option[value=strategy]')).toHaveCount(0)
   await page.getByRole('button', { name: '基本設定', exact: true }).click()
   await expect(link).toHaveAttribute('href', href!)
   await hand.fill('8')
@@ -407,8 +405,9 @@ test('a conflicting save preserves the edit and allows publication under a new n
   const otherTab = await page.context().newPage()
   await otherTab.goto(page.url())
   await otherTab.getByRole('button', { name: 'コード', exact: true }).click()
-  await otherTab.getByLabel('編集するファイル').selectOption('strategy')
-  await expect(otherTab.getByLabel('AssemblyScript')).toHaveValue(/export function choose/)
+  await expect(
+    otherTab.getByLabel('編集するファイル').locator('option[value=strategy]'),
+  ).toHaveCount(0)
   await otherTab.getByRole('button', { name: '基本設定', exact: true }).click()
   await otherTab.getByLabel('ゲーム名').fill('別のタブから')
   await save(otherTab)
@@ -470,36 +469,26 @@ test('a new strategy can play a custom button in the trial and be removed', asyn
   await page.goto('/#/rules/compose/empty')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('コード').click()
-  await page.getByLabel('編集するファイル').selectOption('strategy')
-  page.once('dialog', (dialog) => dialog.accept())
-  await button('ファイルを削除').click()
-  for (const [name, template] of [
-    ['take', 'draw'],
-    ['myBot', 'bot'],
-  ]) {
-    await page.getByLabel('ファイル名', { exact: true }).fill(name)
-    await page.getByLabel('ひな形').selectOption(template)
-    await button('ルールを追加').click()
-  }
-  await expect(page.getByLabel('編集するファイル')).toHaveValue('myBot')
-  await page.getByText('botで使える関数').click()
+  await page.getByLabel('ファイル名', { exact: true }).fill('take')
+  await page.getByLabel('ひな形').selectOption('draw')
+  await button('ルールを追加').click()
+  await page.getByText('botを作る・公開する').click()
+  await page.getByText('使える関数', { exact: true }).click()
   for (const width of [360, 767, 768, 769, 1280]) {
     await page.setViewportSize({ width, height: 820 })
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     ).toBeTruthy()
   }
-  await page.getByLabel('AssemblyScript').fill(`import { submit } from "./sdk"
+  await page.getByLabel('botのAssemblyScript').fill(`import { submit } from "./sdk"
     export function choose(level:i32, seed:i32):i32 { return submit('{"id":"take"}') }`)
   await button('試し対局を始める').click()
   await expect(button('botに1手任せる')).toBeVisible({ timeout: 25000 })
   await button('botに1手任せる').click()
   await expect(button('1枚引く')).toBeDisabled()
   await button('編集に戻る').click()
-  await button('コード').click()
-  await page.getByLabel('編集するファイル').selectOption('myBot')
-  page.once('dialog', (dialog) => dialog.accept())
-  await button('ファイルを削除').click()
+  await page.getByLabel('botのAssemblyScript').fill('')
+  await page.getByLabel('編集するファイル').selectOption('')
   await expect(page.getByLabel('プリセットのTOML')).not.toHaveValue(/\[bot\]/)
   await button('試し対局を始める').click()
   await expect(button('1枚引く')).toBeEnabled({ timeout: 25000 })

@@ -229,7 +229,9 @@ mod tests {
         sender
             .send(make(Policy::Custom(STANDARD.encode(spin)), &slow))
             .unwrap();
-        let fast_bot = Bundle::builtin("doubt").unwrap().bot_wasm.unwrap();
+        let fast_bot = qk_engine::events::bot::strategy("doubt")
+            .unwrap()
+            .to_owned();
         sender.send(make(Policy::Custom(fast_bot), &fast)).unwrap();
         drop(sender);
         let worker = std::thread::spawn(move || schedule(receiver));

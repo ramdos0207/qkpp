@@ -24,7 +24,7 @@ const botSdk = botSource("sdk");
 const catalog = {};
 for (const id of Object.keys(titles)) {
   const { toml, sources } = example(id, files);
-  catalog[id] = await compile(toml, sources, sdk, botSdk);
+  catalog[id] = await compile(toml, sources, sdk);
 }
 if (process.argv.includes("--check"))
   deepStrictEqual(
@@ -35,7 +35,14 @@ else writeFileSync(output, JSON.stringify(catalog, null, 2) + "\n");
 
 const { compileBot } = await import("./compiler/compile-bot.js");
 const { basicBook, compositeBook, primeBook, productBook } = await import("./bots/book.mjs");
+const registry = JSON.parse(readFileSync(new URL("bots/catalog.json", import.meta.url), "utf8"));
+const programs = {};
+for (const name of new Set(Object.values(registry.strategies))) {
+  programs[name] = await compileBot(botSource("strategies/" + name), botSdk);
+}
 const bots = {
+  ...registry,
+  programs,
   auto: await compileBot(botSource("auto"), botSdk),
   books: { basic: basicBook, composite: compositeBook, prime: primeBook(), products: productBook() },
 };

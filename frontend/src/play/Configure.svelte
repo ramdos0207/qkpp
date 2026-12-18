@@ -45,7 +45,10 @@
   $: changingAudience =
     draft.access !== room.config.access ||
     (draft.access === 'club' && draft.club !== room.config.club)
-  $: canRank = !room.eventPreset && !modified(draft.settings) && room.players.every((p) => !p.guest)
+  $: canRank =
+    !room.eventPreset &&
+    !modified(draft.settings) &&
+    room.players.every((p) => !p.guest && p.botKind !== 'custom' && p.botKind !== 'published')
   $: if (!canRank) draft.ranked = false
   $: friendsOnly =
     !$me.guest &&

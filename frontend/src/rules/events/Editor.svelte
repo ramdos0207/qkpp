@@ -13,6 +13,8 @@
   import Trial from '../Trial.svelte'
   import { buildProject, EventTrial } from './event-trial'
   import { configure } from './configure'
+  import BotEditor from '../../play/BotEditor.svelte'
+  import { exampleBot } from '../../play/bot-sources'
   import Board from './Board.svelte'
   import TrialSeats from './TrialSeats.svelte'
   import TrialSeries from './TrialSeries.svelte'
@@ -57,7 +59,17 @@
   $: bots = active.map((s) => s.kind !== 'human')
   $: botsOnly = validCount && bots.every(Boolean)
   $: referenceSource = active.some((s) => s.kind === 'reference') ? reference : undefined
-  $: currentSource = project && strategy(project)
+  let currentSource = ''
+  let originalSource = ''
+  let botBuildId = ''
+  let botLevel = 3
+  let showBot = false
+  let editingBot = false
+  $: if (showBot) editingBot = true
+  $: botTarget =
+    unchanged && template && Object.hasOwn(presets, template) && version === versions(template)[0]
+      ? template
+      : (publishedId ?? null)
   $: validSeed = Number.isInteger(seed) && seed >= 0 && seed <= 4294967295
   $: validTrial =
     validCount && validSeed && (referenceSource === undefined || !!referenceSource.trim())
@@ -134,7 +146,10 @@
     remember(shelf, [{ id, project: snapshot }, ...stored.filter((x) => x.id !== id)].slice(0, 5))
   }
   function load(next: Project) {
-    if (!project) reference = strategy(next)
+    if (!project) {
+      originalSource = strategy(next) || (template ? exampleBot(template) : '')
+      reference = currentSource = originalSource
+    }
     original = next
     project = structuredClone(next)
     file = ''
@@ -252,6 +267,7 @@
               bots,
             },
             publishedId,
+            { source: currentSource, buildId: botBuildId },
           )
         } else {
           result = await session.ask<EventView>('events.' + op, {
@@ -264,6 +280,7 @@
                   view.players.every((p, i) => !p.active || bots[i]),
                 )
               : {}),
+            ...(op === 'bot' && view && !bots[view.turn] ? { level: botLevel } : {}),
             input,
             revision: view?.revision,
           })
@@ -289,7 +306,8 @@
         version === versions(template)[0] &&
         unchanged
       const useOfficial = official && (op === 'apply' || op === 'build')
-      const buildId = useOfficial ? undefined : (publishedId ?? (await buildProject(snapshot)))
+      const existing = op === 'publish' && strategy(snapshot) ? undefined : publishedId
+      const buildId = useOfficial ? undefined : (existing ?? (await buildProject(snapshot)))
       if (op === 'validate' && publishedId) await session.ask('events.validate', { buildId })
       if (disposed || trial !== session) return
       if (op === 'validate') toast('ビルドに成功しました。')
@@ -382,7 +400,15 @@
   />
 {:else}
   {#if series}
-    <TrialSeries plan={series} {project} {referenceSource} {publishedId} close={resumeEditing} />
+    <TrialSeries
+      current={currentSource}
+      {botBuildId}
+      plan={series}
+      {project}
+      {referenceSource}
+      {publishedId}
+      close={resumeEditing}
+    />
   {:else if view}
     <div class="page">
       <div class="spread">
@@ -523,6 +549,19 @@
       {/if}
       <div class="workspace">
         <div bind:this={editor} tabindex="-1">
+          <details class="bot-editor" bind:open={showBot}>
+            <summary>botを作る・公開する</summary>
+            {#if editingBot}
+              <BotEditor
+                trial
+                bind:source={currentSource}
+                bind:buildId={botBuildId}
+                bind:level={botLevel}
+                target={botTarget}
+                label={title}
+              />
+            {/if}
+          </details>
           <Workbench bind:project bind:file bind:invalidParams />
         </div>
         <aside
@@ -553,7 +592,7 @@
               bind:seats
               bind:reference
               current={currentSource}
-              original={strategy(original)}
+              original={originalSource}
             />
             {#if !validCount}
               <small class="error">人数は2〜16の整数を指定してください。</small>
@@ -623,6 +662,13 @@
 {/if}
 
 <style>
+  .bot-editor {
+    margin-bottom: 16px;
+  }
+  .bot-editor summary {
+    font-weight: 700;
+    padding-block: 8px;
+  }
   .workspace {
     display: grid;
     grid-template-columns: minmax(0, 1fr) clamp(248px, 26%, 296px);

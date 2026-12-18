@@ -1414,6 +1414,36 @@ fn legacy_bot_kinds_are_only_migrated_when_loading_rooms_and_templates() {
 }
 
 #[test]
+fn composite_accepts_five_distinct_official_bots_with_fixed_ratings() {
+    let (mut db, id) = setup();
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":{"ranked":true,"capacity":6,"settings":Settings::preset("composite")}}),
+    )
+    .unwrap();
+    let bots = ["intro", "easy", "normal", "hard", "expert"];
+    for bot in bots {
+        let mut request = json!({"id":id,"policy":{"official":bot}});
+        write(&mut db, "alice", "play.bot", &request).unwrap();
+        if bot == "intro" {
+            request["level"] = json!(5);
+            assert!(write(&mut db, "alice", "play.bot", &request).is_err());
+        }
+    }
+    let room = read(&db, "alice", "play.room", &json!({"id":id})).unwrap();
+    assert_eq!(room["botTarget"], "composite");
+    for (i, bot) in bots.iter().enumerate() {
+        let player = &room["players"][i + 1];
+        assert_eq!(player["botKind"], "official");
+        assert_eq!(player["botId"], *bot);
+        assert_eq!(player["level"], i + 1);
+        assert_eq!(player["botRating"], crate::stats::bot_rating((i + 1) as u8));
+    }
+}
+
+#[test]
 fn human_rating_uses_the_disclosed_fixed_bot_strength() {
     let loss = |level| {
         let (mut db, id) = setup();
@@ -1463,7 +1493,7 @@ fn new_tables_require_build_provenance_even_for_valid_legacy_wasm() {
     let old_rules = json!({"id":"oldRules","name":"rules","config":Config::default(),"bots":[],
         "eventBundle":bundle});
     let old_bot = json!({"id":"oldBot","name":"bot","config":Config::default(),"bots":[2],
-        "policies":[{"custom":bundle.bot_wasm}]});
+        "policies":[{"custom":qk_engine::events::bot::strategy("doubt")}]});
     db.play.templates.insert(
         "alice".into(),
         serde_json::from_value(json!([old_rules, old_bot])).unwrap(),
@@ -1492,7 +1522,7 @@ fn new_tables_require_build_provenance_even_for_valid_legacy_wasm() {
             &mut db,
             "alice",
             "play.solo",
-            &json!({"level":2,"policy":{"custom":bundle.bot_wasm}})
+            &json!({"level":2,"policy":{"custom":qk_engine::events::bot::strategy("doubt")}})
         )
         .is_err()
     );
@@ -1509,10 +1539,9 @@ fn custom_bot_builds_survive_a_level_change_and_template_reload() {
             artifact: Some(Artifact {
                 hash: "b".repeat(64),
                 output: Output::Bot(
-                    qk_engine::events::Bundle::builtin("doubt")
+                    qk_engine::events::bot::strategy("doubt")
                         .unwrap()
-                        .bot_wasm
-                        .unwrap(),
+                        .to_owned(),
                 ),
             }),
         },

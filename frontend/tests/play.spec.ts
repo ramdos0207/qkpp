@@ -946,8 +946,8 @@ test('A full lobby table offers live watching instead of an invalid join', async
     await noOverflow(page)
     await button(page, '先手を変更').click()
     await expect(other.getByRole('listitem').filter({ hasText: '初級bot 1' })).toContainText('先手')
-    await button(page, '初級bot 1の強さを変更').click()
-    await page.getByLabel('初級bot 1の次の強さ').selectOption({ label: '中級' })
+    await button(page, '初級bot 1を交代').click()
+    await page.getByLabel('初級bot 1の交代相手').selectOption({ label: '中級bot' })
     await noOverflow(page)
     await button(page, '変更する').click()
     await expect(other.getByRole('listitem').filter({ hasText: '中級bot 1' })).toContainText('先手')
@@ -1411,8 +1411,10 @@ test('A host builds a custom bot and edits invalidate the previous build', async
   })
   await room(page)
   await button(page, '設定を保存').click()
-  await expect(page.getByLabel('botの種類').locator('option')).toHaveText(['自動選択', '自作'])
-  await page.getByLabel('botの種類').selectOption('custom')
+  await expect(page.getByLabel('対局するbot').locator('optgroup[label=公式bot] option')).toHaveText(
+    ['入門bot', '初級bot', '中級bot', '上級bot', '達人bot'],
+  )
+  await page.getByLabel('対局するbot').selectOption('custom')
   const source = page.getByLabel('AssemblyScript', { exact: true })
   await expect(source).toHaveValue(/export function choose/)
   await page.getByLabel('botのお手本と公開作品').selectOption('prime')
@@ -1579,4 +1581,57 @@ test('a waiting-room preview uses a private server trial and expires on reconnec
   await button(page, '編集に戻る').click()
   await expect(button(page, '保存前に試す')).toBeFocused()
   expect(operations).toEqual(['start', 'auto', 'seek', 'spectate', 'start', 'trial.close'])
+})
+
+test('a second user can play against two separately published bots with the official composite preset', async ({
+  page,
+  browser,
+}) => {
+  await page.goto('/#/rules/compose/composite')
+  await page.getByText('botを作る・公開する').click()
+  const source = page.getByLabel('botのAssemblyScript')
+  await expect(source).toHaveValue(/function choose/)
+  await source.fill(
+    'import { submit } from "./sdk"\nexport function choose(l:i32,s:i32):i32 { return submit(\'{"id":"pass"}\') }',
+  )
+  await button(page, 'ビルドする').press('Enter')
+  await page.getByText('コードを公開する').click()
+  const publish = button(page, '公開する')
+  const names = ['合成テストA', '合成テストB']
+  for (const name of names) {
+    await page.getByLabel('作品名', { exact: true }).filter({ visible: true }).fill(name)
+    page.once('dialog', (d) => d.accept())
+    await publish.click({ timeout: 25000 })
+    await expect(
+      page.getByLabel('botのお手本と公開作品').locator('option').filter({ hasText: name }),
+    ).toHaveCount(1)
+  }
+  const peer = await browser.newPage()
+  try {
+    const config = await room(peer)
+    await config.getByLabel('公式プリセット').selectOption('composite')
+    await button(peer, '設定を保存').click()
+    const pick = peer.getByLabel('対局するbot')
+    for (const name of names) {
+      const opt = pick.locator('option').filter({ hasText: name })
+      await expect(opt).toHaveCount(1)
+      await pick.selectOption((await opt.getAttribute('value'))!)
+      await button(peer, 'botを追加').click()
+      await expect(peer.getByRole('listitem').filter({ hasText: name })).toContainText('公開bot v1')
+    }
+    for (const width of [360, 767, 768, 769, 1280]) {
+      await peer.setViewportSize({ width, height: 820 })
+      await noOverflow(peer)
+    }
+    await peer.getByText(/^先手を選ぶ/).click()
+    await peer.getByLabel('最初に出す人').selectOption('1')
+    await button(peer, '先手を変更').click()
+    await expect(peer.getByRole('listitem').filter({ hasText: names[0] })).toContainText('先手')
+    await button(peer, '対局開始').click()
+    const log = peer.getByRole('log', { name: '対局中の数譜' })
+    for (const name of names) await expect(log).toContainText(name)
+    await expect(button(peer, 'パス')).toBeEnabled()
+  } finally {
+    await peer.close()
+  }
 })

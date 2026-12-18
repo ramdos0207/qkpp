@@ -40,8 +40,10 @@ async function build(project) {
   return (await client.request('rules.build', { project })).buildId
 }
 const compileBot = (bot) => build({ bot })
-function fixture(toml, sources) {
-  return { preset: parse(toml), sources }
+const { strategies } = JSON.parse(read('../../rules/bots/catalog.json'))
+const strategy = (id) => read('../../rules/bots/strategies/' + strategies[id] + '.ts')
+function fixture(toml, { picker, ...sources }, bot = picker) {
+  return { preset: parse(toml), sources, bot }
 }
 async function request(op, { bundle, ...data } = {}) {
   if (bundle) {
@@ -52,6 +54,8 @@ async function request(op, { bundle, ...data } = {}) {
       bundle.last = toml
     }
     data.buildId = bundle.buildId
+    if (op === 'start' && bundle.bot)
+      data.botBuildId = bundle.botBuildId ??= await compileBot(bundle.bot)
   }
   await wait(20) // Keep the socket below 60 requests per second.
   return client.request('trial.run', { slot: 1, command: { op: 'events.' + op, ...data } })
@@ -60,14 +64,15 @@ const act = (view, id, input = {}) =>
   request('act', { revision: view.revision, input: { id, ...input } })
 function example(id) {
   const { toml, sources } = project(id === 'prime' ? 'standard' : id, files)
-  return fixture(toml, sources)
+  return fixture(toml, sources, strategy(id === 'prime' ? 'standard' : id))
 }
-test('every preset version includes an editable strategy that can play a renamed copy', async () => {
+test('every preset version accepts a separate strategy that can play a renamed copy', async () => {
   for (const id of Object.keys(titles)) {
     for (const version of versions(id)) {
       const { toml, sources } = project(id, files, version)
-      const bundle = fixture(toml, sources)
-      assert.match(sources[bundle.preset.bot.source], /export function choose/)
+      const bundle = fixture(toml, sources, strategy(id))
+      assert.equal(bundle.preset.bot, undefined)
+      assert.match(bundle.bot, /export function choose/)
       bundle.preset.name = 'コピー'
       const start = await request('start', { bundle, players: 2, seed: 11 })
       assert.equal(start.hasBot, true, id)
@@ -84,9 +89,8 @@ test('every preset version includes an editable strategy that can play a renamed
   // Changing the strategy's scoring produces new bytecode. The trial
   // still needs enough fuel to match the full book against hands with X.
   const { toml, sources } = project('standard', files)
-  sources.strategy = sources.strategy.replace('use * 90', 'use * 95')
-  const edited = fixture(toml, sources)
-  assert.notEqual(edited.sources.strategy, example('standard').sources.strategy)
+  const edited = fixture(toml, sources, strategy('standard').replace('use * 90', 'use * 95'))
+  assert.notEqual(edited.bot, strategy('standard'))
   for (const seed of [1, 2, 3, 11, 57, 1729]) {
     await request('start', { bundle: edited, players: 2, seed })
     assert.equal((await request('bot', { revision: 0, seed })).revision, 1)
@@ -516,12 +520,10 @@ type="text"
 position="game"
 value={ state="gameState",key="result" }
 `
-test('a preset can supply a bot for its own action using only the seat view', async () => {
+test('a separate bot can play for its own action using only the seat view', async () => {
   const source =
     toml +
     `
-[bot]
-source="picker"
 [[actions]]
 id="selectPrize"
 type="button"
@@ -546,7 +548,10 @@ max=10
     export function onResolve():void { if (gameState["picked"]=="yes") finish([1,2]) }
     export function onGameEnd():void {}`,
   }
-  await assert.rejects(build({ toml: source, sources: rules }), /source/)
+  await assert.rejects(
+    build({ toml: source + '\n[bot]\nsource="picker"', sources: rules }),
+    /source/,
+  )
   const picker = `import { hasAction, display, size, value, submit } from "./sdk"
     export function choose(level:i32, seed:i32):i32 {
       if (!hasAction("selectPrize") || size("/hands/1") != 1 ||
@@ -564,7 +569,7 @@ max=10
   assert.deepEqual((await request('redo')).ranks, played.ranks)
 })
 test('a custom game can rank book matches, plan a finish and count sampled ranks', async () => {
-  const bundle = fixture(toml + '\n[bot]\nsource="picker"\n', {
+  const bundle = fixture(toml, {
     deal: `export function onStart():void {
         for (let i = 0; i < 3; i++) deck[0].move(players[0])
         deck[0].move(players[1])
@@ -623,8 +628,6 @@ test('a bot generates arbitrary inputs and scores trials from its original seat'
   const source =
     toml +
     `
-[bot]
-source="picker"
 [[actions]]
 id="take"
 type="button"
@@ -789,7 +792,7 @@ required=true
 
 async function withStrategy(id, source) {
   const bundle = example(id)
-  bundle.sources[bundle.preset.bot.source] = source
+  bundle.bot = source
   return bundle
 }
 
@@ -816,8 +819,6 @@ test('per-turn limits and the original seat’s log survive a trial', async () =
   const bundle = fixture(
     toml +
       `
-[bot]
-source="picker"
 [[actions]]
 id="take"
 type="button"

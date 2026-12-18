@@ -1,0 +1,18 @@
+{
+  "profiles": [
+    { "id": "intro", "name": "入門bot", "level": 1 },
+    { "id": "easy", "name": "初級bot", "level": 2 },
+    { "id": "normal", "name": "中級bot", "level": 3 },
+    { "id": "hard", "name": "上級bot", "level": 4 },
+    { "id": "expert", "name": "達人bot", "level": 5 }
+  ],
+  "strategies": {
+    "standard": "prime",
+    "beginner": "prime",
+    "composite": "composite",
+    "semiprime": "semiprime",
+    "classic": "classic",
+    "doubt": "doubt",
+    "minimal": "minimal"
+  }
+}

@@ -2,10 +2,10 @@ use super::{
     bot,
     clock::{Clock, Mode, Timers},
 };
-use crate::Db;
+use crate::{Db, social::rules::PublishedBot};
 use qk_engine::{
     Game, Settings,
-    events::{Bundle, bot::Policy},
+    events::bot::{Policy, profiles},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -13,8 +13,6 @@ use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, OnceLock},
 };
-
-pub const LEVELS: [&str; 6] = ["", "入門", "初級", "中級", "上級", "達人"];
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,6 +69,8 @@ pub struct Player {
     pub policy: Policy,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bot_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publication: Option<PublishedBot>,
     pub ready: bool,
     pub wins: usize,
 }
@@ -81,12 +81,16 @@ impl Player {
             level: 0,
             policy: Policy::Auto,
             bot_hash: None,
+            publication: None,
             ready,
             wins: 0,
         }
     }
 
     pub fn name(&self, db: &Db) -> String {
+        if let Some(bot) = &self.publication {
+            return format!("{}（{}）", bot.name, bot.author);
+        }
         if self.level > 0 {
             return self.uid.trim_start_matches("bot:").to_owned();
         }
@@ -138,6 +142,8 @@ pub struct Room {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_game: Option<qk_engine::events::Table>,
     pub timer: Timers,
     pub result: Value,
@@ -177,6 +183,7 @@ impl Room {
             chat: Vec::new(),
             event_bundle: None,
             rule_hash: None,
+            rule_id: None,
             event_game: None,
             timer: Timers::default(),
             result: Value::Null,
@@ -209,6 +216,14 @@ impl Room {
         }
     }
 
+    pub fn bot_target(&self) -> Option<&str> {
+        if self.standard() {
+            Some(&self.config.settings.preset)
+        } else {
+            self.rule_id.as_deref()
+        }
+    }
+
     pub fn validate_players(&self, db: &Db) -> Result<(), String> {
         let cfg = &self.config;
         if cfg.capacity > 16 || self.players.len() > 16 {
@@ -227,8 +242,16 @@ impl Room {
                 );
             }
             if p.level != 0 {
+                if p.publication
+                    .as_ref()
+                    .is_some_and(|b| Some(b.target.as_str()) != self.bot_target())
+                {
+                    return Err(
+                        "対象プリセットが違う公開botがいます。先にそのbotを外してください。".into(),
+                    );
+                }
                 if cfg.ranked && p.policy != Policy::Auto {
-                    return Err("レート戦では自動選択の公式botを使ってください。".into());
+                    return Err("レート戦では公式botを使ってください。".into());
                 }
                 continue;
             }
@@ -288,16 +311,16 @@ impl Room {
 
     pub fn add_bots(&mut self, levels: impl IntoIterator<Item = u8>) -> Result<(), String> {
         let used: HashSet<_> = self.players.iter().map(|p| p.uid.clone()).collect();
-        let mut counters = [0; LEVELS.len()];
+        let mut counters = [0; 6];
         for level in levels {
             if !(1..=5).contains(&level) {
                 return Err("botの強さを1から5の中から選んでください。".into());
             }
             let number = &mut counters[level as usize];
-            let name = LEVELS[level as usize];
+            let name = &profiles()[(level - 1) as usize].name;
             let uid = loop {
                 *number += 1;
-                let candidate = format!("bot:{name}bot {number}");
+                let candidate = format!("bot:{name} {number}");
                 if !used.contains(&candidate) {
                     break candidate;
                 }
@@ -307,11 +330,27 @@ impl Room {
                 level,
                 policy: Policy::Auto,
                 bot_hash: None,
+                publication: None,
                 ready: true,
                 wins: 0,
             });
         }
         Ok(())
+    }
+
+    // History identifies a bot by the seat UID even when the room is gone.
+    // Keep the publication distinct from an official bot at the same level.
+    pub(super) fn set_publication(&mut self, index: usize, bot: &PublishedBot) {
+        let mut n = 1;
+        let uid = loop {
+            let candidate = format!("bot:{}（{}）v{} {n}", bot.name, bot.author, bot.version);
+            if self.seat(&candidate).is_none() {
+                break candidate;
+            }
+            n += 1;
+        };
+        self.players[index].uid = uid;
+        self.players[index].publication = Some(bot.clone());
     }
 
     pub fn change_bot(&mut self, seat: usize, level: u8) -> Result<(), String> {
@@ -321,6 +360,9 @@ impl Room {
         let Some(bot) = self.players.get(seat).filter(|p| p.level > 0) else {
             return Err("強さを変更するbotの席を確認してください。".into());
         };
+        if bot.publication.is_some() {
+            return Err("公開botの設定は作者が指定します。別のbotを追加してください。".into());
+        }
         if bot.level != level {
             // Keep the designated opener, but this bot has a new identity.
             let policy = bot.policy.clone();
@@ -514,13 +556,6 @@ impl Room {
         let record = if self.done() { self.record() } else { None };
         let view = record.as_ref().map(|game| game.view(me, 0));
         let names = self.names(db);
-        let has_bot = if let Some(table) = &self.event_game {
-            table.has_bot()
-        } else if let Some(bundle) = &self.event_bundle {
-            bundle.bot_wasm.is_some()
-        } else {
-            Bundle::builtin_has_bot(&self.config.settings.preset)
-        };
         let players: Vec<Value> = self
             .players
             .iter()
@@ -528,14 +563,18 @@ impl Room {
             .map(|(p, name)| {
                 let mut value = p.public(db, name);
                 if p.level > 0 {
-                    value["botKind"] = if p.policy == Policy::Auto && has_bot {
-                        json!("preset")
+                    if let Some(bot) = &p.publication {
+                        value["botKind"] = json!("published");
+                        value["botId"] = json!(bot.id);
+                        value["botVersion"] = json!(bot.version);
+                    } else if p.policy != Policy::Auto {
+                        value["botKind"] = json!("custom");
+                    } else if self.standard() {
+                        value["botKind"] = json!("official");
+                        value["botId"] = json!(profiles()[(p.level - 1) as usize].id);
                     } else {
-                        match p.policy {
-                            Policy::Custom(_) => json!("custom"),
-                            Policy::Auto => json!("auto"),
-                        }
-                    };
+                        value["botKind"] = json!("auto");
+                    }
                     if self.standard()
                         && self.config.settings.official()
                         && p.policy == Policy::Auto
@@ -562,6 +601,7 @@ impl Room {
         });
         let mut out = json!({
             "id": self.id, "me": me, "host": self.display_id(db,&self.host),
+            "botTarget": self.bot_target(),
             "players": players, "config": self.config, "phase": self.phase(),
             "setupRevision": self.setup_revision,
             "official": self.standard() && self.config.settings.official(), "custom": !self.standard(), "label": self.label(),

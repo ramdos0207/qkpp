@@ -1,8 +1,5 @@
 name = "ダウト（1枚出し・順番に確認）"
 
-[bot]
-source = "strategy"
-
 [deck]
 copies = 1
 jokers = 0

@@ -240,7 +240,7 @@ fn only_automatic_seats_use_a_presets_strategy_after_restore() {
 }
 
 #[test]
-fn automatic_seats_keep_the_bundled_strategy_in_a_renamed_copy() {
+fn an_independent_strategy_plays_identically_on_a_renamed_copy() {
     for id in [
         "standard",
         "beginner",
@@ -251,12 +251,13 @@ fn automatic_seats_keep_the_bundled_strategy_in_a_renamed_copy() {
         "minimal",
     ] {
         let mut bundle = Bundle::builtin(id).unwrap();
-        assert!(bundle.preset["bot"]["source"].is_string(), "{id}");
-        assert!(bundle.bot_wasm.is_some(), "{id}");
+        assert!(bundle.preset.get("bot").is_none(), "{id}");
+        assert!(bundle.bot_wasm.is_none(), "{id}");
         let new_table = |b| Table::new(b, vec!["A".into(), "B".into()], 11, Some(0)).unwrap();
         let mut original = new_table(bundle.clone());
         bundle.preset["name"] = "コピー".into();
         let mut copy = new_table(bundle);
+        copy.use_builtin_bot(id).unwrap();
         assert!(!copy.uses_custom_bot(&Policy::Auto));
         for seed in 0..8 {
             if original.finished() {
@@ -314,7 +315,7 @@ fn preset_strategies_find_finishes_from_the_seat_view_alone() {
 fn missing_strategy_uses_form_candidates() {
     let mut bundle = Bundle::builtin("minimal").unwrap();
     bundle.bot_wasm = None;
-    bundle.preset.as_object_mut().unwrap().remove("bot");
+    bundle.preset["name"] = "unrelated".into();
     assert!(serde_json::to_value(&bundle)
         .unwrap()
         .get("botWasm")

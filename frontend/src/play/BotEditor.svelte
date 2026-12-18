@@ -1,24 +1,32 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
-  import { call, toast } from '../app'
+  import { call, toast, cached, remember, me } from '../app'
   import { buildProject } from '../rules/events/event-trial'
-  import auto from '../../../rules/bots/auto.ts?raw'
-  import prime from '../../../rules/presets/prime/strategy.ts?raw'
-  import composite from '../../../rules/presets/prime/compositeStrategy.ts?raw'
-  import semiprime from '../../../rules/presets/prime/semiprimeStrategy.ts?raw'
-  import classic from '../../../rules/presets/classic/strategy.ts?raw'
-  import minimal from '../../../rules/presets/minimal/strategy.ts?raw'
-  import doubt from '../../../rules/presets/doubt/strategy.ts?raw'
+  import { examples } from './bot-sources'
+  import { publicBots, type PublishedBot } from './bots'
   import sdk from '../../../rules/bots/sdk.ts?raw'
 
   export let buildId = ''
-  const examples = { auto, prime, composite, semiprime, classic, doubt, minimal }
-  type Entry = { id: string; name: string; author: string; own: boolean; format: string }
-  let list: Entry[] = []
-  let opened: Entry | undefined
-  let source = auto,
-    name = '',
-    selected = 'auto',
+  export let target: string | null
+  export let label: string
+  export let initialSource = examples.auto
+  export let source = initialSource
+  export let level = 3
+  export let trial = false
+  export let changed = () => {}
+  let list: PublishedBot[] = []
+  let opened: PublishedBot | undefined
+  const draftKey = 'bot-draft.' + $me.id
+  let draft = cached<{ source: string; level: number } | null>(draftKey, null)
+  function saveDraft() {
+    const next = { source, level }
+    if (remember(draftKey, next)) {
+      draft = next
+      toast('botの下書きを保存しました。')
+    } else error = '下書きを保存できません。端末の空き容量を確認してください。'
+  }
+  let name = '',
+    selected = Object.entries(examples).find(([, value]) => value === source)?.[0] ?? 'auto',
     error = ''
   let disposed = false
   let busy = false
@@ -26,7 +34,7 @@
   $: if (source !== built) buildId = ''
   async function refresh() {
     try {
-      list = (await call<Entry[]>('rules.list')).filter((r) => r.format === 'bot')
+      list = await publicBots()
     } catch (e) {
       error = (e as Error).message
     }
@@ -46,9 +54,14 @@
         ? await call<{ project: { bot: string }; buildId?: string }>('rules.get', { id: entry.id })
         : undefined
       if (disposed) return
-      source = work?.project.bot ?? examples[selected as keyof typeof examples]
-      buildId = work?.buildId ?? ''
+      source =
+        work?.project.bot ??
+        (selected === 'draft' ? draft?.source : examples[selected as keyof typeof examples]) ??
+        ''
+      if (selected === 'draft' && draft) level = draft.level
+      buildId = entry?.botTarget && entry.botTarget !== target ? '' : (work?.buildId ?? '')
       built = buildId ? source : ''
+      if (entry?.botLevel) level = entry.botLevel
       opened = entry
       name = entry?.own ? entry.name : ''
     } catch (e) {
@@ -74,13 +87,16 @@
     }
   }
   async function publish() {
-    if (!buildId || !confirm('このコードを全員に公開しますか？')) return
+    if (!target || !buildId || !confirm(label + ' 用のbotとしてこのコードを全員に公開しますか？'))
+      return
     busy = true
     error = ''
     try {
       const { id } = await call<{ id: string }>('rules.save', {
         name,
         buildId,
+        botTarget: target,
+        botLevel: level,
         previous: opened?.own && opened.name === name.trim() ? opened.id : '',
       })
       if (disposed) return
@@ -88,6 +104,7 @@
       await refresh()
       selected = id
       opened = list.find((r) => r.id === id)
+      changed()
       toast('botを公開しました。')
     } catch (e) {
       error = (e as Error).message
@@ -104,6 +121,7 @@
       buildId = ''
       selected = 'auto'
       await refresh()
+      changed()
     } catch (e) {
       error = (e as Error).message
     } finally {
@@ -113,7 +131,8 @@
 </script>
 
 <div class="panel stack">
-  <h3>自作bot</h3>
+  <h3>{label}のbot</h3>
+  {#if trial}<small>戦略は試し対局で使えます。プリセットの保存には含まれません。</small>{/if}
   <small>ビルド時にコードをサーバーへ送信します。公開は任意です。</small>
   <div class="row">
     <select aria-label="botのお手本と公開作品" bind:value={selected} disabled={busy}>
@@ -124,8 +143,13 @@
       <option value="classic">普通の大富豪</option>
       <option value="doubt">ダウトの戦略</option>
       <option value="minimal">最小構成</option>
-      {#each list as item}
-        <option value={item.id}>{item.name}（{item.author}）</option>
+      {#if draft}<option value="draft">この端末のbot下書き</option>{/if}
+      {#each list.filter((item) => !item.botTarget || item.botTarget === target || item.own) as item}
+        <option value={item.id}>
+          {item.name}（{item.author}）v{item.version}{item.botTarget && item.botTarget !== target
+            ? '・別のプリセット用'
+            : ''}
+        </option>
       {/each}
     </select>
     <button disabled={busy} on:click={load}>コードを読み込む</button>
@@ -136,21 +160,43 @@
   </details>
   <label class="field">
     AssemblyScript
-    <textarea bind:value={source} disabled={busy} spellcheck="false" rows="12"></textarea>
+    <textarea
+      aria-label={trial ? 'botのAssemblyScript' : 'AssemblyScript'}
+      bind:value={source}
+      disabled={busy}
+      spellcheck="false"
+      rows="12"></textarea>
   </label>
   <div class="row">
+    <label>
+      SDKのlevel
+      <select bind:value={level} disabled={busy || !!(buildId && opened?.id === buildId)}>
+        {#each [1, 2, 3, 4, 5] as n}<option value={n}>{n}</option>{/each}
+      </select>
+    </label>
+    <button disabled={busy || !source.trim()} on:click={saveDraft}>botの下書きを保存</button>
     <button disabled={busy || !source.trim()} on:click={build}>ビルドする</button>
-    {#if buildId}<small role="status">ビルド済みです。「botを追加」で参加できます。</small>{/if}
+    {#if buildId}<small role="status">ビルド済みです。</small>{/if}
   </div>
   {#if error}<pre class="error" role="alert">{error}</pre>{/if}
-  <details>
-    <summary>コードを公開する</summary>
-    <div class="row">
-      <label class="field">作品名<input bind:value={name} maxlength="40" disabled={busy} /></label>
-      <button disabled={busy || !name.trim() || !buildId} on:click={publish}>公開する</button>
-      {#if opened?.own}<button disabled={busy} on:click={unpublish}>公開を取り消す</button>{/if}
-    </div>
-  </details>
+  {#if target}<details>
+      <summary>コードを公開する</summary>
+      <div class="row">
+        <label class="field">
+          作品名<input bind:value={name} maxlength="40" disabled={busy} />
+        </label>
+        <button disabled={busy || !name.trim() || !buildId} on:click={publish}>公開する</button>
+        {#if opened?.own}<small>別の作品名で公開すると、新しいbotになります。</small><button
+            disabled={busy}
+            on:click={unpublish}
+          >
+            公開を取り消す
+          </button>{/if}
+      </div>
+    </details>
+  {:else}<small>
+      このルール用のbotを公開するには、先にプリセットを公開してその版を開いてください。
+    </small>{/if}
 </div>
 
 <style>
@@ -161,7 +207,10 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  select {
+  select,
+  textarea,
+  pre {
+    min-width: 0;
     max-width: 100%;
   }
 </style>

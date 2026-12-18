@@ -122,6 +122,8 @@ impl Position {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Table {
     bundle: Bundle,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    strategy: Option<String>,
     names: Vec<String>,
     pos: Position,
     games: Vec<Position>,
@@ -224,7 +226,14 @@ impl Table {
             return Err("人数と先手を確認してください。".into());
         }
         let module = Some(compile(&bundle)?);
+        // Exact copies can use a distributed strategy without gaining official
+        // room status. Modified configurations are selected by the server.
+        let strategy = Bundle::catalog()
+            .iter()
+            .find(|(_, item)| *item == &bundle)
+            .map(|(id, _)| id.clone());
         let mut t = Self {
+            strategy,
             bundle,
             names,
             pos: Position::default(),
@@ -728,6 +737,7 @@ impl Run<'_> {
 pub(crate) struct Trial {
     table: Option<Table>,
     reference: Option<bot::Policy>,
+    current: bot::Policy,
     redo: Vec<(Position, Option<Vec<usize>>)>,
 }
 impl Trial {
@@ -759,7 +769,19 @@ impl Trial {
                 .ok_or("試し対局の人数は2〜16人です。")?;
             let names = (1..=n).map(|i| format!("席{i}")).collect();
             let table = Table::new(bundle, names, cmd["seed"].as_u64().unwrap_or(57), Some(0))?;
-            let view = Self::render(&table, &cmd, Input::default(), false)?;
+            let view = Self::render(
+                &table,
+                &cmd,
+                Input::default(),
+                false,
+                cmd["wasm"].is_string(),
+            )?;
+            let current = match cmd["wasm"].as_str() {
+                Some(wasm) => bot::Policy::Custom(wasm.to_owned()),
+                None => bot::Policy::Auto,
+            };
+            current.validate()?;
+            self.current = current;
             self.table = Some(table);
             self.reference = None;
             self.redo.clear();
@@ -864,7 +886,7 @@ impl Trial {
                                 .as_ref()
                                 .ok_or("比較用botを設定してください。")?
                         } else {
-                            &bot::Policy::Auto
+                            &self.current
                         };
                         let input =
                             table.trial_bot(seat, level, seed, policy, cmd["botsOnly"] == true)?;
@@ -882,10 +904,16 @@ impl Trial {
                 self.redo.clear();
             }
         }
-        Self::render(table, &cmd, form, !self.redo.is_empty())
+        Self::render(
+            table,
+            &cmd,
+            form,
+            !self.redo.is_empty(),
+            self.current != bot::Policy::Auto,
+        )
     }
 
-    fn render(table: &Table, cmd: &Value, form: Input, redo: bool) -> Result<Value> {
+    fn render(table: &Table, cmd: &Value, form: Input, redo: bool, current: bool) -> Result<Value> {
         if cmd["batch"] == true {
             return Ok(json!({
                 "turn": table.turn(), "revision": table.revision(), "ranks": table.ranks()
@@ -898,7 +926,7 @@ impl Trial {
             _ => Some(table.turn()),
         };
         let mut view = table.view(viewer, form)?;
-        view["hasBot"] = json!(table.bundle.bot_wasm.is_some());
+        view["hasBot"] = json!(current || table.has_bot());
         view["undo"] = json!(!table.replay.is_empty());
         view["redo"] = json!(redo);
         Ok(view)

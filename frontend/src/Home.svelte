@@ -9,8 +9,6 @@
     create,
     roomEntry,
     enterRoom,
-    levels,
-    quickBot,
     solo,
     roomName,
     clockLabel,
@@ -19,6 +17,8 @@
   import { onDestroy } from 'svelte'
   import { queueRefresh } from './play/refresh'
   import { ulam } from './stats/model'
+  import BotSelect from './play/BotSelect.svelte'
+  import { profiles } from './play/bots'
   import Card from './Card.svelte'
   import Updates from './Updates.svelte'
 
@@ -26,7 +26,7 @@
   let busy = false
   let loaded = false
   let input = ''
-  let level = cached('level', 2)
+  let opponent = profiles[cached('level', 2) - 1]?.id ?? 'easy'
   let daily = ''
   let puzzle: { title: string; solved: boolean } | undefined
   let collected = 0
@@ -70,12 +70,9 @@
     }
   }
   function bot() {
-    remember('level', level)
-    void run(() =>
-      $prefs.botPreset === 'standard' && $prefs.botSeats === 2
-        ? quickBot(level)
-        : solo(preset($prefs.botPreset), level, $prefs.botSeats),
-    )
+    const profile = profiles.find((p) => p.id === opponent)
+    if (profile) remember('level', profile.level)
+    void run(() => solo(preset($prefs.botPreset), opponent, $prefs.botSeats))
   }
   $: links = selectedLinks($prefs.homeLinks)
   $: rooms = [...lobby.rooms].sort((a, b) => priority(b) - priority(a))
@@ -205,9 +202,7 @@
         </small>
       </div>
       <div class="row">
-        <select bind:value={level} aria-label="botの強さ">
-          {#each levels.slice(1) as label, i}<option value={i + 1}>{label}</option>{/each}
-        </select>
+        <BotSelect target={$prefs.botPreset} bind:value={opponent} disabled={busy} />
         <button disabled={!$online || busy} on:click={bot}>対局開始</button>
       </div>
     </section>
@@ -459,9 +454,9 @@
   .robot h2 {
     font-size: var(--md);
   }
-  .robot select {
-    width: auto;
-    min-width: 100px;
+  .robot .row {
+    min-width: 0;
+    max-width: 100%;
   }
   .robot button {
     border-color: var(--accent);
@@ -628,7 +623,7 @@
       justify-content: flex-end;
       flex-wrap: nowrap;
     }
-    .robot select,
+    .robot .row :global(select),
     .robot button {
       flex: 1;
     }

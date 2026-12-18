@@ -2,7 +2,14 @@
   import { call, online } from '../app'
   import { query } from '../query'
   import { presetLabel } from '../rules/types'
-  import { accessLabels, clockLabel, levels, create, startTemplate, type Template } from './api'
+  import {
+    accessLabels,
+    clockLabel,
+    templateBot,
+    create,
+    startTemplate,
+    type Template,
+  } from './api'
   import { seating } from './setup'
 
   export let busy: boolean
@@ -22,7 +29,7 @@
       t.eventBundle?.preset.name ?? presetLabel(t.config.settings),
       clockLabel(t.config.clock),
       accessLabels[t.config.access],
-      ...t.bots.map((n) => levels[n] + 'bot'),
+      ...t.bots.map((_, i) => templateBot(t, i)),
     ]
       .join(' ')
       .toLowerCase()

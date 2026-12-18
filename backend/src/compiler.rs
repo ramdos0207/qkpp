@@ -125,7 +125,10 @@ impl Db {
         }
         match field(cmd, "op") {
             "events.start" | "events.validate" => {
-                cmd["bundle"] = json!(self.build(uid, cmd)?.rules()?)
+                cmd["bundle"] = json!(self.build(uid, cmd)?.rules()?);
+                if let Some(key) = cmd.get("botBuildId") {
+                    cmd["wasm"] = json!(self.build(uid, &json!({"buildId":key}))?.bot()?);
+                }
             }
             "events.reference" | "events.validateBot" => {
                 cmd["wasm"] = json!(self.build(uid, cmd)?.bot()?)

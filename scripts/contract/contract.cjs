@@ -293,11 +293,10 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     toml: source('rules/presets/doubt/preset.toml'),
     sources: {
       doubt: source('rules/presets/doubt/doubt.ts'),
-      strategy: source('rules/presets/doubt/strategy.ts'),
     },
   }
   const build = await first('rules.build', { project })
-  const reference = await first('rules.build', { project: { bot: project.sources.strategy } })
+  const reference = await first('rules.build', { project: { bot: source('rules/bots/strategies/doubt.ts') } })
   await t.test('only server-built modules are accepted, with owner and type checks', async () => {
     assert.deepEqual(await first('rules.build', { project }), build)
     await second('play.create', build, false)
@@ -314,13 +313,14 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     await first.invalid('play.create', { ...build, eventBundle: bundle })
     await first.invalid('trial.run', { slot: 1, command: { op: 'events.start', bundle } })
     await first.invalid('trial.run', { slot: 1, command: {
-      op: 'events.validateBot', ...reference, wasm: bundle.botWasm,
+      op: 'events.validateBot', ...reference, wasm: 'AA==',
     } })
   })
   const pinned = await first('rules.save', { name: 'pinned', ...build })
   await t.test('compiled rule trials mask hands and support undo', async () => {
     await trial(first, 1, { op: 'events.validate', ...build })
-    const preview = await trial(first, 1, { op: 'events.start', ...build, players: 3 })
+    await trial(first, 1, { op: 'events.start', ...build, botBuildId: build.buildId }, false)
+    const preview = await trial(first, 1, { op: 'events.start', ...build, botBuildId: reference.buildId, players: 3 })
     const observe = { op: 'events.view', viewer: -1 }
     await trial(second, 1, observe, false)
     const masked = await trial(first, 1, observe)
@@ -356,8 +356,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.equal(withBot.custom, true)
   assert.equal(withBot.players[1].level, 1)
   await first('play.leave', botRoom)
-  assert.equal(withBot.players[1].botKind, 'preset')
-  assert.equal(withBot.players[2].botKind, 'preset')
+  assert.equal(withBot.players[1].botKind, 'auto')
+  assert.equal(withBot.players[2].botKind, 'auto')
   assert(!JSON.stringify(withBot).includes('"botWasm"'))
   const bot = `import {json, submit, kind, count} from "./sdk"
     export function choose(level:i32, seed:i32):i32 {
@@ -366,15 +366,55 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
       return -1
     }`
   const strategy = await first('rules.build', { project: { bot } })
-  const work = await first('rules.save', { name: 'bot', ...strategy })
+  await first('rules.save', { name: 'bot', botTarget: strategy.buildId, ...strategy }, false)
+  const work = await first('rules.save', { name: 'bot', botTarget: 'standard', ...strategy })
+  const otherBot = await first('rules.save', { name: 'bot2', botTarget: 'standard', botLevel: 4, ...strategy })
+  const forDoubt = await first('rules.save', { name: 'doubt-bot', botTarget: pinned.id, ...reference })
+  const custom = await second('play.create', { buildId: pinned.id })
+  await second('play.bot', { ...custom, policy: { buildId: work.id } }, false)
+  await second('play.bot', { ...custom, policy: { buildId: forDoubt.id } })
+  await second('play.leave', custom)
+  const mixed = await second('play.create')
+  await second('play.bot', { ...mixed, policy: { official: 'easy' } })
+  await second('play.bot', { ...mixed, policy: { buildId: work.id } })
+  await second('play.bot', { ...mixed, policy: { buildId: otherBot.id }, level: 1 }, false)
+  await second('play.bot', { ...mixed, policy: { buildId: otherBot.id } })
+  const lineup = await second('play.room', mixed)
+  assert.deepEqual(lineup.players.slice(1).map(p => p.botId), ['easy', work.id, otherBot.id])
+  assert.equal(lineup.players[3].level, 4)
+  assert.equal(lineup.players[2].botRating, undefined)
+  assert.match(lineup.players[2].name, /first1/)
+  await second('play.config', { ...mixed, config: { ranked: true } }, false)
+  await second('play.config', { ...mixed, config: { settings: { preset: 'classic' } } }, false)
+  await second('play.saveTemplate', { ...mixed, name: 'mixed' })
+  const swapBot = { ...mixed, seat: 1, setupRevision: lineup.setupRevision, policy: { buildId: work.id } }
+  await second('play.bot', swapBot)
+  await second('play.bot', swapBot, false)
+  const swapped = await second('play.room', mixed)
+  assert.equal(swapped.players[1].botId, work.id)
+  assert.notEqual(swapped.players[1].uid, swapped.players[2].uid)
+  assert.equal(swapped.players[3].botId, otherBot.id)
+  await second('play.leave', mixed)
   assert.equal((await second('rules.list')).find(r => r.id === work.id).format, 'bot')
   assert.deepEqual((await second('rules.get', work)).project, { bot })
   await trial(second, 1, { op: 'events.validateBot', buildId: work.id })
-  await first('rules.delete', work)
+  const changed = await first('rules.save', {
+    name: 'bot', botTarget: 'standard', botLevel: 5, previous: work.id, ...strategy,
+  })
+  assert.notEqual(changed.id, work.id)
+  assert.equal((await second('rules.get', work)).botLevel, 3)
+  const quick = await second('play.solo', { policy: { buildId: changed.id } })
+  const quickView = await second('play.room', quick)
+  assert.equal(quickView.official, true)
+  assert.equal(quickView.config.ranked, false)
+  assert.equal(quickView.players[1].level, 5)
+  assert.equal(quickView.players[1].botVersion, 2)
+  await second('play.leave', quick)
+  await first('rules.delete', changed)
   await trial(second, 1, { op: 'events.validateBot', buildId: work.id }, false)
   const mine = await first('play.create')
   await first('play.bot', { ...mine, level: 3 })
-  assert.equal((await first('play.room', mine)).players[1].botKind, 'preset')
+  assert.equal((await first('play.room', mine)).players[1].botKind, 'official')
   await first('play.remove', { ...mine, seat: 1 })
   await first.invalid('play.bot', { ...mine, level: 2, policy: { custom: 'AA==' } })
   await first('play.bot', { ...mine, level: 2, policy: build }, false)
@@ -415,6 +455,14 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     peer = await connect(other.cookie)
   await owner('rules.build', { project }, false)
   await owner('play.create', build, false)
+  const [savedBots] = await peer('play.templates')
+  assert.equal(savedBots.publications[1].id, work.id)
+  const restored = await peer('play.create', { template: savedBots.id })
+  assert.deepEqual((await peer('play.room', restored)).players.slice(1).map(p => p.botId), ['easy', work.id, otherBot.id])
+  await peer('play.leave', restored)
+  await peer('play.deleteTemplate', { template: savedBots.id })
+  await owner('rules.delete', otherBot)
+  await owner('rules.delete', forDoubt)
   const savedBuild = await peer('rules.get', pinned)
   assert.deepEqual(savedBuild.project, project)
   assert.equal(savedBuild.buildId, pinned.id)

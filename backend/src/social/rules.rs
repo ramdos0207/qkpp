@@ -31,6 +31,12 @@ struct Version {
     version: u32,
     #[serde(default)]
     summary: String,
+    // A preset key or an immutable published rule revision. Legacy bots
+    // without a target are still available as source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bot_target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bot_level: Option<u8>,
 }
 
 impl Rule {
@@ -47,6 +53,10 @@ impl Rule {
         row["latest"] = json!(self.current.id);
         row["versions"] = json!(self.earlier.len() + 1);
         let bot = item.build.project.get("bot").is_some();
+        if let Some(target) = &item.bot_target {
+            row["botTarget"] = json!(target);
+            row["botLevel"] = json!(item.bot_level);
+        }
         if with_source || !bot {
             row["history"] = Value::Array(self.revisions().map(metadata).collect());
         }
@@ -94,6 +104,34 @@ pub(crate) fn published<'a>(db: &'a Db, key: &str) -> Option<&'a Build> {
         .map(|v| &v.build)
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct PublishedBot {
+    pub id: String,
+    pub name: String,
+    pub author: String,
+    pub version: u32,
+    pub target: String,
+    pub level: u8,
+}
+
+// Snapshot the attribution along with the executable. A later publication
+// or removal cannot replace the opponent in a room, rematch or template.
+pub(crate) fn bot_info(db: &Db, key: &str) -> Option<PublishedBot> {
+    let (rule, item) = db
+        .social
+        .rules
+        .iter()
+        .find_map(|r| r.revisions().find(|v| v.id == key).map(|v| (r, v)))?;
+    Some(PublishedBot {
+        id: item.id.clone(),
+        name: rule.name.clone(),
+        author: db.users[&rule.owner].name.clone(),
+        version: item.version,
+        target: item.bot_target.clone()?,
+        level: item.bot_level?,
+    })
+}
+
 pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
     let name = text(data, "name", 40)?;
 
@@ -102,13 +140,39 @@ pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
         return Err("説明は改行せず160文字以内で入力してください。".into());
     }
     if data.as_object().is_none_or(|o| {
-        o.keys()
-            .any(|key| !matches!(key.as_str(), "name" | "summary" | "previous" | "buildId"))
+        o.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "name" | "summary" | "previous" | "buildId" | "botTarget" | "botLevel"
+            )
+        })
     }) {
         return Err("公開するビルドIDを指定してください。".into());
     }
     let build = db.build(uid, data)?.clone();
     let bot = build.project.get("bot").is_some();
+    let (bot_target, bot_level) = if bot {
+        let target = field(data, "botTarget");
+        if qk_engine::Settings::preset(target).preset != target
+            && !published(db, target).is_some_and(|b| b.rules().is_ok())
+        {
+            return Err("対象の公式プリセットか公開プリセットの版を選んでください。".into());
+        }
+        let level = data
+            .get("botLevel")
+            .map_or(Some(3), Value::as_u64)
+            .filter(|n| (1..=5).contains(n))
+            .ok_or("botのlevelは1〜5で指定してください。")?;
+        (Some(target.to_owned()), Some(level as u8))
+    } else {
+        if data.get("botTarget").is_some()
+            || data.get("botLevel").is_some()
+            || build.rules()?.bot_wasm.is_some()
+        {
+            return Err("ルールとbotは個別にビルドして公開してください。".into());
+        }
+        (None, None)
+    };
     let rules = &db.social.rules;
     let prior = rules.iter().find(|r| {
         r.owner == uid && r.name == name && r.current.build.project.get("bot").is_some() == bot
@@ -129,7 +193,11 @@ pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
     let mut version = 1;
     if let Some(rule) = prior {
         let old = &rule.current;
-        if old.build.hash() == build.hash() && old.summary == summary {
+        if old.build.hash() == build.hash()
+            && old.summary == summary
+            && old.bot_target == bot_target
+            && old.bot_level == bot_level
+        {
             return Ok(json!({"id":old.id}));
         }
         version = old
@@ -149,6 +217,8 @@ pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
         build,
         version,
         summary: summary.into(),
+        bot_target,
+        bot_level,
     };
     let rules = &mut db.social.rules;
     rules.retain(|r| {

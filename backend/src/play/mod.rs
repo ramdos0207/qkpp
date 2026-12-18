@@ -5,7 +5,7 @@ mod clock;
 mod room;
 mod turns;
 
-use crate::{Db, Shared, id, notify, now};
+use crate::{Db, Shared, id, notify, now, social::rules};
 use clock::Mode;
 use qk_engine::events::bot::Policy;
 use qk_engine::{Action, Field, Game, Settings, events::Table};
@@ -36,6 +36,10 @@ struct Template {
     event_bundle: Option<qk_engine::events::Bundle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rule_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rule_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    publications: Vec<Option<rules::PublishedBot>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     bot_hashes: Vec<Option<String>>,
     bots: Vec<u8>,
@@ -177,6 +181,9 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
                 .map(|t| {
                     let mut row =
                         json!({"id":t.id, "name":t.name, "config":t.config, "bots":t.bots});
+                    if t.publications.iter().any(Option::is_some) {
+                        row["publications"] = json!(t.publications);
+                    }
                     if let Some(bundle) = &t.event_bundle {
                         row["eventBundle"] = json!({"preset":bundle.preset});
                     }
@@ -340,28 +347,61 @@ fn add_selected(
     uid: &str,
     room: &mut Room,
     data: &Value,
-    level: u8,
     count: usize,
 ) -> Result<(), String> {
+    let mut publication = None;
+    let mut fixed = None;
     let (policy, hash) = match data.get("policy") {
         None => (Policy::Auto, None),
         Some(v) if v == "auto" => (Policy::Auto, None),
         Some(v)
             if v.as_object()
+                .is_some_and(|o| o.len() == 1 && o.contains_key("official"))
+                && room.standard() =>
+        {
+            let profile = qk_engine::events::bot::profiles()
+                .iter()
+                .find(|p| v["official"] == p.id)
+                .ok_or("公式botを選び直してください。")?;
+            fixed = Some(profile.level);
+            (Policy::Auto, None)
+        }
+        Some(v)
+            if v.as_object()
                 .is_some_and(|p| p.len() == 1 && p.contains_key("buildId")) =>
         {
             let build = db.build(uid, v)?;
+            publication = rules::bot_info(db, string(v, "buildId"));
+            if let Some(bot) = &publication {
+                if Some(bot.target.as_str()) != room.bot_target() {
+                    return Err("このプリセットに対応するbotを選んでください。".into());
+                }
+                fixed = Some(bot.level);
+            }
             (
                 Policy::Custom(build.bot()?.to_owned()),
                 build.hash().map(str::to_owned),
             )
         }
-        _ => return Err("botのビルドIDを指定してください。".into()),
+        _ => return Err("公式botかbotのビルドIDを指定してください。".into()),
     };
+    let level = data
+        .get("level")
+        .map(parse::<u8>)
+        .transpose()?
+        .or(fixed)
+        .ok_or("botを選んでください。")?;
+    if fixed.is_some_and(|n| n != level) {
+        return Err("このbotのlevelは固定されています。".into());
+    }
     policy.validate()?;
     let from = room.players.len();
     room.add_bots(std::iter::repeat_n(level, count))?;
-    for player in &mut room.players[from..] {
+    for index in from..room.players.len() {
+        if let Some(bot) = &publication {
+            room.set_publication(index, bot);
+        }
+        let player = &mut room.players[index];
         player.bot_hash = hash.clone();
         player.policy = policy.clone()
     }
@@ -369,7 +409,6 @@ fn add_selected(
 }
 
 fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply {
-    let level = parse(&data["level"])?;
     let mut room = Room::new(uid, now);
     room.config.access = Access::Private;
     room.config.clock.mode = Mode::None;
@@ -391,7 +430,7 @@ fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply
             pos.turn,
             pos.revolution,
         )?;
-        add_selected(db, uid, &mut room, data, level, count - 1)?;
+        add_selected(db, uid, &mut room, data, count - 1)?;
         room.players.swap(0, seat);
         let table = Table::practice(&game, room.names(db))?;
         room.begin(db, table, now);
@@ -403,7 +442,7 @@ fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply
         if !(2..=16).contains(&seats) {
             return Err("bot対局は自分を含めて2〜16人で始められます。".into());
         }
-        add_selected(db, uid, &mut room, data, level, seats - 1)?;
+        add_selected(db, uid, &mut room, data, seats - 1)?;
         room.config.first = Some(0);
         room.start(db, now)?;
     }
@@ -442,7 +481,6 @@ fn variation(game: &Game, index: usize, data: &Value) -> Result<Option<Game>, St
 fn branch(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
     let original = find(db, uid, data)?;
     let index: usize = parse(&data["index"])?;
-    let level = parse(&data["level"])?;
     let (game, table) = original
         .record()
         .zip(original.event_game.as_ref())
@@ -477,7 +515,7 @@ fn branch(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
     room.config.clock.mode = Mode::None;
     room.config.settings = game.settings.clone();
     room.previous = original.previous.clone();
-    add_selected(db, uid, &mut room, data, level, game.hands.len() - 1)?;
+    add_selected(db, uid, &mut room, data, game.hands.len() - 1)?;
     room.players.swap(0, seat);
     table.set_names(room.names(db))?;
     room.begin(db, table, now);
@@ -496,10 +534,15 @@ fn apply_template(db: &Db, uid: &str, template: &str, room: &mut Room) -> Result
     }
     room.config = t.config.clone();
     room.event_bundle = t.event_bundle.clone();
+    room.rule_id = t.rule_id.clone();
     room.rule_hash = t.rule_hash.clone();
     room.players.retain(|p| p.level == 0);
     room.add_bots(t.bots.iter().copied())?;
-    for (index, (p, policy)) in room.players.iter_mut().skip(1).zip(&t.policies).enumerate() {
+    for (index, policy) in t.policies.iter().take(t.bots.len()).enumerate() {
+        if let Some(Some(bot)) = t.publications.get(index) {
+            room.set_publication(index + 1, bot);
+        }
+        let p = &mut room.players[index + 1];
         p.bot_hash = t.bot_hashes.get(index).cloned().flatten();
         p.policy = policy.clone()
     }
@@ -534,6 +577,13 @@ fn save_template(db: &mut Db, uid: &str, room: &Room, data: &Value) -> Reply {
         config: room.config.clone(),
         event_bundle: room.event_bundle.clone(),
         rule_hash: room.rule_hash.clone(),
+        rule_id: room.rule_id.clone(),
+        publications: room
+            .players
+            .iter()
+            .filter(|p| p.level > 0)
+            .map(|p| p.publication.clone())
+            .collect(),
         bot_hashes: room
             .players
             .iter()
@@ -565,6 +615,8 @@ fn new_room(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
             return Err("ルールの指定が重複しています。".into());
         }
         let build = db.build(uid, data)?;
+        room.rule_id = rules::published(db, string(data, "buildId"))
+            .map(|_| string(data, "buildId").to_owned());
         room.rule_hash = build.hash().map(str::to_owned);
         let bundle = build.rules()?.clone();
         bundle.validate()?;
@@ -723,6 +775,7 @@ impl Room {
             return Err("この連戦は終了しました。新しい部屋を作ってください。".into());
         }
         next.event_bundle = self.event_bundle.clone();
+        next.rule_id = self.rule_id.clone();
         next.rule_hash = self.rule_hash.clone();
         next.previous = (0..self.players.len()).collect();
         next.previous.sort_by_key(|&i| g.ranks()[i]);
@@ -915,9 +968,12 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                             room.event_bundle.clone()
                         } else if data.get("buildId").is_some() {
                             let build = db.build(uid, data)?;
+                            room.rule_id = rules::published(db, string(data, "buildId"))
+                                .map(|_| string(data, "buildId").to_owned());
                             room.rule_hash = build.hash().map(str::to_owned);
                             Some(build.rules()?.clone())
                         } else {
+                            room.rule_id = None;
                             room.rule_hash = None;
                             None
                         };
@@ -945,16 +1001,26 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                         room.reset_series();
                     }
                     "play.bot" if data.get("remote").is_some() => {
-                        return Err("botの種類を自動選択か自作から選んでください。".into());
+                        return Err("一覧からbotを選んでください。".into());
                     }
                     "play.bot" if data.get("seat").is_some() => {
                         if data.get("count").is_some_and(|n| n != 1) {
                             return Err("強さを変更するbotを1人選んでください。".into());
                         }
+                        let seat = parse::<usize>(&data["seat"])?;
                         if data.get("policy").is_some() {
-                            return Err("種類を変えるにはbotを追加し直してください。".into());
+                            if room.config.ranked
+                                || !room.players.get(seat).is_some_and(|p| p.level > 0)
+                            {
+                                return Err("非レート卓のbotの席を選んでください。".into());
+                            }
+                            add_selected(db, uid, &mut room, data, 1)?;
+                            room.players.swap_remove(seat);
+                            room.validate_players(db)?;
+                            room.reset_series();
+                        } else {
+                            room.change_bot(seat, parse(&data["level"])?)?;
                         }
-                        room.change_bot(parse(&data["seat"])?, parse(&data["level"])?)?;
                     }
                     "play.bot" => {
                         let count: usize = data.get("count").map(parse).transpose()?.unwrap_or(1);
@@ -963,7 +1029,7 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                                 "一度に追加できるbotは1〜15人です。人数を確認してください。".into(),
                             );
                         }
-                        add_selected(db, uid, &mut room, data, parse(&data["level"])?, count)?;
+                        add_selected(db, uid, &mut room, data, count)?;
                         room.validate_players(db)?;
                         room.reset_series();
                     }

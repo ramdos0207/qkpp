@@ -14,12 +14,6 @@ impl Bundle {
         })
     }
 
-    pub fn builtin_has_bot(id: &str) -> bool {
-        Self::catalog()
-            .get(id)
-            .is_some_and(|b| b.bot_wasm.is_some())
-    }
-
     pub fn builtin(id: &str) -> Result<Self> {
         Self::catalog()
             .get(id)
@@ -84,10 +78,9 @@ impl Table {
     /// For a new branch or rematch of a server-selected preset, keep the
     /// recorded rules and position but run the current packaged strategy.
     pub fn use_builtin_bot(&mut self, id: &str) -> Result<()> {
-        let current = Bundle::catalog()
-            .get(id)
-            .ok_or("プリセットがありません。")?;
-        self.bundle.bot_wasm.clone_from(&current.bot_wasm);
+        bot::strategy(id).ok_or("公式botがありません。")?;
+        self.bundle.bot_wasm = None;
+        self.strategy = Some(id.to_owned());
         Ok(())
     }
 
@@ -206,6 +199,7 @@ impl Table {
     pub fn record(&self, settings: Settings) -> Result<Game> {
         let n = self.revision();
         let mut t = Self {
+            strategy: None,
             bundle: Bundle {
                 preset: Value::Null,
                 wasm: String::new(),
@@ -513,6 +507,7 @@ impl Table {
             Ok((b.clone(), Some(m.clone())))
         })?;
         Ok(Self {
+            strategy: Some(settings.preset.clone()),
             bundle,
             module,
             names: (1..=n).map(|i| format!("席{i}")).collect(),

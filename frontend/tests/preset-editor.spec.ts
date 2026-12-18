@@ -27,16 +27,14 @@ test('basic options, typed parameters and file IDs round-trip with their binding
   await page.goto('/#/rules/compose/standard')
   await change(field(page, '1人あたりの最低枚数'), '12')
   await field(page, '十進数の出し札を図鑑に自己申告する').uncheck()
-  await change(field(page, '戦略のファイル名'), 'myBot')
   await select(page, 'botの仮配札で復元する情報').selectOption('classic')
   let { p, sources } = await exported(page)
-  expect(p.bot).toEqual({ source: 'myBot', simulation: 'classic' })
-  expect(sources.myBot).toContain('export function choose')
+  expect(p.simulation).toBe('classic')
+  expect(p.bot).toBeUndefined()
   expect(sources.strategy).toBeUndefined()
   expect(p.deck.copies).toEqual({ playersPerCopy: 4, minCardsPerPlayer: 12 })
   expect(p.book).toBeUndefined()
-  await select(page, 'botの戦略').selectOption('')
-  await select(page, 'botの戦略').selectOption('myBot')
+  await select(page, 'botの仮配札で復元する情報').selectOption('')
   await field(page, '十進数の出し札を図鑑に自己申告する').check()
   await field(page, 'キー').fill('code')
   await field(page, '初期値').first().fill('007')
@@ -70,7 +68,7 @@ test('basic options, typed parameters and file IDs round-trip with their binding
   expect(p.params.code).toBe('007')
   expect(p.params.openHands).toBeUndefined()
   expect(p.book.type).toBe('decimal')
-  expect(p.bot).toEqual({ source: 'myBot' })
+  expect(p.simulation).toBeUndefined()
   expect(p.actions[1]).toMatchObject({
     rule: 'supply',
     onClick: 'DrawOne',
@@ -239,7 +237,7 @@ test('new repeated input, function options and player-specific displays compile 
   await expect(select(page, '選択肢').locator('option')).toHaveText(['選択', '0', '1'])
 })
 
-test('imported sources can be placed as rules or assigned as the strategy', async ({ page }) => {
+test('imported rules are placed independently of unassigned sources', async ({ page }) => {
   await page.goto('/#/rules/compose/empty')
   await button(page, 'ファイル').click()
   const picker = page.waitForEvent('filechooser')
@@ -258,7 +256,6 @@ test('imported sources can be placed as rules or assigned as the strategy', asyn
       buffer: Buffer.from('export function choose(level: i32, seed: i32): i32 { return 0 }'),
     },
   ])
-  await select(page, 'botの戦略').selectOption('otherBot')
   await button(page, 'イベント').click()
   await page.getByText(/^ルールの配置/).click()
   await button(page, '＋ another.ts を配置').click()
@@ -267,7 +264,7 @@ test('imported sources can be placed as rules or assigned as the strategy', asyn
   const { p } = await exported(page)
   expect(p.events.onTurnStart).toEqual(['another'])
   expect(p.rules.at(-1)).toEqual({ id: 'another', rule: 'another', version: 'v1' })
-  expect(p.bot.source).toBe('otherBot')
+  expect(p.bot).toBeUndefined()
   page.once('dialog', (dialog) => dialog.accept())
   await button(page, 'anotherの配置を外す').click()
   const after = await exported(page)

@@ -45,7 +45,11 @@ impl Room {
             game.rematch(rand::random(), self.config.first)?;
             game
         } else {
-            Table::new(bundle, names.clone(), rand::random(), self.config.first)?
+            let mut game = Table::new(bundle, names.clone(), rand::random(), self.config.first)?;
+            if self.standard() {
+                game.use_builtin_bot(&settings.preset)?;
+            }
+            game
         };
         game.set_names(names)?;
         game.view(Some(game.turn()), Default::default())?;

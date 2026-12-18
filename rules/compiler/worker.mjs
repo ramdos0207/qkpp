@@ -10,7 +10,7 @@ const project = JSON.parse(readFileSync(0, 'utf8'))
 try {
   const result = Object.hasOwn(project, 'bot')
     ? { bot: await compileBot(project.bot, botSdk) }
-    : { rules: await compile(project.toml, project.sources, sdk, botSdk) }
+    : { rules: await compile(project.toml, project.sources, sdk) }
   process.stdout.write(JSON.stringify(result))
 } catch (error) {
   process.stdout.write(JSON.stringify({ error: String(error.message).slice(0, 3000) }))

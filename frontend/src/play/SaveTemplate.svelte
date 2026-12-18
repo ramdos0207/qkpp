@@ -24,7 +24,9 @@
     const machines = source.players.filter((p) => p.level > 0)
     const level =
       machines.length === 1
-        ? levels[machines[0].level] + 'bot'
+        ? machines[0].botKind === 'published'
+          ? machines[0].name
+          : levels[machines[0].level] + 'bot'
         : machines.length
           ? 'bot' + machines.length + '人'
           : ''

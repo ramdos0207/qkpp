@@ -1,7 +1,5 @@
 name = "普通の大富豪"
 
-[bot]
-source = "strategy"
 simulation = "classic"
 [deck]
 copies = { playersPerCopy = 4 }

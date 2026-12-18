@@ -11,6 +11,9 @@
     type Send,
     type Template,
   } from './api'
+  import BotSelect from './BotSelect.svelte'
+  import { botRequest } from './bots'
+  import { exampleBot } from './bot-sources'
   import BotEditor from './BotEditor.svelte'
   import Chat from './Chat.svelte'
   import Avatar from '../Avatar.svelte'
@@ -37,28 +40,28 @@
   export let busy: boolean
   let incoming = receivedPlay(room.id)?.settings
   let configuring = !!incoming
-  const kinds = {
-    auto: '自動選択',
-    custom: '自作',
-  }
-  let kind = 'auto',
-    buildId = ''
-  $: if (kind !== 'custom') buildId = ''
+  const kinds = { auto: '自動選択', custom: '自作', official: '公式bot', published: '公開bot' }
+  let kind = room.custom ? 'auto' : 'easy'
+  let buildId = ''
   let level = 2
+  let refresh = 0
+  $: if (kind !== 'custom') buildId = ''
   let count = 1
   let editSeat = -1
   let editRevision = -1
   let strength = 1
+  let replacement = ''
   $: if (editRevision !== room.setupRevision) editSeat = -1
   function chooseBot(i: number) {
     editRevision = room.setupRevision
     editSeat = editSeat === i ? -1 : i
     strength = room.players[i].level
+    replacement = room.players[i].botId ?? 'auto'
   }
   async function changeBot() {
     if (busy || editSeat < 0 || editRevision !== room.setupRevision) return
-    if (await send('bot', { seat: editSeat, level: strength, setupRevision: editRevision }))
-      editSeat = -1
+    const choice = room.players[editSeat].botId ? botRequest(replacement) : { level: strength }
+    if (await send('bot', { seat: editSeat, ...choice, setupRevision: editRevision })) editSeat = -1
   }
   let templates: Template[] = []
   let chosen = ''
@@ -104,7 +107,6 @@
   $: key = cfg.access === 'private' ? room.key || secret : ''
   $: path = '/room/' + room.id + (key ? '/' + key : '')
   $: settings = cfg.settings
-  $: if (cfg.ranked) kind = 'auto'
   $: plan = seating(settings, room.players.length, room.previous, cfg.capacity)
   $: openSeats = Math.max(0, (cfg.capacity || 16) - room.players.length)
   $: batch = Math.min(15, openSeats, plan.team ? Math.max(0, 4 - room.players.length) : 15)
@@ -117,8 +119,8 @@
       !confirm('参加者を追加すると連戦が終了し、通算成績がリセットされます。続けますか？')
     )
       return
-    const policy = kind === 'custom' ? { buildId } : kind
-    if (await send('bot', { level, count, policy })) count = 1
+    const choice = kind === 'custom' ? { policy: { buildId }, level } : botRequest(kind)
+    if (await send('bot', { ...choice, count })) count = 1
   }
   function openRules(mode: 'edit' | 'trial') {
     if (busy) return
@@ -236,16 +238,15 @@
         </h2>
         {#if owner && batch}
           <div class="row">
-            {#if !cfg.ranked}
-              <select class="level" aria-label="botの種類" bind:value={kind} disabled={busy}>
-                {#each Object.entries(kinds) as [id, label]}
-                  <option value={id}>{label}</option>
-                {/each}
-              </select>
-            {/if}
-            <select class="level" aria-label="botの強さ" bind:value={level}>
-              {#each levels.slice(1) as text, i}<option value={i + 1}>{text}</option>{/each}
-            </select>
+            <BotSelect
+              bind:value={kind}
+              target={room.botTarget ?? null}
+              standard={!room.custom}
+              ranked={cfg.ranked}
+              edit
+              disabled={busy}
+              {refresh}
+            />
             {#if batch > 1}
               <select class="level" aria-label="追加するbotの人数" bind:value={count}>
                 {#each Array(batch) as _, i}<option value={i + 1}>{i + 1}人</option>{/each}
@@ -257,7 +258,18 @@
           </div>
         {/if}
       </div>
-      {#if owner && kind === 'custom' && !cfg.ranked}<BotEditor bind:buildId />{/if}
+      {#if owner && kind === 'custom' && !cfg.ranked}
+        {#key room.botTarget}
+          <BotEditor
+            bind:buildId
+            bind:level
+            initialSource={exampleBot(room.custom ? undefined : settings.preset)}
+            target={room.botTarget ?? null}
+            label={room.label}
+            changed={() => refresh++}
+          />
+        {/key}
+      {/if}
       {#if owner && room.players.length > 1}
         {#key room.setupRevision}<FirstSeat {room} {busy} {send} />{/key}
       {/if}
@@ -272,7 +284,7 @@
               {#if !p.level && !p.guest}<Avatar user={p} size={32} />{/if}
               <b>{p.name}</b>
               {#if p.botKind}<small>
-                  {p.botKind === 'preset' ? 'プリセット同梱' : kinds[p.botKind]}{p.botRating
+                  {kinds[p.botKind]}{p.botVersion ? ' v' + p.botVersion : ''}{p.botRating
                     ? '・レート ' + p.botRating
                     : ''}
                 </small>{/if}
@@ -281,11 +293,11 @@
                 <button
                   class="link"
                   aria-expanded={editSeat === i}
-                  aria-label={p.name + 'の強さを変更'}
+                  aria-label={p.name + (p.botId ? 'を交代' : 'の強さを変更')}
                   disabled={busy}
                   on:click={() => chooseBot(i)}
                 >
-                  強さを変更
+                  {p.botId ? 'botを交代' : '強さを変更'}
                 </button>
               {/if}
               {#if p.uid === mine?.uid}<small>（自分）</small>{/if}
@@ -360,10 +372,24 @@
             {#if owner && !cfg.ranked && p.level && editSeat === i}
               <form class="strength" on:submit|preventDefault={changeBot}>
                 <div class="row">
-                  <select aria-label={p.name + 'の次の強さ'} class="level" bind:value={strength}>
-                    {#each levels.slice(1) as text, j}<option value={j + 1}>{text}</option>{/each}
-                  </select>
-                  <button disabled={busy || strength === p.level}>変更する</button>
+                  {#if p.botId}
+                    <BotSelect
+                      label={p.name + 'の交代相手'}
+                      bind:value={replacement}
+                      target={room.botTarget ?? null}
+                      standard={!room.custom}
+                      disabled={busy}
+                    />
+                  {:else}
+                    <select aria-label={p.name + 'の次の強さ'} class="level" bind:value={strength}>
+                      {#each levels.slice(1) as text, j}<option value={j + 1}>{text}</option>{/each}
+                    </select>
+                  {/if}
+                  <button
+                    disabled={busy || (p.botId ? replacement === p.botId : strength === p.level)}
+                  >
+                    変更する
+                  </button>
                   <button type="button" disabled={busy} on:click={() => (editSeat = -1)}>
                     取消
                   </button>

@@ -16,6 +16,7 @@ export class EventTrial extends TrialSession {
     referenceSource: string | undefined,
     options: object,
     publishedId?: string,
+    current?: { source: string; buildId: string },
   ) {
     const buildId = publishedId ?? (await buildProject(project))
     let reference: string | undefined
@@ -26,7 +27,10 @@ export class EventTrial extends TrialSession {
         throw Error('比較用botの戦略を確認してください。\n' + (e as Error).message)
       }
     }
-    const opening = await this.ask<T>('events.start', { buildId, ...options })
+    const botBuildId = current?.source.trim()
+      ? current.buildId || (await buildProject({ bot: current.source }))
+      : undefined
+    const opening = await this.ask<T>('events.start', { buildId, botBuildId, ...options })
     if (reference) await this.ask('events.reference', { buildId: reference })
     return opening
   }

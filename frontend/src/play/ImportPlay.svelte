@@ -6,7 +6,6 @@
     accessLabels,
     clockLabel,
     create,
-    levels,
     roomName,
     solo,
     type Config,
@@ -14,6 +13,7 @@
   } from './api'
   import { useInRoom, type RuleLaunch } from './launch'
   import { seating } from './setup'
+  import BotSelect from './BotSelect.svelte'
   import RuleDetails from './RuleDetails.svelte'
 
   export let value: RuleLaunch
@@ -30,7 +30,7 @@
   let club = ''
   let title = ''
   let seats = team ? 4 : value.seats
-  let level = 3
+  let opponent = 'normal'
   let selected = ''
   $: owned = rooms.filter((r) => r.isHost && !r.tournament)
   $: if (!selected && owned[0]) selected = owned[0].id
@@ -112,16 +112,18 @@
         </select>
       </label>
       <label class="field">
-        botの強さ
-        <select bind:value={level}>
-          {#each levels.slice(1) as name, i}<option value={i + 1}>{name}</option>{/each}
-        </select>
+        対局するbot
+        <BotSelect target={settings.preset} bind:value={opponent} />
       </label>
     </div>
     <small>招待制・持ち時間なし・レート対象外の実戦です。結果は対局履歴に残ります。</small>
     {#if plan?.warning}<p class="warning">{plan.warning}</p>{/if}
     <div>
-      <button class="primary" {disabled} on:click={() => run(() => solo(settings, level, seats))}>
+      <button
+        class="primary"
+        {disabled}
+        on:click={() => run(() => solo(settings, opponent, seats))}
+      >
         このルールでbotと対局
       </button>
     </div>

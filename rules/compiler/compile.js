@@ -1,9 +1,8 @@
 import { parse } from 'smol-toml'
-import { compileBot } from './compile-bot.js'
 
 // Each placement is an AssemblyScript module. Let asc resolve signatures,
 // imports and type errors, including between common functions.
-export async function compile(toml, sources, sdk, botSdk) {
+export async function compile(toml, sources, sdk) {
   const { default: asc } = await import('assemblyscript/asc')
   const preset = parse(toml)
   const files = new Map([['sdk.ts', sdk]])
@@ -32,9 +31,8 @@ export async function compile(toml, sources, sdk, botSdk) {
       exports.get(name).push(id)
     }
   }
-  const bot = preset.bot?.source
-  if (preset.bot !== undefined && (!valid(bot) || ids.has(bot) || typeof sources[bot] !== 'string'))
-    throw Error('[bot] の source にルールとは別のファイル名（拡張子なし）を指定してください。')
+  if (preset.bot !== undefined)
+    throw Error('[bot] の source は廃止されました。戦略はbotとして個別にビルドしてください。')
   const functions = Object.entries(preset.functions ?? {})
   for (const [key, id] of functions)
     if (!valid(key) || !exports.get(key)?.includes(id))
@@ -152,13 +150,5 @@ export async function compile(toml, sources, sdk, botSdk) {
   }
   let data = ''
   for (const byte of bytes) data += String.fromCharCode(byte)
-  const bundle = { preset, wasm: btoa(data) }
-  if (bot) {
-    try {
-      bundle.botWasm = await compileBot(sources[bot], botSdk)
-    } catch (error) {
-      throw Error(error.message.replaceAll('bot.ts', bot + '.ts'))
-    }
-  }
-  return bundle
+  return { preset, wasm: btoa(data) }
 }
