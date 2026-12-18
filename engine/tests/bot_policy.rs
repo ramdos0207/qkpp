@@ -1,8 +1,37 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use qk_engine::{
-    events::{bot::Policy, Bundle, Table},
+    events::{
+        bot::{profiles, strategy, Policy},
+        Bundle, Table,
+    },
     Game, Settings,
 };
+
+#[test]
+fn the_catalog_has_a_program_for_each_preset_and_profile() {
+    assert_eq!(profiles().len(), 5);
+    for id in [
+        "standard",
+        "beginner",
+        "composite",
+        "semiprime",
+        "classic",
+        "doubt",
+        "minimal",
+    ] {
+        let mut programs = std::collections::HashSet::new();
+        for level in 1..=5 {
+            let wasm = strategy(id, level).unwrap();
+            Policy::Custom(wasm.to_owned()).validate().unwrap();
+            programs.insert(wasm);
+        }
+        // The minimal example plays every card regardless of its level.
+        assert_eq!(programs.len(), if id == "minimal" { 1 } else { 5 }, "{id}");
+        assert!(strategy(id, 0).is_none());
+        assert!(strategy(id, 6).is_none());
+    }
+    assert!(strategy("unknown", 3).is_none());
+}
 
 // Fix the deal and turn seed so changes to each strategy are reproducible.
 #[test]

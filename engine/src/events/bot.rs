@@ -126,15 +126,15 @@ impl Table {
             .ok_or_else(|| "botの処理量が上限を超えました。".into())
     }
 
-    fn default_bot(&self) -> Option<&str> {
+    fn default_bot(&self, level: u8) -> Option<&str> {
         self.bundle
             .bot_wasm
             .as_deref()
-            .or_else(|| self.strategy.as_deref().and_then(strategy))
+            .or_else(|| self.strategy.as_deref().and_then(|id| strategy(id, level)))
     }
 
     pub fn has_bot(&self) -> bool {
-        self.default_bot().is_some()
+        self.bundle.bot_wasm.is_some() || self.strategy.is_some()
     }
 
     pub fn uses_custom_bot(&self, policy: &Policy) -> bool {
@@ -179,7 +179,7 @@ impl Table {
         self.restore()?;
         let view = self.view(Some(seat), Input::default())?;
         let wasm = match policy {
-            Policy::Auto => self.default_bot(),
+            Policy::Auto => self.default_bot(level),
             Policy::Custom(wasm) => Some(wasm.as_str()),
         };
         let program = vm::Program::new(wasm, trial)?;
@@ -275,7 +275,7 @@ pub(crate) fn preferred(g: &Game, level: u8, plans: &[(i32, Candidate)]) -> Resu
             Ok(forms::choice(input, &view, number_base(&table), *plan))
         })
         .collect::<Result<Vec<_>>>()?;
-    let program = vm::Program::new(table.default_bot(), false)?;
+    let program = vm::Program::new(table.default_bot(level), false)?;
     let simulation = Simulation::new(&table, &view, program.steps(1), StdRng::seed_from_u64(seed))?;
     let search = Search {
         view,

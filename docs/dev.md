@@ -81,7 +81,7 @@ QK_PORT=8081 docker compose -p qkpp-restore up -d --build
 
 `POST /api/session` でセッションを取得してから `/api/ws` に接続します。要求は `{"id":1,"op":"play.lobby","data":{}}` の形式で、応答は同じ `id` と `ok`、`data` または `error` を含みます。更新通知 `{"changed":true}` を受けたら表示中のデータを再取得します。コマンド一覧は [OpenAPI](openapi.yaml) を参照してください。
 
-`mise run --skip-tools wasm` でブラウザの数の計算用に `qk_math.wasm` を生成します。対局エンジンはサーバーに組み込みます。公式ルールを変更したら `mise run --skip-tools rules` で `rules/events.json` と `rules/bots.json` を再生成してサーバーを再ビルドします。
+`mise run --skip-tools wasm` でブラウザの数の計算用に `qk_math.wasm` を生成します。対局エンジンはサーバーに組み込みます。公式ルールやbotを変更したら `mise run --skip-tools rules` で `rules/events.json`、`rules/bots.json`、`rules/bots/patterns.json` を再生成してサーバーを再ビルドします。
 
 旧方式の実行環境は廃止しました。旧ルール・公開作品・部屋テンプレートの自動変換はありません。旧データのある環境では切り替え前にバックアップを確保し、複製で起動を確認してください。公式設定に付いていた未使用の拡張欄は保存データの読込時に除外します。旧方式の独自設定や作品が含まれるデータでは起動時に読込エラーになる場合があります。
 

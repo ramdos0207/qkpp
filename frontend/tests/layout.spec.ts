@@ -27,6 +27,8 @@ const paths = [
   'learn/time',
   'settings',
   'guide/assemblyscript',
+  'guide/bot-sdk',
+  'bots',
   'rules',
   'presets',
   'rules/named',

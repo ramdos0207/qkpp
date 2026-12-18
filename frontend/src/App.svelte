@@ -30,6 +30,8 @@
     replay: play,
     math: numbers,
     rules: () => import('./rules/events/Editor.svelte'),
+    bots: () => import('./play/BotPage.svelte'),
+    'guide/bot-sdk': () => import('./play/BotSdk.svelte'),
     user: () => import('./User.svelte'),
     clubs: () => import('./Clubs.svelte'),
     settings: () => import('./Settings.svelte'),
@@ -57,20 +59,26 @@
     searching = true
   }
   $: section = $route[0] === 'presets' ? 'rules' : $route[0]
-  $: active = ['room', 'watch', 'replay', 'events', 'history', 'rules'].includes(section)
+  $: active = ['room', 'watch', 'replay', 'events', 'history', 'rules', 'bots'].includes(section)
     ? 'play'
     : section
   $: overlay = section === 'overlay'
   $: document.body.classList.toggle('overlay', overlay)
   // Numbers handles both routes. Re-importing it on a change between them
   // would mount it twice and consume a pending score sheet on the first mount.
-  $: pageId = section === 'learn' ? 'math' : section
+  $: pageId =
+    section === 'guide' && $route[1] === 'bot-sdk'
+      ? 'guide/bot-sdk'
+      : section === 'learn'
+        ? 'math'
+        : section
   $: page = Object.hasOwn(routes, pageId) ? routes[pageId]() : undefined
   $: title =
     section === 'settings'
       ? '設定'
-      : ([...navigation, ...destinations].find((item) => item.path === section)?.name ??
-        '素数大富豪')
+      : ([...navigation, ...destinations].find(
+          (item) => item.path === (section === 'guide' ? pageId : section),
+        )?.name ?? '素数大富豪')
   function close() {
     expanded = undefined
     menu = false
@@ -220,7 +228,7 @@
       {#await page}
         <p class="empty" role="status">読み込み中…</p>
       {:then component}
-        {#key $identityVersion + (section === 'rules' ? $route.join('/') : '')}<svelte:component
+        {#key $identityVersion + (['rules', 'bots'].includes(section) ? $route.join('/') : '')}<svelte:component
             this={component.default}
           />{/key}
       {:catch}

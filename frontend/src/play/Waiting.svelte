@@ -13,8 +13,6 @@
   } from './api'
   import BotSelect from './BotSelect.svelte'
   import { botRequest } from './bots'
-  import { exampleBot } from './bot-sources'
-  import BotEditor from './BotEditor.svelte'
   import Chat from './Chat.svelte'
   import Avatar from '../Avatar.svelte'
   import Configure from './Configure.svelte'
@@ -263,16 +261,23 @@
         {/if}
       </div>
       {#if owner && kind === 'custom' && !cfg.ranked}
-        {#key room.botTarget}
-          <BotEditor
-            bind:buildId
-            bind:level
-            initialSource={exampleBot(room.custom ? undefined : settings.preset)}
-            target={room.botTarget ?? null}
-            label={room.label}
-            changed={() => refresh++}
-          />
-        {/key}
+        {#await import('./BotEditor.svelte')}
+          <p role="status">bot編集を読み込み中…</p>
+        {:then editor}
+          {#key room.botTarget}
+            <svelte:component
+              this={editor.default}
+              bind:buildId
+              bind:level
+              preset={room.custom ? undefined : settings.preset}
+              target={room.botTarget ?? null}
+              label={room.label}
+              changed={() => refresh++}
+            />
+          {/key}
+        {:catch}
+          <p class="error" role="alert">bot編集を読み込めませんでした。</p>
+        {/await}
       {/if}
       {#if owner && room.players.length > 1}
         {#key room.setupRevision}<FirstSeat {room} {busy} {send} />{/key}

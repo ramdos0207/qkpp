@@ -4,7 +4,7 @@
 
 - [preset.toml](preset.toml) にデッキ、イベント、操作、表示、数譜の設定を書く。
 - [doubt.ts](doubt.ts) が名前付きルール「ダウト」`v1` の実装。組み込みの型と関数は [AssemblyScript API](../../../docs/rule-api.md) に従う。
-- [doubt.ts](../../bots/strategies/doubt.ts) が「自動選択」の席で使う[botの戦略](../../../docs/bot.md#ダウト)。`generate` で数字ごとに候補を作り、確認時は `sampleWith` で「見送る」と「ダウト」を試して `evaluate` で採点する。試し対局で「botに1手任せる」を押すと、手番の席で実行できる。
+- 「自動選択」の席で使う[botの戦略](../../../docs/bot.md#ダウト)は、[doubt.ts](../../bots/strategies/doubt.ts) と[レベル別の判断基準](../../bots/strategies/doubt/)から組み立てる。`generate` で数字ごとに候補を作り、確認時は `sampleWith` で「見送る」と「ダウト」を試して `evaluate` で採点する。試し対局で「botに1手任せる」を押すと、手番の席で実行できる。
 
 ## 遊び方
 

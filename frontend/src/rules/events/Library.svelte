@@ -63,6 +63,8 @@
   <div class="spread">
     <h1>ルールとプリセット</h1>
     <div class="row links">
+      <a href="#/bots">bot編集</a>
+      <a href="#/guide/bot-sdk">bot SDK</a>
       <a href="#/guide/rules">ルールの作り方</a>
       <a href="#/guide/assemblyscript">AssemblyScript の書き方</a>
     </div>

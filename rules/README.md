@@ -4,7 +4,7 @@
 
 「ルールとプリセット」で [TOML と AssemblyScript](../docs/rule-preset.md) を編集します。[素数大富豪](presets/prime/)、[普通の大富豪](presets/classic/)、[ダウト](presets/doubt/) のソースを試せます。
 
-公式卓に同梱するデータは `build-events.mjs` が[コンパイルサービス](compiler/server.mjs)と同じコンパイラ、SDK、お手本から生成します。`mise run --skip-tools rules` で `rules/events.json` と[bot](../docs/bot.md)の `rules/bots.json` を更新し、`npm --prefix rules test` で再現性を確認します。
+公式卓に同梱するデータは `build-events.mjs` が[コンパイルサービス](compiler/server.mjs)と同じコンパイラ、SDK、お手本から生成します。`mise run --skip-tools rules` で `rules/events.json` と[bot](../docs/bot.md)の `rules/bots.json`、`rules/bots/patterns.json` を更新し、`npm --prefix rules test` で再現性を確認します。
 
 ## まずは画面で変更する
 
@@ -13,7 +13,7 @@
 3. 関数を書き換えるときは、該当行の「編集」を押します。「コード」からはすべてのファイルを開けます。組み込みオブジェクトと関数の使い方は [AssemblyScript の書き方](http://localhost:8080/#/guide/assemblyscript) で確認できます。[cut.ts](presets/prime/cut.ts) が使う数は「基本設定」の「グロタンカットの数」で変更できます。
 4. 「ビルドを確認」を押し、続けて「試し対局を始める」を押します。TOML と配置したファイルをサーバーに送信し、ビルド結果を一時卓で試します。ビルドだけでは公開されません。同じ人数・配札番号で手順をやり直せます。試し対局では各席や観戦者に何が見えるかも確認できます。
 
-[botの戦略](../docs/bot.md#プリセット用のbotを作って公開する)は「botを作る・公開する」で編集します。公式botの定義は [catalog.json](bots/catalog.json)、戦略は [strategies](bots/strategies/) にあります。試し対局で「botに1手任せる」を押すと動作を確認できます。
+[botの戦略](../docs/bot.md#プリセット用のbotを作って公開する)は[bot編集](http://localhost:8080/#/bots)で編集します。[bot SDK](http://localhost:8080/#/guide/bot-sdk)で関数を調べられます。公式botの定義は [catalog.json](bots/catalog.json)、共通処理とレベル別の戦略は [strategies](bots/strategies/)、暗記表の生成元は [book.ts](bots/book.ts) と [repertoire.ts](bots/repertoire.ts) にあります。試し対局で「botに1手任せる」を押すと動作を確認できます。
 
 「イベント」ではルール名をドラッグするか、ルール名にフォーカスして上下キーを押すと順番を変えられます。ファイル名の入力欄には拡張子を除いた名前を入力します。TOML の `[[rules]]` の `id` にもこの名前を使います。
 

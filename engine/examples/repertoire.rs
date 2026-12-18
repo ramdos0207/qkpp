@@ -1,5 +1,5 @@
 //! Generate a finite set of long primes, independently of any deal.
-//! cargo run --release -p qk-engine --example repertoire > engine/src/advice/repertoire.txt
+//! cargo run --release -p qk-engine --example repertoire > rules/bots/repertoire.ts
 use num_bigint::BigUint;
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use std::collections::BTreeSet;
@@ -141,11 +141,18 @@ fn runs(width: usize, count: usize, rng: &mut StdRng) -> Vec<String> {
 
 fn write(level: u8, entries: &[String]) {
     for row in entries.chunks(8) {
-        println!("{level} {}", row.join(" "));
+        println!(r#"  add("prime", {level}, "{}")"#, row.join(" "));
     }
 }
 
 fn main() {
+    println!(
+        r#"// 5〜21枚の定型。engine/examples/repertoire.rs で再生成する。
+@external("book", "add")
+declare function add(name: string, level: i32, text: string): void
+
+export function repertoire(): void {{"#
+    );
     let mut rng = StdRng::seed_from_u64(57_1729);
     for width in 5..=10 {
         let hands = trumps(width);
@@ -171,4 +178,5 @@ fn main() {
         write(4, &hands[..split]);
         write(5, &hands[split..]);
     }
+    println!("}}");
 }

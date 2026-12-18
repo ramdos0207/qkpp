@@ -5,6 +5,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { startServer } from './test-server.mjs'
 import { create } from './local-client.mjs'
 import assert from 'node:assert/strict'
+import { strategySource } from '../../rules/bots/source.js'
 import { parse, stringify } from 'smol-toml'
 import { playSeries, summarize } from '../src/rules/events/trial-bots.ts'
 import { example as project, titles, versions, placedFiles } from '../src/rules/events/catalog.js'
@@ -40,8 +41,11 @@ async function build(project) {
   return (await client.request('rules.build', { project })).buildId
 }
 const compileBot = (bot) => build({ bot })
-const { strategies } = JSON.parse(read('../../rules/bots/catalog.json'))
-const strategy = (id) => read('../../rules/bots/strategies/' + strategies[id] + '.ts')
+const { strategies, profiles } = JSON.parse(read('../../rules/bots/catalog.json'))
+const patterns = JSON.parse(read('../../rules/bots/patterns.json'))
+const strategy = (id, level = 3) =>
+  strategySource(strategies[id], profiles.find((p) => p.level === level),
+    (name) => read('../../rules/bots/' + name + '.ts'), patterns)
 function fixture(toml, { picker, ...sources }, bot = picker) {
   return { preset: parse(toml), sources, bot }
 }
@@ -89,11 +93,11 @@ test('every preset version accepts a separate strategy that can play a renamed c
   // Changing the strategy's scoring produces new bytecode. The trial
   // still needs enough fuel to match the full book against hands with X.
   const { toml, sources } = project('standard', files)
-  const edited = fixture(toml, sources, strategy('standard').replace('use * 90', 'use * 95'))
-  assert.notEqual(edited.bot, strategy('standard'))
+  const edited = fixture(toml, sources, strategy('standard', 5).replace('use * 90', 'use * 95'))
+  assert.notEqual(edited.bot, strategy('standard', 5))
   for (const seed of [1, 2, 3, 11, 57, 1729]) {
     await request('start', { bundle: edited, players: 2, seed })
-    assert.equal((await request('bot', { revision: 0, seed })).revision, 1)
+    assert.equal((await request('bot', { revision: 0, seed, level: 5 })).revision, 1)
   }
 })
 test('trial opponents use their own view, level and seed, independent of the viewer', async () => {

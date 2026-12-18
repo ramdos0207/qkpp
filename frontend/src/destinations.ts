@@ -21,6 +21,12 @@ const sections: Record<string, string[][]> = {
     ['clubs', 'クラブ', '団体 フレンド 同好会'],
   ],
   ルール: [
+    ['bots', 'bot編集', 'ボット 公式 お手本 コード 対局 作成 公開 AssemblyScript'],
+    [
+      'guide/bot-sdk',
+      'bot SDK',
+      'ボット 使い方 関数 候補 ブック 仕様 API ドキュメント AssemblyScript',
+    ],
     ['rules', 'ルールとプリセット', '自作 プリセット 合成数 半素数 編集 共有 Wasm 判定'],
     ['rules/compose/empty', '空のゲーム', 'ルール 作成 条件 追加 自由'],
     ['rules/compose/standard', '素数大富豪を編集', '組み合わせ 公式 標準 57 革命 X ジョーカー'],
@@ -88,7 +94,7 @@ function links(...paths: string[]): PageLink[] {
   return paths.map((path) => byPath.get(path)!)
 }
 
-export const playCards = links('events', 'history', 'rules')
+export const playCards = links('events', 'history', 'rules', 'bots')
 export const learnCards = [
   { path: 'learn/tutorial', name: 'はじめる', detail: '遊び方を学ぶ' },
   { path: 'learn/puzzles', name: '解く', detail: '詰め問題' },

@@ -7,8 +7,9 @@ test('header links reveal one list at a time and still open the section on click
   const header = page.locator('header')
   const list = header.getByRole('list')
   const link = (name: string) => header.getByRole('link', { name, exact: true })
+  const playLinks = ['大会', '対戦履歴', 'ルールとプリセット', 'bot編集']
   for (const [name, children] of Object.entries({
-    プレイ: ['大会', '対戦履歴', 'ルールとプリセット'],
+    プレイ: playLinks,
     素数判定: ['調べる', '対局支援', '取り込む'],
     統計: ['図鑑', '夜空', '成績・戦術', 'ランキング', '実績', '段級位'],
     学習: ['はじめる', '解く', '作る', '一人で遊ぶ'],
@@ -25,7 +26,8 @@ test('header links reveal one list at a time and still open the section on click
   await expect(list).toHaveCount(0)
   await link('プレイ').click()
   const cards = page.getByRole('navigation', { name: 'プレイ' })
-  await expect(cards.getByRole('link')).toHaveText(['大会', '対戦履歴', 'ルールとプリセット'])
+  await expect(cards.getByRole('link')).toHaveText(playLinks)
+  await expect(cards.getByRole('link', { name: 'bot編集' })).toHaveAttribute('href', '#/bots')
   const lobby = page.getByRole('heading', { name: '対局ロビー' })
   await expect(lobby).toBeVisible()
   const box = (await cards.boundingBox())!
@@ -105,6 +107,7 @@ test('the touch menu includes the same destinations with enlarged text', async (
     for (const width of [360, 767, 769]) {
       await page.setViewportSize({ width, height: 800 })
       await page.getByRole('button', { name: 'メニューを開く' }).tap()
+      await expect(menu.getByRole('link', { name: 'bot編集' })).toHaveAttribute('href', '#/bots')
       await expect(menu.getByRole('link', { name: '部屋テンプレート' })).toHaveCount(0)
       await expect(menu.getByRole('link', { name: '使い方' })).toHaveCount(0)
       await expect(page.locator('footer').getByText('使い方')).toBeVisible()

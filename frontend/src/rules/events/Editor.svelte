@@ -28,9 +28,13 @@
   })
   // App remounts this screen for each route. Keep the table context when
   // following a link from its library, but never put it in a shared link.
-  const tableId = $route[1] === 'table' ? $route[2] : ''
+  export let botPreset = ''
+  export let botHeader: import('svelte').Snippet<[boolean]> | undefined = undefined
+  const tableId = !botPreset && $route[1] === 'table' ? $route[2] : ''
   const path = tableId ? '#/rules/table/' + encodeURIComponent(tableId) : '#/rules'
-  const [mode, id, arg] = $route.slice(tableId ? 3 : 1)
+  const [mode, id, arg] = botPreset
+    ? [Object.hasOwn(titles, botPreset) ? 'compose' : 'shared', botPreset]
+    : $route.slice(tableId ? 3 : 1)
   const library = !mode || mode === 'named'
   let loading = true
   let template: keyof typeof titles | undefined
@@ -40,7 +44,7 @@
   let file = ''
   let invalidParams = false
   let launch: ReturnType<typeof takeLaunch>
-  let count = 3,
+  let count = botPreset ? 2 : 3,
     seed = 57,
     seconds = 60,
     access = 'private'
@@ -147,7 +151,7 @@
   }
   function load(next: Project) {
     if (!project) {
-      originalSource = strategy(next) || (template ? exampleBot(template) : '')
+      originalSource = strategy(next) || (template || botPreset ? exampleBot(template) : '')
       reference = currentSource = originalSource
     }
     original = next
@@ -361,9 +365,10 @@
   <p class="empty" role="status">読み込んでいます。</p>
 {:else if error && !project}
   <div class="page">
-    <h1>ルールとプリセット</h1>
+    <h1>{botPreset ? 'bot編集' : 'ルールとプリセット'}</h1>
     <p class="error" role="alert">{error}</p>
-    <a href={library ? '#/rules' : path}>プリセット一覧に戻る</a>
+    {#if botPreset}<a href="#/bots">bot編集に戻る</a>
+    {:else}<a href={library ? '#/rules' : path}>プリセット一覧に戻る</a>{/if}
   </div>
 {:else if library}
   <div class="page">
@@ -488,48 +493,54 @@
   <!-- Keep the selected tab, controls and undo history during a trial. -->
   <div hidden={!!view || !!series}>
     <fieldset class="page" disabled={busy}>
-      <div class="spread">
-        <div class="row title">
-          <a href={path}><ArrowLeft size={16} />プリセット一覧</a>
-          <h1>{title}</h1>
+      {#if botPreset}
+        {@render botHeader?.(currentSource !== originalSource)}
+      {:else}
+        <div class="spread">
+          <div class="row title">
+            <a href={path}><ArrowLeft size={16} />プリセット一覧</a>
+            <h1>{title}</h1>
+          </div>
+          <div class="row tools">
+            <button class="link jump" on:click={() => jumpTo(actions)}>対局へ</button>
+            <fieldset class="row" disabled={invalidParams}>
+              <ProjectFiles {project} {file} load={loadFiles} {saveDraft} />
+              <Publish {opened} publish={(data) => run('publish', undefined, data)} />
+            </fieldset>
+          </div>
         </div>
-        <div class="row tools">
-          <button class="link jump" on:click={() => jumpTo(actions)}>対局へ</button>
-          <fieldset class="row" disabled={invalidParams}>
-            <ProjectFiles {project} {file} load={loadFiles} {saveDraft} />
-            <Publish {opened} publish={(data) => run('publish', undefined, data)} />
-          </fieldset>
-        </div>
-      </div>
-      <div class="spread details">
-        <div class="row">
-          {#if opened}
-            <span class="tag">
-              {opened.own ? '自分の公開プリセット' : '作者　' + opened.author}
-            </span>
-            <a href={'#/rules/shared/' + opened.id} target="_blank" rel="noopener">
-              この版の共有リンク
-            </a>
-          {:else if template}
-            <span class="tag">{Object.hasOwn(presets, template) ? '公式プリセット' : '作例'}</span>
-            {#if version !== versions(template)[0]}
-              <small>旧版で作る部屋は非レート戦です。</small>
+        <div class="spread details">
+          <div class="row">
+            {#if opened}
+              <span class="tag">
+                {opened.own ? '自分の公開プリセット' : '作者　' + opened.author}
+              </span>
+              <a href={'#/rules/shared/' + opened.id} target="_blank" rel="noopener">
+                この版の共有リンク
+              </a>
+            {:else if template}
+              <span class="tag">
+                {Object.hasOwn(presets, template) ? '公式プリセット' : '作例'}
+              </span>
+              {#if version !== versions(template)[0]}
+                <small>旧版で作る部屋は非レート戦です。</small>
+              {/if}
             {/if}
-          {/if}
-          {#if !unchanged}
-            <small class="accent">変更あり</small>
-            <button class="link" on:click={() => load(original)}>元の版に戻す</button>
-          {/if}
+            {#if !unchanged}
+              <small class="accent">変更あり</small>
+              <button class="link" on:click={() => load(original)}>元の版に戻す</button>
+            {/if}
+          </div>
+          <div class="row guide">
+            <a href="#/guide/rules" target="_blank" rel="noopener">
+              ルールの作り方<ArrowUpRight size={16} />
+            </a>
+            <a href="#/guide/assemblyscript" target="_blank" rel="noopener">
+              AssemblyScript の書き方<ArrowUpRight size={16} />
+            </a>
+          </div>
         </div>
-        <div class="row guide">
-          <a href="#/guide/rules" target="_blank" rel="noopener">
-            ルールの作り方<ArrowUpRight size={16} />
-          </a>
-          <a href="#/guide/assemblyscript" target="_blank" rel="noopener">
-            AssemblyScript の書き方<ArrowUpRight size={16} />
-          </a>
-        </div>
-      </div>
+      {/if}
       {#if error && !view}
         <pre role="alert" class="error" use:showError>{error}</pre>
       {/if}
@@ -549,20 +560,27 @@
       {/if}
       <div class="workspace">
         <div bind:this={editor} tabindex="-1">
-          <details class="bot-editor" bind:open={showBot}>
-            <summary>botを作る・公開する</summary>
-            {#if editingBot}
-              <BotEditor
-                trial
-                bind:source={currentSource}
-                bind:buildId={botBuildId}
-                bind:level={botLevel}
-                target={botTarget}
-                label={title}
-              />
-            {/if}
-          </details>
-          <Workbench bind:project bind:file bind:invalidParams />
+          {#snippet editBot()}
+            <BotEditor
+              trial
+              standalone={!!botPreset}
+              preset={template}
+              bind:source={currentSource}
+              bind:buildId={botBuildId}
+              bind:level={botLevel}
+              target={botTarget}
+              label={title}
+            />
+          {/snippet}
+          {#if botPreset}
+            {@render editBot()}
+          {:else}
+            <details class="bot-editor" bind:open={showBot}>
+              <summary>botを作る・公開する</summary>
+              {#if editingBot}{@render editBot()}{/if}
+            </details>
+            <Workbench bind:project bind:file bind:invalidParams />
+          {/if}
         </div>
         <aside
           class="panel page"
@@ -635,25 +653,31 @@
                 botで連戦する
               </button>
             {/if}
-            <button disabled={invalidParams} on:click={() => run('validate')}>ビルドを確認</button>
+            {#if !botPreset}
+              <button disabled={invalidParams} on:click={() => run('validate')}>
+                ビルドを確認
+              </button>
+            {/if}
           </section>
-          <section class="stack">
-            <h2>オンラインで遊ぶ</h2>
-            <label class="field">
-              公開範囲 <select bind:value={access}>
-                <option value="private">招待制</option><option value="public">公開</option>
-              </select>
-            </label>
-            <label class="field">
-              手番の秒数（0で無制限）<input
-                type="number"
-                min="0"
-                max="86400"
-                bind:value={seconds}
-              />
-            </label>
-            <button disabled={invalidParams} on:click={() => run('build')}>部屋を作る</button>
-          </section>
+          {#if !botPreset}
+            <section class="stack">
+              <h2>オンラインで遊ぶ</h2>
+              <label class="field">
+                公開範囲 <select bind:value={access}>
+                  <option value="private">招待制</option><option value="public">公開</option>
+                </select>
+              </label>
+              <label class="field">
+                手番の秒数（0で無制限）<input
+                  type="number"
+                  min="0"
+                  max="86400"
+                  bind:value={seconds}
+                />
+              </label>
+              <button disabled={invalidParams} on:click={() => run('build')}>部屋を作る</button>
+            </section>
+          {/if}
           <button class="link jump" on:click={() => jumpTo(editor)}>編集へ戻る</button>
         </aside>
       </div>

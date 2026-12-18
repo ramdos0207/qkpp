@@ -1417,10 +1417,14 @@ test('A host builds a custom bot and edits invalidate the previous build', async
   await page.getByLabel('対局するbot').selectOption('custom')
   const source = page.getByLabel('AssemblyScript', { exact: true })
   await expect(source).toHaveValue(/export function choose/)
-  await page.getByLabel('botのお手本と公開作品').selectOption('prime')
+  await page.getByLabel('botのお手本と公開作品').selectOption('prime/expert')
   await button(page, 'コードを読み込む').click()
   await expect(source).toHaveValue(/function prepareNumbers/)
-  await page.getByText('使える関数', { exact: true }).click()
+  await expect(page.getByRole('link', { name: 'bot SDK' })).toHaveAttribute(
+    'href',
+    '#/guide/bot-sdk',
+  )
+  await expect(page.getByLabel('SDKのlevel')).toHaveValue('5')
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '125%'
     document.documentElement.dataset.theme = 'dark'
@@ -1448,7 +1452,7 @@ export function choose(level: i32, seed: i32): i32 {
   await button(page, 'ビルドする').click()
   await expect(add).toBeEnabled({ timeout: 20000 })
   await add.click()
-  await expect(page.getByRole('listitem').filter({ hasText: '初級bot 1' })).toContainText('自作')
+  await expect(page.getByRole('listitem').filter({ hasText: '達人bot 1' })).toContainText('自作')
 })
 
 test('composite rooms require factorization while retaining the three specials', async ({
@@ -1587,8 +1591,7 @@ test('a second user can play against two separately published bots with the offi
   page,
   browser,
 }) => {
-  await page.goto('/#/rules/compose/composite')
-  await page.getByText('botを作る・公開する').click()
+  await page.goto('/#/bots/composite')
   const source = page.getByLabel('botのAssemblyScript')
   await expect(source).toHaveValue(/function choose/)
   await source.fill(

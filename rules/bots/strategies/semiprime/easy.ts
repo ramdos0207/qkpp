@@ -1,0 +1,5 @@
+// 初級bot（level 2）
+// 積に使う素数の個数、試し割りする素数の個数、暗記外の試行数。
+const factorCount = 11
+const divisorCount = 4
+const attempts = 12

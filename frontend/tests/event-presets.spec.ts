@@ -34,7 +34,7 @@ test('TOML presets compile and play on the server, with per-viewer cards and und
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await expect(page.getByLabel('プリセットのTOML')).toHaveValue(/素数大富豪/)
   await page.getByText('botを作る・公開する').click()
-  await expect(page.getByLabel('botのAssemblyScript')).toHaveValue(/loadBook\("prime"/)
+  await expect(page.getByLabel('botのAssemblyScript')).toHaveValue(/function rememberPrimes/)
   await button('試し対局を始める').click()
   await button('botに1手任せる').click({ timeout: 25000 })
   await button('1手戻す').click()
@@ -356,6 +356,15 @@ test('saving a preset creates a personal publication and keeps old revisions edi
     ).toHaveCount(0)
     await openPreset(peer, name, 'v2')
     await expect(peer.getByLabel('配札枚数')).toHaveValue('7')
+    await peer.getByText('botを作る・公開する').click()
+    const popup = peer.waitForEvent('popup')
+    await peer.getByRole('link', { name: 'bot編集を開く' }).click()
+    const editor = await popup
+    const target = editor.getByLabel('対象のプリセット')
+    await expect(target).toHaveValue(peer.url().split('/').at(-1)!)
+    await expect(target.locator('option:checked')).toContainText('v2')
+    await expect(editor.getByText('コードを公開する')).toBeVisible()
+    await editor.close()
     await peer.getByLabel('配札枚数').fill('9')
     await save(peer)
     await expect(peer.getByRole('dialog')).toHaveAccessibleName('公開プリセットとして保存')
@@ -473,7 +482,10 @@ test('a new strategy can play a custom button in the trial and be removed', asyn
   await page.getByLabel('ひな形').selectOption('draw')
   await button('ルールを追加').click()
   await page.getByText('botを作る・公開する').click()
-  await page.getByText('使える関数', { exact: true }).click()
+  await expect(page.getByRole('link', { name: 'bot SDK' })).toHaveAttribute(
+    'href',
+    '#/guide/bot-sdk',
+  )
   for (const width of [360, 767, 768, 769, 1280]) {
     await page.setViewportSize({ width, height: 820 })
     expect(

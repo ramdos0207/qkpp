@@ -1,6 +1,6 @@
 // 合成数大富豪。左辺と右辺の札をまとめて、最後まで使い切れる組を探す。
 import {
-  startBook, loadBook, width, shortlist, matchUsed, matchCount, matchTotal, cover,
+  startBook, remember, width, shortlist, matchUsed, matchCount, matchTotal, cover,
   matchWidth, matchValue, matchEquation, matches, prioritize, addBookCandidates,
   addCandidate, addFormCandidates, formOptions, compareTrials, param, enabled,
   count, kind, plan, hand, used, sample, foul, exhausted, delay, size, leftoverMask, hasPlayRule
@@ -12,18 +12,18 @@ let improves = false
 let completes = false
 let practice = 0
 
-function recall(level: i32): i32 {
-  loadBook("composite", level)
-  loadBook("products", practice)
+function recall(): i32 {
+  rememberEquations()
+  rememberProducts(practice)
   return matches()
 }
 
 // 2組目と札が重複しないか、残りも1組で出せるかを確かめる。
-function continuation(i: i32, left: i32, n: i32, level: i32): i32 {
+function continuation(i: i32, left: i32, n: i32): i32 {
   if (cover(i) == 1) return 4000
   let best = 0
-  if (level >= 3 && left >= 3) {
-    const limit = min(n, level == 3 ? 12 : level == 4 ? 32 : 64)
+  if (continuationLimit && left >= 3) {
+    const limit = min(n, continuationLimit)
     for (let j = 0; j < limit; j++) {
       const rest = left - matchUsed(j)
       if (rest < 0) continue
@@ -46,14 +46,16 @@ export function generate(level: i32, seed: i32): void {
   }
   // 手が進まない局では、入門・初級も短い積を少しずつ計算して候補を広げる。
   const turns = size("/log")
-  practice = max(level, turns > 40 ? 3 : turns > 16 ? 2 : 1)
+  practice = max(practiceLevel, turns > 40 ? 3 : turns > 16 ? 2 : 1)
   let preview = 0
   if (prepared && level >= 3 && enabled("draw") && startBook(true)) {
-    preview = recall(level)
+    preview = recall()
     completes = shortlist(32, width()) > 0
   }
   startBook()
-  const available = prepared ? recall(level) : loadBook("composite", level)
+  if (prepared) recall()
+  else rememberEquations()
+  const available = matches()
   improves = preview > available
   ready = level >= 3 && cover(-1) == 1
   const n = shortlist(128)
@@ -61,7 +63,7 @@ export function generate(level: i32, seed: i32): void {
     if (width() && matchWidth(i) != width()) continue
     const take = matchUsed(i)
     const left = hand() - take
-    const next = left ? continuation(i, left, n, level) : 10000
+    const next = left ? continuation(i, left, n) : 10000
     const cut = !matchEquation(i) && (matchValue(i) == "57" || matchValue(i) == "X")
     // T・Q、次いで4・6・8を先に式に入れる。
     let score = next + take * 15 + matchTotal(i, 0x1400) * 200 + matchTotal(i, 0x150) * 100
@@ -69,8 +71,8 @@ export function generate(level: i32, seed: i32): void {
       if (cut) score += 600
     } else {
       // Xと2は別の式に使いやすい。単独で出せない1〜2枚を残さない。
-      const wildCost = leftoverMask(i) & (1 << 14) ? 90 : 330 + max(3, level) * 50
-      score -= matchCount(i, 14) * wildCost + matchCount(i, 2) * (max(3, level) * 25)
+      const wildCost = leftoverMask(i) & (1 << 14) ? 90 : wildPenalty
+      score -= matchCount(i, 14) * wildCost + matchCount(i, 2) * twoPenalty
       if (left <= 2) score -= 780
       if (left >= 3 && left <= 5) score -= 180
       if (matchCount(i, 14) && !matchEquation(i)) score -= 280
@@ -102,6 +104,6 @@ export function choose(level: i32, seed: i32): i32 {
   }
   if (best < 0) best = draw >= 0 ? draw : pass
   delay(540 + (seed & 255) + (best < 0 ? 0 : used(best) * 140) +
-    (score >= 2600 ? 310 : 0) + (practice > level && best >= 0 && kind(best) == 1 ? 420 : 0))
+    (score >= 2600 ? 310 : 0) + (practice > practiceLevel && best >= 0 && kind(best) == 1 ? 420 : 0))
   return best
 }

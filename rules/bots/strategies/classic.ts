@@ -51,7 +51,7 @@ function strength(r: i32): i32 {
   return reversed ? 12 - v : v
 }
 
-function evaluate(i: i32, level: i32, cut: bool): i32 {
+function evaluate(i: i32, cut: bool): i32 {
   const n = used(i)
   let wild = false, spade = false, high = -1, low = 13
   for (let k = 0; k < n; k++) {
@@ -81,11 +81,11 @@ function evaluate(i: i32, level: i32, cut: bool): i32 {
   const close = popcnt(mask) <= 1 || (run && left >= 3 && end - start < left)
   const flip = n >= (high > low ? 5 : 4)
   let score = 320 + n * 95 - low * 7
-  if (level >= 2) {
-    score -= popcnt(mask) * (12 + 10 * level)
-    if (wild) score -= 110 + 48 * level
-    if (spade && !cut) score -= 26 * level
-    if (flip) score += min(300, max(-300, balance * level * 2))
+  if (rankCost > 0) {
+    score -= popcnt(mask) * rankCost
+    if (wild) score -= wildCost
+    if (spade && !cut) score -= spadeCost
+    if (flip) score += min(300, max(-300, balance * revolutionWeight))
     if (close) score += cut ? 2400 : 340
     if (last) score += cut || n > 1 ? 1150 : low * 90
   }
@@ -104,13 +104,13 @@ export function choose(level: i32, seed: i32): i32 {
     if (outcome == exhausted) break
     if (outcome <= foul) continue
     // 手番が続くときは8切りやスペードの3が成立した。
-    const score = outcome == 10000 ? 10000 : evaluate(i, level, outcome > used(i) * 100)
+    const score = outcome == 10000 ? 10000 : evaluate(i, outcome > used(i) * 100)
     if (score > high) { second = best; next = high; best = i; high = score }
     else if (score > next) { second = i; next = score }
     if (high == 10000) break
   }
   // 僅差なら仮配札で次の席から返されるか試す。
-  if (level >= 3 && second >= 0 && high - next < 180) {
+  if (compareClosePlays && second >= 0 && high - next < 180) {
     const a = sample(best, 1), b = sample(second, 1)
     if (a > foul && b > foul && next + b - 100 * used(second) > high + a - 100 * used(best)) best = second
   }

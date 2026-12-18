@@ -11,7 +11,7 @@ fn bad() -> Error {
 }
 
 fn compile(wasm: &str) -> Result<Module> {
-    if wasm.len() > 96 * 1024 {
+    if wasm.len() > 128 * 1024 {
         return Err("botのWasmが大きすぎます。".into());
     }
     let bytes = STANDARD
@@ -96,9 +96,8 @@ pub(in crate::events) fn validate(wasm: &str) -> Result<()> {
 struct Catalog {
     profiles: Vec<Profile>,
     strategies: BTreeMap<String, String>,
-    programs: BTreeMap<String, String>,
+    programs: BTreeMap<String, BTreeMap<String, String>>,
     auto: String,
-    books: BTreeMap<String, Vec<(u8, String)>>,
 }
 fn catalog() -> &'static Catalog {
     static DATA: OnceLock<Catalog> = OnceLock::new();
@@ -115,15 +114,25 @@ pub fn profiles() -> &'static [Profile] {
     &catalog().profiles
 }
 
-pub fn strategy(preset: &str) -> Option<&'static str> {
+pub fn strategy(preset: &str, level: u8) -> Option<&'static str> {
+    let profile = profiles().iter().find(|p| p.level == level)?;
     catalog()
         .programs
-        .get(catalog().strategies.get(preset)?)
+        .get(catalog().strategies.get(preset)?)?
+        .get(&profile.id)
         .map(String::as_str)
 }
 
 pub(crate) fn patterns(name: &str) -> Option<&'static [(u8, String)]> {
-    catalog().books.get(name).map(Vec::as_slice)
+    // Review and SDK v2 loadBook use the same tables as the compiled bots.
+    type Books = BTreeMap<String, Vec<(u8, String)>>;
+    static BOOKS: OnceLock<Books> = OnceLock::new();
+    BOOKS
+        .get_or_init(|| {
+            serde_json::from_str(include_str!("../../../../rules/bots/patterns.json")).unwrap()
+        })
+        .get(name)
+        .map(Vec::as_slice)
 }
 
 // Never cache arbitrary uploads. Match distributed strategies by their full
@@ -135,6 +144,7 @@ fn packaged(wasm: &str) -> Option<&'static OnceLock<Module>> {
             catalog()
                 .programs
                 .values()
+                .flat_map(BTreeMap::values)
                 .map(String::as_str)
                 .chain([catalog().auto.as_str()])
                 .map(|wasm| (wasm, OnceLock::new()))

@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { deepStrictEqual } from "node:assert";
+import { deepStrictEqual, ok } from "node:assert";
 import { compile } from "./compiler/compile.js";
 import { example, titles } from "../frontend/src/rules/events/catalog.js";
 
@@ -34,17 +34,29 @@ if (process.argv.includes("--check"))
 else writeFileSync(output, JSON.stringify(catalog, null, 2) + "\n");
 
 const { compileBot } = await import("./compiler/compile-bot.js");
-const { basicBook, compositeBook, primeBook, productBook } = await import("./bots/book.mjs");
+const { buildBooks } = await import("./build-books.mjs");
+const { strategySource } = await import("./bots/source.js");
+const books = await buildBooks(botSource);
+const bookFile = new URL("bots/patterns.json", import.meta.url);
+const patterns = JSON.stringify(books) + "\n";
+if (process.argv.includes("--check")) deepStrictEqual(readFileSync(bookFile, "utf8"), patterns);
+else writeFileSync(bookFile, patterns);
 const registry = JSON.parse(readFileSync(new URL("bots/catalog.json", import.meta.url), "utf8"));
 const programs = {};
 for (const name of new Set(Object.values(registry.strategies))) {
-  programs[name] = await compileBot(botSource("strategies/" + name), botSdk);
+  programs[name] = {};
+  for (const profile of registry.profiles) {
+    const source = strategySource(name, profile, botSource, books);
+    const wasm = await compileBot(source, botSdk);
+    ok(Buffer.byteLength(JSON.stringify({ bot: source })) <= 96 * 1024, name + " source");
+    ok(wasm.length <= 128 * 1024, name + " Wasm");
+    programs[name][profile.id] = wasm;
+  }
 }
 const bots = {
   ...registry,
   programs,
   auto: await compileBot(botSource("auto"), botSdk),
-  books: { basic: basicBook, composite: compositeBook, prime: primeBook(), products: productBook() },
 };
 const botFile = new URL("bots.json", import.meta.url);
 const built = JSON.stringify(bots) + "\n";

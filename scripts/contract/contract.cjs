@@ -296,7 +296,10 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     },
   }
   const build = await first('rules.build', { project })
-  const reference = await first('rules.build', { project: { bot: source('rules/bots/strategies/doubt.ts') } })
+  const { strategySource } = await import('../../rules/bots/source.js')
+  const profile = require('../../rules/bots/catalog.json').profiles.find((p) => p.level === 3)
+  const doubt = strategySource('doubt', profile, (file) => source('rules/bots/' + file + '.ts'))
+  const reference = await first('rules.build', { project: { bot: doubt } })
   await t.test('only server-built modules are accepted, with owner and type checks', async () => {
     assert.deepEqual(await first('rules.build', { project }), build)
     await second('play.create', build, false)
