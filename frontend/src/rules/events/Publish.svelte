@@ -76,7 +76,7 @@
       {#if opened?.own}<small class="muted">名前を変えると別の作品として公開します。</small>{/if}
     </label>
     <label class="field">
-      説明・変更点<input bind:value={summary} maxlength="160" disabled={saving} />
+      説明<input bind:value={summary} maxlength="160" disabled={saving} />
     </label>
     <p>作品名と説明に加え、TOML とルールのソースも全員に公開されます。</p>
     {#if error}<pre role="alert" class="error">{error}</pre>{/if}

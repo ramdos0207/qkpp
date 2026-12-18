@@ -582,7 +582,7 @@ paths:
                 name: {type: string, maxLength: 40, minLength: 1}
                 project: {$ref: '#/components/schemas/RuleProject'}
                 previous: {type: string, description: 編集時点での最新版ID。新規は空文字}
-                summary: {type: string, maxLength: 160, description: 説明・変更点。改行不可}
+                summary: {type: string, maxLength: 160, description: 説明。改行不可}
             result: {$ref: '#/components/schemas/Id'}
           rules.delete:
             summary: 最新版のID指定は公開中の全版を削除する。旧版のID指定はその版だけを削除する

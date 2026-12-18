@@ -145,10 +145,7 @@
         </small>{/if}
     </div>
   {/each}
-  <small class="muted">
-    キーか初期値を入力すると次の行ができます。整数と true、false 以外は文字列として params
-    に保存します。
-  </small>
+  <small class="muted">整数と true、false 以外は文字列として params に保存します。</small>
 </section>
 
 <style>

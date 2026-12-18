@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowDown, ArrowUp, CodeXml, GripVertical } from 'lucide-svelte'
+  import { CodeXml, GripVertical } from 'lucide-svelte'
   import { tick } from 'svelte'
 
   export let order: string[]
@@ -105,22 +105,6 @@
           </span>
         </button>
         <div class="row moves">
-          <button
-            class="icon"
-            aria-label={id + 'を上へ'}
-            disabled={!i}
-            on:click={() => reorder(i, i - 1, true)}
-          >
-            <ArrowUp size={16} />
-          </button>
-          <button
-            class="icon"
-            aria-label={id + 'を下へ'}
-            disabled={i === order.length - 1}
-            on:click={() => reorder(i, i + 1, true)}
-          >
-            <ArrowDown size={16} />
-          </button>
           <button on:click={() => edit(id)}><CodeXml size={16} />編集</button>
           <button on:click={() => move(i, -1)}>外す</button>
         </div>

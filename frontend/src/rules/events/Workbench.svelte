@@ -815,7 +815,6 @@
     gap: 8px 16px;
   }
   .tabs {
-    flex: 1 1 auto;
     min-width: 0;
   }
   .history {
@@ -970,12 +969,12 @@
       gap: 8px;
     }
     .tabs {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(4.9rem, 1fr));
+      flex: 1 1 auto;
       gap: 4px;
     }
     .tabs button {
-      padding-inline: 0;
+      flex: 1 1 auto;
+      padding-inline: 8px;
     }
     .counts {
       min-height: 0;

@@ -86,7 +86,7 @@ pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
 
     let summary = field(data, "summary");
     if summary.chars().count() > 160 || summary.chars().any(char::is_control) {
-        return Err("説明・変更点は改行せず160文字以内で入力してください。".into());
+        return Err("説明は改行せず160文字以内で入力してください。".into());
     }
     // The editable project is the whole publication. Clients compile the
     // exact revision locally, so a second, unrelated binary cannot be attached.

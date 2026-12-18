@@ -49,7 +49,7 @@
   })
 
   async function remove(entry: Publication) {
-    if (!confirm('「' + entry.name + '」のすべての版の公開を取り消しますか？')) return
+    if (!confirm('プリセット「' + entry.name + '」のすべての版を削除しますか？')) return
     try {
       await call('rules.delete', { id: entry.latest, latest: entry.latest })
       publications = publications.filter((r) => r.id !== entry.id)
@@ -122,7 +122,7 @@
                 </a>
               </div>
               {#if entry?.own}
-                <button class="link" on:click={() => remove(entry)}>公開を取り消す</button>
+                <button class="link" on:click={() => remove(entry)}>プリセットを削除する</button>
               {/if}
             </article>
           {/each}
