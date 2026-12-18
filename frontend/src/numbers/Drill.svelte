@@ -319,7 +319,6 @@
     </Surface>
   {:else if mode === reviewing}
     <p role="status">苦手な数はありません。別の範囲に挑戦しましょう。</p>
-    <div><a href="#/learn">今日の学習へ</a></div>
   {:else if sets[mode].list.length}
     <p>この範囲に苦手な数はありません。出題範囲を変えてください。</p>
   {:else}<p>まだ数がありません。「リストの編集」から登録してください。</p>{/if}

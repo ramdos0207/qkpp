@@ -58,7 +58,7 @@
       saved = name
       title = ''
       afterSave?.()
-      toast('ロビーから同じ設定で部屋を作れます。')
+      toast('部屋テンプレートから同じ設定で部屋を作れます。')
     } catch (e) {
       if (mounted) toast((e as Error).message, true)
     } finally {
@@ -92,7 +92,9 @@
     <button disabled={busy || saving || !title.trim()}>保存</button>
   </form>
   {#if saved}
-    <small role="status">「{saved}」を保存しました。<a href="#/play">ロビーで見る</a></small>
+    <small role="status">
+      「{saved}」を保存しました。<a href="#/play/templates">部屋テンプレートを見る</a>
+    </small>
   {/if}
 </div>
 

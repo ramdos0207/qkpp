@@ -6,7 +6,9 @@
 </script>
 
 {#if $route[0] === 'play'}
-  <Lobby />
+  {#key $route[1]}
+    <Lobby templatePage={$route[1] === 'templates'} />
+  {/key}
 {:else}
   {#key $route.join('/')}
     <Table

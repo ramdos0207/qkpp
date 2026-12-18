@@ -140,8 +140,8 @@
         : archive
           ? '名局アーカイブ'
           : handle && handle !== $me.handle
-            ? '@' + handle + ' の対局履歴'
-            : '対局履歴'}
+            ? '@' + handle + ' の対戦履歴'
+            : '対戦履歴'}
     </h1>
     <a href="#/play">対局ロビーへ</a>
   </div>

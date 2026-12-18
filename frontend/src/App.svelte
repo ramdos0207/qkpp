@@ -12,6 +12,8 @@
     go,
     identityVersion,
   } from './app'
+  import { destinations, navigation, noticePages, settingsPages } from './destinations'
+  import HeaderLink from './HeaderLink.svelte'
   import Avatar from './Avatar.svelte'
   import Home from './Home.svelte'
   import NumberDialog from './NumberDialog.svelte'
@@ -36,45 +38,53 @@
     history: () => import('./History.svelte'),
     events: () => import('./Events.svelte'),
   }
-  const nav = [
-    ['', 'ホーム'],
-    ['play', 'プレイ'],
-    ['math', '素数判定'],
-    ['stats', '統計'],
-    ['learn', '学習'],
-  ]
-  const extras = [
-    ['guide', '使い方'],
-    ['history', '対局履歴'],
-    ['events', '大会'],
-    ['rules', 'ルールとプリセット'],
-    ['clubs', 'クラブ'],
-    ['user', 'ユーザー'],
-    ['settings', '設定'],
-    ['notices', '通知'],
-  ]
+  $: userPages = $me.guest
+    ? [
+        { path: 'user/register', name: '新規登録' },
+        { path: 'user/search', name: 'ユーザーを探す' },
+      ]
+    : [
+        { path: 'user', name: 'プロフィール' },
+        { path: 'user/edit', name: '編集' },
+        { path: 'user/search', name: 'つながり' },
+        { path: 'user/privacy', name: '公開範囲' },
+        { path: 'user/settings', name: 'アカウント' },
+        ...($me.admin ? [{ path: 'user/admin', name: '通報管理' }] : []),
+      ]
+  let expanded: string | undefined
   let menu = false
+  let menuButton: HTMLButtonElement
   let searching = false
   function findPage() {
     close()
     searching = true
   }
   $: section = $route[0] === 'presets' ? 'rules' : $route[0]
-  $: active = ['room', 'watch', 'replay', 'events', 'history', 'rules'].includes(section)
+  $: active = ['room', 'watch', 'replay', 'events', 'history', 'rules', 'clubs'].includes(section)
     ? 'play'
-    : section
+    : section === 'guide'
+      ? ''
+      : section
   $: overlay = section === 'overlay'
   $: document.body.classList.toggle('overlay', overlay)
   // Numbers handles both routes. Re-importing it on a change between them
   // would mount it twice and consume a pending score sheet on the first mount.
   $: pageId = section === 'learn' ? 'math' : section
   $: page = Object.hasOwn(routes, pageId) ? routes[pageId]() : undefined
-  $: title = [...nav, ...extras].find(([slug]) => slug === section)?.[1] || '素数大富豪'
+  $: title =
+    section === 'settings'
+      ? '設定'
+      : ([...navigation, ...destinations].find((item) => item.path === section)?.name ??
+        '素数大富豪')
   function close() {
+    expanded = undefined
     menu = false
   }
   function handleKey(event: KeyboardEvent) {
-    if (event.key === 'Escape') close()
+    if (event.key === 'Escape') {
+      if (menu) menuButton.focus()
+      close()
+    }
     if (
       !overlay &&
       $prefs.findShortcut &&
@@ -108,12 +118,9 @@
     <div class="shell top">
       <a href="#/" class="logo" aria-label="QK++ ホーム">QK<span>++</span></a>
       <nav class="wide" aria-label="メインメニュー">
-        {#each nav as [path, label]}<a
-            aria-current={active === path ? 'page' : undefined}
-            href={'#/' + path}
-          >
-            {label}
-          </a>{/each}
+        {#each navigation as item}
+          <HeaderLink {...item} active={active === item.path} bind:expanded />
+        {/each}
       </nav>
       <div class="account">
         <button
@@ -124,25 +131,41 @@
         >
           <Search size={20} />
         </button>
-        <a
-          href="#/notices"
-          class="action"
-          aria-label={'通知 未読' + $me.unread + '件'}
-          title="通知"
+        <HeaderLink
+          path="notices"
+          kind="action"
+          name={'通知 未読' + $me.unread + '件'}
+          pages={noticePages}
+          bind:expanded
         >
           <Bell size={20} />{#if $me.unread}<span class="dot"></span>{/if}
-        </a>
-        <a href="#/settings" class="action" aria-label="設定" title="設定">
+        </HeaderLink>
+        <HeaderLink path="settings" kind="action" name="設定" pages={settingsPages} bind:expanded>
           <Settings size={20} />
-        </a>
+        </HeaderLink>
         {#if $me.guest}
-          <a class="signin" href="#/user/login"><UserRound size={20} />ログイン</a>
+          <HeaderLink
+            path="user/login"
+            kind="signin"
+            name="ログイン"
+            pages={userPages}
+            bind:expanded
+          >
+            <UserRound size={20} />ログイン
+          </HeaderLink>
         {:else}
-          <a href="#/user" class="profile" aria-label={$me.name + 'のプロフィール'}>
-            <Avatar user={$me} size={32} /><span>{$me.name}</span>
-          </a>
+          <HeaderLink
+            path="user"
+            kind="profile"
+            name={$me.name + 'のプロフィール'}
+            pages={userPages}
+            bind:expanded
+          >
+            <Avatar user={$me} size={32} /><span class="username">{$me.name}</span>
+          </HeaderLink>
         {/if}
         <button
+          bind:this={menuButton}
           class="bare mobile"
           aria-label={menu ? 'メニューを閉じる' : 'メニューを開く'}
           aria-expanded={menu}
@@ -155,13 +178,27 @@
     {#if menu}
       <nav class="mobile shell drawer" aria-label="メニュー">
         <button class="link" on:click={findPage}><Search size={16} />機能を探す</button>
-        {#each [...nav, ...extras] as [path, label]}<a
-            href={'#/' + path}
-            on:click={close}
-            aria-current={section === path ? 'page' : undefined}
-          >
-            {label}
-          </a>{/each}
+        {#each navigation as item}
+          <div class="group">
+            <a
+              href={'#/' + item.path}
+              on:click={close}
+              aria-current={active === item.path ? 'page' : undefined}
+            >
+              {item.name}
+            </a>
+            <div class="children">
+              {#each item.pages as child}
+                <a href={'#/' + child.path} on:click={close}>{child.name}</a>
+              {/each}
+            </div>
+          </div>
+        {/each}
+        <div class="group children">
+          <a href="#/user" on:click={close}>ユーザー</a>
+          <a href="#/settings" on:click={close}>設定</a>
+          <a href="#/notices" on:click={close}>通知</a>
+        </div>
       </nav>
     {/if}
   </header>
@@ -200,22 +237,6 @@
     {/snippet}
   </svelte:boundary>
 </main>
-{#if !overlay && !['room', 'watch', 'replay'].includes(section)}
-  <footer>
-    <div class="shell foot">
-      <a class="logo" href="#/">QK<span>++</span></a>
-      <nav aria-label="関連ページ">
-        <a href="#/learn/tutorial">遊び方</a>
-        <a href="#/guide">使い方</a>
-        <a href="#/events">大会</a>
-        <a href="#/history">対局履歴</a>
-        <a href="#/rules">ルールとプリセット</a>
-        <a href="#/clubs">クラブ</a>
-        <a href="#/user">ユーザー</a>
-      </nav>
-    </div>
-  </footer>
-{/if}
 {#if $modalNumber}
   {#key $modalNumber}<NumberDialog number={$modalNumber} />{/key}
 {/if}
@@ -241,13 +262,10 @@
     border-bottom: 2px solid var(--line);
     background: var(--bg);
   }
-  .top,
-  .foot {
+  .top {
     display: flex;
     gap: clamp(12px, calc(8vw - 3rem), 48px);
     align-items: center;
-  }
-  .top {
     min-height: 72px;
     padding-inline: clamp(8px, calc(16vw - 5.5rem), 32px);
   }
@@ -273,31 +291,6 @@
     align-self: stretch;
     margin-bottom: -2px;
   }
-  nav a,
-  .action,
-  .signin,
-  .profile {
-    color: var(--text);
-    text-decoration: none;
-    font-weight: 700;
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    gap: 8px;
-  }
-  .wide a {
-    border-bottom: 4px solid transparent;
-    padding-top: 4px;
-    white-space: nowrap;
-  }
-  nav a:hover,
-  nav a[aria-current],
-  .account a:hover {
-    color: var(--accent);
-  }
-  .wide a[aria-current] {
-    border-color: var(--accent);
-  }
   .account {
     display: flex;
     align-items: center;
@@ -305,25 +298,11 @@
     gap: 4px;
     min-width: 0;
   }
-  .signin,
-  .profile {
-    font-size: var(--sm);
-    margin-left: clamp(0px, calc(4vw - 1.5rem), 12px);
-    white-space: nowrap;
-    min-width: 0;
-  }
-  .signin {
-    padding: 8px clamp(8px, calc(5vw - 1.5rem), 16px);
-    flex-shrink: 0;
-    border: 2px solid var(--line);
-    border-radius: var(--radius);
-  }
-  .profile span {
+  .username {
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 10em;
   }
-  .action,
   .account button {
     justify-content: center;
     width: 40px;
@@ -346,7 +325,7 @@
   }
   main.shell {
     padding-block: 32px 48px;
-    min-height: calc(100dvh - 180px);
+    min-height: calc(100dvh - 74px);
   }
   main:focus {
     outline: none;
@@ -354,29 +333,6 @@
   main.overlay {
     padding: 0;
     min-height: 0;
-  }
-  footer {
-    border-top: 2px solid var(--line);
-    padding-block: 24px;
-  }
-  .foot {
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 16px;
-  }
-  .foot .logo {
-    font-size: var(--lg);
-    color: var(--muted);
-  }
-  footer nav {
-    display: flex;
-    gap: 4px 24px;
-    flex-wrap: wrap;
-  }
-  footer nav a {
-    font-size: var(--sm);
-    color: var(--muted);
-    font-weight: 400;
   }
   .toast {
     position: fixed;
@@ -422,14 +378,17 @@
     top: 8px;
   }
   @media (max-width: 767px) {
-    .search-pages {
-      display: none;
-    }
     .shell {
       padding-inline: 16px;
     }
     main.shell {
       padding-block: 16px 32px;
+      min-height: calc(100dvh - 62px);
+    }
+  }
+  @media (max-width: 767px), (hover: none) and (pointer: coarse) {
+    .account .search-pages {
+      display: none;
     }
     .top {
       min-height: 60px;
@@ -443,40 +402,52 @@
     }
     .drawer {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 4px 16px;
+      justify-items: start;
       padding-block: 8px 16px;
     }
+    .drawer button {
+      min-height: 44px;
+      gap: 8px;
+    }
+    .group {
+      width: 100%;
+      border-top: 2px solid var(--line);
+    }
+    .drawer a {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      text-decoration: none;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .drawer a[aria-current],
+    .drawer a:hover {
+      color: var(--accent);
+    }
+    .children {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 16px;
+      font-size: var(--sm);
+    }
+    .children a {
+      font-weight: 400;
+    }
     .wide,
-    .profile span,
-    .signin :global(svg) {
+    .username,
+    .account :global(.signin svg) {
       display: none;
-    }
-    .signin,
-    .profile {
-      margin-left: 0;
-    }
-    .signin {
-      border: 0;
-      padding: 4px;
     }
     .account {
       gap: 0;
     }
-    .action,
     .account button {
       width: 36px;
-    }
-    .foot {
-      gap: 8px;
-    }
-    footer nav {
-      gap: 4px 16px;
     }
   }
   @media print {
     header,
-    footer,
     .connection,
     .toast,
     .skip {

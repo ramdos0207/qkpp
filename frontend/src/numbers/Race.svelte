@@ -109,7 +109,7 @@
 <section class="stack">
   <div class="spread">
     <h2>{daily ? 'デイリーチャレンジ' : 'タイムアタック'}</h2>
-    <a href="#/learn/solo">ひとりで遊ぶ</a>
+    <a href="#/learn/solo">一人で遊ぶ</a>
   </div>
   {#if notice}<p role="status">{notice}</p>{/if}
   {#if !run}

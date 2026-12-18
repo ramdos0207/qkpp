@@ -339,7 +339,7 @@
           </div>
         </details>
       {/if}
-      <a href="#/learn/solo">ひとりで遊ぶに戻る</a>
+      <a href="#/learn/solo">一人で遊ぶに戻る</a>
     </svelte:fragment>
   </LearningTable>
 {/key}

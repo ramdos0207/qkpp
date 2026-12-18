@@ -12,8 +12,9 @@ const sections: Record<string, string[][]> = {
     ],
     ['guide/review', '局後検討の使い方', '復習 ヘルプ 手順 しおり'],
     ['guide/book', 'HNPの条件', '使い方 図鑑 新種発見 記録 ヘルプ'],
-    ['play', '対局ロビー', '部屋 待合室 入室 観戦 通信対局 連戦 bot テンプレート'],
-    ['history', '対局履歴', '局後検討 リプレイ 数譜 戦術 過去 検索'],
+    ['play', '対局ロビー', '部屋 待合室 入室 観戦 通信対局 連戦 bot'],
+    ['play/templates', '部屋テンプレート', '保存 設定 bot ロビー'],
+    ['history', '対戦履歴', '対局履歴 局後検討 リプレイ 数譜 戦術 過去 検索'],
     ['history/notes', '局面のしおり', '検討 メモ 復習 保存'],
     ['history/archive', '名局アーカイブ', '殿堂入り 投票 観戦'],
     ['events', '大会', 'リーグ スイス トーナメント 賞状 団体戦'],
@@ -50,11 +51,11 @@ const sections: Record<string, string[][]> = {
     [
       'learn/tutorial',
       '遊び方',
-      '入門 チュートリアル 基本 ルール 57 革命 1729 X ジョーカー 1001 判定のコツ',
+      'はじめる 入門 チュートリアル 基本 ルール 57 革命 1729 X ジョーカー 1001 判定のコツ',
     ],
     ['learn/puzzles', '詰め素数大富豪', '詰め問題 解く 作品集 レート'],
     ['learn/editor', '局面エディタ', '詰め 作る 作品 公開 指し直し 検討'],
-    ['learn/solo', 'ひとりで遊ぶ', 'bot ボット 対局'],
+    ['learn/solo', '一人で遊ぶ', 'ひとりで遊ぶ bot ボット 対局'],
     ['learn/plan', '組み切りの練習', '上がり 全出し 手札 分け方'],
     ['learn/time', 'タイムアタック', '時間 早出し 全出し'],
     ['learn/daily', 'デイリーチャレンジ', '今日の手札 タイム'],
@@ -81,6 +82,40 @@ export const destinations: Destination[] = Object.entries(sections).flatMap(([gr
 )
 export const linkDefaults = 'events,history,rules'
 const byPath = new Map(destinations.map((d) => [d.path, d]))
+export type PageLink = Pick<Destination, 'path' | 'name'>
+
+function links(...paths: string[]): PageLink[] {
+  return paths.map((path) => byPath.get(path)!)
+}
+
+export const playCards = links('events', 'history', 'rules')
+export const learnCards = [
+  { path: 'learn/tutorial', name: 'はじめる', detail: '遊び方を学ぶ' },
+  { path: 'learn/puzzles', name: '解く', detail: '詰め問題' },
+  { path: 'learn/editor', name: '作る', detail: '局面エディタ' },
+  { path: 'learn/solo', name: '一人で遊ぶ', detail: 'bot対局・練習' },
+]
+export const navigation = [
+  { path: '', name: 'ホーム', pages: links('guide', 'settings/home') },
+  {
+    path: 'play',
+    name: 'プレイ',
+    pages: [...links('play'), ...playCards, ...links('play/templates', 'clubs')],
+  },
+  {
+    path: 'math',
+    name: '素数判定',
+    pages: [
+      { path: 'math', name: '調べる' },
+      ...links('math/hand', 'math/check', 'math/live', 'math/import'),
+    ],
+  },
+  { path: 'stats', name: '統計', pages: destinations.filter((item) => item.group === '統計') },
+  { path: 'learn', name: '学習', pages: [{ path: 'learn', name: '今日' }, ...learnCards] },
+]
+export const settingsPages = destinations.filter((item) => item.path.startsWith('settings/'))
+export const noticePages = links('settings/notices')
+
 export function selectedLinks(value: string) {
   const list = typeof value === 'string' ? value : linkDefaults
   return [...new Set(list.split(','))].flatMap((path) => byPath.get(path) ?? []).slice(0, 6)

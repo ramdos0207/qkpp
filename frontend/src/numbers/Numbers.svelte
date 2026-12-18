@@ -36,29 +36,9 @@
 
 {#if $route[0] === 'learn'}
   <div class="page" class:playing>
-    <h1 class:sr-only={playing}>学習</h1>
-    <nav class="tabs" aria-label="学習">
-      <a class:active={!page} href="#/learn">今日</a>
-      <a class:active={page === 'tutorial'} href="#/learn/tutorial">はじめる</a>
-      <a class:active={page === 'puzzles' || page === 'review'} href="#/learn/puzzles">解く</a>
-      <a class:active={page === 'editor'} href="#/learn/editor">作る</a>
-      <a
-        class:active={[
-          'solo',
-          'daily',
-          'time',
-          'drill',
-          'recall',
-          'families',
-          'arrange',
-          'plan',
-          'revisit',
-        ].includes(page)}
-        href="#/learn/solo"
-      >
-        ひとりで遊ぶ
-      </a>
-    </nav>
+    {#if page}
+      <h1 class:sr-only={playing}>学習</h1>
+    {/if}
     {#key $route.join('/')}
       {#if page === 'tutorial'}<Tutorial />
       {:else if page === 'editor'}<Editor bind:analyzing />
@@ -73,6 +53,9 @@
         {#if $route[2]}<Puzzle />{:else}<Puzzles />{/if}
       {:else}<Hub />{/if}
     {/key}
+    {#if page}
+      <a href="#/learn">今日の学習へ</a>
+    {/if}
   </div>
 {:else if $route[1] === 'mirror'}
   {#key $route.join('/')}<Mirror />{/key}
@@ -98,8 +81,8 @@
   .playing {
     gap: 12px;
   }
-  .playing nav {
-    order: 1;
+  .page > a {
+    align-self: flex-start;
   }
   .playing :global(.stack:not(.panel)) {
     gap: 12px;

@@ -2,7 +2,8 @@
   import { me, online, jstDay, cached, call, remember, route, toast } from '../app'
   import { quickBot, levels } from '../play/api'
   import type { Catalog } from './learn'
-  import Card from '../Card.svelte'
+  import { learnCards } from '../destinations'
+  import PageCards from '../PageCards.svelte'
   import { due, schedule } from '../revisit/schedule'
   import PracticeToday from './PracticeToday.svelte'
 
@@ -37,12 +38,13 @@
 
 {#if $route[1] !== 'solo'}
   <div class="spread">
-    <h2>今日の学習</h2>
+    <h1>今日の学習</h1>
     {#if catalog}<small>詰めの正解　{catalog.solved}問　問題レート　{catalog.rating}</small>{/if}
   </div>
+  <PageCards label="学習" pages={learnCards} />
   <div class="columns">
     <div class="panel stack">
-      <h3>今日の詰め</h3>
+      <h2>今日の詰め</h2>
       {#if daily}
         <strong class="title">{daily.title}</strong>
         <p>問題レート　{daily.rating}　{daily.solved ? '正解済み' : ''}</p>
@@ -51,40 +53,21 @@
       {:else}<p>問題を読み込んでいます。</p>{/if}
     </div>
     <div class="panel stack">
-      <h3>デイリーチャレンジ</h3>
+      <h2>デイリーチャレンジ</h2>
       <strong class="title">今日の11枚</strong>
       <p>同じ手札で、出し切る速さを競います。</p>
       <div><a class="button" href="#/learn/daily">挑戦する</a></div>
     </div>
   </div>
-  <div class="columns">
-    <section class="stack">
-      <h2>はじめての素数大富豪</h2>
-      <div class="row">
-        <Card card="Qh" size={52} /><Card card="Ks" size={52} /><strong class="title num">
-          = 1213
-        </strong>
-      </div>
-      <p>絵札の使い方や合成数出しを10問で体験できます。</p>
-      <div class="row">
-        <a href="#/learn/tutorial">遊び方を学ぶ</a>
-      </div>
-    </section>
-    <section class="stack">
-      <h2>局面から学ぶ</h2>
-      <p>
-        相手の手札や山札を見て、勝ち筋を探しましょう。自分の考えた局面を検証して作品として公開できます。
-      </p>
-      <div class="row">
-        <a href="#/learn/puzzles">問題を探す</a>
-        <a href="#/learn/review">復習{marked ? '　' + marked + '手' : ''}</a>
-        <a href="#/learn/plan">組み切り</a>
-        <a href="#/learn/revisit">実戦の復習{dueCount ? '　今日 ' + dueCount + '手' : ''}</a>
-        <a href="#/learn/editor">局面エディタ</a>
-        <a href="#/math/import">数譜から検討</a>
-      </div>
-    </section>
-  </div>
+  <section class="stack">
+    <h2>局面から学ぶ</h2>
+    <div class="row">
+      <a href="#/learn/review">復習{marked ? '　' + marked + '手' : ''}</a>
+      <a href="#/learn/plan">組み切り</a>
+      <a href="#/learn/revisit">実戦の復習{dueCount ? '　今日 ' + dueCount + '手' : ''}</a>
+      <a href="#/math/import">数譜から検討</a>
+    </div>
+  </section>
   <PracticeToday />
 {:else}
   <section class="stack">
