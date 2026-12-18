@@ -13,7 +13,8 @@ let useTrials = false
 export function generate(level: i32, seed: i32): void {
   prepared = true
   // 暗記表の前提が変わった卓では、入力欄から作った手を試して確かめる。
-  useTrials = param("base") != "10" || param("kind") != "prime" ||
+  useTrials = deckCount(1) > 0 || param("cutNumber") != "57" || param("revolutionNumber") != "1729" ||
+    param("base") != "10" || param("kind") != "prime" ||
     !hasPlayRule("cut") || !hasPlayRule("revolution") || !hasPlayRule("factors") ||
     !hasPlayRule("joker") || !hasPlayRule("numbers") || !hasPlayRule("prime")
   if (useTrials) {

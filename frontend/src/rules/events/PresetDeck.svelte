@@ -11,9 +11,30 @@
 
   const ranks = Array.from('A23456789TJQK')
   const suits = Array.from('shdc')
+  let face = ''
+  $: extra = Object.entries(deck.cards ?? {}).filter(([key]) => /^\d+$/.test(key))
+  $: error = !face
+    ? ''
+    : !/^(0|[1-9]\d*)$/.test(face) || Number(face) > 2147483647
+      ? '0から2147483647までの整数を、先頭に0を付けずに入力してください。'
+      : deck.cards?.[face] != null
+        ? '追加済みです。下の枚数を変更してください。'
+        : ''
+  function addFace() {
+    if (!face || error) return
+    deck.cards = { ...deck.cards, [face]: 1 }
+    face = ''
+    commit()
+  }
+  function setCount(key: string, count: number) {
+    if (!deck.cards) return
+    if (count === 0) delete deck.cards[key]
+    else deck.cards[key] = count
+    commit()
+  }
   $: total = ranks.reduce(
     (n, rank) => n + suits.reduce((sum, suit) => sum + (deck.cards?.[rank + suit] ?? 1), 0),
-    deck.jokers ?? 2,
+    extra.reduce((sum, [, count]) => sum + count, deck.jokers ?? 2),
   )
 </script>
 
@@ -89,6 +110,46 @@
       />
     </label>
   </div>
+  <div class="stack">
+    <h3>スートなしの数字札</h3>
+    <div class="row">
+      <label class="field">
+        札に書く数
+        <input
+          inputmode="numeric"
+          placeholder="593"
+          bind:value={face}
+          on:keydown={(e) => {
+            if (e.key === 'Enter' && !e.isComposing) {
+              e.preventDefault()
+              addFace()
+            }
+          }}
+        />
+      </label>
+      <button disabled={!face || !!error} on:click={addFace}>数字札を追加</button>
+    </div>
+    {#if error}<small role="alert">{error}</small>{/if}
+    {#each extra as [key, count] (key)}
+      <div class="row">
+        <label class="field num">
+          {key}の枚数
+          <input
+            type="number"
+            min="1"
+            max="16"
+            value={count}
+            on:change={(e) => {
+              const input = e.currentTarget
+              if (input.value && input.reportValidity()) setCount(key, input.valueAsNumber)
+              else input.value = String(count)
+            }}
+          />
+        </label>
+        <button aria-label={key + 'の札を削除'} on:click={() => setCount(key, 0)}>削除</button>
+      </div>
+    {/each}
+  </div>
   <div>
     <h3>札ごとの枚数</h3>
     <div class="ranks">
@@ -129,6 +190,13 @@
 </section>
 
 <style>
+  .row:has(input) {
+    align-items: end;
+  }
+  .row input {
+    width: 10rem;
+    max-width: 100%;
+  }
   .options {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));

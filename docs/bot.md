@@ -73,7 +73,7 @@ export function choose(level: i32, seed: i32): i32 {
 | `enabled(id)` | 自席に表示された操作が有効か |
 | `param(name)` | TOML の `[params]` の文字列・数値・真偽値を文字列で返す。未設定なら空文字 |
 | `hasPlayRule(id)` | `[events]` の `onPlay` にそのルールが登録されているか |
-| `deckCount(mask)` | 配札前の全デッキにある指定ランクの枚数。ビット r がランク r を表す。たとえば `0x7c00` はT・J・Q・K・X |
+| `deckCount(mask)` | 配札前の全デッキにある指定ランクの枚数。ビット0はスートなしの数字札をまとめて表し、ビット1〜14は通常札とXのランクを表す。たとえば `0x7c00` はT・J・Q・K・X |
 | `playCount()` | この局で受理された `play` の回数。時間切れとほかの操作は含まない |
 | `localBotsOnly()` | オンラインでは対局中の席が自動選択だけか。ルール編集の試し対局では、比較用botも含めて対局中の全席がbotか |
 

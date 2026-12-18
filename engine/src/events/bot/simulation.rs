@@ -135,7 +135,7 @@ impl Simulation {
         let mut pool = table.undealt(hands.len(), 0)?.cards;
         let mut deck_counts = [0; 15];
         for card in &pool {
-            deck_counts[crate::cards::rank(card) as usize] += 1;
+            deck_counts[crate::cards::standard_rank(card) as usize] += 1;
         }
         remove_visible(&mut pool, v);
         // Edited positions need not be subsets of a single physical deck.

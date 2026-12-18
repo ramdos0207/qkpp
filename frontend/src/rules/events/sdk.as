@@ -92,7 +92,7 @@ export class Card {
     return op("visible", this.id) != 0
   }
   get symbol(): string {
-    return this.rank == 0 ? "?" : "0A23456789TJQKX".charAt(this.rank)
+    return text("symbol", this.id, this.record)
   }
   show(): void {
     op("show", this.id, 1)

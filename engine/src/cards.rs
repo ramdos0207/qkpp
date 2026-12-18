@@ -7,6 +7,26 @@ pub(crate) fn letter(r: u8) -> char {
     b"0A23456789TJQKX"[r as usize] as char
 }
 
+pub(crate) fn numeric_face(c: &str) -> Option<i32> {
+    if !c.as_bytes().first()?.is_ascii_digit() || (c.len() > 1 && c.starts_with('0')) {
+        return None;
+    }
+    c.parse().ok()
+}
+
+pub(crate) fn face_value(c: &str) -> i32 {
+    numeric_face(c).unwrap_or_else(|| rank(c).into())
+}
+
+// Declarations and deck masks address the standard ranks A through X.
+pub(crate) fn standard_rank(c: &str) -> u8 {
+    if numeric_face(c).is_some() {
+        0
+    } else {
+        rank(c)
+    }
+}
+
 pub(crate) fn rank(c: &str) -> u8 {
     c.as_bytes()
         .first()
@@ -35,21 +55,21 @@ pub(crate) fn number(cards: &[String], jokers: &mut &[u8], base: u32) -> Result<
     }
     let mut n = BigUint::zero();
     for (i, c) in cards.iter().enumerate() {
-        let mut r = rank(c);
-        if r == 14 {
+        let mut r = face_value(c);
+        if c == "X" {
             let (next, tail) = jokers
                 .split_first()
                 .ok_or("ジョーカーの値を0〜13で指定してください。")?;
             *jokers = tail;
-            r = *next;
+            r = (*next).into();
         }
-        if r > 13 || (i == 0 && r == 0) {
+        if (c == "X" && r > 13) || (i == 0 && r == 0) {
             return Err("先頭に0は使えません。ジョーカーの値を確認してください。".into());
         }
         // A face card may occupy multiple digits. Its value stays 10..13.
-        let mut multiplier = base;
-        while multiplier <= r as u32 {
-            multiplier *= base;
+        let mut multiplier = u64::from(base);
+        while multiplier <= r as u64 {
+            multiplier *= u64::from(base);
         }
         n *= multiplier;
         n += r as u32;

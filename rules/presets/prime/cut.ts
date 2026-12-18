@@ -1,5 +1,5 @@
 export function onPlay(): void {
-  if (!IsPlainNumber(57)) return
+  if (!IsPlainNumber(params.int("cutNumber"))) return
   Cut()
   return accept()
 }

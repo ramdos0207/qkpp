@@ -179,16 +179,20 @@ fn invoke(mut c: Caller<'_, Host>, key: i32, a: i32, b: i32, d: i32) -> Vm<i32> 
             p.zone(a).ok_or_else(bad)?.len()
         } as i32),
         "card" => Ok(*p.zone(a).and_then(|z| z.get(b as usize)).ok_or_else(bad)? as i32),
-        "rank" | "suit" => {
+        "rank" | "suit" | "symbol" => {
             let c = position(b)?.cards.get(i).ok_or_else(bad)?;
             if phase == Phase::Notation && !r.visible[i] {
-                return Ok(0);
+                return if key == "symbol" { text("?") } else { Ok(0) };
             }
-            Ok(if key == "rank" {
-                crate::cards::rank(c)
-            } else {
-                crate::cards::suit(c)
-            } as i32)
+            match key.as_str() {
+                "symbol" => text(if crate::cards::suit(c) == 0 {
+                    c
+                } else {
+                    &c[..1]
+                }),
+                "rank" => Ok(crate::cards::face_value(c)),
+                _ => Ok(crate::cards::suit(c).into()),
+            }
         }
         "decl" => {
             let decl = if b >= 0 {

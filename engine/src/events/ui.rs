@@ -59,6 +59,9 @@ pub(super) fn check(p: &Value) -> Result<()> {
             .ok_or("deck.cards を確認してください。")?
             .keys()
         {
+            if crate::cards::numeric_face(key).is_some() {
+                continue;
+            }
             let bytes = key.as_bytes();
             ensure(
                 bytes.len() == 2
@@ -334,7 +337,7 @@ impl Run<'_> {
                     )?;
                     for &id in &cards {
                         let d = &f["declaration"];
-                        if d["rank"] == crate::cards::rank(&self.p.cards[id]) {
+                        if d["rank"] == crate::cards::standard_rank(&self.p.cards[id]) {
                             let value = input.declarations.remove(&id);
                             ensure(
                                 (value.is_some() || d["required"] != true)

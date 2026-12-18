@@ -9,7 +9,7 @@
   import Equation from './Equation.svelte'
   import { equationFor } from './equation'
   import Expression from '../../play/Expression.svelte'
-  import { ranks } from '../../play/draft'
+  import { cardSymbol, ranks } from '../../play/draft'
   import { rankKey } from '../../play/keys'
   import HandCards from '../../play/HandCards.svelte'
   import Card from '../../Card.svelte'
@@ -135,7 +135,8 @@
     return hand.find((c) => c.id === id)?.card ?? '?'
   }
   function decl(f: Field, id: number) {
-    return f.declaration && ranks.indexOf(symbol(id)[0]) === f.declaration.rank
+    const card = symbol(id)
+    return f.declaration && !/^\d+$/.test(card) && ranks.indexOf(card[0]) === f.declaration.rank
       ? f.declaration
       : null
   }
@@ -301,7 +302,7 @@
         ...sortedHand.filter((i) => reserved.has(i)),
       ]
         .map((i) => hand[i])
-        .find((c) => c?.id != null && c.card[0] === rank && !used.includes(c.id))
+        .find((c) => c?.id != null && cardSymbol(c.card) === rank && !used.includes(c.id))
       if (card) choose(card.id)
       else toast('その札は残っていません。手札を確認してください。', true)
     }
@@ -644,7 +645,7 @@
             on:click={() => recall(i)}
           >
             控え{i + 1}　{Object.values(plan.cards)
-              .map((ids) => ids.map((id) => symbol(id)[0]).join(''))
+              .map((ids) => ids.map((id) => cardSymbol(symbol(id))).join(''))
               .join(' ')}
           </button>
           <button

@@ -297,3 +297,58 @@ fn a_bad_equation_reveals_the_selected_copies_but_never_penalty_draws() {
         masked
     );
 }
+
+#[test]
+fn numeric_cards_keep_their_identity_across_copies_and_replays() {
+    let mut bundle = Bundle::builtin("standard").unwrap();
+    let mut cards = json!({"593": 2});
+    for rank in "A23456789TJQK".chars() {
+        for suit in "shdc".chars() {
+            cards[format!("{rank}{suit}")] = json!(0);
+        }
+    }
+    bundle.preset["deck"] = json!({"copies": 2, "jokers": 0, "cards": cards});
+    bundle.preset["params"]["handSize"] = json!(2);
+    let start = |bundle| Table::new(bundle, vec!["A".into(), "B".into()], 57, Some(0));
+    for (key, count) in [
+        ("0593", 1),
+        ("2147483648", 1),
+        ("-1", 1),
+        ("593", 17),
+        ("593", -1),
+    ] {
+        let mut invalid = bundle.clone();
+        invalid.preset["deck"]["cards"][key] = json!(count);
+        assert!(start(invalid).is_err());
+    }
+
+    let mut single = bundle.clone();
+    single.preset["params"]["handSize"] = json!(1);
+    let mut bot = start(single).unwrap();
+    let choice = bot.bot_input(0, 3, 57).unwrap();
+    bot.act(0, 0, choice, 0).unwrap();
+    assert_eq!(bot.ranks(), &[1, 2]);
+
+    let mut table = start(bundle.clone()).unwrap();
+    let view = table.view(Some(0), Input::default()).unwrap();
+    let hand = &view["hands"][0];
+    assert_eq!(hand[0]["card"], "593");
+    assert_ne!(hand[0]["id"], hand[1]["id"]);
+    assert_eq!(view["hands"][1][0]["card"], "?");
+    let play: Input =
+        serde_json::from_value(json!({"id":"play","cards":{"cards":[hand[1]["id"]]}})).unwrap();
+    table.act(0, 0, play.clone(), 0).unwrap();
+    let mut restored: Table = serde_json::from_slice(&serde_json::to_vec(&table).unwrap()).unwrap();
+    restored.restore().unwrap();
+    let mut repeated = start(bundle).unwrap();
+    repeated.act(0, 0, play, 0).unwrap();
+    let after = restored.view(Some(0), Input::default()).unwrap();
+    assert_eq!(after, repeated.view(Some(0), Input::default()).unwrap());
+    assert_eq!(after["field"][0]["cards"], json!(["593"]));
+    assert_eq!(after["hands"][0][0]["id"], hand[0]["id"]);
+    restored.leave(1).unwrap();
+    assert_eq!(
+        restored.replay(None, 0).unwrap()["hands"][0][0]["card"],
+        "?"
+    );
+}

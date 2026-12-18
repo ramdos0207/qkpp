@@ -5,9 +5,9 @@ export function Digits(cards: Card[]): string {
     let n = BigInt.fromInt(0)
     for (let i = 0; i < cards.length; i++) {
       const v = cards[i].declared ? cards[i].declaration : cards[i].rank
-      let scale = base
+      let scale = i64(base)
       while (scale <= v) scale *= base
-      n = n * BigInt.fromInt(scale) + BigInt.fromInt(v)
+      n = n * BigInt.fromString(scale.toString()) + BigInt.fromInt(v)
     }
     return n.toString()
   }
@@ -24,7 +24,7 @@ export function NeedsDeclaration(): bool {
 }
 
 export function IsSoloJoker(): bool {
-  return action.cards.length == 1 && action.cards[0].rank == 14
+  return action.cards.length == 1 && action.cards[0].symbol == "X"
     && action.groups("factors").length == 0
 }
 
@@ -37,10 +37,10 @@ function valid(cards: Card[]): bool {
   if (cards.length == 0) return false
   for (let i = 0; i < cards.length; i++) {
     const card = cards[i]
-    if (card.rank == 14) {
+    if (card.rank == 14 && card.symbol == "X") {
       if (!card.declared || card.declaration < 0 || card.declaration > 13) return false
       if (i == 0 && card.declaration == 0) return false
-    } else if (card.declared) return false
+    } else if (card.declared || (i == 0 && card.rank == 0)) return false
   }
   return true
 }

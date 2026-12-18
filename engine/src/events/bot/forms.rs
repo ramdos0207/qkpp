@@ -223,7 +223,7 @@ fn fill(
                 if decl.is_object() {
                     for id in &ids {
                         let card = &hand.iter().find(|(i, _)| i == id)?.1;
-                        if decl["rank"] == crate::cards::rank(card) {
+                        if decl["rank"] == crate::cards::standard_rank(card) {
                             let lo = bound(&decl["min"], 0) as i32;
                             let hi = bound(&decl["max"], 13) as i32;
                             input

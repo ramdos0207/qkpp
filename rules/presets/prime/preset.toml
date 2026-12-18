@@ -16,6 +16,8 @@ handSize = 11
 penalty = -1
 kind = "prime"
 base = 10
+cutNumber = 57
+revolutionNumber = 1729
 refill = "fifo"
 openHands = false
 
@@ -52,13 +54,13 @@ version = "v1"
 
 [[rules]]
 id = "cut"
-rule = "57で場流し"
-version = "v1"
+rule = "グロタンカット"
+version = "v2"
 
 [[rules]]
 id = "revolution"
-rule = "1729で革命"
-version = "v1"
+rule = "革命"
+version = "v2"
 
 [[rules]]
 id = "factors"

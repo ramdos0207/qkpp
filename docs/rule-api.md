@@ -47,6 +47,7 @@ export function Draw(n: i32): i32 {
 | `history` | 現在の局の確定済みの操作履歴 `Record[]`。非公開情報を含み、先頭が最も古い | `history.length`、`history[i]` |
 | `games` | 同じ連戦で終了した局の読み取り専用配列。先頭が第1局 | `games[0].players[i].place` |
 
+- スートなしの数字札は `card.rank` が札の数、`card.suit` が0、`card.symbol` が十進表記になる。14の札とXはどちらもランク14なので、Xを調べるには `card.symbol == "X"` を使う。通常札とXの宣言欄は数字札には適用されない。
 - `Card` は札1枚への参照。ルールは山札や他人の手札を含め、すべての札の `.rank` と `.suit` を読める。Xの宣言値や、札の強さはルール側で解釈する。
 - `Player` は `.seat`、`.hand`、`.active`、`.place`、`.state` を持つ。`card.move(player)` の移動先はその席の手札。自動交換では `players[i].hand[j].move(players[k])` のように移動できる。対局者が入力した札についてはエンジンが所有を確認する。
 - `action` は操作の処理中とその数譜の生成時に、`currentPlayer` は手番がある間に使える。開局時には `players[i]` で席を指定する。出し札を受理したときのタグは `onResolve` や数譜の生成時に `action.tag` から読める。既定値は空文字。

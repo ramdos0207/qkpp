@@ -40,11 +40,13 @@
     penalty: '誤宣言で引く枚数',
     kind: '出せる数',
     base: '進数',
+    cutNumber: 'グロタンカットの数',
+    revolutionNumber: '革命の数',
     refill: '山札の補充',
     openHands: '手札を全員に公開',
   }
   const play = ['handSize', 'refill', 'penalty', 'openHands']
-  const judging = ['base', 'kind']
+  const judging = ['base', 'kind', 'cutNumber', 'revolutionNumber']
   const positions: Record<string, string> = {
     game: 'ゲーム',
     field: '場',

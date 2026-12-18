@@ -3,7 +3,7 @@ export function IsRevolution(): bool {
 }
 
 export function onPlay(): void {
-  if (!IsPlainNumber(1729)) return
+  if (!IsPlainNumber(params.int("revolutionNumber"))) return
   PutCards()
   gameState["revolution"] = IsRevolution() ? "" : "1"
   return accept()

@@ -7,8 +7,9 @@
   const suits: Record<string, string> = { s: '♠', h: '♥', d: '♦', c: '♣' }
   const labels: Record<string, string> = { s: 'スペード', h: 'ハート', d: 'ダイヤ', c: 'クラブ' }
   const digits: Record<string, string> = { A: '1', T: '10', J: '11', Q: '12', K: '13' }
-  $: suit = card[1] || ''
-  $: rank = card[0] || '?'
+  $: numeric = /^\d+$/.test(card)
+  $: suit = numeric ? '' : card[1] || ''
+  $: rank = numeric ? card : card[0] || '?'
   $: declared = rank === 'X' && joker != null ? '0A23456789TJQK'[joker] : undefined
   $: face = declared ?? rank
   $: value = ($prefs.notation === 'numbers' && digits[face]) || face
@@ -35,6 +36,9 @@
       : rank === 'X'
         ? 'ジョーカー'
         : (labels[suit] || '') + value}
+  style:font-size={numeric && value.length > 2
+    ? ((size - 6) * 1.55) / value.length + 'px'
+    : undefined}
   style:--width={size + 'px'}
   style:--ink={'var(--' + color + ')'}
 >

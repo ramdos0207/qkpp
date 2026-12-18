@@ -3,7 +3,7 @@
   import { tick } from 'svelte'
   import Card from '../Card.svelte'
   import { prefs, type Preferences } from '../app'
-  import { remapOrder, sorted } from './draft'
+  import { cardSymbol, remapOrder, sorted } from './draft'
   import { origins, type Arrivals } from './arrivals'
 
   export let hand: string[]
@@ -308,7 +308,7 @@
     {@const target = destination === i && picked !== undefined && i !== picked}
     <button
       class="bare card-btn"
-      data-rank={hand[i][0]}
+      data-rank={cardSymbol(hand[i])}
       class:picked={picked === i}
       class:target
       class:after={target && pos > sortedHand.indexOf(picked!)}

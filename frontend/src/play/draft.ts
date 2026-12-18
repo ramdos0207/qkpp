@@ -7,6 +7,7 @@ export type Token = number | '=' | '*' | '^'
 export type Declared = Record<number, number>
 export const ranks = '0A23456789TJQKX'
 export const suits = 'shdc'
+export const cardSymbol = (card: string) => card.replace(/[shdc]$/, '')
 export const suitMarks = '♠♥♦♣'
 export const numeric = (t: Token): t is number => typeof t === 'number'
 
@@ -18,7 +19,7 @@ export function sorted(
 ) {
   const indices = hand.map((_, i) => i)
   const weight = (i: number) => {
-    const rank = ranks.indexOf(hand[i][0])
+    const rank = /^\d+$/.test(hand[i]) ? Number(hand[i]) : ranks.indexOf(hand[i][0])
     const value = classic && rank < 3 ? rank + 13 : classic && rank === 14 ? 16 : rank
     const suit = suits.indexOf(hand[i][1])
     if (mode === 'suit') return (suit < 0 ? 4 : suit) * 20 + value

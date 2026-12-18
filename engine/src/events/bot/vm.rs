@@ -453,7 +453,7 @@ fn answer(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
         2 => items(&v["field"])
             .last()
             .map_or(0, |r| items(&r["cards"]).len()) as i32,
-        3 => crate::cards::rank(string(&card()?["card"])).into(),
+        3 => crate::cards::face_value(string(&card()?["card"])),
         4 => card()?["id"].as_i64().ok_or_else(bad)? as i32,
         5 => option()?.input.cards.values().map(Vec::len).sum::<usize>() as i32,
         6 => option()?

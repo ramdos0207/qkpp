@@ -275,6 +275,19 @@ impl Table {
                     }
                 }
             }
+            if let Some(cards) = deck["cards"].as_object() {
+                for (name, value) in cards {
+                    if crate::cards::numeric_face(name).is_none() {
+                        continue;
+                    }
+                    let count = value
+                        .as_u64()
+                        .filter(|&v| v <= 16)
+                        .ok_or("札の枚数が不正です。")?;
+                    p.cards
+                        .extend(std::iter::repeat_n(name.clone(), count as usize));
+                }
+            }
             for _ in 0..jokers {
                 p.cards.push("X".into())
             }

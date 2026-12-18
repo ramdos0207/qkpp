@@ -339,7 +339,7 @@ async function dealWith(bundle, wanted) {
     const hand = start.hands[0].slice(),
       ids = []
     for (const name of wanted) {
-      const i = hand.findIndex((c) => c.card[0] === name)
+      const i = hand.findIndex((c) => (Array.isArray(wanted) ? c.card : c.card[0]) === name)
       if (i < 0) break
       ids.push(hand.splice(i, 1)[0].id)
     }
@@ -388,6 +388,29 @@ test('composite requires an equation except for X, 57 and 1729', async () => {
     assert.equal(result.field.length, cards === 'A729' ? 1 : 0)
   }
 })
+test('numeric faces are single cards and special numbers are preset parameters', async () => {
+  const bundle = example('prime')
+  bundle.preset.deck.cards = { ...deckCards({ '2s': 4 }), 593: 4, 14: 4, 0: 4 }
+  bundle.preset.deck.jokers = 0
+  Object.assign(bundle.preset.params, { handSize: 8, cutNumber: 5932, revolutionNumber: 14 })
+  const { start, ids } = await dealWith(bundle, ['593', '2s', '14', '0'])
+  const play = (...cards) => act(start, 'play', { cards: { cards } })
+  await assert.rejects(() => play(ids[3]))
+  const one = await play(ids[0])
+  assert.equal(one.log[0].text, '593')
+  assert.deepEqual(one.field[0].cards, ['593'])
+  assert(one.displays.some((x) => x.id === 'number' && x.value === '593'))
+  assert.equal(one.hands[0].length, 7)
+  const cut = await dealWith(bundle, ['593', '2s'])
+  const cleared = await act(cut.start, 'play', { cards: { cards: cut.ids } })
+  assert.equal(cleared.turn, 0)
+  assert.deepEqual(cleared.discard, ['593', '2s'])
+  const rev = await dealWith(bundle, ['14'])
+  const flipped = await act(rev.start, 'play', { cards: { cards: rev.ids } })
+  assert(flipped.displays.some((x) => x.id === 'revolution'))
+  assert.deepEqual(flipped.field[0].cards, ['14'])
+})
+
 test('prime compares, cuts, recycles, declares X and checks repeated factors', async () => {
   const bundle = example('prime')
   const initial = await request('start', { bundle, players: 5 })

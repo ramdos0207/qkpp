@@ -274,3 +274,35 @@ test('imported sources can be placed as rules or assigned as the strategy', asyn
   expect(after.p.events.onTurnStart).toEqual([])
   expect(after.sources.another).toContain('onTurnStart')
 })
+
+test('numeric cards and custom special numbers survive export and play', async ({ page }) => {
+  await page.goto('/#/rules/compose/standard')
+  await change(field(page, '配札枚数'), '17')
+  await change(field(page, 'グロタンカットの数'), '123')
+  await change(field(page, '革命の数'), '593')
+  const input = field(page, '札に書く数')
+  await input.fill('0593')
+  await expect(button(page, '数字札を追加')).toBeDisabled()
+  await input.fill('593')
+  await input.press('Enter')
+  await change(field(page, '593の枚数'), '16')
+  await expect(page.getByText('1組 70枚')).toBeVisible()
+  for (const width of [360, 767, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(field(page, '593の枚数')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+  }
+  const { p } = await exported(page)
+  expect(p.deck.cards).toEqual({ 593: 16 })
+  expect(p.params).toMatchObject({ cutNumber: 123, revolutionNumber: 593 })
+  await button(page, '試し対局を始める').click()
+  const card = page.locator('.hand').getByRole('img', { name: '593', exact: true }).first()
+  await expect(card).toBeVisible({ timeout: 25000 })
+  await card.click()
+  await button(page, '出す').click()
+  const pile = page.locator('section[aria-label="場"]')
+  await expect(pile.getByRole('img', { name: '593' })).toHaveCount(1)
+  await expect(pile).toContainText('革命中')
+})
