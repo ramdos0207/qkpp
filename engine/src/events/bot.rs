@@ -66,7 +66,7 @@ impl Table {
     // Convenience for standalone engine callers. Room code supplies the
     // server's own settings explicitly (None for uploaded presets).
     pub fn bot_input(&mut self, seat: usize, level: u8, seed: u64) -> Result<Input> {
-        let settings = ["standard", "beginner", "extended", "semiprime", "classic"]
+        let settings = ["standard", "beginner", "composite", "semiprime", "classic"]
             .into_iter()
             .find(|id| Bundle::builtin(id).is_ok_and(|b| b == self.bundle))
             .map(Settings::preset);

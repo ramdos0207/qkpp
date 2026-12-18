@@ -2,7 +2,7 @@
 export const presets = {
   standard: '素数大富豪',
   beginner: '素数大富豪（初心者向け）',
-  extended: '素数大富豪（拡張）',
+  composite: '合成数大富豪',
   semiprime: '半素数大富豪',
   classic: '普通の大富豪',
 }
@@ -61,7 +61,7 @@ export const featureDescriptions = {
   },
   numberKind: {
     name: '出せる数の種類',
-    description: '素数・半素数・合成数のうち、指定した種類以外の数は誤宣言です。',
+    description: '特殊役を除き、式なしで出せるのは指定した種類の数だけです。',
     group: '数の判定',
   },
   factors: {
@@ -169,7 +169,7 @@ export function preset(id: Preset = 'standard'): Settings {
     deck: Array.from('A23456789TJQK', (c, i) => (beginner && i % 2 ? 2 : 4) + '*' + c).join(','),
     penalty: beginner ? 1 : -1,
     refill: 'fifo',
-    allow: [id === 'semiprime' ? 'semiprime' : 'prime'],
+    allow: id === 'composite' ? [] : [id === 'semiprime' ? 'semiprime' : 'prime'],
     factors: !classic,
     cut57: !classic,
     revolution1729: !classic,
@@ -283,7 +283,8 @@ export function validateDraft(cfg: Settings): string {
     if (!Number.isInteger(v) || v < p.min || v > p.max)
       return p.label + 'は' + p.min + '〜' + p.max + 'の整数を指定してください。'
   }
-  if (!cfg.allow.length) return '出せる数を1つ以上選んでください。'
+  if (!cfg.allow.length && !(cfg.preset === 'composite' && cfg.factors))
+    return '式なしで出せる数を1つ以上選んでください。'
   const cards = cardList(cfg.deck)
   if (!cards.length || (!cards.includes(14) && cards.length + cfg.jokers > 216))
     return '1組の枚数を216枚以内にし、札のリストを確認してください。例　4*A,2,3,X'

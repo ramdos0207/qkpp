@@ -186,8 +186,62 @@ fn a_response_can_reserve_a_longer_finish_with_a_split_face_card() {
 }
 
 #[test]
+fn composite_only_accepts_factored_composites_and_the_three_specials() {
+    use crate::cards::assemble;
+    let settings = Settings::preset("composite");
+    assert_eq!(settings.preset_label(), "合成数大富豪");
+    assert!(settings.allow.is_empty() && settings.factors);
+    for pattern in ["A", "7", "6", "A2", "7=7", "6=6", "6=2*2", "A2=3*4"] {
+        let g = fixture("composite", "AA22667347", "K", "", false);
+        let action = assemble(&g.hands[0], pattern).unwrap();
+        assert!(g.evaluate(0, &action).unwrap().penalty, "{pattern}");
+        assert!(!g.candidates().contains(&action));
+        let mut next = g;
+        next.act(0, action).unwrap();
+        assert!(next.log[0].penalty && next.field.is_none(), "{pattern}");
+        assert_eq!(next.turn, 1);
+    }
+    for (pattern, value, clear, revolution) in [
+        ("6=2*3", "6", false, false),
+        ("8=2^3", "8", false, false),
+        ("X", "X", true, false),
+        ("57", "57", true, false),
+        ("A729", "1729", false, true),
+        ("57=3*A9", "57", false, false),
+        ("A729=7*K*A9", "1729", false, false),
+    ] {
+        let mut g = fixture("composite", "6238X57A729KA9", "K", "", false);
+        let action = assemble(&g.hands[0], pattern).unwrap();
+        g.act(0, action).unwrap();
+        assert!(!g.log[0].penalty, "{pattern}");
+        assert_eq!(g.log[0].value, value);
+        assert_eq!(g.log[0].clear, clear);
+        assert_eq!(g.revolution, revolution);
+    }
+}
+
+#[test]
+fn composite_bot_and_review_use_equations_even_after_a_settings_change() {
+    for modified in [false, true] {
+        let mut g = fixture("composite", "933", "K", "", false);
+        if modified {
+            g.settings.penalty = 1;
+        }
+        let win = crate::cards::assemble(&g.hands[0], "9=3*3").unwrap();
+        assert_eq!(g.candidates(), std::slice::from_ref(&win));
+        assert_eq!(g.review(0).candidates[0].action, win);
+        assert_eq!(crate::events::bot::play(&g, 5, 57).unwrap().0, win);
+        let mut wrong = g.clone();
+        wrong.act(0, play("9")).unwrap();
+        assert!(wrong.log[0].penalty);
+        g.act(0, win).unwrap();
+        assert_eq!(g.rank, [0, 1]);
+    }
+}
+
+#[test]
 fn official_specials_and_equations_are_shared_by_play_bot_review_and_solver() {
-    for preset in ["standard", "beginner", "extended", "semiprime"] {
+    for preset in ["standard", "beginner", "composite", "semiprime"] {
         for (hand, field, pattern) in [
             ("57", "", "57"),
             ("X7", "", "57"),
@@ -223,7 +277,7 @@ fn official_specials_and_equations_are_shared_by_play_bot_review_and_solver() {
             assert_eq!(played.rank, [0, 1], "{preset} {pattern}");
         }
         let game = fixture(preset, "QK", "7", "", false);
-        let is_prime_mode = preset != "semiprime";
+        let is_prime_mode = matches!(preset, "standard" | "beginner");
         assert_eq!(game.candidates().contains(&play("QK")), is_prime_mode);
         assert_eq!(
             game.solve().unwrap().winning.contains(&play("QK")),

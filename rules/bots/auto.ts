@@ -9,12 +9,26 @@ import {
 } from "./sdk"
 
 function usesNumbers(game: string): bool {
-  return game == "standard" || game == "beginner" || game == "extended"
+  return game == "standard" || game == "beginner"
 }
 
 export function generate(level: i32, seed: i32): void {
   const game = preset()
   prepared = true
+  if (preset(true) == "composite") {
+    // 合成数出しと特殊役を候補にし、進数や場の制約は試行で確かめる。
+    startBook()
+    loadBook("composite", level)
+    const n = shortlist(128, width())
+    for (let i = 0; i < n; i++) prioritize(i, matchUsed(i))
+    addBookCandidates(32)
+    if (game == "configured") addFormCandidates()
+    else {
+      if (enabled("draw")) addCandidate('{"id":"draw"}')
+      if (enabled("pass")) addCandidate('{"id":"pass"}')
+    }
+    return
+  }
   if (!usesNumbers(game)) {
     formOptions(preset(true) == "classic", game != "")
     addFormCandidates()

@@ -1,4 +1,4 @@
-// End-to-end contract for the actual compiler, Wasmi host and two shipped presets.
+// End-to-end contract for the actual compiler, Wasmi host and shipped presets.
 import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -171,6 +171,49 @@ test('doubt waits for the last card to be settled and stops prompting after the 
     }
   }
 })
+function dealWith(bundle, wanted) {
+  for (let seed = 0; seed < 500; seed++) {
+    const start = request('start', { bundle, seed })
+    const hand = start.hands[0].slice(),
+      ids = []
+    for (const name of wanted) {
+      const i = hand.findIndex((c) => c.card[0] === name)
+      if (i < 0) break
+      ids.push(hand.splice(i, 1)[0].id)
+    }
+    if (ids.length === wanted.length) return { start, ids }
+  }
+  throw Error('no matching seed')
+}
+test('composite requires an equation except for X, 57 and 1729', () => {
+  const { composite: bundle } = JSON.parse(read('../../rules/events.json'))
+  const deal = (wanted) => dealWith(bundle, wanted)
+  for (const rank of ['7', '6']) {
+    const { start, ids } = deal(rank)
+    const foul = act(start, 'play', { cards: { cards: ids } })
+    assert.deepEqual(foul.field, [])
+    assert.equal(foul.hands[0].length, 12)
+    assert.equal(foul.log[0].text, rank + ',P(?)')
+  }
+  const { start, ids } = deal('623')
+  const play = act(start, 'play', {
+    cards: { cards: [ids[0]], 'factors.0.base': [ids[1]], 'factors.1.base': [ids[2]] },
+    rows: { factors: 2 },
+  })
+  assert.equal(play.log[0].text, '6=2*3')
+  assert.equal(play.field[0].cards.length, 1)
+  assert.equal(play.discard.length, 2)
+  for (const cards of ['X', '57', 'A729']) {
+    const { start, ids } = deal(cards)
+    const result = act(start, 'play', { cards: { cards: ids } })
+    assert.equal(result.log[0].text, cards)
+    assert.equal(
+      result.displays.some((d) => d.id === 'revolution'),
+      cards === 'A729',
+    )
+    assert.equal(result.field.length, cards === 'A729' ? 1 : 0)
+  }
+})
 test('prime compares, cuts, recycles, declares X and checks repeated factors', async () => {
   const bundle = await example('prime')
   const initial = request('start', { bundle, players: 5 })
@@ -183,20 +226,7 @@ test('prime compares, cuts, recycles, declares X and checks repeated factors', a
   assert.equal(passed.log[0].text, 'D(?)')
   assert.equal(passed.log[1].text, '% timeout')
   bundle.preset.params.handSize = 27
-  function deal(wanted) {
-    for (let seed = 0; seed < 500; seed++) {
-      const start = request('start', { bundle, seed })
-      const hand = start.hands[0].slice(),
-        ids = []
-      for (const name of wanted) {
-        const i = hand.findIndex((c) => c.card[0] === name)
-        if (i < 0) break
-        ids.push(hand.splice(i, 1)[0].id)
-      }
-      if (ids.length === wanted.length) return { start, ids }
-    }
-    throw Error('no matching seed')
-  }
+  const deal = (wanted) => dealWith(bundle, wanted)
   const { start, ids } = deal('5222A3')
   const form = {
     cards: {

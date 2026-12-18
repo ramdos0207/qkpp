@@ -199,8 +199,13 @@ fn recall_matching(g: &Game, level: u8, field: Option<&crate::Field>, whole: boo
             moves.push(action);
         }
     };
-    for (_, pattern) in patterns("basic")
-        .expect("basic book")
+    let name = if g.settings.preset == "composite" {
+        "composite"
+    } else {
+        "basic"
+    };
+    for (_, pattern) in patterns(name)
+        .expect("numeric play book")
         .iter()
         .take_while(|(l, _)| *l <= level)
     {

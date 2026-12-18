@@ -835,7 +835,7 @@ mod tests {
         for uid in &players {
             add(&mut db, uid);
         }
-        for preset in ["standard", "classic", "extended", "beginner", "semiprime"] {
+        for preset in ["standard", "classic", "composite", "beginner", "semiprime"] {
             for size in 2..=3 {
                 let seats = &players[..size];
                 let key = format!("{preset}:{size}");

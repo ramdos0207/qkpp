@@ -4,7 +4,7 @@ import { parse, stringify } from 'smol-toml'
 export const titles = {
   standard: '素数大富豪（標準）',
   beginner: '素数大富豪（初心者向け）',
-  extended: '素数大富豪（拡張）',
+  composite: '合成数大富豪',
   semiprime: '半素数大富豪',
   classic: '普通の大富豪',
   doubt: 'ダウト',
@@ -12,7 +12,7 @@ export const titles = {
 }
 
 export function versions(id) {
-  return ['standard', 'beginner', 'extended', 'semiprime'].includes(id) ? ['v2', 'v1'] : ['v1']
+  return ['standard', 'beginner', 'semiprime'].includes(id) ? ['v2', 'v1'] : ['v1']
 }
 
 export function example(id, files, version = versions(id)[0]) {
@@ -70,8 +70,10 @@ export function example(id, files, version = versions(id)[0]) {
       },
     }
   }
-  if (['beginner', 'extended', 'semiprime'].includes(id)) {
+  if (['beginner', 'composite', 'semiprime'].includes(id)) {
     preset.name = titles[id]
+    // No ordinary numbers without a factorization. Special plays run before this check.
+    if (id === 'composite') preset.params.kind = ''
     if (id === 'beginner') {
       preset.deck.cards = Object.fromEntries(
         Array.from('2468TQ').flatMap((rank) => [

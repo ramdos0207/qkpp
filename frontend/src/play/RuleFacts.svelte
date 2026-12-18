@@ -67,7 +67,7 @@
         <dt>出せる数</dt>
         <dd>{allowedKinds(settings)}</dd>
         <dt>合成数出し</dt>
-        <dd>{ruleLabel(settings, 'factors')}</dd>
+        <dd>{settings.allow.length ? ruleLabel(settings, 'factors') : '特殊役以外は必須'}</dd>
         <dt>57切り</dt>
         <dd>{hasRule(settings, 'cut57') ? 'あり' : 'なし'}</dd>
         <dt>1729革命</dt>

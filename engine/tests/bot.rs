@@ -3,7 +3,7 @@ use std::time::Instant;
 
 #[test]
 fn bot_replies_replay_and_totals() {
-    for preset in ["standard", "beginner", "semiprime", "classic"] {
+    for preset in ["standard", "beginner", "composite", "semiprime", "classic"] {
         let mut longest = 0;
         let mut g = Game::new(Settings::preset(preset), 3, Some(0)).unwrap();
         let total = g.hands.iter().map(Vec::len).sum::<usize>() + g.deck.len();

@@ -217,6 +217,7 @@ test('the library opens a specific official version and the guide keeps edits in
   await expect(
     page.getByRole('region', { name: '公式プリセット' }).getByRole('article'),
   ).toHaveCount(5)
+  await expect(item(page, '合成数大富豪')).toContainText('素因数分解の式')
   await expect(page.getByLabel('ゲーム名')).toHaveCount(0)
   await expect(item(page, standard).getByRole('combobox')).toHaveValue('v2')
   await openPreset(page, standard, 'v1')

@@ -633,7 +633,7 @@
         </div>
         <h1>QK++ ゲームエンジン（<code>qk-engine</code>）現状仕様・利用ガイド</h1>
         <p class="lead">
-          素数大富豪・半素数大富豪・普通の大富豪およびユーザー自作ルールを共通のイベント駆動 Wasm サンドボックスで決定的に実行する、
+          素数大富豪・合成数大富豪・半素数大富豪・普通の大富豪およびユーザー自作ルールを共通のイベント駆動 Wasm サンドボックスで決定的に実行する、
           QK++ の対局エンジン（<code>engine/</code>）の内部構造、データモデル、API、Bot・検討・詰め探索、各種制限値をまとめた技術仕様書です。
         </p>
       </header>
@@ -1134,12 +1134,12 @@
                 <td>素数・合成数出し・57 場流し・1729 革命・X 単独即場流し</td>
               </tr>
               <tr>
-                <td><code>extended</code></td>
-                <td>素数大富豪（拡張）</td>
+                <td><code>composite</code></td>
+                <td>合成数大富豪</td>
                 <td>標準と同じ（52 枚 + X2）</td>
                 <td class="num">2</td>
                 <td>出した枚数（<code>-1</code>）</td>
-                <td>標準構成に加え、拡張向けの構成を収録</td>
+                <td>合成数出し（素因数分解の式が必須）・57 場流し・1729 革命・X 単独即場流し</td>
               </tr>
               <tr>
                 <td><code>semiprime</code></td>
@@ -1172,7 +1172,7 @@
               <li><code>deck</code>：<code>"4*A,2,3,..."</code> 形式（1 組最大 216 枚、各ランク最大 64 枚）</li>
               <li><code>penalty</code>：<code>-1</code>（出した枚数）または <code>0..=54</code></li>
               <li><code>refill</code>：<code>"fifo"</code> / <code>"shuffle"</code> / <code>"none"</code></li>
-              <li><code>allow</code>：<code>"prime"</code> / <code>"semiprime"</code> / <code>"composite"</code>（1〜3 個）</li>
+              <li><code>allow</code>：<code>"prime"</code> / <code>"semiprime"</code> / <code>"composite"</code>（1〜3 個）。合成数大富豪で合成数出しが有効な場合は空配列も可。空のときは特殊役だけが式なしで成立します。</li>
               <li>フラグ：<code>factors</code>, <code>cut57</code>, <code>revolution1729</code>, <code>open_hands</code></li>
             </ul>
           </div>

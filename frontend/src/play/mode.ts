@@ -9,6 +9,7 @@ export function cardsOnly(settings: Settings) {
 }
 
 export function allowedKinds(settings: Settings) {
+  if (!settings.allow.length) return '合成数（素因数分解の式が必要）'
   return hasRule(settings, 'numberKind')
     ? settings.allow
         .map((k) => ({ prime: '素数', semiprime: '半素数', composite: '合成数' })[k])

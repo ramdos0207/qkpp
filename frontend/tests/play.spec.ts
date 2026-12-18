@@ -1292,6 +1292,41 @@ export function choose(level: i32, seed: i32): i32 {
   await expect(page.getByLabel('外部botの接続鍵')).toHaveCount(0)
 })
 
+test('composite rooms require factorization while retaining the three specials', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'qk.prefs',
+      JSON.stringify({ textSize: 140, cardSize: 140, theme: 'dark', fourColor: true }),
+    ),
+  )
+  const config = await room(page)
+  const select = config.getByLabel('公式プリセット')
+  await expect(select.locator('option')).toHaveCount(5)
+  await select.selectOption({ label: '合成数大富豪' })
+  await expect(select).toHaveValue('composite')
+  const kinds = config.getByRole('group', { name: /式なしで出せる数/ })
+  await expect(kinds.getByRole('checkbox', { checked: true })).toHaveCount(0)
+  for (const name of ['合成数出し', '57で場を流す', '1729で革命'])
+    await expect(config.getByRole('checkbox', { name, exact: true })).toBeChecked()
+  for (const width of [360, 767, 768, 769, 1280]) {
+    await page.setViewportSize({ width, height: 820 })
+    expect(await config.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
+  }
+  const plain = kinds.getByRole('checkbox', { name: '合成数', exact: true })
+  await plain.press('Space')
+  await expect(config.getByText('公式の設定から変更あり')).toBeVisible()
+  await button(page, '公式の設定に戻す').click()
+  await expect(plain).not.toBeChecked()
+  await button(page, '設定を保存').click()
+  await button(page, 'ルールの詳細').click()
+  const guide = page.getByRole('dialog', { name: 'ルールを確認' })
+  await expect(guide.getByRole('heading', { name: '合成数大富豪' })).toBeVisible()
+  await expect(guide.getByText('合成数（素因数分解の式が必要）')).toBeVisible()
+  await expect(guide.getByText('Xの1枚出し')).toBeVisible()
+})
+
 test('room rule options can be reset and reviewed against the official preset', async ({
   page,
 }) => {

@@ -18,10 +18,7 @@ pub(super) fn prove(game: &Game, budget: &mut Budget) -> Result<Option<Solution>
                 .sum::<usize>()
                 .is_multiple_of(3))
         || game.field.is_some()
-        || !matches!(
-            game.settings.preset.as_str(),
-            "standard" | "extended" | "beginner"
-        )
+        || !matches!(game.settings.preset.as_str(), "standard" | "beginner")
     {
         return Ok(None);
     }

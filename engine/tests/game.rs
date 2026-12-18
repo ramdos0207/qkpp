@@ -228,7 +228,7 @@ fn classic_and_shape() {
 
 #[test]
 fn settings_roundtrip_and_modified_forces_unrated() {
-    for name in ["standard", "beginner", "extended", "semiprime", "classic"] {
+    for name in ["standard", "beginner", "composite", "semiprime", "classic"] {
         let s = Settings::preset(name);
         let t: Settings = serde_json::from_value(serde_json::to_value(s.clone()).unwrap()).unwrap();
         assert_eq!(s, t);

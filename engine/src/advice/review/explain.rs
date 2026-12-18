@@ -174,7 +174,7 @@ pub(super) fn penalty(g: &Game, m: &MoveRecord, no_known_play: bool) -> (bool, S
     let full = hand == used;
     // A partial formula or a draw pile smaller than the penalty can also
     // be intentional. We never inspect the newly drawn cards to decide.
-    let possible_refill = matches!(g.settings.preset.as_str(), "standard" | "extended")
+    let possible_refill = g.settings.preset == "standard"
         && drawn > 0
         && ((!factors.is_empty() && used >= 6)
             || (used >= 5 && used * 2 >= hand)
@@ -206,6 +206,8 @@ pub(super) fn penalty(g: &Game, m: &MoveRecord, no_known_play: bool) -> (bool, S
     let clue = if !factors.is_empty() {
         wrong_formula(&m.action)
             .unwrap_or_else(|| "式が成立しません。右辺の素因数と指数を確かめましょう。".into())
+    } else if g.settings.preset == "composite" {
+        "特殊役を除き、合成数と素因数分解の式を一緒に出してください。".into()
     } else if g.settings.preset == "semiprime" {
         "素数2つの積になる数が必要です。同じ素数を2回使う平方数でも構いません。".into()
     } else {

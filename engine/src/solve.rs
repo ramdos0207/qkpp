@@ -708,7 +708,7 @@ mod tests {
     #[test]
     fn bounded_solutions_match_full_small_graphs_for_every_preset() {
         let mut rng = StdRng::seed_from_u64(61);
-        for preset in ["standard", "beginner", "extended", "semiprime", "classic"] {
+        for preset in ["standard", "beginner", "composite", "semiprime", "classic"] {
             let mut compared = 0;
             for _ in 0..24 {
                 let mut hand = |n| {

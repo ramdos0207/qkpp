@@ -1840,7 +1840,7 @@ components:
             ok: {const: true}
             data: {$ref: '#/components/schemas/MathData'}
         - {$ref: '#/components/schemas/Failure'}
-    Preset: {type: string, enum: [standard, beginner, extended, semiprime, classic]}
+    Preset: {type: string, enum: [standard, beginner, composite, semiprime, classic]}
     BotPolicy:
       description: 省略時とレート戦はauto。卓に応じて戦略を選ぶ。customはコンパイル済みWasm。
       oneOf:
@@ -1859,6 +1859,15 @@ components:
       type: object
       additionalProperties: false
       description: 省略フィールドには標準ルールの値を補います。公式の別プリセットを使う場合は設定値を一式送ってください。
+      if:
+        required: [allow]
+        properties:
+          allow: {maxItems: 0}
+      then:
+        required: [preset]
+        properties:
+          preset: {const: composite}
+          factors: {const: true}
       properties:
         preset: {$ref: '#/components/schemas/Preset'}
         base: {type: integer, minimum: 2, maximum: 36}
@@ -1880,8 +1889,8 @@ components:
         refill: {type: string, enum: [fifo, shuffle, none]}
         allow:
           type: array
+          description: 特殊役以外で式なしで出せる数の種類です。合成数大富豪の既定値は空配列で、合成数には素因数分解の式が必要です。
           items: {type: string, enum: [prime, semiprime, composite]}
-          minItems: 1
           maxItems: 3
         factors: {type: boolean}
         cut57: {type: boolean}
@@ -2711,7 +2720,7 @@ components:
           type: array
           items: {$ref: '#/components/schemas/Identity'}
         label: {type: string}
-        preset: {type: string, enum: [standard, beginner, extended, semiprime, classic, custom]}
+        preset: {type: string, enum: [standard, beginner, composite, semiprime, classic, custom]}
         ranked: {type: boolean}
         official: {type: boolean}
         delta:

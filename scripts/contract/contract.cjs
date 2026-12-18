@@ -577,6 +577,24 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const practice = await owner('play.practice', { position, level: 2, seat: 0 })
   await owner('play.hint', { ...practice, index: 0 })
   await owner('play.leave', practice)
+  const composite = await owner('play.practice', {
+    position: {
+      ...position,
+      hands: [['6', '2', '3'], ['K']],
+      settings: { preset: 'composite', allow: [] },
+    },
+    level: 2,
+    seat: 0,
+  })
+  const setup = await owner('play.room', composite)
+  assert.equal(setup.config.settings.preset, 'composite')
+  assert.deepEqual(setup.config.settings.allow, [])
+  await owner('play.action', {
+    ...composite,
+    index: 0,
+    action: { type: 'play', cards: ['6'], factors: [{ cards: ['2'] }, { cards: ['3'] }] },
+  })
+  assert.deepEqual((await owner('play.room', composite)).view.rank, [0, 1])
   // Number records, projector and encyclopedia.
   await owner('math.mark', {
     kind: 'lookup',

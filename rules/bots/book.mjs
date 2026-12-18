@@ -47,3 +47,25 @@ export const basicBook = [
   [4, "KK=A3*TA KKQ=2^4*29*283 KKKQ=2^4*3*273569 KKJQ=2^3*A64K89 KKJQ=2^3*A64A389 KKQT=2*3*5*A67*262A KKQK=3*379*J549 KKJK=29*452797 KQJK=683*A92J"],
   [4, "KKJ KQK KJQJ KJTK KTQJ KKQKJ KKQTJ KKJTJ KQKKJ KQKQJ KQKJK KQKTJ KQQKJ KKKKTJ KKKQQJ KKKTJK KKKTTJ KKQQQJ KKQQTJ KKQJJJ KKQTJJ KKKKQTJ KKKQQQJ KKKQQJJ KKKQQTK KKKQTJK KKKJQQJ KKKJJJJ KKKJTQJ KKKKQQTJ KKKKJJQJ KKKKJTJJ KKKQKQTJ KKKQKTTJ KKKQQTJK KKKQJTQJ KKKQTQTJ KKKKQJJQJ KKKKQTQTJ KKKKJQTJJ KKKKJTQTJ KKKKTJTQJ KKKKTTQQJ KKKQKJQJJ KKKQKTQTJ"],
 ].flatMap(([level, list]) => list.split(" ").map((text) => [level, text]));
+
+// Keep the same three special plays. Practise additional short equations
+// without changing which plays the standard prime bot remembers.
+export const compositeBook = [
+  ...basicBook.filter(([, text]) =>
+    text.includes("=") || ["X", "57", "A729"].includes(text),
+  ),
+  [1, "9=3*3"],
+  [1, "A2=2*2*3"],
+  [2, "A2=2^2*3"],
+  [2, "A8=2*3*3"],
+  [2, "25=5*5"],
+  [2, "49=7*7"],
+  [2, "22=2*J"],
+  [2, "26=2*K"],
+  [2, "33=3*J"],
+  [2, "39=3*K"],
+  [3, "55=5*J"],
+  [3, "65=5*K"],
+  [3, "77=7*J"],
+  [3, "9A=7*K"],
+].sort(([a], [b]) => a - b);

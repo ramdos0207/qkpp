@@ -116,7 +116,7 @@ pub(in crate::advice) fn recipes(g: &Game, level: u8) -> Vec<Action> {
             }
         }
     }
-    if hand.len() < 2 || !hand.iter().any(|c| c == "X") {
+    if s.allow.is_empty() || hand.len() < 2 || !hand.iter().any(|c| c == "X") {
         return out;
     }
     let mut table = Vec::new();

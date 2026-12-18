@@ -28,7 +28,7 @@ impl Default for Settings {
 const PRESETS: [(&str, &str); 5] = [
     ("standard", "素数大富豪"),
     ("beginner", "素数大富豪（初心者向け）"),
-    ("extended", "素数大富豪（拡張）"),
+    ("composite", "合成数大富豪"),
     ("semiprime", "半素数大富豪"),
     ("classic", "普通の大富豪"),
 ];
@@ -44,10 +44,11 @@ impl Settings {
             })
             .collect::<Vec<_>>()
             .join(",");
-        let kind = if id == "semiprime" {
-            "semiprime"
-        } else {
-            "prime"
+        // Only ordinary plays without an equation are checked against this list.
+        let allow = match id {
+            "composite" => vec![],
+            "semiprime" => vec!["semiprime".into()],
+            _ => vec!["prime".into()],
         };
         Self {
             preset: PRESETS
@@ -63,7 +64,7 @@ impl Settings {
             deck,
             penalty: if beginner { 1 } else { -1 },
             refill: "fifo".into(),
-            allow: vec![kind.into()],
+            allow,
             factors: !classic,
             cut57: !classic,
             revolution1729: !classic,
@@ -97,14 +98,14 @@ impl Settings {
         {
             return Err("ルールの値が範囲外です。配札や進数を確認してください。".into());
         }
-        if self.allow.is_empty()
+        if self.allow.is_empty() && !(self.preset == "composite" && self.factors)
             || self.allow.len() > 3
             || self
                 .allow
                 .iter()
                 .any(|a| !matches!(a.as_str(), "prime" | "composite" | "semiprime"))
         {
-            return Err("出せる数の条件を1つ以上選んでください。".into());
+            return Err("式なしで出せる数を1つ以上選んでください。".into());
         }
         self.make_deck()?;
         Ok(())

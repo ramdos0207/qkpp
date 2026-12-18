@@ -79,7 +79,7 @@ fn seeded_moves_and_saved_snapshots_agree_after_restart() {
 #[test]
 fn packaged_games_project_the_committed_events_and_restart() {
     use qk_engine::{Action, Settings};
-    for id in ["standard", "beginner", "extended", "semiprime", "classic"] {
+    for id in ["standard", "beginner", "composite", "semiprime", "classic"] {
         let settings = Settings::preset(id);
         let mut table = Table::new(
             Bundle::configured(&settings).unwrap(),
@@ -174,7 +174,7 @@ fn standard_keys_keep_distinct_jokers_and_commit_the_same_cut_and_foul_as_the_lo
 #[test]
 fn official_single_card_plays_agree_with_the_hand_composer_and_analysis() {
     use qk_engine::{Action, Settings};
-    for id in ["standard", "beginner", "extended", "semiprime", "classic"] {
+    for id in ["standard", "beginner", "composite", "semiprime", "classic"] {
         let settings = Settings::preset(id);
         let start = Table::new(
             Bundle::configured(&settings).unwrap(),

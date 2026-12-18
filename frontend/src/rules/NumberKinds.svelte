@@ -16,7 +16,7 @@
 </script>
 
 <fieldset>
-  <legend>出せる数</legend>
+  <legend>式なしで出せる数（特殊役を除く）</legend>
   <div class="row">
     {#each kinds as kind}
       <label class="check">

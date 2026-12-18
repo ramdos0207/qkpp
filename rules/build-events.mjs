@@ -34,10 +34,10 @@ if (process.argv.includes("--check"))
 else writeFileSync(output, JSON.stringify(catalog, null, 2) + "\n");
 
 const { compileBot } = await import("../frontend/src/rules/events/compile-bot.js");
-const { basicBook, primeBook } = await import("./bots/book.mjs");
+const { basicBook, compositeBook, primeBook } = await import("./bots/book.mjs");
 const bots = {
   auto: await compileBot(botSource("auto"), botSdk),
-  books: { basic: basicBook, prime: primeBook() },
+  books: { basic: basicBook, composite: compositeBook, prime: primeBook() },
 };
 const botFile = new URL("bots.json", import.meta.url);
 const built = JSON.stringify(bots) + "\n";

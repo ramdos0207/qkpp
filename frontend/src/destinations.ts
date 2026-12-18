@@ -25,7 +25,7 @@ const sections: Record<string, string[][]> = {
     ['rules/compose/standard', '素数大富豪を編集', '組み合わせ 公式 標準 57 革命 X ジョーカー'],
     ['rules/compose/beginner', '初心者向けの素数大富豪を編集', '組み合わせ 公式 入門 偶数'],
     ['rules/compose/semiprime', '半素数大富豪を編集', '組み合わせ 公式 素因数'],
-    ['rules/compose/extended', '拡張ルールを編集', '組み合わせ 公式 デッキ 合成数 進数 札の枚数'],
+    ['rules/compose/composite', '合成数大富豪を編集', '組み合わせ 公式 素因数分解 式'],
     ['rules/compose/classic', '普通の大富豪を編集', '階段 革命 交換 8切り'],
   ],
   素数判定: [
