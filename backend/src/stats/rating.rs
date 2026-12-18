@@ -3,6 +3,8 @@
 //! Algorithm 4 (Plackett–Luce). Ratings share the same display scale.
 use serde::{Deserialize, Serialize};
 
+pub(super) const INITIAL_RATING: i32 = 1500;
+
 #[derive(Clone, Copy, Serialize, Deserialize, Debug)]
 pub struct Rating {
     pub rating: f64,
@@ -13,7 +15,7 @@ pub struct Rating {
 impl Default for Rating {
     fn default() -> Self {
         Self {
-            rating: 1500.,
+            rating: f64::from(INITIAL_RATING),
             deviation: 350.,
             volatility: 0.06,
             games: 0,

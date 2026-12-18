@@ -398,6 +398,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const lineup = await second('play.room', mixed)
   assert.deepEqual(lineup.players.slice(1).map(p => p.botId), ['easy', work.id, otherBot.id])
   assert.equal(lineup.players[3].level, 4)
+  assert.equal(lineup.players[1].botRating, 1500)
   assert.equal(lineup.players[2].botRating, undefined)
   assert.match(lineup.players[2].name, /first1/)
   await second('play.config', { ...mixed, config: { ranked: true } }, false)
@@ -735,7 +736,9 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const rematch = await owner('play.rematch', room)
   assert.equal((await owner('play.room', rematch)).previousId, room.id)
   const solo = await owner('play.solo', { level: 1 })
-  assert.equal((await owner('play.room', solo)).config.ranked, true)
+  const soloView = await owner('play.room', solo)
+  assert.equal(soloView.config.ranked, true)
+  assert.equal(soloView.players[1].botRating, 1425)
   await owner('play.leave', solo)
   const position = {
     hands: [['5', '7', '3'], ['K']],
@@ -843,7 +846,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await audience.close()
   await peer('play.leave', ranked)
   await owner('play.leave', ranked)
-  const { ratings } = await owner('stats.profile')
+  const { ratings, rank } = await owner('stats.profile')
+  assert.equal(rank, '未認定')
   assert.equal(ratings['standard:3'].games, 1)
   const leaders = async (key) => (await owner('stats.leaders', { key })).ratings
   const multiplayer = await leaders('standard:3')

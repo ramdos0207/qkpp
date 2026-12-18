@@ -4,7 +4,7 @@ mod rating;
 mod views;
 use crate::{Db, Reply, Shared, User, day, events, field, now, play, registered, social};
 use qk_engine::{Action, Game};
-use rating::Rating;
+use rating::{INITIAL_RATING, Rating};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -200,7 +200,7 @@ pub fn club_rating(db: &Db, uid: &str) -> i64 {
         .get(uid)
         .and_then(|m| m.get("standard:2"))
         .map(|r| r.rating.round() as i64)
-        .unwrap_or(1500)
+        .unwrap_or(i64::from(INITIAL_RATING))
 }
 
 const BADGES: [(&str, &str); 12] = [
@@ -292,10 +292,12 @@ pub fn profile(db: &Db, uid: &str) -> Value {
         .filter(|r| r.games >= 5)
         .map(|r| r.rating.round() as i64)
         .max();
-    let rank = match best {
+    // Each 100-point band starts at its lower bound, including below 初段.
+    let rank = match best.map(|n| (n - i64::from(INITIAL_RATING)).div_euclid(100)) {
         None => "未認定".to_string(),
-        Some(n) if n < 1600 => format!("{}級", ((1599 - n) / 100 + 1).min(10)),
-        Some(n) => format!("{}段", ((n - 1600) / 100 + 1).min(10)),
+        Some(step) if step < 0 => format!("{}級", (-step).min(10)),
+        Some(0) => "初段".to_string(),
+        Some(step) => format!("{}段", (step + 1).min(10)),
     };
     json!({"games":games.len(),"wins":wins,"count":logs.iter().filter(|e|e.hnp).count(),
         "discoveries":logs.iter().filter(|e|e.discovery).count(),"rank":rank,"ratedGames":total,
@@ -341,15 +343,20 @@ pub(crate) fn finish_events(
     }));
     json!({})
 }
-// Paired standard games, anchored at the initial human rating (docs/bot.md).
-pub(crate) fn bot_rating(level: u8) -> i32 {
-    match level {
-        1 => 1150,
-        2 => 1250,
-        4 => 1600,
-        5 => 1650,
-        _ => 1500,
+
+// Cumulative two-seat differences from level 2, rounded to 25 (docs/bot.md).
+pub(crate) fn bot_rating(preset: &str, level: u8) -> i32 {
+    if !(1..=5).contains(&level) {
+        return INITIAL_RATING;
     }
+    let offsets = match preset {
+        "standard" | "semiprime" => [-75, 0, 75, 150, 225],
+        "beginner" => [-75, 0, 75, 125, 200],
+        "composite" => [-75, 0, 50, 125, 175],
+        "classic" => [-100, 0, 100, 175, 250],
+        _ => return INITIAL_RATING,
+    };
+    INITIAL_RATING + offsets[usize::from(level - 1)]
 }
 
 // The suffix identifies the lower bound of the group (2 or 3+).
@@ -380,7 +387,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
             .iter()
             .map(|u| {
                 if let Some(level) = play::bot_level(db, room, u) {
-                    return Rating::anchor(bot_rating(level));
+                    return Rating::anchor(bot_rating(&game.settings.preset, level));
                 }
                 db.stats
                     .ratings
@@ -830,6 +837,60 @@ mod tests {
             cards: vec![card.into()],
             jokers: vec![],
             factors: vec![],
+        }
+    }
+
+    #[test]
+    fn fixed_bot_ratings_round_the_cumulative_adjacent_gaps() {
+        let initial = Rating::default().rating;
+        assert_eq!(initial, 1500.0);
+        // Higher-level wins in 4,000 games per pair (engine/examples/bot_ratings.rs).
+        for (preset, wins) in [
+            ("standard", [2492, 2426, 2363, 2454]),
+            ("beginner", [2481, 2368, 2382, 2324]),
+            ("composite", [2374, 2332, 2319, 2381]),
+            ("semiprime", [2394, 2400, 2391, 2445]),
+            ("classic", [2495, 2505, 2452, 2466]),
+        ] {
+            let gaps =
+                wins.map(|w| 400.0 * ((f64::from(w) + 0.5) / (f64::from(4000 - w) + 0.5)).log10());
+            let mut rating = initial - gaps[0];
+            for level in 1..=5 {
+                let rounded = (rating / 25.0).round() as i32 * 25;
+                assert_eq!(bot_rating(preset, level), rounded, "{preset} level {level}");
+                if level < 5 {
+                    rating += gaps[usize::from(level - 1)];
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rank_uses_the_starting_rating_as_the_first_dan_threshold() {
+        let mut db = Db::default();
+        add(&mut db, "alice");
+        assert_eq!(profile(&db, "alice")["standard"], 1500);
+        for (games, points, rank) in [
+            (4, 1500, "未認定"),
+            (5, 499, "10級"),
+            (5, 1399, "2級"),
+            (5, 1400, "1級"),
+            (5, 1499, "1級"),
+            (5, 1500, "初段"),
+            (5, 1599, "初段"),
+            (5, 1600, "2段"),
+            (5, 2500, "10段"),
+        ] {
+            let rating = db
+                .stats
+                .ratings
+                .entry("alice".into())
+                .or_default()
+                .entry("standard:2".into())
+                .or_default();
+            rating.rating = f64::from(points);
+            rating.games = games;
+            assert_eq!(profile(&db, "alice")["rank"], rank);
         }
     }
 

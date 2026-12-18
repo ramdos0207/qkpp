@@ -31,7 +31,7 @@
 
 ## bot の再現試験
 
-公式botと `Game::bot` は、独立した `rules/bots.json` に収録した[プリセットに対応する戦略](bot.md#自動選択と強さ)を使う。各戦略は1つのWasmを5段階で共有し、手番ごとに `level` を受け取る。[暗記表](../rules/bots/book.ts)と[長い定型](../rules/bots/repertoire.ts)をAssemblyScriptで生成し、全レベルの定型を戦略に組み込む。局後検討とSDKの `loadBook` は同じ生成結果を `rules/bots/patterns.json` から読む。局後検討でも同じ戦略の `choose` に検討候補を渡す。固定レートを決めたときの計測は[レートの目安](bot.md#レートの目安)、現在の強さの比較は[隣り合う段階の実測差](bot.md#隣り合う段階の実測差)を参照。
+公式botと `Game::bot` は、独立した `rules/bots.json` に収録した[プリセットに対応する戦略](bot.md#自動選択と強さ)を使う。各戦略は1つのWasmを5段階で共有し、手番ごとに `level` を受け取る。[暗記表](../rules/bots/book.ts)と[長い定型](../rules/bots/repertoire.ts)をAssemblyScriptで生成し、全レベルの定型を戦略に組み込む。局後検討とSDKの `loadBook` は同じ生成結果を `rules/bots/patterns.json` から読む。局後検討でも同じ戦略の `choose` に検討候補を渡す。プリセット別の[固定レート](bot.md#レートの目安)は[隣り合う段階の実測差](bot.md#隣り合う段階の実測差)を使い、新規ユーザーと同じ初級1500を基準に25点刻みで設定する。
 
 `engine/tests/bot_policy.rs` は配布中の全プリセットで、名前だけ変えた複製と元の卓に同じ戦略、配札と乱数を渡し、選択手と待ち時間を比較する。
 

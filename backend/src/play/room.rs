@@ -583,7 +583,10 @@ impl Room {
                         && self.config.settings.official()
                         && p.policy == Policy::Auto
                     {
-                        value["botRating"] = json!(crate::stats::bot_rating(p.level));
+                        value["botRating"] = json!(crate::stats::bot_rating(
+                            &self.config.settings.preset,
+                            p.level
+                        ));
                     }
                 }
                 if self.former_guest(db, &p.uid) {

@@ -1647,20 +1647,20 @@ fn composite_accepts_five_distinct_official_bots_with_fixed_ratings() {
         assert_eq!(player["botKind"], "official");
         assert_eq!(player["botId"], *bot);
         assert_eq!(player["level"], i + 1);
-        assert_eq!(player["botRating"], crate::stats::bot_rating((i + 1) as u8));
+        assert_eq!(player["botRating"], [1425, 1500, 1550, 1625, 1675][i]);
     }
 }
 
 #[test]
 fn human_rating_uses_the_disclosed_fixed_bot_strength() {
-    let loss = |level| {
+    let loss = |preset, level, expected: i32| {
         let (mut db, id) = setup();
         let data = json!({"id":id});
         write(
             &mut db,
             "alice",
             "play.config",
-            &json!({"id":id,"config":{"ranked":true}}),
+            &json!({"id":id,"config":{"ranked":true,"settings":Settings::preset(preset)}}),
         )
         .unwrap();
         assert!(
@@ -1680,18 +1680,16 @@ fn human_rating_uses_the_disclosed_fixed_bot_strength() {
         )
         .unwrap();
         let view = read(&db, "alice", "play.room", &data).unwrap();
-        assert_eq!(
-            view["players"][1]["botRating"],
-            crate::stats::bot_rating(level)
-        );
+        assert_eq!(view["players"][1]["botRating"], expected);
         write(&mut db, "alice", "play.start", &data).unwrap();
         write(&mut db, "alice", "play.leave", &data).unwrap();
         let room = &db.play.rooms[&id];
         assert_eq!(room.result[&room.players[1].uid]["delta"], 0);
         room.result["alice"]["delta"].as_i64().unwrap()
     };
-    assert_eq!(crate::stats::bot_rating(3), 1500);
-    assert!(loss(1) < loss(5));
+    assert!(loss("standard", 1, 1425) < loss("standard", 5, 1725));
+    assert!(loss("composite", 3, 1550) < loss("classic", 3, 1600));
+    assert_eq!(loss("beginner", 2, 1500), loss("semiprime", 2, 1500));
 }
 
 #[test]

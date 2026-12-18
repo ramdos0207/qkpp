@@ -1215,36 +1215,37 @@
         </div>
 
         <h3>素数大富豪 Bot の 5 段階と人間らしい制約</h3>
+        <p>各プリセットで初級を新規ユーザーと同じ 1500 とし、隣り合う段階の対戦結果から求めたレートを 25 点刻みに丸めます。下表は標準の値です。</p>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>レベル</th>
                 <th>呼称</th>
-                <th class="num">固定レート</th>
+                <th class="num">標準の固定レート</th>
                 <th class="num">基本暗記表（累計）</th>
                 <th>未知並びのチェック・戦術特徴</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td class="num">1</td><td>入門</td><td class="num">1150</td><td class="num">46 通り</td>
+                <td class="num">1</td><td>入門</td><td class="num">1425</td><td class="num">46 通り</td>
                 <td>1〜2 枚の素数や 821・823・827・829 を覚える。序盤は返しやすい手を選び、上がれるときは上がる。</td>
               </tr>
               <tr>
-                <td class="num">2</td><td>初級</td><td class="num">1250</td><td class="num">152 通り</td>
+                <td class="num">2</td><td>初級</td><td class="num">1500</td><td class="num">152 通り</td>
                 <td>残りの 2 枚出しや、余りやすい札を使う 3 枚出し、KKJ・KJQJ・KTQJ を覚える。入門・初級では低確率でチェックを見落とす。</td>
               </tr>
               <tr>
-                <td class="num">3</td><td>中級</td><td class="num">1500</td><td class="num">622 通り</td>
-                <td>レート基準点。8 通りの仮配札から相手が返せる桁数の割合を見積もる。</td>
+                <td class="num">3</td><td>中級</td><td class="num">1575</td><td class="num">622 通り</td>
+                <td>8 通りの仮配札から相手が返せる桁数の割合を見積もる。</td>
               </tr>
               <tr>
-                <td class="num">4</td><td>上級</td><td class="num">1600</td><td class="num">1,805 通り</td>
+                <td class="num">4</td><td>上級</td><td class="num">1650</td><td class="num">1,805 通り</td>
                 <td>同枚数の切り札温存・57 を挟む組み切り。17・19 の試し割り、16 通りの相手桁数見積り。</td>
               </tr>
               <tr>
-                <td class="num">5</td><td>達人</td><td class="num">1650</td><td class="num">4,637 通り</td>
+                <td class="num">5</td><td>達人</td><td class="num">1725</td><td class="num">4,637 通り</td>
                 <td>5〜21 枚の定型 1,190 通りを含む。23（2001 チェック）まで試し割り（未知並びは最大 32 回試行）。24 通りの見積り、再利用山札の先頭読み、後手弱手時の「カマトト」（意図的誤宣言補充）も採用。</td>
               </tr>
             </tbody>

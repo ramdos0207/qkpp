@@ -2383,7 +2383,10 @@ components:
         botKind: {enum: [auto, custom, official, published]}
         botId: {type: string, description: 公式botのIDまたは公開botの版ID}
         botVersion: {type: integer, minimum: 1}
-        botRating: {type: integer}
+        botRating:
+          type: integer
+          multipleOf: 25
+          description: 公式プリセットの既定構成で公式botを使う場合の固定レート。プリセットごとに初級を新規ユーザーと同じ1500として25点刻みで設定する。
         level: {type: integer, minimum: 0}
         ready: {type: boolean}
         wins: {type: integer, minimum: 0}
@@ -2696,7 +2699,9 @@ components:
         wins: {type: integer, minimum: 0}
         count: {type: integer, minimum: 0}
         discoveries: {type: integer, minimum: 0}
-        rank: {type: string}
+        rank:
+          type: string
+          description: 5局以上の区分の最高レートで決まる段級位。1400〜1499は1級、1500〜1599は初段。該当区分がなければ未認定。
         ratedGames: {type: integer, minimum: 0}
         awards:
           anyOf:
