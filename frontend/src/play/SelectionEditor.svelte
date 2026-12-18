@@ -224,7 +224,7 @@
 
 <svelte:window on:keydown={keydown} on:pointerdown={() => (declaring = false)} />
 
-<dialog bind:this={dialog} aria-labelledby="edit-play" on:close={dismiss}>
+<dialog closedby="any" bind:this={dialog} aria-labelledby="edit-play" on:close={dismiss}>
   <div class="editor">
     <div class="spread">
       <h2 id="edit-play">{factors ? '札と式を編集' : '選んだ札を編集'}</h2>

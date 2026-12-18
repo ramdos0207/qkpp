@@ -328,6 +328,10 @@
     color: inherit;
     background: transparent;
   }
+  .headline .how:hover {
+    color: inherit;
+    border-color: currentColor;
+  }
   .headline :focus-visible {
     outline-color: currentColor;
   }

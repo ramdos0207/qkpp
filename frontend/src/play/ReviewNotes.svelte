@@ -113,7 +113,12 @@
   {#if $rows.error}<small class="error">{$rows.error}</small>{/if}
 </div>
 
-<dialog bind:this={editor} aria-labelledby="note-title" on:close={() => (original = undefined)}>
+<dialog
+  closedby="any"
+  bind:this={editor}
+  aria-labelledby="note-title"
+  on:close={() => (original = undefined)}
+>
   {#if original}
     <form class="stack" on:submit|preventDefault={() => original && save(original, state, memo)}>
       <div class="spread">

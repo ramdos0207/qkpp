@@ -61,7 +61,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} aria-labelledby="finder-title" on:close={close}>
+<dialog closedby="any" bind:this={dialog} aria-labelledby="finder-title" on:close={close}>
   <div class="spread">
     <h2 id="finder-title">機能を探す</h2>
     <button class="bare" aria-label="閉じる" on:click={() => dialog.close()}>

@@ -425,7 +425,7 @@
           select={(i) => choose(hand[i].id)}
           help={() => help.showModal()}
         />
-        <dialog bind:this={help} aria-label="手札の操作">
+        <dialog closedby="any" bind:this={help} aria-label="手札の操作">
           <h2>手札の操作</h2>
           <p>
             札を選ぶと順番が付きます。もう一度選ぶと外れます。複数の入力欄があるときは先に欄を選んでください。

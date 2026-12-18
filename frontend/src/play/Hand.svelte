@@ -671,7 +671,7 @@
   />
 {/if}
 
-<dialog bind:this={notation} aria-label="数譜入力" on:close={() => (typing = false)}>
+<dialog closedby="any" bind:this={notation} aria-label="数譜入力" on:close={() => (typing = false)}>
   <form class="stack" on:submit|preventDefault={parseNotation}>
     <div class="spread">
       <h2>数譜入力</h2>
@@ -820,7 +820,7 @@
     </details>
   </form>
 </dialog>
-<dialog bind:this={options} aria-label="手札の操作">
+<dialog closedby="any" bind:this={options} aria-label="手札の操作">
   <div class="stack">
     <div class="spread">
       <h2>手札の操作</h2>

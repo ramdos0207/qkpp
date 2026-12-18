@@ -20,7 +20,13 @@
   onMount(() => modal.showModal())
 </script>
 
-<dialog class:wide={!event} bind:this={modal} aria-label="ルールを確認" on:close={close}>
+<dialog
+  closedby="any"
+  class:wide={!event}
+  bind:this={modal}
+  aria-label="ルールを確認"
+  on:close={close}
+>
   <div class="stack">
     <div class="spread heading">
       <h2>ルールを確認</h2>

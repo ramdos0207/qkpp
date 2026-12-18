@@ -41,6 +41,7 @@
   <Save size={16} />保存
 </button>
 <dialog
+  closedby="any"
   bind:this={dialog}
   aria-labelledby="publish-title"
   on:cancel={(event) => {

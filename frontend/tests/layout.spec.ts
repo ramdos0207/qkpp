@@ -91,3 +91,25 @@ for (const [width, textSize, theme] of [
     expect([...issues]).toEqual([])
   })
 }
+
+test('the home tutorial link stays legible on hover', async ({ page }) => {
+  await page.goto('/')
+  const link = page.getByRole('link', { name: '遊び方', exact: true })
+  const color = await link.evaluate((el) => getComputedStyle(el).color)
+  await link.hover()
+  await expect(link).toHaveCSS('color', color)
+  await expect(link).toHaveCSS('border-top-color', color)
+})
+
+test('the finder closes on a backdrop click but stays open on an inside click', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.locator('main h1').first().waitFor()
+  await page.keyboard.press('Control+k')
+  const finder = page.getByRole('dialog', { name: '機能を探す' })
+  await finder.getByRole('heading', { name: '機能を探す' }).click()
+  await expect(finder).toBeVisible()
+  await page.mouse.click(4, 4)
+  await expect(finder).toBeHidden()
+})

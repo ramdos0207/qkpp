@@ -79,7 +79,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} on:close={close} aria-label="結果画像を編集">
+<dialog closedby="any" bind:this={dialog} on:close={close} aria-label="結果画像を編集">
   <div class="stack">
     <div class="spread">
       <h2>結果画像を編集</h2>

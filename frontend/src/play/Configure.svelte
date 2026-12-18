@@ -187,6 +187,7 @@
 </script>
 
 <dialog
+  closedby="any"
   aria-labelledby={trial ? undefined : 'config-title'}
   aria-label={trial ? '保存前の試し対局' : undefined}
   bind:this={modal}

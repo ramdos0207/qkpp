@@ -101,7 +101,7 @@
 {#if active.length && humans !== active.length}
   <small>人間{humans}人・bot{active.length - humans}人{comparing ? '（比較用あり）' : ''}</small>
 {/if}
-<dialog bind:this={dialog} aria-label="試し対局の席とbot">
+<dialog closedby="any" bind:this={dialog} aria-label="試し対局の席とbot">
   <div class="stack">
     <div class="spread">
       <h2>席とbot</h2>

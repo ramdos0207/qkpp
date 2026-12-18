@@ -228,6 +228,7 @@
 {#if creating}
   <!-- A queued close event may arrive after the user reopens the dialog. -->
   <dialog
+    closedby="any"
     on:close={(e) => {
       if (!e.currentTarget.open) creating = false
     }}

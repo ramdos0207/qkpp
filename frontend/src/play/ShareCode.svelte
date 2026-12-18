@@ -64,7 +64,7 @@
     if (secret && document.hidden) close()
   }}
 />
-<dialog aria-label={title + 'のQRコード'} bind:this={modal} on:close={close}>
+<dialog closedby="any" aria-label={title + 'のQRコード'} bind:this={modal} on:close={close}>
   <div class="stack">
     <div class="spread">
       <h2>{title}</h2>

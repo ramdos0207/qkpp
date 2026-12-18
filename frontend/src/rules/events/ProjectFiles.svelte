@@ -57,7 +57,7 @@
 </script>
 
 <button on:click={() => modal.showModal()} aria-haspopup="dialog">ファイル</button>
-<dialog bind:this={modal} aria-label="ファイル" on:close={() => (error = '')}>
+<dialog closedby="any" bind:this={modal} aria-label="ファイル" on:close={() => (error = '')}>
   <div class="stack">
     <div class="spread">
       <h2>ファイル</h2>

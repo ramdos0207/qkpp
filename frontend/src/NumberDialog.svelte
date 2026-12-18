@@ -51,7 +51,12 @@
   }
 </script>
 
-<dialog bind:this={dialog} aria-labelledby="numTitle" on:close={() => modalNumber.set('')}>
+<dialog
+  closedby="any"
+  bind:this={dialog}
+  aria-labelledby="numTitle"
+  on:close={() => modalNumber.set('')}
+>
   <div class="stack">
     <div class="spread">
       <b class="muted">素数図鑑 {info?.index ? 'No.' + info.index : ''}</b>
