@@ -447,6 +447,9 @@
       {#key view.turnNumber + '-' + viewer + '-' + view.turn}
         <Board
           {view}
+          settings={unchanged && template && Object.hasOwn(presets, template)
+            ? preset(template as Preset)
+            : undefined}
           {bots}
           busy={busy || moving}
           seat={viewer === -2 ? (bots[view.turn] ? -1 : view.turn) : viewer}

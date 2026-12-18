@@ -26,10 +26,10 @@ export type EventView = {
   turn: number
   turnNumber: number
   hands: { card: string; id: number | null }[][]
-  field: { seat: number; cards: string[]; declarations: (number | null)[] }[]
+  field: { seat: number | null; cards: string[]; declarations: (number | null)[] }[]
   discard: string[]
   deck: string[]
-  displays: { position: string; seat: number; label: string; value: string }[]
+  displays: { id: string; position: string; seat: number; label: string; value: string }[]
   players: { active: boolean; place: number; left: boolean }[]
   actions: Controls[]
   ranks: number[]

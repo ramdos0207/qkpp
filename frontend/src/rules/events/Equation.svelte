@@ -1,0 +1,159 @@
+<script lang="ts">
+  import { Minus, Plus } from 'lucide-svelte'
+  import type { Equation } from './equation'
+  import type { Field } from './types'
+
+  export let equation: Equation
+  export let selected: Field
+  export let base: number
+  export let busy: boolean
+  export let focus: (name: string) => void
+  export let row: (field: Field, count: number) => void
+
+  $: factors = equation.factors
+  $: count = equation.terms.length
+</script>
+
+{#snippet entry(term: Equation['left'], placeholder: string)}
+  {@const { field, value, length } = term}
+  {@const main = field.name === 'cards'}
+  {@const label = field.label ?? field.name}
+  <button
+    class="number"
+    class:empty-field={!length}
+    aria-label={main ? undefined : label + '　' + length + '枚' + (value ? '　' + value : '')}
+    title={label + 'に入力'}
+    aria-pressed={selected === field}
+    on:click={() => focus(field.name)}
+  >
+    {#if main}<small>{label} {length}枚</small>{/if}
+    {#if value}<span class="num scroll">{value}</span>
+    {:else if !main}<span>{placeholder}</span>{/if}
+  </button>
+{/snippet}
+
+<div class="equation row" role="group" aria-label={factors ? '出し札と因数分解' : '出し札'}>
+  {@render entry(equation.left, '')}
+  {#each equation.terms as term, i}
+    <div class="term" role="group" aria-label={'因数' + (i + 1)}>
+      <b>{i ? '×' : '='}</b>
+      {@render entry(term.base, '底')}
+      <sup>{@render entry(term.exponent, '指数')}</sup>
+    </div>
+  {/each}
+  {#if factors}
+    <div class="row tools">
+      <button
+        disabled={busy || count >= (factors.max ?? 128)}
+        on:click={() => factors && row(factors, count + 1)}
+      >
+        <Plus size={16} aria-hidden="true" />因数を追加
+      </button>
+      {#if count}
+        <button
+          class="icon"
+          disabled={busy}
+          aria-label="最後の行を削除"
+          title="最後の因数を削除"
+          on:click={() => factors && row(factors, count - 1)}
+        >
+          <Minus size={16} />
+        </button>
+      {/if}
+    </div>
+  {/if}
+  {#if base !== 10}<small>{base}進数</small>{/if}
+</div>
+
+<style>
+  .equation {
+    gap: 8px;
+    align-items: end;
+  }
+  .term {
+    display: flex;
+    align-items: end;
+    gap: 4px;
+    max-width: 100%;
+  }
+  b {
+    line-height: 44px;
+    margin-right: 4px;
+    font-size: var(--xl);
+  }
+  .number {
+    font-size: var(--xl);
+    line-height: 1;
+    padding: 4px 12px;
+    min-width: 48px;
+    background: var(--bg);
+  }
+  .number[aria-pressed='true'] {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .number small {
+    white-space: nowrap;
+  }
+  .empty-field {
+    font-size: var(--sm);
+    color: var(--muted);
+    border-style: dashed;
+  }
+  .empty-field[aria-pressed='true'] {
+    border-style: solid;
+  }
+  sup {
+    align-self: start;
+    min-width: 0;
+    margin-bottom: 24px;
+  }
+  sup button {
+    padding: 4px 8px;
+    min-height: 32px;
+    min-width: 36px;
+    font-size: var(--md);
+  }
+  sup .empty-field {
+    font-size: var(--xs);
+  }
+  .tools {
+    margin-bottom: 4px;
+  }
+  .tools button {
+    padding-inline: 8px;
+    min-height: 36px;
+  }
+  .tools .icon {
+    width: 36px;
+  }
+  @media (max-width: 767px) {
+    .equation {
+      gap: 8px 4px;
+    }
+    .number {
+      padding-inline: 8px;
+      min-width: 40px;
+      font-size: var(--lg);
+    }
+    .equation > .number {
+      flex-direction: column;
+      gap: 4px;
+    }
+    .number small {
+      font-size: var(--xs);
+    }
+    sup button {
+      padding-inline: 4px;
+      min-width: 32px;
+      font-size: var(--sm);
+    }
+    .empty-field {
+      font-size: var(--xs);
+    }
+    b {
+      margin-right: 0;
+      font-size: var(--lg);
+    }
+  }
+</style>

@@ -43,6 +43,11 @@
     ),
   )
   $: shown = field && !symbolsOnly ? renderBase(field.value, base) : ''
+  $: jokers = field && !symbolsOnly ? declarations(field) : []
+  function declarations(play: NonNullable<View['field']>) {
+    let next = 0
+    return play.cards.map((card) => (card === 'X' ? play.jokers[next++] : null))
+  }
   $: guidance = hint || fieldHint(config.settings, view, $prefs.smartHints)
 </script>
 
@@ -91,7 +96,7 @@
       {/each}
     </div>
   {/if}
-  <div class="felt">
+  <div class="felt" class:revolution={view.revolution && !quiz}>
     <div class="spread">
       <div class="heading" aria-live="polite">
         {#if quiz}
@@ -133,7 +138,7 @@
         </div>
       {:else if field}
         <div class="cards scroll">
-          {#each field.cards as card}<Card {card} {size} />{/each}
+          {#each field.cards as card, i}<Card {card} {size} joker={jokers[i]} />{/each}
         </div>
         {#if !symbolsOnly}
           <div class="value num scroll">
@@ -277,6 +282,10 @@
   .heading {
     font-size: var(--md);
   }
+  .felt.revolution {
+    --accent-fill: var(--tertiary);
+    --on-accent: var(--on-tertiary);
+  }
   .heading strong {
     line-height: 1.4;
   }
@@ -291,8 +300,7 @@
     color: var(--accent-fill);
   }
   .flip {
-    background: var(--tertiary);
-    color: var(--on-tertiary);
+    border: 2px solid currentColor;
   }
   .time {
     font-size: var(--lg);

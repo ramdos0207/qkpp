@@ -37,8 +37,8 @@
   $: update(hand, handVersion)
   $: sortedHand = sorted(hand, sort, order, classic)
   $: entry = sortedHand.includes(focused) ? focused : sortedHand[0]
-  $: cardSize = Math.round(
-    (Math.max(44, Math.min(60, (width + 8) / Math.min(11, hand.length) - 8)) * $prefs.cardSize) /
+  $: cardSize = Math.floor(
+    (Math.max(44, Math.min(60, (width + 8) / Math.min(12, hand.length) - 8)) * $prefs.cardSize) /
       100,
   )
   $: if (!sorting || syncing) reset()

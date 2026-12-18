@@ -1,6 +1,15 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte'
   import { prefs, toast } from '../../app'
+  import { Redo2, Undo2 } from 'lucide-svelte'
+  import { isClassic, type Settings } from '../types'
+  import Felt from './Felt.svelte'
+  import FieldCards from './FieldCards.svelte'
+  import Seats from './Seats.svelte'
+  import Equation from './Equation.svelte'
+  import { equationFor } from './equation'
+  import Expression from '../../play/Expression.svelte'
+  import { ranks } from '../../play/draft'
   import { rankKey } from '../../play/keys'
   import HandCards from '../../play/HandCards.svelte'
   import Card from '../../Card.svelte'
@@ -10,6 +19,14 @@
   export let act: (form: Form) => Promise<unknown>
   export let preview: (form: Form) => Promise<unknown>
   export let busy = false
+  export let side: import('svelte').Snippet | undefined = undefined
+  export let personal = false
+  export let settings: Settings | undefined = undefined
+  export let remaining: number | undefined = undefined
+  export let bank: number[] | undefined = undefined
+  export let status = ''
+  $: classic = !!settings && isClassic(settings)
+  $: numbers = !!settings && !classic
   /** Seats to mark as bots, for example on a rated table. */
   export let bots: boolean[] = []
   function empty(id: string): Form {
@@ -111,12 +128,14 @@
   $: selected =
     fields.find((f) => f.name === target && f.type === 'cards') ??
     fields.find((f) => f.type === 'cards')
+  $: equation = numbers && settings ? equationFor(fields, input, symbol, settings.base) : undefined
+  $: incomplete = !input.cards.cards?.length || !!equation?.hint
   $: controls = view.actions.filter((a) => a.inputs.length)
   function symbol(id: number) {
     return hand.find((c) => c.id === id)?.card ?? '?'
   }
   function decl(f: Field, id: number) {
-    return f.declaration && '0A23456789TJQKX'.indexOf(symbol(id)[0]) === f.declaration.rank
+    return f.declaration && ranks.indexOf(symbol(id)[0]) === f.declaration.rank
       ? f.declaration
       : null
   }
@@ -185,7 +204,7 @@
       for (const dict of [input.cards, input.values])
         for (const name of Object.keys(dict))
           if (name.startsWith(k + '.' + n + '.')) delete dict[name]
-      target = 'cards'
+      target = n && equation ? 'factors.' + (n - 1) + '.base' : 'cards'
     } else
       target =
         k + '.' + (n - 1) + '.' + (f.fields?.find((field) => field.type === 'cards')?.name ?? '')
@@ -212,7 +231,7 @@
     }
     submit = ''
     if (busy || !view.actions.some((a) => a.id === id && a.enabled)) return
-    if (id === 'play' && !input.cards.cards?.length) return
+    if (id === 'play' && incomplete) return
     send(id)
   }
   function keydown(e: KeyboardEvent) {
@@ -257,10 +276,19 @@
       const ids = selected && input.cards[selected.name]
       const id = ids?.at(-1) ?? used.at(-1)
       if (id != null) choose(id)
-    } else if (key === 'v') board.querySelector<HTMLSelectElement>('select.declaration')?.focus()
-    else if (key === '=' || key === '*' || key === '^') {
+    } else if (key === 'v') {
+      const declarations = Array.from(
+        board.querySelectorAll<HTMLSelectElement>('select.declaration'),
+      )
+      const next = declarations.find((el) => !el.value) ?? declarations[0]
+      next?.focus()
+    } else if (key === '=' || key === '*' || key === '^') {
       const f = fields.find((f) => f.name === 'factors' && f.type === 'repeat')
-      if (!f) return
+      if (
+        !f?.fields?.some((field) => field.name === 'base' && field.type === 'cards') ||
+        !f.fields.some((field) => field.name === 'exponent' && field.type === 'cards')
+      )
+        return
       const n = input.rows.factors ?? f.rows ?? 0
       if (key === '^') {
         if (n) target = 'factors.' + (n - 1) + '.exponent'
@@ -333,308 +361,360 @@
   on:pointerdown={(e) =>
     (cardPointer = e.target instanceof Element && !!e.target.closest('.card-btn'))}
 />
-<div class="stack" bind:this={board}>
-  <div class="spread">
-    <strong aria-live="polite">
-      {view.ranks.length ? '終局' : view.names[view.turn] + 'の手番'}
-    </strong>
-    {#each view.displays.filter((d) => d.position === 'game') as d}<strong>
-        {d.label ?? ''}
-        {d.value ?? ''}
-      </strong>{/each}
-    <span>山札 {view.deck.length}枚　捨て札 {view.discard.length}枚</span>
-  </div>
-  {#if view.seriesFinished}<strong>連戦終了</strong>{/if}
-  <div class="row">
-    {#each view.names as name, i}
-      {@const p = view.players[i]}
-      <span class:turn={!view.ranks.length && view.turn === i}>
-        {name}{i === seat ? '（自分）' : ''}{#if bots[i]}<span class="tag">bot</span>{/if}　{p.place
-          ? p.place + '位'
-          : p.left
-            ? '退出'
-            : view.hands[i].length + '枚'}
-        {#if view.seriesRanks?.[i]}　総合{view.seriesRanks[i]}位{/if}
-        {#each view.displays.filter((d) => d.position === 'player' && d.seat === i) as d}{d.label ??
-            ''}
-          {d.value ?? ''}{/each}
-        {#if seat !== i && view.hands[i].some((c) => c.card !== '?')}<span
-            role="group"
-            aria-label={name + 'の公開手札'}
-            class="cards"
-          >
-            {#each view.hands[i].filter((c) => c.card !== '?') as c}<Card
-                card={c.card}
-                size={32}
-              />{/each}
-          </span>{/if}
-      </span>
-    {/each}
-  </div>
-  <section class="pile stack" aria-label="場">
-    {#each view.displays.filter((d) => d.position === 'field') as d}<strong>
-        {d.label ?? ''}
-        {d.value ?? ''}
-      </strong>{/each}
-    <div class="row">
-      {#each view.field as play, i}
-        <div class="cards">
-          {#each play.cards as card, j}<span>
-              <Card
-                {card}
-                size={i === view.field.length - 1 ? 48 : 32}
-              />{#if play.declarations[j] != null}＝{play.declarations[j]}{/if}
-            </span>{/each}
-        </div>
-      {:else}<span>場は空です</span>{/each}
-    </div>
-  </section>
-  {#if view.deck.some((c) => c !== '?')}
-    <details>
-      <summary>山札の順番</summary>
-      <div class="cards">
-        {#each view.deck as card}<Card {card} size={36} />{/each}
-      </div>
-    </details>
-  {/if}
-  {#if view.discard.length}
-    <details>
-      <summary>捨て札を見る</summary>
-      <div class="cards">
-        {#each view.discard as card}<Card {card} size={36} />{/each}
-      </div>
-    </details>
-  {/if}
-  {#if seat >= 0}
-    <section aria-label="手札と操作" class="stack">
-      {#each view.displays.filter((d) => d.position === 'hand') as d}<strong>
-          {d.label ?? ''}
-          {d.value ?? ''}
-        </strong>{/each}
-      {#if !view.ranks.length && hand.every((c) => c.id != null)}
-        <HandCards
-          hand={hand.map((c) => c.card)}
-          handVersion={view.revision}
-          syncing={busy && !refreshing}
-          indices={used.map((id) => hand.findIndex((c) => c.id === id)).filter((i) => i >= 0)}
-          {reserved}
-          {received}
-          classic={false}
-          bind:sorting
-          bind:sortedHand
-          select={(i) => choose(hand[i].id)}
-          help={() => help.showModal()}
-        />
-        <dialog closedby="any" bind:this={help} aria-label="手札の操作">
-          <h2>手札の操作</h2>
-          <p>
-            札を選ぶと順番が付きます。もう一度選ぶと外れます。複数の入力欄があるときは先に欄を選んでください。
-          </p>
-          {#if $prefs.keys}
-            <p>
-              数字・A T J Q K X で選択。1 は A、0 は T です。Backspace で末尾を外し、Esc
-              で選び直せます。Ctrl+Z で戻し、Ctrl+Shift+Z で進めます。
-            </p>
-            <p>
-              Bで手を3つまで控え、Shift＋Bで順に戻せます。札が手元に残っていれば次の手番にも使えます。
-            </p>
-            <p>
-              {$prefs.playKey} で確定。{#if view.actions.some((a) => a.id === 'draw')}{$prefs.drawKey}
-                でドロー。{/if}{#if view.actions.some((a) => a.id === 'pass')}{$prefs.passKey} でパス。{/if}
-            </p>
-          {/if}
-          <button on:click={() => help.close()}>閉じる</button>
-        </dialog>
-      {:else}
-        <div class="cards">
-          {#each hand as c}<Card card={c.card} size={44} />{/each}
-        </div>
-      {/if}
-    </section>
-  {/if}
-  {#if controls.length > 1}
-    <div class="row">
-      {#each controls as a}<button
-          aria-pressed={input.id === a.id}
-          disabled={busy}
-          on:click={() => {
-            input = empty(a.id)
-            target = 'cards'
-            update()
-          }}
-        >
-          {a.label}の入力
-        </button>{/each}
-    </div>
-  {/if}
-  {#each fields as f}
-    <div class="row">
-      {#if f.type === 'repeat'}
-        <button
-          disabled={busy || (f.rows ?? 0) >= (f.max ?? 128)}
-          on:click={() => row(f, (f.rows ?? 0) + 1)}
-        >
-          {f.label ?? f.name}を追加
-        </button>
-        {#if f.rows}<button disabled={busy} on:click={() => row(f, (f.rows ?? 0) - 1)}>
-            最後の行を削除
-          </button>{/if}
-      {:else if f.type === 'cards'}
-        <button
-          class:chosen={selected === f}
-          aria-pressed={selected === f}
-          on:click={() => (target = f.name)}
-        >
-          {f.label ?? f.name}　{input.cards[f.name]?.length ?? 0}枚
-        </button>
-        {#each input.cards[f.name] ?? [] as id}
-          {@const declare = decl(f, id)}
-          <button
-            class="pick"
-            aria-label={symbol(id) + 'を外す'}
+
+{#snippet picked(f: Field, caption = f.label)}
+  {#each input.cards[f.name] ?? [] as id, index}
+    {@const declare = decl(f, id)}
+    <span class="choice">
+      <button
+        class="pick"
+        aria-label={symbol(id) + 'を外す'}
+        disabled={busy && !refreshing}
+        on:click={() => choose(id)}
+      >
+        <Card card={symbol(id)} size={36} />
+      </button>
+      {#if declare}
+        <label class="declare">
+          <span>{equation ? caption : symbol(id)}の宣言</span>
+          <select
+            aria-label={caption + 'の' + (index + 1) + '枚目の宣言'}
+            class="declaration"
             disabled={busy}
-            on:click={() => choose(id)}
-          >
-            <Card card={symbol(id)} size={36} />
-          </button>
-          {#if declare}
-            <label>
-              宣言<select
-                class="declaration"
-                disabled={busy}
-                value={input.declarations[id] ?? ''}
-                on:change={(e) => {
-                  if (e.currentTarget.value === '') delete input.declarations[id]
-                  else input.declarations[id] = +e.currentTarget.value
-                  update()
-                }}
-              >
-                <option value="">選択</option>
-                {#each Array.from({ length: Math.min(256, declare.max - declare.min + 1) }, (_, i) => i + declare.min) as n}<option
-                    value={n}
-                  >
-                    {n}
-                  </option>{/each}
-              </select>
-            </label>
-          {/if}
-        {/each}
-      {:else if f.type === 'player' || f.type === 'select'}
-        <label>
-          {f.label ?? f.name}<select
-            disabled={busy}
-            value={input.values[f.name] ?? ''}
+            value={input.declarations[id] ?? ''}
             on:change={(e) => {
-              if (e.currentTarget.value === '') delete input.values[f.name]
-              else input.values[f.name] = +e.currentTarget.value
+              if (e.currentTarget.value === '') delete input.declarations[id]
+              else input.declarations[id] = +e.currentTarget.value
               update()
             }}
           >
             <option value="">選択</option>
-            {#each options(f) as o}<option value={o.value}>{o.label}</option>{/each}
+            {#each Array.from({ length: Math.min(256, declare.max - declare.min + 1) }, (_, i) => i + declare.min) as n}<option
+                value={n}
+                disabled={equation && index === 0 && n === 0}
+              >
+                {n}
+              </option>{/each}
           </select>
         </label>
-      {:else if f.type === 'checkbox'}
-        <label>
-          <input
-            type="checkbox"
-            disabled={busy}
-            checked={!!input.values[f.name]}
-            on:change={(e) => {
-              input.values[f.name] = +e.currentTarget.checked
-              update()
-            }}
-          />{f.label ?? f.name}
-        </label>
-      {:else}
-        <label>
-          {f.label ?? f.name}<input
-            type="number"
-            min={f.min}
-            max={f.max}
-            value={input.values[f.name]}
-            on:change={(e) => {
-              if (!e.currentTarget.value) delete input.values[f.name]
-              else input.values[f.name] = e.currentTarget.valueAsNumber
-              update()
-            }}
+      {/if}
+    </span>
+  {/each}
+{/snippet}
+
+<div class="board" bind:this={board}>
+  <div class="stack play">
+    <Felt {personal} {view} {seat} {settings} {remaining} {status} />
+    {#if seat >= 0}
+      <section aria-label="手札と操作" class="stack">
+        {#each view.displays.filter((d) => d.position === 'hand') as d}<strong>
+            {d.label ?? ''}
+            {d.value ?? ''}
+          </strong>{/each}
+        {#if !view.ranks.length && hand.every((c) => c.id != null)}
+          <HandCards
+            hand={hand.map((c) => c.card)}
+            handVersion={view.revision}
+            syncing={busy && !refreshing}
+            indices={used.map((id) => hand.findIndex((c) => c.id === id)).filter((i) => i >= 0)}
+            {reserved}
+            {received}
+            {classic}
+            bind:sorting
+            bind:sortedHand
+            select={(i) => choose(hand[i].id)}
+            help={() => help.showModal()}
           />
-        </label>
+          <dialog closedby="any" bind:this={help} aria-label="手札の操作">
+            <h2>手札の操作</h2>
+            <p>
+              札を選ぶと順番が付きます。もう一度選ぶと外れます。複数の入力欄があるときは先に欄を選んでください。
+            </p>
+            {#if equation && fields.some((f) => f.name === 'factors')}
+              <p>
+                合成数を出すときは「因数を追加」を押し、底を手札から選びます。累乗は右上の「指数」を押してから選びます。指数は省略できます。
+              </p>
+              {#if $prefs.keys}<p>
+                  ＝ で分解を始め、* で次の因数、^ で指数に移ります。V で宣言欄に移ります。
+                </p>{/if}
+            {/if}
+            {#if $prefs.keys}
+              <p>
+                数字・A T J Q K X で選択。1 は A、0 は T です。Backspace で末尾を外し、Esc
+                で選び直せます。Ctrl+Z で戻し、Ctrl+Shift+Z で進めます。
+              </p>
+              <p>
+                Bで手を3つまで控え、Shift＋Bで順に戻せます。札が手元に残っていれば次の手番にも使えます。
+              </p>
+              <p>
+                {$prefs.playKey} で確定。{#if view.actions.some((a) => a.id === 'draw')}{$prefs.drawKey}
+                  でドロー。{/if}{#if view.actions.some((a) => a.id === 'pass')}{$prefs.passKey} でパス。{/if}
+              </p>
+            {/if}
+            <button on:click={() => help.close()}>閉じる</button>
+          </dialog>
+        {:else}
+          <div class="cards">
+            {#each hand as c}<Card card={c.card} size={44} />{/each}
+          </div>
+        {/if}
+      </section>
+    {/if}
+    {#if controls.length > 1}
+      <div class="row">
+        {#each controls as a}<button
+            aria-pressed={input.id === a.id}
+            disabled={busy}
+            on:click={() => {
+              input = empty(a.id)
+              target = 'cards'
+              update()
+            }}
+          >
+            {a.label}の入力
+          </button>{/each}
+      </div>
+    {/if}
+
+    {#if equation && selected && settings}
+      <div class="row compose">
+        <Equation
+          {equation}
+          {selected}
+          base={settings.base}
+          {busy}
+          focus={(key) => (target = key)}
+          {row}
+        />
+        {#if used.length}
+          <div class="row picks" role="group" aria-label="選んだ札">
+            {@render picked(equation.left.field)}
+            {#each equation.terms as term, i}
+              {@render picked(term.base.field, '因数' + (i + 1) + 'の底')}
+              {@render picked(term.exponent.field, '因数' + (i + 1) + 'の指数')}
+            {/each}
+            {#if equation.terms.length}
+              <strong class="preview scroll" aria-live="polite">
+                <Expression text={equation.text} />
+              </strong>
+            {/if}
+          </div>
+        {/if}
+        {#if equation.hint && (used.length || equation.terms.length)}
+          <small class="muted">{equation.hint}</small>
+        {/if}
+      </div>
+    {:else}
+      {#each fields as f}
+        <div class="row">
+          {#if f.type === 'repeat'}
+            <button
+              disabled={busy || (f.rows ?? 0) >= (f.max ?? 128)}
+              on:click={() => row(f, (f.rows ?? 0) + 1)}
+            >
+              {f.label ?? f.name}を追加
+            </button>
+            {#if f.rows}<button disabled={busy} on:click={() => row(f, (f.rows ?? 0) - 1)}>
+                最後の行を削除
+              </button>{/if}
+          {:else if f.type === 'cards'}
+            <button
+              class:chosen={selected === f}
+              aria-pressed={selected === f}
+              on:click={() => (target = f.name)}
+            >
+              {f.label ?? f.name}　{input.cards[f.name]?.length ?? 0}枚
+            </button>
+            {@render picked(f)}
+          {:else if f.type === 'player' || f.type === 'select'}
+            <label>
+              {f.label ?? f.name}<select
+                disabled={busy}
+                value={input.values[f.name] ?? ''}
+                on:change={(e) => {
+                  if (e.currentTarget.value === '') delete input.values[f.name]
+                  else input.values[f.name] = +e.currentTarget.value
+                  update()
+                }}
+              >
+                <option value="">選択</option>
+                {#each options(f) as o}<option value={o.value}>{o.label}</option>{/each}
+              </select>
+            </label>
+          {:else if f.type === 'checkbox'}
+            <label>
+              <input
+                type="checkbox"
+                disabled={busy}
+                checked={!!input.values[f.name]}
+                on:change={(e) => {
+                  input.values[f.name] = +e.currentTarget.checked
+                  update()
+                }}
+              />{f.label ?? f.name}
+            </label>
+          {:else}
+            <label>
+              {f.label ?? f.name}<input
+                type="number"
+                min={f.min}
+                max={f.max}
+                value={input.values[f.name]}
+                on:change={(e) => {
+                  if (!e.currentTarget.value) delete input.values[f.name]
+                  else input.values[f.name] = e.currentTarget.valueAsNumber
+                  update()
+                }}
+              />
+            </label>
+          {/if}
+        </div>
+      {/each}
+    {/if}
+    <div
+      class="row actionbar"
+      class:standard={settings && view.actions.length > 0}
+      aria-live="polite"
+    >
+      <div class="row actions">
+        {#each view.displays.filter((d) => d.position === 'actions') as d}<strong>
+            {d.label ?? ''}
+            {d.value ?? ''}
+          </strong>{/each}
+        {#each view.actions as a, i}
+          {@const key =
+            a.id === 'play'
+              ? $prefs.playKey
+              : a.id === 'pass'
+                ? $prefs.passKey
+                : a.id === 'draw'
+                  ? $prefs.drawKey
+                  : ''}
+          <button
+            class:primary={i === 0}
+            disabled={busy || !a.enabled || (a.id === 'play' && incomplete)}
+            on:click={() => send(a.id)}
+          >
+            {a.label ?? a.id}
+            {#if key && $prefs.keys}<kbd aria-hidden="true">
+                {key === 'Enter' ? key : key.toUpperCase()}
+              </kbd>{/if}
+          </button>
+        {/each}
+      </div>
+      {#if controls.length}
+        <div class="row edits">
+          <button
+            class="icon"
+            aria-label="選択を戻す"
+            title="選択を戻す"
+            disabled={!undo.length || (busy && !refreshing)}
+            on:click={() => restore(false)}
+          >
+            <Undo2 size={18} />
+          </button>
+          <button
+            class="icon"
+            aria-label="選択を進める"
+            title="選択を進める"
+            disabled={!redo.length || (busy && !refreshing)}
+            on:click={() => restore(true)}
+          >
+            <Redo2 size={18} />
+          </button>
+          {#if used.length}
+            <button disabled={(busy && !refreshing) || saved.length >= 3} on:click={keep}>
+              手を控える
+            </button>
+          {/if}
+          {#if used.length || Object.values(input.rows).some(Boolean)}<button
+              disabled={busy && !refreshing}
+              on:click={clear}
+            >
+              選び直す
+            </button>{/if}
+        </div>
       {/if}
     </div>
-  {/each}
-  <div class="row" aria-live="polite">
-    {#each view.displays.filter((d) => d.position === 'actions') as d}<strong>
-        {d.label ?? ''}
-        {d.value ?? ''}
-      </strong>{/each}
-    {#each view.actions as a, i}
-      <button
-        class:primary={i === 0}
-        disabled={busy || !a.enabled || (a.id === 'play' && !input.cards.cards?.length)}
-        on:click={() => send(a.id)}
-      >
-        {a.label ?? a.id}
-      </button>
-    {/each}
-    {#if controls.length}
-      <button disabled={!undo.length || (busy && !refreshing)} on:click={() => restore(false)}>
-        選択を戻す
-      </button>
-      <button disabled={!redo.length || (busy && !refreshing)} on:click={() => restore(true)}>
-        選択を進める
-      </button>
+    {#if saved.length && !view.ranks.length}
+      <div role="group" aria-label="控えた手" class="row">
+        {#each saved as plan, i}
+          <button
+            disabled={(busy && !refreshing) || !view.actions.some((a) => a.id === plan.id)}
+            on:click={() => recall(i)}
+          >
+            控え{i + 1}　{Object.values(plan.cards)
+              .map((ids) => ids.map((id) => symbol(id)[0]).join(''))
+              .join(' ')}
+          </button>
+          <button
+            aria-label={'控え' + (i + 1) + 'を削除'}
+            on:click={() => (saved = saved.filter((_, j) => j !== i))}
+          >
+            ×
+          </button>
+        {/each}
+      </div>
     {/if}
-    {#if used.length}
-      <button disabled={(busy && !refreshing) || saved.length >= 3} on:click={keep}>
-        手を控える
-      </button>
-    {/if}
-    {#if used.length}<button disabled={busy} on:click={clear}> 選び直す </button>{/if}
   </div>
-  {#if saved.length && !view.ranks.length}
-    <div role="group" aria-label="控えた手" class="row">
-      {#each saved as plan, i}
-        <button
-          disabled={(busy && !refreshing) || !view.actions.some((a) => a.id === plan.id)}
-          on:click={() => recall(i)}
-        >
-          控え{i + 1}　{Object.values(plan.cards)
-            .map((ids) => ids.map((id) => symbol(id)[0]).join(''))
-            .join(' ')}
-        </button>
-        <button
-          aria-label={'控え' + (i + 1) + 'を削除'}
-          on:click={() => (saved = saved.filter((_, j) => j !== i))}
-        >
-          ×
-        </button>
-      {/each}
+  <aside aria-label="対局情報" class="stack">
+    <Seats {view} {seat} {bots} {bank} {remaining} {status} />
+    <div class="stack records">
+      {#if view.field.length > 1}
+        <details>
+          <summary>場の履歴（直前までの{view.field.length - 1}手）</summary>
+          <div class="history">
+            {#each view.field.slice(0, -1).reverse() as play}
+              <div>
+                {#if play.seat != null}<b>{view.names[play.seat]}</b>{/if}
+                <FieldCards {play} {numbers} small />
+              </div>
+            {/each}
+          </div>
+        </details>
+      {/if}
+      {#if view.deck.some((c) => c !== '?')}
+        <details>
+          <summary>山札の順番</summary>
+          <div class="cards">
+            {#each view.deck as card}<Card {card} size={36} />{/each}
+          </div>
+        </details>
+      {/if}
+      {#if view.discard.length}
+        <details>
+          <summary>捨て札を見る</summary>
+          <div class="cards">
+            {#each view.discard as card}<Card {card} size={36} />{/each}
+          </div>
+        </details>
+      {/if}
+      {#if lines.length}
+        <details open>
+          <summary>数譜</summary>
+          <div class="num lines" role="log" aria-label="対局中の数譜">
+            {#each [...lines].reverse() as line}<div>{line}</div>{/each}
+          </div>
+          <div class="row">
+            <button
+              on:click={async () => {
+                try {
+                  await navigator.clipboard.writeText(lines.join('\n'))
+                  toast('数譜をコピーしました。')
+                } catch {
+                  toast('コピーできません。数譜を書き出してください。', true)
+                }
+              }}
+            >
+              数譜をコピー
+            </button>
+            <button on:click={downloadLog}>数譜を書き出す</button>
+          </div>
+        </details>
+      {/if}
+      {@render side?.()}
     </div>
-  {/if}
-  {#if lines.length}
-    <details open>
-      <summary>数譜</summary>
-      <div class="num lines" role="log" aria-label="対局中の数譜">
-        {#each [...lines].reverse() as line}<div>{line}</div>{/each}
-      </div>
-      <div class="row">
-        <button
-          on:click={async () => {
-            try {
-              await navigator.clipboard.writeText(lines.join('\n'))
-              toast('数譜をコピーしました。')
-            } catch {
-              toast('コピーできません。数譜を書き出してください。', true)
-            }
-          }}
-        >
-          数譜をコピー
-        </button>
-        <button on:click={downloadLog}>数譜を書き出す</button>
-      </div>
-    </details>
-  {/if}
+  </aside>
 </div>
 
 <style>
@@ -644,12 +724,132 @@
     gap: 4px;
     align-items: center;
   }
-  .pile {
-    background: var(--accent-fill);
-    color: var(--on-accent);
-    padding: 16px;
+  .board {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(240px, 28%, 336px);
+    gap: 24px;
+    align-items: start;
+  }
+  aside {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: var(--sm);
+  }
+  .play {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .play,
+  .records {
+    gap: 12px;
+  }
+  .play section,
+  .compose {
+    gap: 8px;
+  }
+  .compose {
+    background: var(--surface);
+    padding: 12px;
     border-radius: var(--large-radius);
-    min-height: 8rem;
+  }
+  .picks {
+    gap: 4px;
+  }
+  .preview {
+    padding-inline: 8px;
+    line-height: 1.4;
+    font-size: var(--lg);
+  }
+  .choice,
+  .declare {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+  }
+  .declare {
+    flex-direction: column;
+    line-height: 1.4;
+    font-weight: 700;
+    font-size: var(--xs);
+  }
+  .declare select {
+    min-height: 36px;
+    padding: 4px 8px;
+    width: auto;
+  }
+  .actionbar {
+    justify-content: space-between;
+  }
+  .standard {
+    position: sticky;
+    bottom: 0;
+    background: var(--bg);
+    padding-block: 4px;
+    z-index: 1;
+  }
+  .play :global(button),
+  .play select {
+    scroll-margin-bottom: 8rem;
+  }
+  .actionbar:has(.actions:empty):not(:has(.edits)),
+  .actions:empty {
+    display: none;
+  }
+  kbd {
+    font: inherit;
+    font-size: var(--xs);
+    border: 1px solid currentColor;
+    padding-inline: 4px;
+    border-radius: var(--radius);
+  }
+  .edits button:not(.icon) {
+    padding-inline: 8px;
+  }
+  .records details > :not(summary) {
+    margin-top: 8px;
+  }
+  .records details > .cards,
+  .history {
+    max-height: 240px;
+    overflow: auto;
+  }
+  .records button {
+    padding: 4px 8px;
+    min-height: 36px;
+  }
+  @media (max-width: 767px) {
+    .board {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+    }
+    aside {
+      display: contents;
+    }
+    .play {
+      grid-row: 2;
+      gap: 8px;
+    }
+    .records {
+      grid-row: 3;
+      margin-top: 8px;
+    }
+    .compose {
+      padding: 8px;
+    }
+    .standard {
+      display: contents;
+    }
+    .standard .actions {
+      position: sticky;
+      bottom: 0;
+      z-index: 1;
+      background: var(--bg);
+      padding-block: 4px;
+    }
+    kbd {
+      display: none;
+    }
   }
   button.pick {
     display: inline-flex;
@@ -662,15 +862,15 @@
   .pick:disabled {
     opacity: 1;
   }
-  .chosen,
-  .turn {
+  .chosen {
     color: var(--accent);
     font-weight: 700;
-  }
-  .chosen {
     border-color: var(--accent);
   }
   .lines {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 8px 12px;
     max-height: 14rem;
     overflow: auto;
     white-space: nowrap;

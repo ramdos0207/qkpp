@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 import { randomUUID } from 'node:crypto'
 import { beatsField, draft, eventLabel, readPlay, remapOrder, writePlay } from '../src/play/draft'
 import { preset, type MoveRecord, type View } from '../src/rules/types'
@@ -462,6 +463,146 @@ test('New audiences cannot see earlier chat or receive stale drafts', async ({ p
     await later.close()
     await mirror.close()
   }
+})
+
+test('The current play, declarations, seats and revolution stay visible across turns', async ({
+  page,
+  browser,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'qk.prefs',
+      JSON.stringify({
+        accent: '#ffeeaa',
+        tertiary: '#331100',
+      }),
+    ),
+  )
+  const config = await room(page)
+  await config.getByLabel(/配札/).fill('7')
+  await config.getByLabel(/1組の札のリスト/).fill('20*X')
+  await config.getByLabel('時計').selectOption('fischer')
+  await button(page, '設定を保存').click()
+  const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
+  async function playJokers(player: Page, values: string[]) {
+    await expect(button(player, 'パス')).toBeEnabled()
+    await player.keyboard.type('x'.repeat(values.length))
+    const declarations = player.locator('select.declaration')
+    await expect(declarations).toHaveCount(values.length)
+    for (const [i, label] of values.entries()) await declarations.nth(i).selectOption({ label })
+    await button(player, '出す').click()
+  }
+  try {
+    await other.goto(page.url())
+    await other.getByLabel('ゲスト名').fill('対局相手')
+    await button(other, '参加する').click()
+    await button(other, '準備完了').click()
+    await button(page, '対局開始').click()
+    const field = page.getByRole('region', { name: '場', exact: true })
+    const seats = page.getByRole('region', { name: '対局者' })
+    await expect(field).toHaveCSS('background-color', 'rgb(255, 238, 170)')
+    await expect(field.getByRole('timer')).toBeVisible()
+    await expect(seats.locator('[aria-current]')).toContainText('自分')
+    await playJokers(page, ['1', '7', '2', '9'])
+    await expect(field).toHaveCSS('background-color', 'rgb(51, 17, 0)')
+    await expect(field).toHaveCSS('color', 'rgb(255, 255, 255)')
+    await expect(field).toContainText('革命中')
+    await expect(field).toContainText('4枚で、これより小さい数')
+    await expect(field.getByText('1729')).toBeVisible()
+    await expect(field.getByRole('img', { name: 'ジョーカーを7として宣言' })).toContainText('X→7')
+    await expect(seats.locator('[aria-current]')).toContainText('対局相手')
+    await expect(seats.getByRole('listitem').first()).toContainText('3枚')
+    await expect(seats.getByRole('listitem').last()).toContainText('7枚')
+    await expect(seats.getByRole('img')).toHaveCount(0)
+    await noOverflow(other)
+    await playJokers(other, ['1', '0', '0', '9'])
+    await expect(field.getByText('1009')).toBeVisible()
+    await expect(field.getByRole('img')).toHaveCount(4)
+    await expect(field.getByRole('img', { name: 'ジョーカーを0として宣言' })).toHaveCount(2)
+    await expect(field).toContainText('対局相手の札')
+    await page.getByText(/場の履歴/).click()
+    await expect(
+      page
+        .getByRole('complementary', { name: '対局情報' })
+        .getByRole('img', { name: 'ジョーカーを7として宣言' }),
+    ).toBeVisible()
+    for (const width of [1280, 768, 767, 360]) {
+      await page.setViewportSize({ width, height: 720 })
+      await noOverflow(page)
+      const felt = (await field.boundingBox())!
+      const people = (await seats.boundingBox())!
+      if (width >= 768) expect(people.x).toBeGreaterThan(felt.x + felt.width)
+      else expect(people.y + people.height).toBeLessThanOrEqual(felt.y)
+      await expect(button(page, '出す')).toBeInViewport()
+    }
+    await button(page, 'パス').click()
+    await expect(field).toContainText('場は空です')
+    await expect(field).toContainText('革命中')
+    await expect(page.getByText(/場の履歴/)).toHaveCount(0)
+    await leave(page)
+  } finally {
+    await other.close()
+  }
+})
+
+test('Factor inputs show a live power and product and keep declarations through undo', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'qk.prefs',
+      JSON.stringify({
+        theme: 'dark',
+        textSize: 140,
+        cardSize: 140,
+        notation: 'numbers',
+        highContrast: true,
+      }),
+    ),
+  )
+  const config = await room(page)
+  await config.getByLabel(/配札/).fill('4')
+  await config.getByLabel(/1組の札のリスト/).fill('8*X')
+  await button(page, '設定を保存').click()
+  await button(page, 'botを追加').click()
+  await button(page, '対局開始').click()
+  await expect(button(page, 'パス')).toBeEnabled()
+  await page.keyboard.type('x=x^x*x')
+  const equation = page.getByRole('group', { name: '出し札と因数分解' })
+  const declarations = page.locator('select.declaration')
+  await expect(declarations).toHaveCount(4)
+  await expect(button(page, '出す')).toBeDisabled()
+  for (const [part, label] of [
+    ['出し札', '12'],
+    ['因数1の底', '2'],
+    ['因数1の指数', '2'],
+    ['因数2の底', '3'],
+  ])
+    await page.getByRole('combobox', { name: part + 'の1枚目の宣言' }).selectOption({ label })
+  const preview = page.getByRole('group', { name: '選んだ札' }).locator('strong')
+  await expect(preview.locator('sup')).toHaveText('2')
+  await expect(preview).toContainText(/12\s*=\s*2\s*2\s*×\s*3/)
+  await expect(equation.getByRole('button', { name: /^指数.*1枚\s+2$/ })).toBeVisible()
+  await expect(equation.getByRole('button', { name: /出し札.*12/ })).toBeVisible()
+  await button(page, '最後の行を削除').click()
+  await expect(declarations).toHaveCount(3)
+  await button(page, '選択を戻す').click()
+  await expect(declarations.nth(3)).toHaveValue('3')
+  for (const width of [360, 767, 768, 769, 1280]) {
+    await page.setViewportSize({ width, height: 820 })
+    await noOverflow(page)
+    await expect(equation).toBeVisible()
+    if (width === 360 || width === 768 || width === 1280) {
+      const audit = await new AxeBuilder({ page })
+        .include('.board')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze()
+      expect(audit.violations).toEqual([])
+    }
+  }
+  await button(page, '出す').click()
+  await expect(page.getByRole('heading', { name: '対局結果' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '勝者の上がり' })).toBeVisible()
 })
 
 test('Jokers can form a complete factorization, replay and share the result', async ({ page }) => {

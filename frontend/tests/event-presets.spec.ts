@@ -56,6 +56,8 @@ test('TOML presets compile and play on the server, with per-viewer cards and und
   await openPreset(page, 'ダウト')
   await button('試し対局を始める').click()
   await expect(button('1枚伏せる')).toBeDisabled({ timeout: 25000 })
+  await expect(button('因数を追加')).toHaveCount(0)
+  await expect(button('伏せる札　0枚')).toBeVisible()
   await page.locator('.hand button').first().focus()
   await page.keyboard.press('Enter')
   await expect(button('1枚伏せる')).toBeEnabled()
@@ -189,6 +191,23 @@ onClick="GiveOne"
   await expect(page.getByText('席1の手番')).toBeVisible()
 })
 
+test('classic play keeps the rank order and the field free of numeric declarations', async ({
+  page,
+}) => {
+  await page.goto('/#/rules/trial/classic')
+  const hand = page.getByRole('group', { name: '手札', exact: true })
+  const play = page.getByRole('button', { name: '出す', exact: true })
+  await expect(play).toBeDisabled({ timeout: 25000 })
+  await expect(hand.locator('.card-btn').first()).toHaveAttribute('data-rank', '3')
+  await expect(page.getByRole('button', { name: '因数を追加' })).toHaveCount(0)
+  await hand.getByRole('button', { name: 'ダイヤ3' }).click()
+  await play.click()
+  const field = page.getByRole('region', { name: '場', exact: true })
+  await expect(field.getByRole('img', { name: 'ダイヤ3' })).toBeVisible()
+  await expect(field).not.toContainText('場の数')
+  await expect(field).not.toContainText('大きい数')
+})
+
 test('rapid rank keys preserve order, undo and submit the final preview', async ({ page }) => {
   await page.goto('/#/rules/compose/standard')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
@@ -213,8 +232,8 @@ test('rapid rank keys preserve order, undo and submit the final preview', async 
   await page.keyboard.press('Escape')
   await expect(selected).toHaveCount(0)
   await page.keyboard.type(key(ranks[0]) + '=' + key(ranks[1]) + '^' + key(ranks[2]))
-  await expect(button('底　1枚')).toBeVisible()
-  await expect(button('指数（省略可）　1枚')).toBeVisible()
+  await expect(page.getByRole('button', { name: /^底\s+1枚\s+\S+/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^指数（省略可）\s+1枚\s+\S+/ })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.keyboard.press(key(ranks[0]))
   await page.keyboard.press('d')

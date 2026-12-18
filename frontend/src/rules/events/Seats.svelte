@@ -1,0 +1,181 @@
+<script lang="ts">
+  import Card from '../../Card.svelte'
+  import { clockText } from '../../play/draft'
+  import type { EventView } from './types'
+
+  export let view: EventView
+  export let seat: number
+  export let bots: boolean[]
+  export let bank: number[] | undefined
+  export let remaining: number | undefined
+  export let status: string
+
+  let list: HTMLUListElement
+  $: active = status || view.ranks.length ? -1 : view.turn
+  // Keep the current seat in view without moving the page or keyboard focus.
+  $: if (list && active >= 0) {
+    const row = list.children[active] as HTMLElement
+    if (row && row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop
+    else if (row && row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight
+  }
+</script>
+
+<section aria-label="対局者">
+  <div class="spread">
+    <h2>対局者</h2>
+    <small class="muted">残り手札</small>
+  </div>
+  <ul bind:this={list}>
+    {#each view.names as name, i}
+      {@const p = view.players[i]}
+      {@const hand = view.hands[i]}
+      {@const open = i !== seat ? hand.filter((c) => c.card !== '?') : []}
+      <li
+        class:turn={active === i}
+        class:out={!p.active}
+        aria-current={active === i ? 'true' : undefined}
+      >
+        <div class="person">
+          <div class="row">
+            <b>{name}</b>
+            {#if seat === i}<small>自分</small>{/if}
+            {#if bots[i]}<span class="tag">bot</span>{/if}
+            {#if active === i}<strong class="marker">手番</strong>{/if}
+            {#if p.left}<b>退出</b>{:else if p.place}<b>{p.place}位</b>{/if}
+            {#if view.seriesRanks?.[i]}<small>総合{view.seriesRanks[i]}位</small>{/if}
+          </div>
+          <strong class="num count">{hand.length}<small>枚</small></strong>
+        </div>
+        {#if hand.length || bank}
+          <div class="person">
+            <div class="backs" aria-hidden="true">
+              {#each hand as _}
+                <span><Card card="?" size={16} /></span>
+              {/each}
+            </div>
+            {#if bank}<b class="num">
+                {clockText(i === active && remaining != null ? remaining : bank[i])}
+              </b>{/if}
+          </div>
+        {/if}
+        {#each view.displays.filter((d) => d.position === 'player' && d.seat === i) as d}
+          <span>{d.label ?? ''} {d.value ?? ''}</span>
+        {/each}
+        {#if open.length}
+          <div role="group" aria-label={name + 'の公開手札'} class="public-hand scroll">
+            {#each open as c}<Card card={c.card} size={32} />{/each}
+          </div>
+        {/if}
+      </li>
+    {/each}
+  </ul>
+</section>
+
+<style>
+  h2 {
+    font-size: var(--md);
+  }
+  .spread {
+    margin-bottom: 8px;
+  }
+  ul {
+    list-style: none;
+    padding: 0;
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    max-height: 48dvh;
+    overflow: auto;
+  }
+  li {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 8px 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    font-size: var(--sm);
+    line-height: 1.4;
+  }
+  .out {
+    color: var(--muted);
+  }
+  .turn {
+    background: var(--subtle);
+    border-left: 4px solid var(--accent);
+    padding-left: 8px;
+  }
+  .marker {
+    color: var(--on-accent);
+    background: var(--accent-fill);
+    padding: 4px;
+    border-radius: var(--radius);
+  }
+  .person {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .row {
+    gap: 4px 8px;
+  }
+  .count {
+    font-size: var(--xl);
+  }
+  .marker,
+  small {
+    font-size: var(--xs);
+  }
+  .count small {
+    margin-left: 4px;
+  }
+  .backs,
+  .public-hand {
+    display: flex;
+    min-width: 0;
+  }
+  .backs {
+    padding-right: 8px;
+  }
+  .backs span {
+    width: 12px;
+    min-width: 0;
+  }
+  .backs :global(.card.back) {
+    outline: none;
+    border-width: 1px;
+    border-radius: var(--radius);
+    border-color: var(--bg);
+  }
+  .public-hand {
+    gap: 4px;
+  }
+  @media (max-width: 767px) {
+    .spread {
+      display: none;
+    }
+    ul {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      max-height: 24dvh;
+    }
+    li {
+      padding: 4px 8px;
+    }
+    .turn {
+      padding-left: 4px;
+    }
+    .count {
+      font-size: var(--lg);
+    }
+    .row {
+      gap: 4px;
+      font-size: var(--xs);
+    }
+    .marker {
+      padding: 0 4px;
+    }
+  }
+</style>

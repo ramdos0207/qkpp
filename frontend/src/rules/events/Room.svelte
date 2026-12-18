@@ -4,7 +4,7 @@
   import { clockLabel, type Room, type Send } from '../../play/api'
   import type { Form, EventView } from './types'
   import { prefs } from '../../app'
-  import { clockText } from '../../play/draft'
+  import RuleLink from '../../play/RuleLink.svelte'
   import { streamSettings } from '../../play/broadcast'
   import Share from '../../play/Share.svelte'
   import StreamLinks from '../../play/StreamLinks.svelte'
@@ -25,7 +25,11 @@
       hands: stream.hideHands
         ? v.hands.map((h) => h.map(() => ({ card: '?', id: null })))
         : v.hands,
-      displays: masked ? [] : v.displays,
+      // Only the official field number and revolution flag are public even
+      // when names or hands are masked. Custom displays may contain either.
+      displays: masked
+        ? v.displays.filter((d) => !room.custom && (d.id === 'number' || d.id === 'revolution'))
+        : v.displays,
       // Custom rules may write names or cards into log text; official ones only cards.
       log:
         stream.recent && !stream.hideHands && (!stream.anonymous || !room.custom)
@@ -51,6 +55,12 @@
       clearTimeout(playTimer)
     }
   })
+  $: settings = room.custom ? undefined : room.config.settings
+  $: status = syncing ? '再接続中' : room.paused ? '休止中' : ''
+  $: remaining =
+    !status && $prefs.liveClock && room.timer?.deadline
+      ? Math.max(0, room.timer.deadline - now - clockOffset)
+      : undefined
   $: last = room.eventView?.revision ?? 0
   $: first = room.eventView?.replayFrom ?? last
   $: bots = room.players.map((p) => !!p.level && room.config.ranked)
@@ -141,8 +151,8 @@
 </script>
 
 <svelte:window on:keydown={keys} />
-<div class="page stack">
-  {#if !overlay}<div class="spread">
+<div class="stack room">
+  {#if !overlay}<div class="spread heading">
       <div class="row">
         <h1>{room.me == null ? '観戦 ・ ' : ''}{room.label}</h1>
         {#if room.me == null && room.players.some((p) => p.uid === $user.id)}
@@ -155,20 +165,13 @@
         {#if room.config.ranked}<span class="tag">レート戦</span>{/if}
         {#if !room.official && !room.custom}<span class="tag">改変あり</span>{/if}
         {#if room.config.settings.openHands && !room.custom}<span class="tag">手札公開</span>{/if}
+        <small class="muted">
+          第{room.round}局 ・ {room.config.ranked ? 'レート戦' : '非レート'} ・ {clockLabel(
+            room.config.clock,
+          )}
+        </small>
       </div>
       <a href="#/play">ロビーへ</a>
-    </div>
-    <div class="row muted">
-      <span>
-        第{room.round}局 ・ {room.config.ranked ? 'レート戦' : '非レート'} ・ {clockLabel(
-          room.config.clock,
-        )}
-      </span>
-      {#if room.phase === 'playing'}<StreamLinks
-          id={room.id}
-          access={room.config.access}
-          {accessKey}
-        />{/if}
     </div>
   {/if}
   {#if view}
@@ -188,19 +191,18 @@
             対局を再開
           </button>{/if}
       </div>
-    {:else if room.timer?.deadline && $prefs.liveClock}
-      {@const left = Math.max(0, room.timer.deadline - now - clockOffset)}
-      <strong role="timer" class="num" class:error={left <= 10000}>残り {clockText(left)}</strong>
-      {#if room.config.clock.mode === 'fischer' && !overlay}
-        <div class="row num">
-          {#each room.timer.bank as time, i}<span>
-              {view.names[i]}　{clockText(i === view.turn ? left : time)}
-            </span>{/each}
-        </div>
-      {/if}
     {/if}
     {#if overlay}
-      <Board view={broadcast(view)} seat={-1} busy {preview} {act} />
+      <Board
+        view={broadcast(view)}
+        seat={-1}
+        busy
+        {settings}
+        {remaining}
+        {status}
+        {preview}
+        {act}
+      />
     {:else}
       {#if room.phase === 'finished' && room.eventView}
         <h2>対局結果</h2>
@@ -263,39 +265,82 @@
       {#key replay?.revision ?? 'live'}
         <Board
           {view}
+          personal
           seat={room.me ?? -1}
           busy={busy || pending || room.paused}
           {bots}
+          {settings}
+          {remaining}
+          {status}
+          bank={remaining != null && room.config.clock.mode === 'fischer'
+            ? room.timer?.bank
+            : undefined}
           {preview}
           {act}
-        />
+        >
+          {#snippet side()}
+            {#if room.phase === 'playing'}
+              {#if room.me != null && room.chat}
+                <Chat {room} {send} {busy} messages={room.chat} />
+              {/if}
+              <StreamLinks id={room.id} access={room.config.access} {accessKey} />
+              <div class="spread">
+                {#if settings}<RuleLink {room} compact />{/if}
+                {#if room.me != null && view.players[room.me].active}
+                  <button
+                    class="resign"
+                    disabled={busy}
+                    on:click={() =>
+                      confirm('投了して退出しますか？') &&
+                      send('leave', { expectedPhase: 'playing' })}
+                  >
+                    投了する
+                  </button>
+                {/if}
+              </div>
+            {/if}
+          {/snippet}
+        </Board>
       {/key}
-      {#if room.me != null}
-        {#if room.phase === 'finished'}
-          {#if !room.eventView?.seriesFinished}<button disabled={busy} on:click={again}>
-              次の局へ
-            </button>{/if}
-        {:else if view.players[room.me].active}
-          <button
-            disabled={busy}
-            on:click={() =>
-              confirm('投了して退出しますか？') && send('leave', { expectedPhase: 'playing' })}
-          >
-            投了する
-          </button>
-        {/if}
+      {#if room.me != null && room.phase === 'finished' && !room.eventView?.seriesFinished}
+        <button disabled={busy} on:click={again}>次の局へ</button>
       {/if}
     {/if}
   {/if}
-  {#if room.me != null && !overlay}
-    {#if room.phase !== 'playing'}<details>
-        <summary>部屋テンプレート</summary><SaveTemplate
-          {room}
-          {send}
-          {busy}
-          fromResult={room.phase === 'finished'}
-        />
-      </details>{/if}
+  {#if room.me != null && !overlay && room.phase !== 'playing'}
+    <details>
+      <summary>部屋テンプレート</summary><SaveTemplate
+        {room}
+        {send}
+        {busy}
+        fromResult={room.phase === 'finished'}
+      />
+    </details>
     {#if room.chat}<Chat {room} {send} {busy} messages={room.chat} />{/if}
   {/if}
 </div>
+
+<style>
+  .heading {
+    font-size: var(--sm);
+    gap: 8px;
+  }
+  .heading > .row {
+    flex: 1;
+  }
+  .resign {
+    padding: 4px 8px;
+    min-height: 36px;
+  }
+  @media (max-width: 767px) {
+    .room {
+      gap: 8px;
+    }
+    h1 {
+      font-size: var(--lg);
+    }
+    .heading small {
+      font-size: var(--xs);
+    }
+  }
+</style>

@@ -3,12 +3,15 @@
   export let card: string
   export let size = 52
   export let selected = false
+  export let joker: number | null = null
   const suits: Record<string, string> = { s: '♠', h: '♥', d: '♦', c: '♣' }
   const labels: Record<string, string> = { s: 'スペード', h: 'ハート', d: 'ダイヤ', c: 'クラブ' }
   const digits: Record<string, string> = { A: '1', T: '10', J: '11', Q: '12', K: '13' }
   $: suit = card[1] || ''
   $: rank = card[0] || '?'
-  $: value = ($prefs.notation === 'numbers' && digits[rank]) || rank
+  $: declared = rank === 'X' && joker != null ? '0A23456789TJQK'[joker] : undefined
+  $: face = declared ?? rank
+  $: value = ($prefs.notation === 'numbers' && digits[face]) || face
   $: color =
     suit === 'd' && $prefs.fourColor
       ? 'blue'
@@ -22,14 +25,22 @@
 <span
   class="card"
   class:selected
+  class:declared
   class:back={rank === '?'}
   role="img"
-  aria-label={rank === '?' ? '伏せ札' : rank === 'X' ? 'ジョーカー' : (labels[suit] || '') + value}
+  aria-label={declared
+    ? 'ジョーカーを' + joker + 'として宣言'
+    : rank === '?'
+      ? '伏せ札'
+      : rank === 'X'
+        ? 'ジョーカー'
+        : (labels[suit] || '') + value}
   style:--width={size + 'px'}
   style:--ink={'var(--' + color + ')'}
 >
   {#if rank !== '?'}
     <span class="suit">{suits[suit] || ''}</span><span>{value}</span>
+    {#if declared}<span class="assignment">X→{joker}</span>{/if}
   {/if}
 </span>
 
@@ -63,6 +74,20 @@
   .selected {
     border-color: var(--accent);
     transform: translateY(-8px);
+  }
+  .declared {
+    padding-bottom: calc(var(--width) * 0.35);
+    overflow: hidden;
+    border-color: var(--black);
+  }
+  .assignment {
+    position: absolute;
+    inset: auto 0 0;
+    background: var(--black);
+    color: white;
+    font-size: min(var(--sm), calc(var(--width) * 0.3));
+    line-height: 1.4;
+    white-space: nowrap;
   }
   .back {
     background: var(--accent-fill);
