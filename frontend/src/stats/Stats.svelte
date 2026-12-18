@@ -7,14 +7,7 @@
   import Book from './Book.svelte'
   import Goals from './Goals.svelte'
   import { certificate } from '../certificate'
-  const tabs = [
-    ['book', '図鑑'],
-    ['sky', '夜空'],
-    ['numbers', '成績・戦術'],
-    ['leaders', 'ランキング'],
-    ['awards', '実績'],
-    ['certificate', '段級位'],
-  ]
+  import { statsTabs } from '../destinations'
   let scope = 'me'
   let people = 0
   let preset = ''
@@ -83,7 +76,7 @@
     <a href="#/history">対局履歴</a>
   </div>
   <nav class="tabs" aria-label="統計">
-    {#each tabs as [slug, label]}
+    {#each statsTabs as [slug, label]}
       <a
         class:active={slug === page || (slug === 'book' && ['pairs', 'goals'].includes(page))}
         href={'#/stats/' + slug + (owner && ['book', 'sky'].includes(slug) ? '/' + owner : '')}

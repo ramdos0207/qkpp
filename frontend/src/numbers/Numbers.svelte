@@ -1,5 +1,6 @@
 <script lang="ts">
   import { route } from '../app'
+  import { mathTabs } from '../destinations'
   import Lookup from './Lookup.svelte'
   import Live from './Live.svelte'
   import Import from './Import.svelte'
@@ -18,6 +19,7 @@
   import Puzzles from './Puzzles.svelte'
   let analyzing = false
   $: page = $route[1] || ''
+  $: mathPath = !page || ['lookup', 'hand', 'check'].includes(page) ? 'math' : 'math/' + page
   $: playing =
     (page === 'editor' && analyzing) ||
     [
@@ -63,11 +65,9 @@
   <div class="page">
     <h1>素数判定</h1>
     <nav class="tabs" aria-label="素数判定">
-      <a class:active={!$route[1] || ['lookup', 'hand', 'check'].includes($route[1])} href="#/math">
-        調べる
-      </a>
-      <a class:active={$route[1] === 'live'} href="#/math/live">対局支援</a>
-      <a class:active={$route[1] === 'import'} href="#/math/import">取り込む</a>
+      {#each mathTabs as tab}
+        <a class:active={tab.path === mathPath} href={'#/' + tab.path}>{tab.name}</a>
+      {/each}
     </nav>
     {#if $route[1] === 'live'}
       {#key $route.join('/')}<Live />{/key}

@@ -95,26 +95,40 @@ export const learnCards = [
   { path: 'learn/editor', name: '作る', detail: '局面エディタ' },
   { path: 'learn/solo', name: '一人で遊ぶ', detail: 'bot対局・練習' },
 ]
-export const navigation = [
-  { path: '', name: 'ホーム', pages: links('guide', 'settings/home') },
-  {
-    path: 'play',
-    name: 'プレイ',
-    pages: [...links('play'), ...playCards, ...links('play/templates', 'clubs')],
-  },
-  {
-    path: 'math',
-    name: '素数判定',
-    pages: [
-      { path: 'math', name: '調べる' },
-      ...links('math/hand', 'math/check', 'math/live', 'math/import'),
-    ],
-  },
-  { path: 'stats', name: '統計', pages: destinations.filter((item) => item.group === '統計') },
-  { path: 'learn', name: '学習', pages: [{ path: 'learn', name: '今日' }, ...learnCards] },
+export const statsTabs = [
+  ['book', '図鑑'],
+  ['sky', '夜空'],
+  ['numbers', '成績・戦術'],
+  ['leaders', 'ランキング'],
+  ['awards', '実績'],
+  ['certificate', '段級位'],
 ]
+export const mathTabs = [
+  { path: 'math', name: '調べる' },
+  { path: 'math/live', name: '対局支援' },
+  { path: 'math/import', name: '取り込む' },
+]
+export const navigation = [
+  { path: '', name: 'ホーム', pages: [] },
+  { path: 'play', name: 'プレイ', pages: playCards },
+  { path: 'math', name: '素数判定', pages: mathTabs },
+  {
+    path: 'stats',
+    name: '統計',
+    pages: statsTabs.map(([slug, name]) => ({ path: 'stats/' + slug, name })),
+  },
+  { path: 'learn', name: '学習', pages: learnCards },
+]
+export const footerPages = links(
+  'learn/tutorial',
+  'guide',
+  'events',
+  'history',
+  'rules',
+  'clubs',
+  'user',
+)
 export const settingsPages = destinations.filter((item) => item.path.startsWith('settings/'))
-export const noticePages = links('settings/notices')
 
 export function selectedLinks(value: string) {
   const list = typeof value === 'string' ? value : linkDefaults

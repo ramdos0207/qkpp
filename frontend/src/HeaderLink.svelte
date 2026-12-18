@@ -5,7 +5,7 @@
 
   export let path: string
   export let name: string
-  export let pages: PageLink[]
+  export let pages: PageLink[] = []
   export let active = false
   export let kind: 'section' | 'action' | 'signin' | 'profile' = 'section'
   export let expanded: string | undefined
@@ -18,7 +18,7 @@
   onDestroy(() => clearTimeout(leaveTimer))
   function show() {
     clearTimeout(leaveTimer)
-    expanded = path
+    expanded = pages.length ? path : undefined
   }
   function close() {
     clearTimeout(leaveTimer)
@@ -28,7 +28,7 @@
     if (event.key === 'Escape' && open) {
       trigger.focus()
       close()
-    } else if (event.key === 'ArrowDown' && event.currentTarget === trigger) {
+    } else if (pages.length && event.key === 'ArrowDown' && event.currentTarget === trigger) {
       event.preventDefault()
       show()
       await tick()
@@ -58,7 +58,7 @@
     aria-label={name}
     title={kind === 'action' ? name : undefined}
     aria-current={active ? 'page' : undefined}
-    aria-expanded={open}
+    aria-expanded={pages.length ? open : undefined}
     on:focus={() => {
       if (trigger.matches(':focus-visible')) show()
     }}

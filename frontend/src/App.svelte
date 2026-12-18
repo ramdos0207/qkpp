@@ -12,7 +12,7 @@
     go,
     identityVersion,
   } from './app'
-  import { destinations, navigation, noticePages, settingsPages } from './destinations'
+  import { destinations, navigation, footerPages, settingsPages } from './destinations'
   import HeaderLink from './HeaderLink.svelte'
   import Avatar from './Avatar.svelte'
   import Home from './Home.svelte'
@@ -39,10 +39,7 @@
     events: () => import('./Events.svelte'),
   }
   $: userPages = $me.guest
-    ? [
-        { path: 'user/register', name: '新規登録' },
-        { path: 'user/search', name: 'ユーザーを探す' },
-      ]
+    ? [{ path: 'user/register', name: '新規登録' }]
     : [
         { path: 'user', name: 'プロフィール' },
         { path: 'user/edit', name: '編集' },
@@ -135,7 +132,6 @@
           path="notices"
           kind="action"
           name={'通知 未読' + $me.unread + '件'}
-          pages={noticePages}
           bind:expanded
         >
           <Bell size={20} />{#if $me.unread}<span class="dot"></span>{/if}
@@ -237,6 +233,18 @@
     {/snippet}
   </svelte:boundary>
 </main>
+{#if !overlay && !['room', 'watch', 'replay'].includes(section)}
+  <footer>
+    <div class="shell foot">
+      <a class="logo" href="#/">QK<span>++</span></a>
+      <nav aria-label="関連ページ">
+        {#each footerPages as item}
+          <a href={'#/' + item.path}>{item.name}</a>
+        {/each}
+      </nav>
+    </div>
+  </footer>
+{/if}
 {#if $modalNumber}
   {#key $modalNumber}<NumberDialog number={$modalNumber} />{/key}
 {/if}
@@ -325,7 +333,7 @@
   }
   main.shell {
     padding-block: 32px 48px;
-    min-height: calc(100dvh - 74px);
+    min-height: calc(100dvh - 180px);
   }
   main:focus {
     outline: none;
@@ -333,6 +341,31 @@
   main.overlay {
     padding: 0;
     min-height: 0;
+  }
+  footer {
+    border-top: 2px solid var(--line);
+    padding-block: 24px;
+  }
+  .foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .foot .logo {
+    font-size: var(--lg);
+    color: var(--muted);
+  }
+  footer nav {
+    display: flex;
+    gap: 4px 24px;
+    flex-wrap: wrap;
+  }
+  footer nav a {
+    font-size: var(--sm);
+    color: var(--muted);
+    font-weight: 400;
   }
   .toast {
     position: fixed;
@@ -383,7 +416,12 @@
     }
     main.shell {
       padding-block: 16px 32px;
-      min-height: calc(100dvh - 62px);
+    }
+    .foot {
+      gap: 8px;
+    }
+    footer nav {
+      gap: 4px 16px;
     }
   }
   @media (max-width: 767px), (hover: none) and (pointer: coarse) {
@@ -448,6 +486,7 @@
   }
   @media print {
     header,
+    footer,
     .connection,
     .toast,
     .skip {
