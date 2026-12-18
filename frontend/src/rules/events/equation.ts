@@ -24,13 +24,14 @@ export function equationFor(
         const card = symbol(id)
         if (/^\d+$/.test(card)) return Number(card).toString(radix).toUpperCase()
         const rank = card[0]
-        if (rank === 'X' && solo) return 'X'
+        if (rank === 'X' && solo && input.declarations[id] == null) return 'X'
         const n = rank === 'X' ? input.declarations[id] : ranks.indexOf(rank)
         return n == null ? '?' : n.toString(radix).toUpperCase()
       })
       .join('')
     if (!value && field.min) hint ||= field.label + 'を手札から選んでください。'
-    if (value.startsWith('0')) hint ||= '数の先頭には0を使えません。札の順番かXの宣言を変更してください。'
+    if (value.startsWith('0'))
+      hint ||= '数の先頭には0を使えません。札の順番かXの宣言を変更してください。'
     if (value.includes('?')) hint ||= 'Xの宣言欄で値を選んでください。'
     return { field, value, length: ids.length }
   }

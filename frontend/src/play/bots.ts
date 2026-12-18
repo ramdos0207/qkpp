@@ -1,5 +1,6 @@
 import { profiles } from '../../../rules/bots/catalog.json'
 import { call } from '../app'
+import { modified, type Settings } from '../rules/types'
 
 export { profiles }
 
@@ -16,6 +17,11 @@ export interface PublishedBot {
 export async function publicBots() {
   const list = await call<(PublishedBot & { format: string })[]>('rules.list')
   return list.filter((item) => item.format === 'bot')
+}
+
+export function soloMode(guest: boolean, bot?: string, settings?: Settings) {
+  const official = !bot || profiles.some((p) => p.id === bot)
+  return !guest && official && !(settings && modified(settings)) ? 'レート戦' : '非レート'
 }
 
 export function botRequest(id: string) {

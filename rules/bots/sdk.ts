@@ -112,7 +112,7 @@ export function setReplies(i: i32, percent: i32): void { query(44, i, percent) }
 export function candidateValue(i: i32): string { return read(query(45, i, 0)) }
 export function candidateWidth(i: i32): i32 { return query(46, i, 0) }
 
-// 主な出し札の pos 番目に対応する自分の手札の位置。該当なしは−1。
+// 出す札のうち、左辺の pos 番目に対応する自分の手札の位置。該当なしは−1。
 export function candidateHandIndex(i: i32, pos: i32): i32 { return query(58, i, pos) }
 
 // 以下は generate 専用。

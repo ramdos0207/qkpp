@@ -245,7 +245,7 @@ impl Run<'_> {
         if a["id"] == "play" && !inputs.iter().any(|x| x["name"] == "cards") {
             inputs.insert(
                 0,
-                json!({"name":"cards","type":"cards","label":"出し札","min":1}),
+                json!({"name":"cards","type":"cards","label":"出す札","min":1}),
             );
         }
         let mut fields = vec![];

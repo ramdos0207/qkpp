@@ -9,6 +9,7 @@
   import Templates from './Templates.svelte'
   import { openRuleEditor } from '../rules/launch'
   import { presetLabel, type Settings } from '../rules/types'
+  import { soloMode } from './bots'
   import { seating } from './setup'
   import ImportPlay from './ImportPlay.svelte'
   import RuleGuide from './RuleGuide.svelte'
@@ -201,7 +202,9 @@
       <div>
         <h2>ひとりで対局</h2>
         <small class="muted">
-          標準ルール・持ち時間なし　<a href="#/learn/tutorial">遊び方を試す</a>
+          標準ルール・持ち時間なし・{soloMode($me.guest)}　<a href="#/learn/tutorial">
+            遊び方を試す
+          </a>
         </small>
       </div>
       <div class="row strengths" role="group" aria-label="対局する公式bot">

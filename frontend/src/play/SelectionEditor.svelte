@@ -7,7 +7,8 @@
   import Card from '../Card.svelte'
   import Expression from './Expression.svelte'
   import TableLine from './TableLine.svelte'
-  import { draft, numeric, ranks, without, type Token } from './draft'
+  import { draft, numeric, without, type Token } from './draft'
+  import { jokerValue } from './keys'
   import {
     boundary,
     exchange,
@@ -188,8 +189,9 @@
         event.preventDefault()
         return
       }
-      if (declaring && /^[0-9atjqk]$/.test(key)) {
-        if (!event.repeat) declare(key === '1' ? 1 : ranks.indexOf(key.toUpperCase()))
+      const value = jokerValue(key)
+      if (declaring && value != null) {
+        if (!event.repeat) declare(value)
         event.preventDefault()
         return
       }

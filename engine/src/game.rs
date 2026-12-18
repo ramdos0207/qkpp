@@ -297,30 +297,8 @@ impl Game {
         }
         for (i, h) in view.hands.iter_mut().enumerate() {
             if i != seat && !settings.open_hands {
-                // A caller might have supplied the finished game's full hands.
-                // Only keep cards supported by public, unspent declarations.
-                let mut shown = std::collections::BTreeMap::new();
-                for row in view.log.iter().filter(|r| r.seat == i) {
-                    let mut counts = std::collections::BTreeMap::new();
-                    for c in row.action.used() {
-                        *counts.entry(c).or_insert(0usize) += 1;
-                    }
-                    for (c, count) in counts {
-                        let n = shown.entry(c).or_insert(0usize);
-                        *n = if row.penalty {
-                            (*n).max(count)
-                        } else {
-                            n.saturating_sub(count)
-                        };
-                    }
-                }
-                for c in h.iter_mut() {
-                    if let Some(n) = shown.get_mut(c).filter(|n| **n > 0) {
-                        *n -= 1;
-                    } else {
-                        *c = "?".into();
-                    }
-                }
+                // Even a finished game's full view must not reveal returned cards.
+                h.fill("?".into());
             }
             if h.len() > max_cards || h.iter().any(|c| c != "?" && !valid(c)) {
                 return Err("公開手札の枚数と形式を確認してください。".into());

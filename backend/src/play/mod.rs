@@ -454,6 +454,9 @@ fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply
             return Err("bot対局は自分を含めて2〜16人で始められます。".into());
         }
         add_selected(db, uid, &mut room, data, seats - 1)?;
+        room.config.ranked = !room.players[0].guest(db)
+            && room.config.settings.official()
+            && room.players[1..].iter().all(|p| p.policy == Policy::Auto);
         room.config.first = Some(0);
         room.start(db, now)?;
     }

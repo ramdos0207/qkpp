@@ -657,7 +657,7 @@
             <div class="row">
               {#if lastPlay >= 0}
                 <button disabled={busy} on:click={() => inspect(lastPlay)}>
-                  直近の出し札の判定
+                  直前に出した札の判定
                 </button>
               {/if}
               {#if inspection}<button class="link" on:click={() => (inspection = undefined)}>
@@ -693,7 +693,7 @@
                     </button>
                   </div>
                   <small>
-                    今の判定を期待値にします。比較用に出し札、場、手番の手札枚数と直近8手をコピーします。ほかの手札枚数やパス状況によって結果が変わることがあります。
+                    今の判定を期待値にします。比較用に出す札、場、手番の手札枚数と直近8手をコピーします。ほかの手札枚数やパス状況によって結果が変わることがあります。
                   </small>
                 {/if}
                 {#if !result.rejected}<button

@@ -48,7 +48,7 @@
       </select>
     </label>
   </div>
-  <small>時間無制限、非レートのオンライン対局です。対局するbotはホームで選びます。</small>
+  <small>時間無制限です。ログイン中にホームで公式botを選ぶとレート戦になります。</small>
   <hr />
   <div class="spread">
     <h2>よく使う機能</h2>

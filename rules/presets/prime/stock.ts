@@ -37,14 +37,16 @@ export function DrawOne(): void {
 }
 
 export function onView(): void {
-  const open = params.bool("openHands")
-  for (let i = 0; i < players.length; i++) {
-    const marks = players[i].state["revealed"]
-    if (!open && marks.length == 0) continue
-    const hand = players[i].hand
-    for (let j = 0, n = hand.length; j < n; j++) {
-      if (open || marks.charAt(j) == "1") hand[j].show()
+  if (params.bool("openHands")) {
+    for (let i = 0; i < players.length; i++) {
+      const hand = players[i].hand
+      for (let j = 0; j < hand.length; j++) hand[j].show()
     }
+  }
+  // 操作の確定時だけ、誤宣言の内容を数譜に残す。手札の表示時に処理中の操作はない。
+  if (action.tag == "foul") {
+    const played = action.allCards
+    for (let i = 0; i < played.length; i++) played[i].show()
   }
   // 初期山札を使い切った後は、公開済みの捨て札だけが山札に入る。
   if (gameState["recycled"] == "1") {

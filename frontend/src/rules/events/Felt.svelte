@@ -80,10 +80,7 @@
         </b>
       </span>
     {/if}
-    <div class="row stock">
-      <span class="num">山札 {view.deck.length}枚</span>
-      <span class="num">捨て札 {view.discard.length}枚</span>
-    </div>
+    <span class="num stock">山札 {view.deck.length}枚</span>
   </div>
 </section>
 
@@ -150,7 +147,6 @@
     margin-left: 8px;
   }
   .stock {
-    gap: 4px 12px;
     margin-left: auto;
   }
   .adaptive {

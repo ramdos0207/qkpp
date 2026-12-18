@@ -40,11 +40,13 @@ fn public_log_never_exposes_draw_and_delayed_view_is_consistent() {
     let v = g.view(Some(1), 0);
     assert_eq!(v.log[1].text, "4,P(?)");
     assert_eq!(v.log[1].drawn, vec!["?"]);
-    assert_eq!(v.hands[0], list("?4??"));
-    assert_eq!(g.bot_position().hands[0], list("?4??"));
+    assert_eq!(v.hands[0], list("????"));
+    assert_eq!(g.bot_position().hands[0], list("????"));
+    let mut v = v;
+    v.hands[0] = g.hands[0].clone();
     assert_eq!(
         Game::from_public(g.settings.clone(), v, &[]).unwrap().hands[0],
-        list("?4??")
+        list("????")
     );
     let v = g.view(None, 2);
     assert_eq!(v.hands[0].len(), 2);

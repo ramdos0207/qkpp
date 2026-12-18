@@ -13,6 +13,7 @@
   } from './api'
   import { useInRoom, type RuleLaunch } from './launch'
   import { seating } from './setup'
+  import { soloMode } from './bots'
   import BotSelect from './BotSelect.svelte'
   import RuleDetails from './RuleDetails.svelte'
 
@@ -116,7 +117,13 @@
         <BotSelect target={settings.preset} bind:value={opponent} />
       </label>
     </div>
-    <small>招待制・持ち時間なし・レート対象外の実戦です。結果は対局履歴に残ります。</small>
+    <small>
+      招待制・持ち時間なし・{soloMode(
+        $me.guest,
+        opponent,
+        settings,
+      )}の実戦です。結果は対局履歴に残ります。
+    </small>
     {#if plan?.warning}<p class="warning">{plan.warning}</p>{/if}
     <div>
       <button

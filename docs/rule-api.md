@@ -50,7 +50,7 @@ export function Draw(n: i32): i32 {
 - スートなしの数字札は `card.rank` が札の数、`card.suit` が0、`card.symbol` が十進表記になる。14の札とXはどちらもランク14なので、Xを調べるには `card.symbol == "X"` を使う。通常札とXの宣言欄は数字札には適用されない。
 - `Card` は札1枚への参照。ルールは山札や他人の手札を含め、すべての札の `.rank` と `.suit` を読める。Xの宣言値や、札の強さはルール側で解釈する。
 - `Player` は `.seat`、`.hand`、`.active`、`.place`、`.state` を持つ。`card.move(player)` の移動先はその席の手札。自動交換では `players[i].hand[j].move(players[k])` のように移動できる。対局者が入力した札についてはエンジンが所有を確認する。
-- `action` は操作の処理中とその数譜の生成時に、`currentPlayer` は手番がある間に使える。開局時には `players[i]` で席を指定する。出し札を受理したときのタグは `onResolve` や数譜の生成時に `action.tag` から読める。既定値は空文字。
+- `action` は操作の処理中とその数譜の生成時に、`currentPlayer` は手番がある間に使える。開局時には `players[i]` で席を指定する。出す札を受理したときのタグは `onResolve` や数譜の生成時に `action.tag` から読める。既定値は空文字。
 - [時間切れ](rule-events.md#時間切れ)の `onTimeup()` とそれに続く `onResolve()` では、`currentPlayer` は時間切れになった人で、`action.cards` は空。時間切れの効果はルールが決める。
 - [投了・途中退出](rule-events.md#投了と途中退出)の `OnLeave(player: Player)` では、`player.active` はすでに偽。退出者の札と状態は `player.hand` と `player.state` で参照する。手番外の退出では `currentPlayer` と `playerState` は手番の人を指す。
 
@@ -68,7 +68,7 @@ export function Draw(n: i32): i32 {
 
 ### 操作履歴
 
-`history` は成立した操作を古い順に並べた読み取り専用の配列。手番を継続しても、ドローと出し札は別々の要素になる。処理中の操作はまだ含まれず、確定後の `notation` からは参照できる。
+`history` は成立した操作を古い順に並べた読み取り専用の配列。手番を継続しても、ドローと札を出す操作は別々の要素になる。処理中の操作はまだ含まれず、確定後の `notation` からは参照できる。
 
 | `Record` の項目 | 読めるもの |
 | --- | --- |
@@ -205,8 +205,8 @@ export function onPlay(): void {
 | --- | --- |
 | `card.move(destination)` | 札1枚を移動元から取り除き、指定した列の末尾に加える |
 | `deck.shuffle()` | 山札をエンジンの乱数で並べ替え、結果を保存する |
-| `accept(tag)` | 出し札または独自操作を成立させ、変更を `onResolve` に引き継ぐ。タグは省略可 |
-| `reject(reason)` | 出し札または独自操作を拒否し、変更を破棄して同じ手番に戻す。理由は省略可 |
+| `accept(tag)` | 札を出す操作または独自操作を成立させ、変更を `onResolve` に引き継ぐ。タグは省略可 |
+| `reject(reason)` | 札を出す操作または独自操作を拒否し、変更を破棄して同じ手番に戻す。理由は省略可 |
 | `continueTurn()`、`nextTurn()`、`nextTurn(player)` | 手番の継続、次席、指定席を予約する。開局時の指定は先手を決める |
 | `place(player)` | 上がった順に1位から順位を付け、以後の手番から外す。直後から `player.place` に順位が入り、`player.active` は偽になる |
 | `finish(places)` | 席番号順に渡した順位を検証して終局する。例として2人戦で `finish([2, 1])` は席1の勝ち、`finish([1, 1])` は同点 |
@@ -215,7 +215,7 @@ export function onPlay(): void {
 ### 判定と変更のタイミング
 
 - `onPlay` では札の移動や共通関数の呼び出しを先に行い、最後に `return accept()` または `return reject()` で判定を終える。どちらの命令も札を動かさない。`return accept("foul")` で反則を表す場合も、罰札を引く処理はその前に `Penalty()` などで明示する。
-- `onPlay` で判定せずに戻ると、共通関数で行った変更も含めてそのルールの変更を取り消し、次の `onPlay` に進む。全件見送りは拒否になる。[出し札の判定](rule-events.md#出し札の判定)に4通りの結果をまとめる。
+- `onPlay` で判定せずに戻ると、共通関数で行った変更も含めてそのルールの変更を取り消し、次の `onPlay` に進む。全件見送りは拒否になる。[出す札の判定](rule-events.md#出す札の判定)に4通りの結果をまとめる。
 - [独自操作の `onClick`](rule-events.md#独自操作の成立と拒否) は `return` だけでも関数末尾に到達しても成立する。`reject()` で拒否した場合、操作回数も消費しない。
 - 共通関数は呼び出し元と同じ局面を参照し、同じ制限を受ける。操作条件の確認中は変更不可。各局の順位は `onResolve`、連戦の総合順位は `onGameEnd` で確定する。各関数を呼ぶ順序は[ルールの種類と実行順](rule-events.md#ルールの種類と実行順)を参照。
 

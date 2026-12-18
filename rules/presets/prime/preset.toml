@@ -23,12 +23,12 @@ openHands = false
 [[rules]]
 id = "stock"
 rule = "配札と古い順の補充"
-version = "v2"
+version = "v3"
 
 [[rules]]
 id = "table"
 rule = "パスと場流し"
-version = "v2"
+version = "v1"
 
 [[rules]]
 id = "ranking"
@@ -103,7 +103,7 @@ notation = "PlayNotation"
 [[actions.inputs]]
 name = "cards"
 type = "cards"
-label = "出し札"
+label = "出す札"
 min = 1
 declaration = { rank = 14, min = 0, max = 13, visible = { fn = "NeedsDeclaration" }, required = true }
 

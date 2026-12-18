@@ -533,7 +533,7 @@
               on:change={(e) =>
                 set(p!, 'book', e.currentTarget.checked ? { type: 'decimal' } : null)}
             />
-            十進数の出し札を図鑑に自己申告する
+            出した十進数を図鑑に自己申告する
           </label>
           <label class="field">
             botの仮配札で復元する情報<select

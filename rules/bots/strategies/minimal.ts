@@ -1,4 +1,4 @@
-// 出し札に制約がないので、手札を一度に出し切る。
+// 出す札に制約がないので、手札を一度に出し切る。
 import { addCandidate, cardId, hand } from "./sdk"
 
 export function generate(level: i32, seed: i32): void {

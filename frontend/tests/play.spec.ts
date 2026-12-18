@@ -181,6 +181,7 @@ test('Waiting-room recovery checks a lost chat acknowledgement before accepting 
   await button(page, 'botを追加').click()
   await expect(button(page, '対局開始')).toBeEnabled()
   const input = page.getByLabel('メッセージ', { exact: true })
+  await expect(page.getByText('スタンプ', { exact: true })).toHaveCount(0)
   await input.fill('送信直後に切断')
   gate.loseChatAck = true
   await button(page, '送信').click()
@@ -547,6 +548,53 @@ test('The current play, declarations, seats and revolution stay visible across t
   }
 })
 
+test('V assigns the selected X before the preview returns and keeps later input playable', async ({
+  page,
+}) => {
+  const gate = await gateTable(page)
+  const config = await room(page)
+  await button(page, 'ルールを調整').click()
+  await config.getByLabel(/配札/).fill('5')
+  await config.getByLabel(/1組の札のリスト/).fill('10*X')
+  await button(page, '設定を保存').click()
+  await button(page, 'botを追加').click()
+  await button(page, '対局開始').click()
+  await expect(button(page, 'パス')).toBeEnabled()
+  const main = page.getByRole('button', { name: /^出す札/ })
+  const values = page.locator('select.declaration')
+  gate.hold = true
+  await page.keyboard.type('xv4')
+  await expect(main).toHaveAccessibleName(/出す札 1枚\s*4$/)
+  await expect(values).toHaveValue('4')
+  await expect(page.locator('.card-btn[aria-pressed=true]')).toHaveCount(1)
+  await page.keyboard.type('xv0')
+  await expect(main).toHaveAccessibleName(/出す札 2枚\s*40$/)
+  await page.keyboard.press('Control+z')
+  await expect(values.last()).toHaveValue('')
+  await page.keyboard.type('v')
+  await page.keyboard.press('Escape')
+  await expect(values).toHaveCount(2)
+  await page.keyboard.type('vk')
+  await expect(values.last()).toHaveValue('13')
+  gate.release()
+  await expect(button(page, '出す')).toBeEnabled()
+  await page.keyboard.press('Escape')
+  await page.keyboard.type('xv0')
+  await expect(values).toHaveValue('')
+  await page.keyboard.type('4')
+  await expect(values).toHaveValue('4')
+  await page.keyboard.press('Enter')
+  const log = page.getByRole('log', { name: '対局中の数譜' })
+  await expect(log).toContainText(':X')
+  await expect(log).not.toContainText('|X=')
+  await expect(page.locator('.card-btn')).toHaveCount(4)
+  await page.keyboard.type('xv4=xv2^xv2')
+  await page.keyboard.press('Enter')
+  await expect(log).toContainText('X=X^X|X=4|X=2|X=2')
+  await expect(page.getByText(/捨て札/)).toHaveCount(0)
+  await leave(page)
+})
+
 test('Factor inputs show a live power and product and keep declarations through undo', async ({
   page,
 }) => {
@@ -571,12 +619,12 @@ test('Factor inputs show a live power and product and keep declarations through 
   await button(page, '対局開始').click()
   await expect(button(page, 'パス')).toBeEnabled()
   await page.keyboard.type('x=x^x*x')
-  const equation = page.getByRole('group', { name: '出し札と因数分解' })
+  const equation = page.getByRole('group', { name: '出す札と因数分解' })
   const declarations = page.locator('select.declaration')
   await expect(declarations).toHaveCount(4)
   await expect(button(page, '出す')).toBeDisabled()
   for (const [part, label] of [
-    ['出し札', '12'],
+    ['出す札', '12'],
     ['因数1の底', '2'],
     ['因数1の指数', '2'],
     ['因数2の底', '3'],
@@ -586,7 +634,7 @@ test('Factor inputs show a live power and product and keep declarations through 
   await expect(preview.locator('sup')).toHaveText('2')
   await expect(preview).toContainText(/12\s*=\s*2\s*2\s*×\s*3/)
   await expect(equation.getByRole('button', { name: /^指数.*1枚\s+2$/ })).toBeVisible()
-  await expect(equation.getByRole('button', { name: /出し札.*12/ })).toBeVisible()
+  await expect(equation.getByRole('button', { name: /出す札.*12/ })).toBeVisible()
   await button(page, '最後の行を削除').click()
   await expect(declarations).toHaveCount(3)
   await button(page, '選択を戻す').click()
@@ -595,6 +643,14 @@ test('Factor inputs show a live power and product and keep declarations through 
     await page.setViewportSize({ width, height: 820 })
     await noOverflow(page)
     await expect(equation).toBeVisible()
+    const overflow = await page
+      .locator('.compose, .compose .scroll, .compose .pick')
+      .evaluateAll((elements) =>
+        elements
+          .filter((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)
+          .map((el) => el.className),
+      )
+    expect(overflow).toEqual([])
     if (width === 360 || width === 768 || width === 1280) {
       const audit = await new AxeBuilder({ page })
         .include('.board')
@@ -707,6 +763,7 @@ test('Jokers can form a complete factorization, replay and share the result', as
 test('A bot acts after a pass and the hand remains playable', async ({ page }) => {
   await page.goto('/#/play')
   await button(page, '入門botと対局').click()
+  await expect(page.getByText(/第1局.*非レート/)).toBeVisible()
   await button(page, 'パス').click()
   await expect(button(page, 'パス')).toBeEnabled({ timeout: 15000 })
   await expect(page.getByRole('log', { name: '対局中の数譜' })).toContainText('bot')
@@ -815,9 +872,7 @@ test('A private challenge link opens the chosen turn and resumes without a secon
   }
 })
 
-test('A rated game identifies the bot in the waiting room, on the table, and at the finish', async ({
-  page,
-}) => {
+async function registerPlayer(page: Page) {
   const handle = 'botgame' + randomUUID().replaceAll('-', '').slice(0, 8)
   await page.goto('/#/user/register')
   await page.getByLabel('表示名', { exact: true }).fill(handle)
@@ -826,6 +881,27 @@ test('A rated game identifies the bot in the waiting room, on the table, and at 
   await page.getByLabel('パスワード', { exact: true }).fill(randomUUID())
   await button(page, '登録する').click()
   await expect(page).toHaveURL(/#\/user$/)
+}
+
+test('Signed-in players start rated official bot games from home, lobby and learning', async ({
+  page,
+}) => {
+  await registerPlayer(page)
+  for (const path of ['', 'play', 'learn/solo']) {
+    await page.goto('/#/' + path)
+    const start = button(page, path === 'play' ? '入門botと対局' : '対局開始')
+    await expect(start).toBeEnabled()
+    await expect(page.getByText(/(時間無制限・|持ち時間なし・|2人戦（)レート戦/)).toBeVisible()
+    await start.click()
+    await expect(page.getByText(/第1局.*レート戦/)).toBeVisible()
+    await leave(page)
+  }
+})
+
+test('A rated game identifies the bot in the waiting room, on the table, and at the finish', async ({
+  page,
+}) => {
+  await registerPlayer(page)
   const settings = await room(page)
   await settings.getByLabel('レート戦').check()
   await button(page, '設定を保存').click()
@@ -1364,10 +1440,11 @@ test('Review jumps to the decision before a filtered move and retains a masked U
     for (const declaration of await other.getByLabel('宣言').all())
       await declaration.selectOption({ label: '4' })
     await button(other, '出す').click()
-    // Show both declared jokers to the opponent, keeping penalty draws private.
+    // The log keeps the declaration, but all returned cards stay face down.
     await expect.poll(() => other.locator('.card-btn').count()).toBeGreaterThan(2)
     await expect(page.getByRole('log', { name: '対局中の数譜' })).toContainText('XX,P(?')
-    await expect(page.getByRole('group', { name: /の公開手札/ }).locator('.card')).toHaveCount(2)
+    await expect(page.getByRole('group', { name: /の公開手札/ })).toHaveCount(0)
+    await expect(page.getByText(/捨て札/)).toHaveCount(0)
     await leave(page)
     await expect(other.getByRole('link', { name: '4手目を検討' })).toHaveAttribute('href', /\/3$/)
     await page.getByRole('link', { name: '局後検討' }).click()

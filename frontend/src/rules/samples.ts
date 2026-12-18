@@ -92,7 +92,7 @@ export const scenarios = [
     ],
   },
   {
-    label: '出し札の履歴',
+    label: '出した札の履歴',
     rows: [
       {
         ...scenario('7c', '5h'),

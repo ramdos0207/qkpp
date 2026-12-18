@@ -735,6 +735,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const rematch = await owner('play.rematch', room)
   assert.equal((await owner('play.room', rematch)).previousId, room.id)
   const solo = await owner('play.solo', { level: 1 })
+  assert.equal((await owner('play.room', solo)).config.ranked, true)
   await owner('play.leave', solo)
   const position = {
     hands: [['5', '7', '3'], ['K']],
@@ -848,7 +849,9 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const multiplayer = await leaders('standard:3')
   assert.equal(multiplayer.length, 2)
   assert.deepEqual(await leaders('standard:4'), multiplayer)
-  assert.deepEqual(await leaders('standard:2'), [])
+  assert.equal(ratings['standard:2'].games, 1)
+  const singles = await leaders('standard:2')
+  assert.deepEqual(singles.map(([, player]) => player.id), [host.me.id])
   // Solve, check a new puzzle, publish and start a daily challenge.
   const puzzle = { id: 'cut' }
   await owner('learn.catalog')

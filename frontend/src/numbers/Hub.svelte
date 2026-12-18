@@ -1,5 +1,6 @@
 <script lang="ts">
   import { me, online, jstDay, cached, call, remember, route, toast } from '../app'
+  import { soloMode } from '../play/bots'
   import { quickBot, levels } from '../play/api'
   import type { Catalog } from './learn'
   import { learnCards } from '../destinations'
@@ -73,7 +74,7 @@
   <section class="stack">
     <h2>botと対局</h2>
     <div class="panel stack">
-      <p>標準ルールの2人戦です。出した数は対局の記録として残ります。</p>
+      <p>標準ルールの2人戦（{soloMode($me.guest)}）です。出した数は対局の記録として残ります。</p>
       <div class="row">
         <label class="field">
           相手の強さ

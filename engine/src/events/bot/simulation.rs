@@ -350,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn resampling_preserves_the_exact_exposed_hand_and_randomizes_penalty_draws() {
+    fn resampling_randomizes_returned_cards_and_penalty_draws() {
         let g = Game::position(
             crate::Settings::default(),
             vec![
@@ -376,18 +376,19 @@ mod tests {
             .unwrap();
         let view = table.view(Some(1), Input::default()).unwrap();
         let mut sim = Simulation::new(&table, &view, 5, StdRng::seed_from_u64(57)).unwrap();
+        let mut returned = BTreeSet::new();
         let mut draws = BTreeSet::new();
         for _ in 0..24 {
             let t = sim.deal();
             let hand = &t.pos.seats[0].hand;
             let cards = &t.pos.cards;
-            assert_eq!(cards[hand[1]], "4h");
-            assert_eq!(cards[hand[2]], "6s");
+            returned.insert((cards[hand[1]].clone(), cards[hand[2]].clone()));
             assert_eq!(cards.iter().collect::<BTreeSet<_>>().len(), cards.len());
             draws.insert(cards[hand[3]].clone());
             let projected = t.view(Some(1), Input::default()).unwrap();
             assert_eq!(projected["hands"], view["hands"]);
         }
+        assert!(returned.len() > 1);
         assert!(draws.len() > 1);
     }
 }

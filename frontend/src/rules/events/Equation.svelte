@@ -32,7 +32,7 @@
   </button>
 {/snippet}
 
-<div class="equation row" role="group" aria-label={factors ? '出し札と因数分解' : '出し札'}>
+<div class="equation row" role="group" aria-label={factors ? '出す札と因数分解' : '出す札'}>
   {@render entry(equation.left, '')}
   {#each equation.terms as term, i}
     <div class="term" role="group" aria-label={'因数' + (i + 1)}>
@@ -82,11 +82,15 @@
     font-size: var(--xl);
   }
   .number {
-    font-size: var(--xl);
-    line-height: 1;
+    font-size: var(--md);
+    line-height: 1.4;
     padding: 4px 12px;
     min-width: 48px;
     background: var(--bg);
+  }
+  .equation > .number {
+    flex-wrap: wrap;
+    gap: 4px 8px;
   }
   .number[aria-pressed='true'] {
     border-color: var(--accent);
@@ -134,7 +138,6 @@
     .number {
       padding-inline: 8px;
       min-width: 40px;
-      font-size: var(--lg);
     }
     .equation > .number {
       flex-direction: column;

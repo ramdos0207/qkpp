@@ -54,7 +54,7 @@ export function onPlay(): void {
     if (cards[0].declared) return reject("X単独では宣言できません")
     return
   }
-  if (!valid(cards)) return reject("出し札の宣言と先頭の数字を確認してください")
+  if (!valid(cards)) return reject("出す札の宣言と先頭の数字を確認してください")
   const rows = action.groups("factors")
   for (let i = 0; i < rows.length; i++) {
     const exponent = rows[i].group("exponent")

@@ -101,6 +101,36 @@ fn editor_settings_open_a_private_room_or_a_complete_bot_game_in_one_step() {
 }
 
 #[test]
+fn solo_rates_only_registered_players_using_official_settings_and_bots() {
+    let (mut db, _) = setup();
+    for (uid, data, ranked) in [
+        ("alice", json!({"level":1}), true),
+        ("guest", json!({"policy":{"official":"easy"}}), false),
+        (
+            "alice",
+            json!({
+                "policy": {"official": "easy"},
+                "seats": 3,
+                "settings": Settings::preset("classic")
+            }),
+            true,
+        ),
+        (
+            "alice",
+            json!({"level":2, "settings":{"handSize":5}}),
+            false,
+        ),
+    ] {
+        let created = write(&mut db, uid, "play.solo", &data).unwrap();
+        let room = read(&db, uid, "play.room", &created).unwrap();
+        assert_eq!(room["config"]["ranked"], ranked);
+        assert_eq!(room["config"]["access"], "private");
+        assert_eq!(room["config"]["clock"]["mode"], "none");
+        assert_eq!(room["config"]["first"], 0);
+    }
+}
+
+#[test]
 fn adding_bots_is_atomic_and_respects_current_seats() {
     let (mut db, id) = setup();
     write(

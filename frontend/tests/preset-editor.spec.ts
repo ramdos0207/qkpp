@@ -26,7 +26,7 @@ test('basic options, typed parameters and file IDs round-trip with their binding
 }) => {
   await page.goto('/#/rules/compose/standard')
   await change(field(page, '1人あたりの最低枚数'), '12')
-  await field(page, '十進数の出し札を図鑑に自己申告する').uncheck()
+  await field(page, '出した十進数を図鑑に自己申告する').uncheck()
   await select(page, 'botの仮配札で復元する情報').selectOption('classic')
   let { p, sources } = await exported(page)
   expect(p.simulation).toBe('classic')
@@ -35,7 +35,7 @@ test('basic options, typed parameters and file IDs round-trip with their binding
   expect(p.deck.copies).toEqual({ playersPerCopy: 4, minCardsPerPlayer: 12 })
   expect(p.book).toBeUndefined()
   await select(page, 'botの仮配札で復元する情報').selectOption('')
-  await field(page, '十進数の出し札を図鑑に自己申告する').check()
+  await field(page, '出した十進数を図鑑に自己申告する').check()
   await field(page, 'キー').fill('code')
   await field(page, '初期値').first().fill('007')
   await field(page, '文字列として保存する').check()

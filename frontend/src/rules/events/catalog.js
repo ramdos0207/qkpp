@@ -12,7 +12,8 @@ export const titles = {
 }
 
 export function versions(id) {
-  return ['standard', 'beginner', 'semiprime'].includes(id) ? ['v2', 'v1'] : ['v1']
+  if (['standard', 'beginner', 'semiprime'].includes(id)) return ['v3', 'v2', 'v1']
+  return id === 'composite' ? ['v2', 'v1'] : ['v1']
 }
 
 export function example(id, files, version = versions(id)[0]) {
@@ -29,12 +30,13 @@ export function example(id, files, version = versions(id)[0]) {
   const sources = Object.fromEntries(
     preset.rules.map(({ id }) => [id, read(id === 'ranking' ? 'prime' : directory, id + '.ts')]),
   )
-  // Before revealed hands, only stock and table differed (0b04803).
-  if (version === 'v1' && versions(id)[0] === 'v2') {
+  if (version !== versions(id)[0]) {
+    // Composite was introduced with the v2 stock and table rules.
+    const revision = id === 'composite' ? 'v2' : version
     for (const rule of preset.rules) {
       if (rule.id !== 'stock' && rule.id !== 'table') continue
-      rule.version = 'v1'
-      sources[rule.id] = read('prime/v1', rule.id + '.ts')
+      rule.version = revision
+      sources[rule.id] = read('prime/' + revision, rule.id + '.ts')
     }
     toml = stringify(preset)
   }

@@ -10,7 +10,7 @@
   import { equationFor } from './equation'
   import Expression from '../../play/Expression.svelte'
   import { cardSymbol, ranks } from '../../play/draft'
-  import { rankKey } from '../../play/keys'
+  import { handleJokerKey, jokerTarget, rankKey } from '../../play/keys'
   import HandCards from '../../play/HandCards.svelte'
   import Card from '../../Card.svelte'
   import type { EventView, Form, Field } from './types'
@@ -37,6 +37,7 @@
     help: HTMLDialogElement,
     sortedHand: number[] = []
   let cardPointer = false
+  let declaring: number | undefined
   let saved: Form[] = []
   let cycle = -1
   let turn = view.turnNumber
@@ -71,6 +72,7 @@
   let revision = view.revision
   $: if (revision !== view.revision) sync(view)
   function sync(next: EventView) {
+    declaring = undefined
     const forward = next.revision > revision
     const changed = turn !== next.turnNumber
     turn = next.turnNumber
@@ -170,6 +172,7 @@
     if (!disposed && submit) trigger(submit)
   }
   function update(record = true) {
+    declaring = undefined
     input = { ...input }
     for (const id of Object.keys(input.declarations))
       if (!Object.values(input.cards).flat().includes(+id)) delete input.declarations[+id]
@@ -235,6 +238,21 @@
     if (id === 'play' && incomplete) return
     send(id)
   }
+  function startDeclaration() {
+    if (equation) {
+      // The server hides the declaration for a lone X. Keep its value locally
+      // until a second card or a factor makes this a numeric play.
+      const ids = input.cards[target] ?? []
+      const jokers = (cards: number[]) => cards.filter((id) => symbol(id) === 'X')
+      declaring =
+        jokerTarget(jokers(ids), input.declarations) ??
+        jokerTarget(jokers(used), input.declarations)
+      return
+    }
+    const declarations = Array.from(board.querySelectorAll<HTMLSelectElement>('select.declaration'))
+    const next = declarations.find((el) => !el.value) ?? declarations[0]
+    next?.focus()
+  }
   function keydown(e: KeyboardEvent) {
     if (
       !$prefs.keys ||
@@ -257,6 +275,14 @@
     const node = e.target as HTMLElement
     if (node?.closest('input,select,textarea,[contenteditable="true"],summary')) return
     const key = e.key.toLowerCase()
+    if (declaring != null) {
+      const leading = Object.values(input.cards).some((ids) => ids[0] === declaring)
+      declaring = handleJokerKey(e, declaring, leading, (id, value) => {
+        input.declarations[id] = value
+        update()
+      })
+      if (e.defaultPrevented) return
+    }
     if (e.ctrlKey || e.metaKey) {
       if (key !== 'z' && key !== 'y') return
       restore(e.shiftKey || key === 'y')
@@ -277,13 +303,8 @@
       const ids = selected && input.cards[selected.name]
       const id = ids?.at(-1) ?? used.at(-1)
       if (id != null) choose(id)
-    } else if (key === 'v') {
-      const declarations = Array.from(
-        board.querySelectorAll<HTMLSelectElement>('select.declaration'),
-      )
-      const next = declarations.find((el) => !el.value) ?? declarations[0]
-      next?.focus()
-    } else if (key === '=' || key === '*' || key === '^') {
+    } else if (key === 'v') startDeclaration()
+    else if (key === '=' || key === '*' || key === '^') {
       const f = fields.find((f) => f.name === 'factors' && f.type === 'repeat')
       if (
         !f?.fields?.some((field) => field.name === 'base' && field.type === 'cards') ||
@@ -359,13 +380,16 @@
 
 <svelte:window
   on:keydown={keydown}
-  on:pointerdown={(e) =>
-    (cardPointer = e.target instanceof Element && !!e.target.closest('.card-btn'))}
+  on:blur={() => (declaring = undefined)}
+  on:pointerdown={(e) => {
+    declaring = undefined
+    cardPointer = e.target instanceof Element && !!e.target.closest('.card-btn')
+  }}
 />
 
 {#snippet picked(f: Field, caption = f.label)}
   {#each input.cards[f.name] ?? [] as id, index}
-    {@const declare = decl(f, id)}
+    {@const declare = decl(f, id) ?? (equation && symbol(id) === 'X' ? { min: 0, max: 13 } : null)}
     <span class="choice">
       <button
         class="pick"
@@ -373,10 +397,10 @@
         disabled={busy && !refreshing}
         on:click={() => choose(id)}
       >
-        <Card card={symbol(id)} size={36} />
+        <Card card={symbol(id)} size={28} />
       </button>
       {#if declare}
-        <label class="declare">
+        <label class="declare" class:declaring={declaring === id}>
           <span>{equation ? caption : symbol(id)}の宣言</span>
           <select
             aria-label={caption + 'の' + (index + 1) + '枚目の宣言'}
@@ -435,11 +459,14 @@
               <p>
                 合成数を出すときは「因数を追加」を押し、底を手札から選びます。累乗は右上の「指数」を押してから選びます。指数は省略できます。
               </p>
-              {#if $prefs.keys}<p>
-                  ＝ で分解を始め、* で次の因数、^ で指数に移ります。V で宣言欄に移ります。
-                </p>{/if}
+              {#if $prefs.keys}<p>＝ で分解を始め、* で次の因数、^ で指数に移ります。</p>{/if}
             {/if}
             {#if $prefs.keys}
+              {#if equation}
+                <p>
+                  Xを選び、Vの後に0〜9・A・T・J・Q・Kを押すと値を指定できます。Escで宣言を取り消します。
+                </p>
+              {/if}
               <p>
                 数字・A T J Q K X で選択。1 は A、0 は T です。Backspace で末尾を外し、Esc
                 で選び直せます。Ctrl+Z で戻し、Ctrl+Shift+Z で進めます。
@@ -501,8 +528,12 @@
             {/if}
           </div>
         {/if}
-        {#if equation.hint && (used.length || equation.terms.length)}
+        {#if declaring != null}
+          <small class="accent" role="status">Xの値を入力　0〜9・A・T・J・Q・K　Escで解除</small>
+        {:else if equation.hint && (used.length || equation.terms.length)}
           <small class="muted">{equation.hint}</small>
+        {:else if used.length === 1 && input.declarations[used[0]] != null && !equation.terms.length}
+          <small class="muted">Xを1枚だけ出すときは宣言を使いません。</small>
         {/if}
       </div>
     {:else}
@@ -682,14 +713,6 @@
           </div>
         </details>
       {/if}
-      {#if view.discard.length}
-        <details>
-          <summary>捨て札を見る</summary>
-          <div class="cards">
-            {#each view.discard as card}<Card {card} size={36} />{/each}
-          </div>
-        </details>
-      {/if}
       {#if lines.length}
         <details open>
           <summary>数譜</summary>
@@ -779,6 +802,11 @@
     padding: 4px 8px;
     width: auto;
   }
+  .declaring select {
+    border-color: var(--accent);
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
   .actionbar {
     justify-content: space-between;
   }
@@ -857,8 +885,8 @@
     background: none;
     border: 0;
     padding: 0;
-    min-width: 0;
-    min-height: 0;
+    min-width: 32px;
+    min-height: 44px;
   }
   .pick:disabled {
     opacity: 1;

@@ -483,10 +483,7 @@ test('prime compares, cuts, recycles, declares X and checks repeated factors', a
   assert.equal(penalty.hands[0].length, 27)
   for (const viewer of [-1, 0, 1])
     assert.equal((await request('view', { viewer })).log[0].text, '99,P()')
-  assert.deepEqual(
-    penalty.hands[0].filter((c) => c.card !== '?').map((c) => c.card[0]),
-    ['9', '9'],
-  )
+  assert(penalty.hands[0].every((c) => c.card === '?' && c.id == null))
   bundle.preset.params.handSize = 11
   const wrong = await deal('823')
   const wrongInput = {
@@ -497,7 +494,7 @@ test('prime compares, cuts, recycles, declares X and checks repeated factors', a
   for (const viewer of [1, -1]) {
     const v = await request('view', { viewer })
     assert.equal(v.log[0].text, '8=23,P(???)')
-    assert.equal(v.hands[0].filter((c) => c.card !== '?').length, 3)
+    assert(v.hands[0].every((c) => c.card === '?' && c.id == null))
     assert.equal(v.hands[0].length, 14)
   }
 })

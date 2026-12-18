@@ -218,7 +218,7 @@ fn official_single_card_plays_agree_with_the_hand_composer_and_analysis() {
 }
 
 #[test]
-fn a_bad_equation_reveals_the_selected_copies_but_never_penalty_draws() {
+fn a_bad_equation_is_logged_without_revealing_returned_cards_or_penalty_draws() {
     use qk_engine::{Action, Factor, Game, Settings};
     let cards = |names: &[&str]| names.iter().map(|c| c.to_string()).collect::<Vec<_>>();
     let game = Game::position(
@@ -248,7 +248,7 @@ fn a_bad_equation_reveals_the_selected_copies_but_never_penalty_draws() {
             .map(|c| c["card"].as_str().unwrap().to_string())
             .collect::<Vec<_>>()
     };
-    let masked = cards(&["4s", "2h", "?", "3c", "?", "?", "?", "?"]);
+    let masked = cards(&["?"; 8]);
     for viewer in [Some(1), None] {
         let v = t.view(viewer, Input::default()).unwrap();
         assert_eq!(v["log"][0]["text"], "4=2^3,P(???)");
@@ -267,7 +267,7 @@ fn a_bad_equation_reveals_the_selected_copies_but_never_penalty_draws() {
     assert_eq!(g.bot_position().hands[0], masked);
     let review = g.review(1);
     assert_eq!(review.visible_seats, [1]);
-    assert_eq!(review.visible_hands.unwrap()[0], masked);
+    assert!(review.visible_hands.is_none());
     t.play_action(1, Action::Pass).unwrap();
     t.play_action(
         0,
@@ -280,13 +280,13 @@ fn a_bad_equation_reveals_the_selected_copies_but_never_penalty_draws() {
     .unwrap();
     assert_eq!(
         shown(&t.view(None, Input::default()).unwrap()),
-        cards(&["4s", "2h", "3c", "?", "?", "?", "?"])
+        cards(&["?"; 7])
     );
     t.play_action(1, Action::Pass).unwrap();
     t.play_action(0, equation("2d")).unwrap();
     assert_eq!(
         shown(&t.view(None, Input::default()).unwrap()),
-        cards(&["3c", "?", "?", "?"])
+        cards(&["?"; 4])
     );
     t.leave(1).unwrap();
     assert_eq!(shown(&t.replay(None, 0).unwrap()), cards(&["?"; 5]));

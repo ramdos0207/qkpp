@@ -175,12 +175,6 @@
             <span>山札</span>
             {#each pos.deck as card}<Card {card} size={36} />{:else}なし{/each}
           </div>
-          {#if a.discard.length}
-            <div class="row">
-              <span>捨て札</span>
-              {#each a.discard as card}<Card {card} size={36} />{/each}
-            </div>
-          {/if}
         </div>
         <div class="form-grid">
           {#if actual && !same}

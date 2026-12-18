@@ -1,7 +1,7 @@
 <script lang="ts">
   import { BookmarkPlus, CornerUpLeft, CornerUpRight, Keyboard, X } from 'lucide-svelte'
   import { onMount, tick } from 'svelte'
-  import { rankKey } from './keys'
+  import { handleJokerKey, jokerTarget, rankKey } from './keys'
   import HandCards from './HandCards.svelte'
   import { call, online, prefs, sound, toast } from '../app'
   import { hasRule, isClassic, type Action, type Candidate, type View } from '../rules/types'
@@ -41,6 +41,7 @@
 
   let tokens: Token[] = []
   let declared: Declared = {}
+  let declaring: number | undefined
   let saved: Plan[] = []
   type Edit = Selection & { saved: Plan[] }
   let back: Edit[] = []
@@ -173,7 +174,8 @@
   $: canDraw = drawEnabled && !view.noDraw && !view.drew && view.remaining > 0
   $: checkHand(view, seat)
   $: made = draft(tokens, hand, declared, settings.base, symbolsOnly)
-  $: preview = made.text
+  $: soloValue = !symbolsOnly && made.text === 'X' ? declared[indices[0]] : undefined
+  $: preview = soloValue == null ? made.text : soloValue.toString(settings.base).toUpperCase()
   $: if (summary && preview) void revealEnd(preview)
   $: factors = tokens.includes('=')
   $: indices = tokens.filter(numeric)
@@ -315,6 +317,7 @@
     clear()
   }
   function clear() {
+    declaring = undefined
     tokens = []
     declared = {}
   }
@@ -400,6 +403,13 @@
       if (key === 'escape') sorting = false
       return
     }
+    if (declaring != null) {
+      const leading = !numeric(tokens[tokens.indexOf(declaring) - 1])
+      declaring = handleJokerKey(e, declaring, leading, (id, value) =>
+        declare({ ...declared, [id]: value }),
+      )
+      if (e.defaultPrevented) return
+    }
     if (e.ctrlKey || e.metaKey) {
       if (key === 'z' || key === 'y') {
         e.preventDefault()
@@ -416,7 +426,11 @@
     if (key === $prefs.playKey.toLowerCase()) void act('play')
     else if (key === $prefs.passKey.toLowerCase()) void act('pass')
     else if (key === $prefs.drawKey.toLowerCase()) void act('draw')
-    else if (key === 'v' && jokerKey && made.needs.length) openEditor(true)
+    else if (key === 'v' && jokerKey && !symbolsOnly)
+      declaring = jokerTarget(
+        indices.filter((id) => hand[id] === 'X'),
+        declared,
+      )
     else if (key === 'b' && planKey) {
       if (!e.shiftKey) keep()
       else if (saved.length) restore(saved[(chosenPlan + 1) % saved.length])
@@ -433,7 +447,14 @@
   }
 </script>
 
-<svelte:window on:keydown={keydown} on:pointerdown={() => (keyboardNavigation = false)} />
+<svelte:window
+  on:keydown={keydown}
+  on:blur={() => (declaring = undefined)}
+  on:pointerdown={() => {
+    declaring = undefined
+    keyboardNavigation = false
+  }}
+/>
 
 <section
   class="composer"
@@ -452,7 +473,7 @@
       <div class="expression" aria-live="polite">
         {#if tokens.length}
           <div class="calculation">
-            <div class="scroll num" bind:this={summary}><Expression text={made.text} /></div>
+            <div class="scroll num" bind:this={summary}><Expression text={preview} /></div>
             <small class="muted num">
               {made.count}枚{factors
                 ? ' ＋ 式 ' + (indices.length - made.count) + '枚'
@@ -463,7 +484,12 @@
             {#if $prefs.decimal && settings.base !== 10 && made.complete && !symbolsOnly && made.text !== 'X'}
               <span class="num">（10進数 {made.decimal}）</span>
             {/if}
-            {#if made.leadingZero}<span class="error">先頭の0を変更してください。</span>
+            {#if declaring != null}
+              <span class="accent" role="status">
+                {indices.indexOf(declaring) + 1}枚目のXを宣言　0〜9・A・T・J・Q・K　Escで解除
+              </span>
+            {:else if soloValue != null}Xを1枚だけ出すときは宣言を使いません。
+            {:else if made.leadingZero}<span class="error">先頭の0を変更してください。</span>
             {:else if made.needs.some((i) => declared[i] === undefined)}　Xの値を宣言
             {:else if factors && !made.complete}　{tokens.at(-1) === '^' ? '指数' : '素因数'}を選択
             {:else if mismatched}　{$prefs.smartHints ? '場は' + required + '枚' : '枚数が違います'}
@@ -537,7 +563,7 @@
       </div>
     </div>
   </div>
-  {#if made.needs.length}
+  {#if made.needs.length || soloValue != null}
     <JokerValues {hand} {tokens} {declared} change={declare}>
       {#if made.needs.length > 1}
         <button class="link" on:click={() => openEditor(true)}>Xをまとめて宣言</button>
@@ -904,7 +930,7 @@
         {#if planKey}<dt>控え</dt>
           <dd>Bで控える、Shift＋Bで順に戻す</dd>{/if}
         {#if jokerKey && !symbolsOnly}<dt>Xの宣言</dt>
-          <dd>Vで宣言を開始し、0〜9・T・J・Q・Kで指定</dd>{/if}
+          <dd>Vで宣言を開始し、0〜9・A・T・J・Q・Kで指定</dd>{/if}
         <dt>並べ替え</dt>
         <dd>Alt＋矢印キー、Alt＋Home、Alt＋End</dd>
       </dl>

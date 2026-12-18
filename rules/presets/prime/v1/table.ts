@@ -18,7 +18,7 @@ export function Cut(): void {
   nextTurn(currentPlayer)
 }
 
-// パスは最後の出し札に記録する。新しい手が積まれたら全員が再び出せる。
+// パスは場の最後の手に記録する。新しい手が積まれたら全員が再び出せる。
 export function Pass(): void {
   if (HasField()) {
     field[field.length - 1].state["pass:" + currentPlayer.seat.toString()] = "1"

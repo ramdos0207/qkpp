@@ -205,7 +205,7 @@
       </details>
     {/each}
     {#if key === 'inputs' && owner.id === 'play' && !list.some((f) => f.name === 'cards')}
-      <small class="muted">cards 欄を省略すると、出し札を1枚以上選ぶ欄が自動で付きます。</small>
+      <small class="muted">cards 欄を省略すると、出す札を1枚以上選ぶ欄が自動で付きます。</small>
     {/if}
     <div class="row">
       {#each choices as type}

@@ -107,7 +107,11 @@
               {/if}
               {#if chosen.summary}<p>{chosen.summary}</p>{/if}
               {#if !entry && chosen !== choices[0]}
-                <small class="muted">この版では、誤宣言した札を手札で公開しません。</small>
+                <small class="muted">
+                  この版では、誤宣言した札を手札で{chosen.id === 'v2' || item.id === 'composite'
+                    ? '公開します'
+                    : '公開しません'}。
+                </small>
               {/if}
               <div class="row controls">
                 <select

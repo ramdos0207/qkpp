@@ -160,7 +160,7 @@ function inspect(): void {
       maxHand = max(maxHand, n)
     }
   }
-  // 自分の最初の出し札の枚数を、その局で得意とする枚数にする。
+  // 自分が最初に出した札の枚数を、その局で得意とする枚数にする。
   const log = size("/log")
   for (let i = 0; i < min(log, 48); i++) {
     const row = "/log/" + i.toString()

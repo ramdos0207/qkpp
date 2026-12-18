@@ -187,14 +187,6 @@
           <div class="row">
             {#each attempt.deck as card}<Card {card} size={40} />{:else}なし{/each}
           </div>
-          {#if attempt.discard.length}
-            <small>
-              {hasRule(room.config.settings, 'refill') ? '山札が尽きたら補充' : '捨て札'}
-            </small>
-            <div class="row">
-              {#each attempt.discard as card}<Card {card} size={36} />{/each}
-            </div>
-          {/if}
         </div>
       </div>
       {#if attempt.finished}

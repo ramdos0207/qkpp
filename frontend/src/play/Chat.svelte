@@ -39,7 +39,6 @@
   let log: HTMLDivElement
   let unread = false
   let previous = 0
-  const stamps = ['よろしくお願いします', 'ナイス！', 'ありがとうございます', 'お疲れさまでした']
   $: checkDelivery(outgoing, messages)
   $: if (log && messages.length && messages[messages.length - 1].at !== previous)
     void update(messages[messages.length - 1].at)
@@ -123,16 +122,6 @@
             <SendHorizontal size={20} />
           </button>
         </form>
-        <details>
-          <summary>スタンプ</summary>
-          <div class="row">
-            {#each stamps as stamp}
-              <button disabled={busy} on:click={() => send('chat', { body: stamp })}>
-                {stamp}
-              </button>
-            {/each}
-          </div>
-        </details>
       {/if}
     {/if}
     {#if !overlay && !$me.guest && others.length}

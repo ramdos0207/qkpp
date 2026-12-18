@@ -907,7 +907,7 @@
         <h3><code>onPlay</code> の 4 通りの結果と手番遷移の既定値</h3>
         <div class="grid-2">
           <div class="card">
-            <div class="card-title">出し札判定（<code>onPlay</code>）のフォールスルー</div>
+            <div class="card-title">出す札の判定（<code>onPlay</code>）のフォールスルー</div>
             <ul>
               <li><code>accept(tag)</code>：成立（<code>tag = "foul"</code> 等で誤宣言も表現）。変更を維持して <code>onResolve</code> へ進む。</li>
               <li><code>reject(reason)</code>：即座に拒否。操作全体をロールバックしエラーを返す。</li>
@@ -1182,7 +1182,7 @@
               <li><strong>卓 → 数譜・検討（<code>Table::record</code>）</strong>：<code>frame_at(0..=n)</code> を順に <code>project_move</code> で <code>Game</code> に写します。フレームが 8 MiB 上限で欠損した卓ではエラーを返し、不完全な <code>Game</code> を作りません。</li>
               <li><strong>終局卓からの分岐（<code>Table::branch(index)</code>）</strong>：保存済みフレーム <code>index</code> から Wasm モジュールを再ロードし、元の序盤履歴を保ったまま新しい卓として指し直せます。</li>
               <li><strong>編集局面からの卓化（<code>Table::practice(&amp;Game, names)</code>）</strong>：局面エディタや詰め問題で組んだ <code>Game</code> を、パス済み・革命・ドロー済み・場の X 宣言まで含めて <code>Table</code> に復元します。</li>
-              <li><strong>公開情報のみの再構築（<code>Game::from_public</code>）</strong>：他席手札のうち誤宣言で公開中かつ未消費の札だけを残し、他と山札を <code>"?"</code> にマスクした読み取り専用局面を構築します。</li>
+              <li><strong>公開情報のみの再構築（<code>Game::from_public</code>）</strong>：オープン戦を除いて他席の手札を伏せ、山札も <code>"?"</code> にマスクした読み取り専用局面を構築します。</li>
             </ul>
           </div>
         </div>
