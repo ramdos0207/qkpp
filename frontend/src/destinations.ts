@@ -36,7 +36,7 @@ const sections: Record<string, string[][]> = {
     ['rules/compose/classic', '普通の大富豪を編集', '階段 革命 交換 8切り'],
   ],
   素数判定: [
-    ['math', '素数判定', '素因数分解 調べる 計算 合成数 判定ツール'],
+    ['math', '素数判定', '素因数分解 調べる 計算 合成数 判定ツール 並び替え 最大素数 大会'],
     ['math/hand', '手札から探す', '候補 絞り込み 革命 残る札 組み切り'],
     ['math/check', '合成数出しの検算', '素因数分解 式 積 累乗'],
     ['math/live', '対局支援', '対面 審判 記録係 時計 オフライン 数譜'],
@@ -110,7 +110,8 @@ export const statsTabs = [
   ['certificate', '段級位'],
 ]
 export const mathTabs = [
-  { path: 'math', name: '調べる' },
+  { path: 'math', name: '素数判定' },
+  { path: 'math/hand', name: '手札から探す' },
   { path: 'math/live', name: '対局支援' },
   { path: 'math/import', name: '取り込む' },
 ]

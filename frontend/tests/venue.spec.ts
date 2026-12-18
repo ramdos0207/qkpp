@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import type { Frame } from '../src/numbers/board'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
@@ -17,6 +18,7 @@ test('venue clocks skip finished seats, distinguish 57 from its expression and a
   await button(page, '記録係').click()
   await page.getByText('卓と時計の設定').click()
   await button(page, '席を追加').click()
+  await button(page, '対局を始める').click()
   await button(page, '時計を開始').click()
   await declare(page, '57')
   await expect(page.getByText('先手 の手番')).toBeVisible()
@@ -48,6 +50,7 @@ test('venue reload pauses the clock at the elapsed time and a pass can be undone
   await page.clock.install()
   await page.goto('/#/math/live')
   await button(page, '記録係').click()
+  await button(page, '対局を始める').click()
   const first = page.locator('.clock .seat strong').first()
   await button(page, '時計を開始').click()
   await page.clock.fastForward(12300)
@@ -75,6 +78,7 @@ test('a score sheet stays downloadable when device storage is full', async ({ pa
   })
   await page.goto('/#/math/live')
   await button(page, '記録係').click()
+  await button(page, '対局を始める').click()
   await declare(page, 'QK')
   await expect(page.locator('main [role=alert]')).toContainText('端末に記録を保存できません')
   await button(page, '記録を確認').click()
@@ -84,3 +88,148 @@ test('a score sheet stays downloadable when device storage is full', async ({ pa
   await button(page, '数譜を保存').click()
   expect((await pending).suggestedFilename()).toMatch(/\.txt$/)
 })
+
+test('automatic clock switch keeps the pending declaration and only adds time once', async ({
+  page,
+}) => {
+  await page.goto('/#/math/live')
+  await expect(page.getByLabel('宣言された数または式')).toHaveCount(0)
+  await button(page, '記録係').click()
+  await page.getByText('卓と時計の設定').click()
+  await button(page, '3分＋2秒').click()
+  await button(page, '対局を始める').click()
+  await expect(page.getByLabel('引いた札')).toHaveCount(0)
+  const clocks = page.locator('.clock .seat strong')
+  const active = page.locator('.clock .active')
+  await page.getByLabel('宣言された数または式').fill('QK')
+  await button(page, '判定する').click()
+  await expect(active).toContainText('後手')
+  await expect(clocks).toHaveText(['3:02', '3:00'])
+  await page.reload()
+  await button(page, '宣言を直す').click()
+  await expect(active).toContainText('先手')
+  await expect(clocks).toHaveText(['3:00', '3:00'])
+  await declare(page, '23')
+  await expect(active).toContainText('後手')
+  await expect(clocks).toHaveText(['3:02', '3:00'])
+  await expect(page.locator('main pre')).toHaveText('先手:23')
+  await button(page, '1手戻す').click()
+  await expect(clocks).toHaveText(['3:00', '3:00'])
+  await button(page, '判定を取り消す').click()
+  await button(page, '設定に戻る').click()
+  await page.getByLabel('判定するたびに時計を切り替える').uncheck()
+  await button(page, '対局を始める').click()
+  await page.getByLabel('宣言された数または式').fill('QK')
+  await button(page, '判定する').click()
+  await expect(button(page, '記録する')).toBeEnabled()
+  await expect(active).toContainText('先手')
+  await button(page, '記録する').click()
+  await expect(active).toContainText('後手')
+})
+
+test('full sheets recover initial hands using draws, penalties and the final hand', async ({
+  page,
+}) => {
+  await page.goto('/#/math/live')
+  await button(page, '記録係').click()
+  await page.getByLabel('フル数譜モード').check()
+  await button(page, '対局を始める').click()
+  await expect(page.getByRole('alert')).toContainText('第1席の初期手札')
+  await page
+    .getByRole('combobox', { name: '初期手札' })
+    .selectOption({ label: '終局後に数譜から補完' })
+  await button(page, '対局を始める').click()
+  await page.getByLabel('宣言された数または式').fill('4')
+  await button(page, '判定する').click()
+  await page.getByLabel('ペナルティの札').fill('J')
+  await button(page, '記録する').click()
+  await page.getByLabel('引いた札').fill('K')
+  await declare(page, 'QK', true)
+  const sheet = page.locator('main pre')
+  await expect(sheet).toContainText('後手:(Q)')
+  await page.getByLabel('先手の残った札').fill('4')
+  await expect(page.getByRole('alert')).toContainText('引いたJ')
+  await expect(sheet).toContainText('後手:(Q)')
+  await page.getByLabel('先手の残った札').fill('4J')
+  await expect(sheet).toHaveText('先手:(4)\n後手:(Q)\n先手:4,P(J)\n後手:D(K)QK#')
+  await page.reload()
+  await expect(sheet).toContainText('先手:(4)')
+  await button(page, '記録を確認').click()
+  await expect(page.locator('main textarea')).toHaveValue(
+    '先手:(4)\n後手:(Q)\n先手:4,P(J)\n後手:D(K)QK#',
+  )
+})
+
+for (const audience of ['players', 'spectators', 'analysis']) {
+  test('mirror scope ' + audience + ' sends only permitted fields', async ({ page, browser }) => {
+    const mirror = await browser.newPage()
+    const frames: Frame[] = []
+    page.on('websocket', (socket) =>
+      socket.on('framesent', ({ payload }) => {
+        const packet = JSON.parse(String(payload))
+        if (packet.op === 'math.cast' && packet.data.frame) frames.push(packet.data.frame)
+      }),
+    )
+    try {
+      await page.goto('/#/math/live')
+      await button(page, '記録係').click()
+      await page.getByLabel('フル数譜モード').check()
+      await page.getByLabel('先手の初期手札').fill('QK57')
+      await page.getByLabel('後手の初期手札').fill('A739')
+      await page.getByLabel('共有する情報').selectOption(audience)
+      await page.getByLabel('この端末に表示する情報').selectOption({ label: '判定結果だけ' })
+      await button(page, '対局を始める').click()
+      await page.getByText('画面をミラーリング', { exact: true }).click()
+      await button(page, 'リンクを作る').click()
+      const link = page.locator('main a[href*="/math/mirror/"]')
+      await mirror.goto((await link.getAttribute('href'))!)
+      if (audience === 'analysis') {
+        await expect(mirror.getByText('推定勝率', { exact: true })).toBeVisible()
+        await expect(mirror.getByText('1席の候補手')).toBeVisible()
+        await expect(mirror.locator('main')).toContainText('%')
+      }
+      await page.getByLabel('引いた札').fill('T')
+      await declare(page, '57')
+      await expect(mirror.getByText('57', { exact: true })).toBeVisible()
+      await expect(page.locator('main')).not.toContainText('グロタンディーク')
+      await expect.poll(() => frames.at(-1)?.reading.number).toBe('57')
+      await expect.poll(() => frames.at(-1)?.score?.value).toBe('')
+      if (audience === 'players') {
+        await expect(mirror.locator('main')).not.toContainText(/グロタンディーク|直近の手/)
+        expect(frames.every((f) => !f.reading.detail && !f.recent)).toBeTruthy()
+      } else {
+        await expect(mirror.locator('main')).toContainText('グロタンディーク')
+        await expect(mirror.locator('main')).toContainText('1席　57')
+      }
+      if (audience === 'analysis') {
+        await expect.poll(() => frames.at(-1)?.analysis?.moves.length).toBeGreaterThan(0)
+        await declare(page, 'QK')
+        await expect(mirror.getByText('2席の候補手')).toBeVisible()
+        await declare(page, '23')
+        await expect(mirror.getByText(/分析できません/)).toBeVisible()
+        await expect(mirror.getByText('推定勝率', { exact: true })).toHaveCount(0)
+      } else {
+        expect(frames.every((f) => !f.analysis)).toBeTruthy()
+      }
+      expect(frames.length).toBeGreaterThan(0)
+      for (const f of frames) {
+        expect(f.audience).toBe(audience)
+        // A legitimate all-out candidate can match the initial hand verbatim.
+        if (f.analysis) expect(Object.keys(f.analysis).sort()).toEqual(['moves', 'rates'])
+        expect(JSON.stringify({ ...f, analysis: undefined })).not.toMatch(
+          /先手|後手|D\(T\)|QK57|A739|P\(/,
+        )
+      }
+      await button(page, '共有を停止').click()
+      await button(page, '設定に戻る').click()
+      await expect(page.getByLabel('先手の初期手札')).toHaveValue('QK57')
+      await button(page, '対局に戻る').click()
+      await button(page, '記録を確認').click()
+      await expect(page.locator('main textarea')).toHaveValue(
+        /^先手:\(QK57\)\n後手:\(A739\)\n先手:D\(T\)57/,
+      )
+    } finally {
+      await mirror.close()
+    }
+  })
+}

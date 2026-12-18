@@ -11,14 +11,20 @@ export type Reading = {
   mistake: boolean
 }
 export type PublicScore = { count: number; value: string; revolution: boolean; places: number[] }
+export type Audience = 'players' | 'spectators' | 'analysis'
+export type Analysis = { rates: number[]; moves: string[] }
 export type Frame = {
+  audience?: Audience
+  recent?: string[]
+  analysis?: Analysis
+  status?: string
   values: number[]
   seat: number
   running: boolean
   reading: Reading
   score?: PublicScore
 }
-export type Seat = { name: string; handle: string }
+export type Seat = { name: string; handle: string; hand?: string }
 export type Setup = {
   players: Seat[]
   minutes: number
@@ -64,6 +70,17 @@ export function validate(input: unknown): input is Frame {
     Number.isInteger(frame.seat) &&
     frame.seat >= 0 &&
     frame.seat < frame.values.length &&
+    (frame.audience === undefined ||
+      ['players', 'spectators', 'analysis'].includes(frame.audience)) &&
+    (frame.recent === undefined || shortList(frame.recent)) &&
+    (frame.status === undefined || typeof frame.status === 'string') &&
+    (frame.analysis === undefined ||
+      (frame.audience === 'analysis' &&
+        !!frame.analysis &&
+        Array.isArray(frame.analysis.rates) &&
+        frame.analysis.rates.length === frame.values.length &&
+        frame.analysis.rates.every((r) => Number.isFinite(r) && r >= 0 && r <= 100) &&
+        shortList(frame.analysis.moves))) &&
     (frame.score === undefined || validScore(frame.score, frame.values.length)) &&
     typeof frame.running === 'boolean' &&
     !!frame.reading &&
@@ -72,6 +89,12 @@ export function validate(input: unknown): input is Frame {
     ) &&
     typeof frame.reading.prime === 'boolean' &&
     typeof frame.reading.mistake === 'boolean'
+  )
+}
+
+function shortList(value: unknown) {
+  return (
+    Array.isArray(value) && value.length <= 3 && value.every((item) => typeof item === 'string')
   )
 }
 

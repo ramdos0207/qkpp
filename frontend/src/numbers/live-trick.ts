@@ -1,8 +1,8 @@
-// The scorekeeper sees only public moves, not players' hands. These are
+// The field and comparison use only public moves. These are
 // reminders for the standard rule. An organizer can still record a hand
 // from another ruleset without changing the independent primality verdict.
 import { beatsField } from '../play/draft'
-import { readScore, type Step } from './sheet'
+import { readScore, recoverHand, type Step } from './sheet'
 import type { Reading } from './board'
 
 export type Entry = {
@@ -13,15 +13,45 @@ export type Entry = {
 }
 type Field = { seat: number; value: string; count: number }
 export type Trick = { field?: Field; passed: number; revolution: boolean; cleared: string }
-type Recorded = { draw: string; turn: Step }
+type Recorded = { draw: string; turn: Step; steps: Step[] }
 const parsed = new WeakMap<Entry, Recorded>()
 
 // An opening win can end the game before the other player has a turn.
 // Preserve seats for approval and reconstruction without inventing a pass.
-export function scoreText(log: Entry[], players: { name: string }[], complete: boolean) {
+export function scoreText(
+  log: Entry[],
+  players: { name: string }[],
+  complete: boolean,
+  hands?: string[],
+) {
   const moves = log.map((e) => e.line).join('\n')
+  if (hands)
+    return [...players.map((p, i) => p.name.trim() + ':(' + hands[i] + ')'), moves]
+      .join('\n')
+      .trimEnd()
   if (!complete || new Set(log.map((e) => e.seat)).size === players.length) return moves
   return [...players.map((p) => p.name.trim() + ':()'), moves].join('\n')
+}
+
+export function recoverDeal(log: Entry[], names: string[], remaining: string) {
+  try {
+    const score = readScore(log.map((e) => e.line).join('\n'), names)
+    let error = ''
+    const hands = score.people.map((p, seat) => {
+      if (!p.out && !remaining) return ''
+      try {
+        return recoverHand(score, seat, p.out ? '' : remaining).join('')
+      } catch (e) {
+        // Keep every seat that can be reconstructed, even while the last
+        // player's remaining cards are incomplete.
+        if (!error) error = p.name + '　' + (e as Error).message
+        return ''
+      }
+    })
+    return { hands, error }
+  } catch (e) {
+    return { hands: undefined, error: (e as Error).message }
+  }
 }
 
 export function decode(entry: Entry): Recorded {
@@ -30,7 +60,7 @@ export function decode(entry: Entry): Recorded {
   const { steps } = readScore(entry.line)
   const turn = steps.at(-1)!
   const draw = steps[0].action.type === 'draw' ? steps[0].drawn.join('') : ''
-  const row = { draw, turn }
+  const row = { draw, turn, steps }
   parsed.set(entry, row)
   return row
 }

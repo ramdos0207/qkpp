@@ -11,6 +11,7 @@
   import {
     compute,
     type NumberResult,
+    type Permutation,
     type Wildcards,
     type Verification,
     type Info,
@@ -26,13 +27,12 @@
   }
   type Record = { mode: Mode; input: string; count: number; time: number; label: string }
   const choices = {
-    number: { title: '素数判定', label: '数字または札', samples: ['QK', 'A729', '6X7', 'QT7'] },
+    number: { label: '数字または札', samples: ['QK', 'A729', '6X7', 'A779K'] },
     check: {
-      title: '合成数出しの検算',
       label: '数と素因数分解の式',
       samples: ['6=2*3', 'Q=3*4', '32768=2^15'],
     },
-    hand: { title: '手札から探す', label: '手札', samples: ['A23456789QK', '62K3', 'TQXJ'] },
+    hand: { label: '手札', samples: ['A23456789QK', '62K3', 'TQXJ'] },
   }
   let mode: Mode = 'number'
   let input = ''
@@ -41,6 +41,9 @@
   let history: Record[] = []
   let clear = false
   let server = false
+  let simple = cached('math.simple', false)
+  let judgment: { prime: boolean; number: string; probable?: boolean } | undefined
+  let maximum: Promise<Permutation> | undefined
   let answer: NumberResult | undefined
   let wildcard: Wildcards | undefined
   let check: Verification | undefined
@@ -57,41 +60,70 @@
     recordKey = 'search.' + ($me.id || 'guest')
     history = cached(recordKey, [])
   }
+  $: minimal = simple && mode !== 'hand'
+  $: recent = history.filter((item) => (item.mode === 'hand') === (mode === 'hand'))
   $: if ($route[0] === 'math') {
     const query = ($route[2] ?? '').slice(0, 128)
     if ($route[1] === 'hand') switchTo('hand', query, query.length === 1 ? 1 : 2)
     else if ($route[1] === 'check') switchTo('check', query)
-    else if ($route[1] === 'lookup' && query)
-      switchTo(query.includes('=') ? 'check' : 'number', query)
+    else if ($route[1] === 'lookup') switchTo(query.includes('=') ? 'check' : 'number', query)
     else if (!$route[1]) switchTo('number')
   }
-  function switchTo(next: Mode, sample = '', size = 2) {
+  function resetResult() {
     ++responseId
+    busy = false
+    judgment = maximum = answer = wildcard = check = hand = undefined
+    error = ''
+    current = ''
+  }
+  function switchTo(next: Mode, sample = '', size = 2) {
+    resetResult()
     mode = next
     input = sample
     count = size
-    busy = false
-    answer = wildcard = check = hand = undefined
-    error = ''
     if (sample) void submit()
+  }
+  function display(only: boolean) {
+    simple = only
+    remember('math.simple', only)
+    if (current && current === normalize(input)) void submit()
+    else resetResult()
   }
   function recall(item: Record) {
     switchTo(item.mode, item.input, item.count)
   }
   async function submit() {
-    const request = ++responseId
+    resetResult()
+    const request = responseId
     current = normalize(input)
-    error = ''
+    if (mode === 'number' && current.includes('=')) mode = 'check'
     page = 0
     expanded = 32
     resultCount = count
-    answer = wildcard = check = hand = undefined
     if (!current) {
       error = choices[mode].label + 'が空です。入力してください。'
       return
     }
+    const only = simple && mode !== 'hand'
+    if (only && current.includes('X')) {
+      error = '大会用では候補を表示しません。Xを宣言した値に置き換えてください。'
+      return
+    }
     busy = true
     try {
+      if (only && mode === 'number') {
+        const number = digits(current)
+        // Above 24 digits the shared library also reports whether the result is probabilistic.
+        const result = await compute<{ prime: boolean; probable?: boolean }>(
+          { op: number.length > 24 ? 'info' : 'prime', input: current },
+          server,
+        )
+        if (request !== responseId) return
+        judgment = { number, prime: result.prime, probable: result.probable }
+        sound('tap')
+        reveal()
+        return
+      }
       const data = await compute<NumberResult | Wildcards | Verification | Hand>(
         { op: mode, input: current, count },
         server,
@@ -107,26 +139,27 @@
       } else if ('valid' in data) {
         check = data
         label = data.valid ? '正しい式' : '誤った式'
-        mark(data.number)
+        if (!only) mark(data.number)
       } else {
         answer = data
+        maximum = compute<Permutation>({ op: 'permutation', input: current }, server)
         label = verdict(data.number, data.prime)
         mark(data.number, 'lookup', data.prime ? [] : (data.factors ?? []))
       }
-      history = [
-        { mode, input: current, label, count: resultCount, time: Date.now() },
-        ...history.filter(
-          (r) =>
-            r.input !== current || r.mode !== mode || (mode === 'hand' && r.count !== resultCount),
-        ),
-      ].slice(0, 100)
-      remember(recordKey, history)
+      if (!only) {
+        history = [
+          { mode, input: current, label, count: resultCount, time: Date.now() },
+          ...history.filter(
+            (r) =>
+              r.input !== current ||
+              r.mode !== mode ||
+              (mode === 'hand' && r.count !== resultCount),
+          ),
+        ].slice(0, 100)
+        remember(recordKey, history)
+      }
       sound('tap')
-      requestAnimationFrame(() => {
-        const rect = resultArea?.getBoundingClientRect()
-        if (rect && (rect.top > innerHeight - 240 || rect.bottom < 0 || rect.top < -64))
-          resultArea.scrollIntoView({ block: 'start' })
-      })
+      reveal()
     } catch (e) {
       if (request === responseId)
         error =
@@ -136,6 +169,13 @@
     } finally {
       if (request === responseId) busy = false
     }
+  }
+  function reveal() {
+    requestAnimationFrame(() => {
+      const rect = resultArea?.getBoundingClientRect()
+      if (rect && (rect.top > innerHeight - 240 || rect.bottom < 0 || rect.top < -64))
+        resultArea.scrollIntoView({ block: 'start' })
+    })
   }
   async function loadPage(next: number) {
     if (!answer) return
@@ -153,21 +193,35 @@
     }
   }
   function openNumber(n: string) {
-    switchTo('number', n)
+    if (mode === 'hand') location.hash = '/math/lookup/' + n
+    else switchTo('number', n)
   }
 </script>
 
 <div class="columns">
   <div class="stack">
     <form class="stack panel" on:submit|preventDefault={submit}>
-      <label class="field">
-        調べ方
-        <select value={mode} on:change={(e) => switchTo(e.currentTarget.value as Mode)}>
-          {#each Object.entries(choices) as [key, value]}<option value={key}>
-              {value.title}
-            </option>{/each}
-        </select>
-      </label>
+      {#if mode !== 'hand'}
+        <div class="options">
+          <label class="field">
+            調べ方
+            <select value={mode} on:change={(e) => switchTo(e.currentTarget.value as Mode)}>
+              <option value="number">素数判定</option>
+              <option value="check">合成数出しの検算</option>
+            </select>
+          </label>
+          <label class="field">
+            表示する情報
+            <select
+              value={simple ? 'simple' : 'full'}
+              on:change={(e) => display(e.currentTarget.value === 'simple')}
+            >
+              <option value="full">詳細も表示</option>
+              <option value="simple">結果だけ（大会用）</option>
+            </select>
+          </label>
+        </div>
+      {/if}
       <Keypad
         bind:value={input}
         {mode}
@@ -199,7 +253,9 @@
       </div>
       {#if error}<p role="alert" class="error">{error}</p>{/if}
       <small class="muted">
-        {#if mode === 'number'}A・T・J・Q・K は 1・10・11・12・13。X は3枚まで指定できます。
+        {#if mode === 'number'}A・T・J・Q・K は 1・10・11・12・13。{minimal
+            ? 'X は宣言した値を入力します。'
+            : 'X は3枚まで指定できます。'}
         {:else if mode === 'check'}積は × または *、指数は ^ で入力します。256=2^2^3
           のように指数を重ねると右から計算します。
         {:else}A〜K・X を1文字ずつ入力します。絵札は T・J・Q・K を使ってください。{/if}
@@ -207,7 +263,14 @@
     </form>
   </div>
   <div class="stack output" bind:this={resultArea} aria-live="polite">
-    {#if answer}
+    {#if judgment}
+      <div class="stack summary" class:prime={judgment.prime}>
+        <h2 class:accent={judgment.prime}>
+          {verdict(judgment.number, judgment.prime)}{judgment.probable ? '（確率的判定）' : ''}
+        </h2>
+        <p class="large number">{judgment.number}</p>
+      </div>
+    {:else if answer}
       <div class="stack summary" class:prime={answer.prime}>
         <div class="spread">
           <h2 class:accent={answer.prime}>{verdict(answer.number, answer.prime)}</h2>
@@ -258,6 +321,37 @@
           {/if}
         </div>
       </div>
+      {#if maximum}
+        <section class="stack permutation">
+          <h3>並び替え最大素数</h3>
+          {#await maximum}
+            <small>大きい数から調べています…</small>
+          {:then result}
+            {#if result.number}
+              <div class="row">
+                {#if result.number === answer?.number}
+                  <strong class="number">{result.number}（入力した数）</strong>
+                {:else}
+                  <button class="link number" on:click={() => openNumber(result.cards)}>
+                    {result.number}
+                  </button>
+                  {#if result.cards !== result.number}<span class="number muted">
+                      {result.cards}
+                    </span>{/if}
+                {/if}
+              </div>
+              {#if result.probable}<small>確率的判定です。</small>{/if}
+            {:else if result.partial}
+              <small class="warning">探索の上限に達しました。最大素数は未確定です。</small>
+            {:else}
+              <p>すべて使って作れる素数はありません。</p>
+            {/if}
+          {:catch}
+            <small class="error">並び替えを調べられませんでした。もう一度判定してください。</small>
+          {/await}
+          <small class="muted">入力した1文字を1枚として並べ替えます。絵札は分けません。</small>
+        </section>
+      {/if}
       <div class="stack">
         <h3>札での作り方 <span class="muted">{answer.total}通り</span></h3>
         {#if answer.total}
@@ -325,17 +419,21 @@
           {check.valid ? '正しい合成数出しです' : '式が正しくありません'}
         </h2>
         <strong class="number expression"><Expression text={digits(current)} /></strong>
-        <p class="number">右辺の積　{check.product}</p>
-        {#if check.invalid.length}<p class="error">
-            {check.invalid.join('、')} は素数ではありません。素因数に分けてください。
-          </p>{/if}
-        {#if check.product !== check.number}<p class="error">
-            左右の値が異なります。掛け算を確認してください。
-          </p>
-        {:else if !check.valid && !check.invalid.length}<p class="error">
-            左辺が素数です。合成数を入力してください。
-          </p>{/if}
-        <div><button on:click={() => check && openNumber(check.number)}>左辺を調べる</button></div>
+        {#if !minimal}
+          <p class="number">右辺の積　{check.product}</p>
+          {#if check.invalid.length}<p class="error">
+              {check.invalid.join('、')} は素数ではありません。素因数に分けてください。
+            </p>{/if}
+          {#if check.product !== check.number}<p class="error">
+              左右の値が異なります。掛け算を確認してください。
+            </p>
+          {:else if !check.valid && !check.invalid.length}<p class="error">
+              左辺が素数です。合成数を入力してください。
+            </p>{/if}
+          <div>
+            <button on:click={() => check && openNumber(check.number)}>左辺を調べる</button>
+          </div>
+        {/if}
       </div>
     {:else if hand}
       <HandResults
@@ -345,7 +443,7 @@
         {openNumber}
         search={(cards, n) => switchTo('hand', cards, n)}
       />
-    {:else if !busy}
+    {:else if !busy && !minimal}
       <div class="stack examples">
         <h2>入力例</h2>
         {#each choices[mode].samples as sample}
@@ -368,17 +466,23 @@
             </span>
           </button>
         {/each}
+        {#if mode === 'number'}
+          <button class="sample" on:click={() => switchTo('check', 'Q=2^2*3')}>
+            <span class="number">{formula('Q=2^2*3')}</span>
+            <span class="muted">合成数出しの検算</span>
+          </button>
+        {/if}
       </div>
     {/if}
   </div>
 </div>
-{#if history.length}
+{#if !minimal && recent.length}
   <details>
-    <summary>この端末の履歴（{history.length}件）</summary>
+    <summary>この端末の履歴（{recent.length}件）</summary>
     <div class="stack">
       <table>
         <tbody>
-          {#each history as item}
+          {#each recent as item}
             <tr>
               <td>
                 <button class="link number" on:click={() => recall(item)}>
@@ -399,8 +503,8 @@
           <button
             class="danger"
             on:click={() => {
-              history = []
-              remember(recordKey, [])
+              history = history.filter((item) => !recent.includes(item))
+              remember(recordKey, history)
               clear = false
             }}
           >
@@ -422,6 +526,24 @@
   }
   .output {
     scroll-margin-top: 24px;
+  }
+  .permutation {
+    gap: 8px;
+  }
+  .permutation button {
+    font-size: var(--lg);
+    white-space: normal;
+  }
+  .options {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  }
+  .options select {
+    font-size: var(--sm);
+    min-width: 0;
+    padding-inline: 8px;
+    width: 100%;
   }
   .submit {
     display: grid;

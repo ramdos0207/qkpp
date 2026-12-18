@@ -16,6 +16,12 @@ export interface NumberResult extends Info {
   previous: string | null
   next: string | null
 }
+export interface Permutation {
+  number: string | null
+  cards: string
+  probable: boolean
+  partial: boolean
+}
 export interface Wildcards {
   matches: { number: string; values: number[] }[]
 }
@@ -27,7 +33,7 @@ export interface Verification {
   parts: { base: string; exponent: number }[]
 }
 export type Request = {
-  op: 'number' | 'info' | 'check' | 'hand' | 'prime'
+  op: 'number' | 'info' | 'check' | 'hand' | 'prime' | 'permutation'
   input: string
   offset?: number
   count?: number

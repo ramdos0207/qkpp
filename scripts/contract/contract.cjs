@@ -251,6 +251,10 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const tower = await post('/api/math', { op: 'check', input: '256=2^2^3' })
   assert.equal(tower.me.valid, true)
   assert.deepEqual(tower.me.parts, [{ base: '2', exponent: 8 }])
+  const permutation = await post('/api/math', { op: 'permutation', input: 'A23456789TJQK' })
+  assert.equal(permutation.me.number, '98765432131121011')
+  assert.equal(permutation.me.partial, false)
+  await post('/api/math', { op: 'permutation', input: '57' })
   await post('/api/math', { op: 'number', input: '?' }, '', false)
   const auth = (data, cookie) => post('/api/session', data, cookie)
   const start = await auth({ action: 'start' })
@@ -869,6 +873,9 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await owner('math.records')
   const screen = await owner('math.cast', {
     frame: {
+      audience: 'analysis',
+      recent: ['2席　QK'],
+      analysis: { rates: [51.5, 48.5], moves: ['パス'] },
       values: [100, 200],
       seat: 0,
       running: false,
@@ -881,7 +888,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
       },
     },
   })
-  await peer('math.screen', screen)
+  const cast = await peer('math.screen', screen)
+  assert.deepEqual(cast.frame.analysis.moves, ['パス'])
   await owner('math.cast', { ...screen, close: true })
   await owner('stats.profile')
   await owner('stats.book')

@@ -1750,6 +1750,12 @@ components:
             op: {const: prime}
             input: {type: string}
         - type: object
+          description: 入力の各文字を分けずに並べ替える。展開後64桁以内、Xは対象外。
+          required: [op, input]
+          properties:
+            op: {const: permutation}
+            input: {type: string}
+        - type: object
           description: 例は6=2*3、16=2^4、256=2^2^3。指数は各段が2以上で、右から計算した値は256以下。
           required: [op, input]
           properties:
@@ -1852,6 +1858,17 @@ components:
               type: array
               items: {$ref: '#/components/schemas/JokerValue'}
         - {type: object, required: [prime], properties: {prime: {type: boolean}}, maxProperties: 1}
+        - type: object
+          description: 並び替え最大素数と札順。見つからないときはnumberがnull、探索を打ち切ったときはpartialが真です。
+          required: [number, cards, probable, partial]
+          properties:
+            number:
+              anyOf:
+                - {$ref: '#/components/schemas/Decimal'}
+                - {type: 'null'}
+            cards: {type: string}
+            probable: {type: boolean}
+            partial: {type: boolean}
         - {$ref: '#/components/schemas/MathCheck'}
         - {$ref: '#/components/schemas/MathHand'}
     MathResponse:
@@ -3094,6 +3111,25 @@ components:
         seat: {type: integer, minimum: 0}
         running: {type: boolean}
         reading: {$ref: '#/components/schemas/Reading'}
+        audience: {type: string, enum: [players, spectators, analysis]}
+        recent:
+          type: array
+          description: 観戦向けと分析付きで公開する手のみ。席番号を使い、引いた札を含めません。
+          maxItems: 3
+          items: {type: string}
+        status: {type: string, description: 分析の進み具合}
+        analysis:
+          type: object
+          description: 分析付きのみ。各席の推定勝率と手番の席の候補手。
+          required: [rates, moves]
+          properties:
+            rates:
+              type: array
+              items: {type: number, minimum: 0, maximum: 100}
+            moves:
+              type: array
+              maxItems: 3
+              items: {type: string}
         score:
           type: object
           description: 記録係モードで現在の場を特定できるときのみ。空の場ではcountは0でvalueは空文字です。

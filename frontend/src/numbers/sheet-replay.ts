@@ -10,7 +10,7 @@ export type Recreated = {
   stopped: string
 }
 
-function mismatch(step: Step, actual: MoveRecord) {
+export function mismatch(step: Step, actual: MoveRecord) {
   if (step.value !== actual.value) return '数が一致しません。Xの宣言を確認してください。'
   if (step.penalty !== actual.penalty)
     return actual.penalty

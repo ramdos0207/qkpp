@@ -37,8 +37,8 @@ test('number lookup works locally, on the server, with wildcards and card decomp
   await input.fill('Q=2^2*3')
   await button(page, '検算する').click()
   await expect(page.getByText('正しい合成数出しです')).toBeVisible()
-  await page.getByLabel('調べ方').selectOption('hand')
-  await input.fill('Q223')
+  await page.locator('main').getByRole('link', { name: '手札から探す' }).click()
+  await page.getByRole('textbox', { name: '手札' }).fill('Q223')
   await page.getByLabel('場に出す枚数').selectOption('1')
   await button(page, '探す').click()
   await expect(page.getByRole('cell', { name: 'Q = 2² × 3' })).toBeVisible()
@@ -64,6 +64,7 @@ test('live judging and score entry at 360px', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/math/live')
   await button(page, '記録係').click()
+  await button(page, '対局を始める').click()
   await page.getByLabel('宣言された数または式').fill('QK')
   await button(page, '判定する').click()
   await expect(page.getByRole('heading', { name: '素数', exact: true })).toBeVisible()
@@ -480,6 +481,7 @@ test('broadcasts only the verdict and clocks to a second browser', async ({ page
   const mirror = await browser.newPage()
   try {
     await page.goto('/#/math/live')
+    await button(page, '対局を始める').click()
     await page.getByText('画面をミラーリング', { exact: true }).click()
     await button(page, 'リンクを作る').click()
     const link = page.locator('main a[href*="/math/mirror/"]')
@@ -553,6 +555,8 @@ test('registered participants approve the record themselves and can publish veri
 
 test('local judging and score entry work without connectivity', async ({ context, page }) => {
   await page.goto('/#/math/live')
+  await page.getByLabel('判定するたびに時計を切り替える').uncheck()
+  await button(page, '対局を始める').click()
   await page.getByLabel('宣言された数または式').fill('QK')
   await button(page, '判定する').click()
   await expect(page.getByText('1213', { exact: true })).toBeVisible()
@@ -565,7 +569,9 @@ test('local judging and score entry work without connectivity', async ({ context
   try {
     await context.setOffline(true)
     if (installed) await page.reload()
+    await button(page, '設定に戻る').click()
     await button(page, '記録係').click()
+    await button(page, '対局を始める').click()
     await page.getByLabel('宣言された数または式').fill('6=2*3')
     await button(page, '判定する').click()
     await expect(page.getByText('正しい合成数出し')).toBeVisible()
@@ -594,4 +600,50 @@ test('position editor shows rules next to the deck and preserves the cards when 
   await expect(hand).toHaveValue(initial)
   await button(page, 'ルールの詳細').click()
   await expect(page.getByRole('dialog').getByText('素数・半素数', { exact: true })).toBeVisible()
+})
+
+test('four calculator tabs, descending whole-card search and tournament-only verdicts', async ({
+  page,
+}) => {
+  await page.goto('/#/math/lookup/A23456789TJQK')
+  const tabs = page.locator('main nav[aria-label="素数判定"]')
+  await expect(tabs.getByRole('link')).toHaveText([
+    '素数判定',
+    '手札から探す',
+    '対局支援',
+    '取り込む',
+  ])
+  await expect(tabs.locator('[aria-current]')).toHaveText('素数判定')
+  const maximum = page.locator('main .permutation')
+  await expect(maximum).toContainText('98765432131121011')
+  const input = page.getByLabel('数字または札')
+  await page.getByLabel('計算する場所').selectOption({ label: 'サーバーで計算' })
+  await input.fill('1779K')
+  await input.press('Enter')
+  await expect(maximum).toContainText('971713')
+  await expect(maximum).toContainText('97A7K')
+  await input.fill('57')
+  await input.press('Enter')
+  await expect(maximum).toContainText('素数はありません')
+  const range = page.getByLabel('表示する情報')
+  await range.selectOption('simple')
+  await expect(page.getByRole('heading', { name: '合成数', exact: true })).toBeVisible()
+  await expect(page.locator('main')).not.toContainText(
+    /並び替え最大素数|この端末の履歴|次の素数|グロタンディーク|札での作り方/,
+  )
+  await input.fill('6X7')
+  await input.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('宣言した値')
+  await expect(page.locator('main table')).toHaveCount(0)
+  await page.goto('/#/math/check/Q%3D3*4')
+  await expect(range).toHaveValue('simple')
+  await expect(page.getByText('式が正しくありません')).toBeVisible()
+  await expect(page.locator('main')).not.toContainText(/右辺の積|素因数に分けて|左辺を調べる/)
+  await page.reload()
+  await expect(range).toHaveValue('simple')
+  await range.selectOption('full')
+  await expect(page.locator('main')).toContainText('4 は素数ではありません')
+  await tabs.getByRole('link', { name: '手札から探す' }).click()
+  await expect(tabs.locator('[aria-current]')).toHaveText('手札から探す')
+  await expect(page.getByLabel('調べ方')).toHaveCount(0)
 })

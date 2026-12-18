@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { call, online, route } from '../app'
+  import { audiences, readingFor } from './live-screen'
   import Reading from './Reading.svelte'
   import { type Frame, clock, times, validate } from './board'
   let frame: Frame | undefined
@@ -70,7 +71,10 @@
 
 <section class="page mirror" bind:this={view}>
   <div class="spread">
-    <h1>対局支援</h1>
+    <div class="row">
+      <h1>対局支援</h1>
+      {#if frame?.audience}<strong>{audiences[frame.audience]}</strong>{/if}
+    </div>
     {#if document.fullscreenEnabled}<button on:click={full}>全画面を切り替え</button>{/if}
   </div>
   {#if frame}
@@ -98,7 +102,38 @@
         {/if}
       </div>
     {/if}
-    <Reading value={frame.reading} />
+    <Reading value={readingFor(frame.reading, frame.audience !== 'players')} />
+    {#if frame.audience === 'analysis'}
+      {#if frame.analysis && (!$online || elapsed > 30000)}
+        <p role="status">分析の更新が止まっています。卓との接続を確認してください。</p>
+      {:else if frame.analysis}
+        <section class="stack">
+          <h2>推定勝率</h2>
+          <div class="row">
+            {#each frame.analysis.rates as rate, i}
+              <strong class="num">{i + 1}席　{rate.toFixed(1)}%</strong>
+            {/each}
+          </div>
+          <h2>{frame.seat + 1}席の候補手</h2>
+          <div class="row">
+            {#each frame.analysis.moves as move}
+              <strong class="number">{move}</strong>
+            {:else}
+              <span>候補手はありません。</span>
+            {/each}
+          </div>
+          <small>標準ルールと記録済みの手順に基づく目安です。未知の山札は含みません。</small>
+        </section>
+      {:else if frame.status}
+        <p role="status">{frame.status}</p>
+      {/if}
+    {/if}
+    {#if frame.audience !== 'players' && frame.recent?.length}
+      <section class="stack">
+        <h2>直近の手</h2>
+        {#each frame.recent as move}<p class="number">{move}</p>{/each}
+      </section>
+    {/if}
   {:else if !error}
     <p>卓からの表示を待っています。</p>
   {/if}
@@ -112,7 +147,7 @@
     overflow: auto;
   }
   .mirror :global(.reading) {
-    min-height: 50vh;
+    min-height: 32vh;
   }
   .num {
     padding: 8px 16px;

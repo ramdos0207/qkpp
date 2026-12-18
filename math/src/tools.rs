@@ -3,7 +3,7 @@ use num_bigint::BigUint;
 use num_traits::{One, ToPrimitive, Zero};
 use serde_json::{Value, json};
 
-const RANKS: &[u8; 14] = b"0A23456789TJQK";
+pub(super) const RANKS: &[u8; 14] = b"0A23456789TJQK";
 const MAX_DIGITS: usize = 64;
 const PAGE: usize = 64;
 
@@ -336,6 +336,11 @@ pub fn evaluate(data: &Value) -> Result<Value, String> {
         "book" => book(&input, &data["offset"]),
         "number" | "info" if input.contains('X') => jokers(&input),
         "number" | "info" => Ok(number(&parse(&input)?, offset, op == "number")),
+        "permutation" => Ok(crate::permutation::maximum(
+            &input,
+            digits(&input)?.len(),
+            50_000,
+        )),
         "check" => check(&input),
         "hand" => crate::hand::search(&input, data["count"].as_u64().unwrap_or(2)),
         "prime" => Ok(json!({"prime":is_prime(&parse(&input)?)})),

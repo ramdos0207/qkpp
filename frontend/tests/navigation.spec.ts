@@ -10,7 +10,7 @@ test('header links reveal one list at a time and still open the section on click
   const playLinks = ['大会', '対戦履歴', 'ルールとプリセット', 'bot編集']
   for (const [name, children] of Object.entries({
     プレイ: playLinks,
-    素数判定: ['調べる', '対局支援', '取り込む'],
+    素数判定: ['素数判定', '手札から探す', '対局支援', '取り込む'],
     統計: ['図鑑', '夜空', '成績・戦術', 'ランキング', '実績', '段級位'],
     学習: ['はじめる', '解く', '作る', '一人で遊ぶ'],
     ログイン: ['新規登録'],

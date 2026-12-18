@@ -55,6 +55,9 @@
       min="0.1"
       step="0.1"
       bind:value={setup.minutes}
+      on:change={() => {
+        if (initial) reset()
+      }}
     />
   </label>
   {#if setup.mode === 'total'}

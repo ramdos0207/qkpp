@@ -72,6 +72,7 @@ try {
   })
   await context.setOffline(true)
   await client.reload()
+  await button(client, '対局を始める').click()
   await client.getByLabel('宣言された数または式').fill('QK')
   await button(client, '判定する').click()
   await expect(client.getByRole('heading', { name: '素数', exact: true })).toBeVisible()

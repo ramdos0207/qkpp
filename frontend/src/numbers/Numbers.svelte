@@ -19,7 +19,7 @@
   import Puzzles from './Puzzles.svelte'
   let analyzing = false
   $: page = $route[1] || ''
-  $: mathPath = !page || ['lookup', 'hand', 'check'].includes(page) ? 'math' : 'math/' + page
+  $: mathPath = !page || ['lookup', 'check'].includes(page) ? 'math' : 'math/' + page
   $: playing =
     (page === 'editor' && analyzing) ||
     [
@@ -66,7 +66,13 @@
     <h1>素数判定</h1>
     <nav class="tabs" aria-label="素数判定">
       {#each mathTabs as tab}
-        <a class:active={tab.path === mathPath} href={'#/' + tab.path}>{tab.name}</a>
+        <a
+          class:active={tab.path === mathPath}
+          aria-current={tab.path === mathPath ? 'page' : undefined}
+          href={'#/' + tab.path}
+        >
+          {tab.name}
+        </a>
       {/each}
     </nav>
     {#if $route[1] === 'live'}
