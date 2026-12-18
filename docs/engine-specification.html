@@ -1384,6 +1384,8 @@ const response = JSON.parse(
                   <li><code>events.validate</code>：<code>bundle</code> の構文・Wasm 検証</li>
                   <li><code>events.start</code>：<code>bundle</code>, <code>players</code>(2..16), <code>seed</code> で開局</li>
                   <li><code>events.act</code>：<code>seat</code>, <code>revision</code>, <code>input</code> で着手</li>
+                  <li><code>events.reference</code> で比較用戦略を検証して保持。<code>events.bot</code> は <code>level</code> と <code>reference</code> で強さと戦略を選んで1手進行</li>
+                  <li><code>events.restart</code> で同じルールと戦略のまま独立した初局を開始。連戦の集計用に <code>batch</code> を指定すると手番・局面番号・順位だけを返す</li>
                   <li><code>events.view</code>：入力途中の <code>form</code> に対する表示再評価</li>
                   <li><code>events.undo</code> / <code>events.redo</code>：最大 64 手の巻戻し・やり直し</li>
                   <li><code>events.next</code>：連戦の次局へ（<code>rematch</code>）</li>

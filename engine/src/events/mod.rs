@@ -693,6 +693,7 @@ impl Run<'_> {
 #[derive(Default)]
 pub(crate) struct Trial {
     table: Option<Table>,
+    reference: Option<bot::Policy>,
     undo: Vec<(Position, Option<Vec<usize>>)>,
     redo: Vec<(Position, Option<Vec<usize>>)>,
 }
@@ -714,18 +715,38 @@ impl Trial {
                 serde_json::from_value(cmd["bundle"].clone()).map_err(|e| e.to_string())?;
             let n = cmd["players"].as_u64().unwrap_or(2).clamp(2, 16);
             let names = (1..=n).map(|i| format!("席{i}")).collect();
-            let table = Table::new(bundle, names, cmd["seed"].as_u64().unwrap_or(57), Some(0))?;
-            let mut view = table.view(Some(table.turn()), Input::default())?;
-            view["hasBot"] = json!(table.bundle.bot_wasm.is_some());
-            self.table = Some(table);
+            self.table = Some(Table::new(
+                bundle,
+                names,
+                cmd["seed"].as_u64().unwrap_or(57),
+                Some(0),
+            )?);
+            self.reference = None;
             self.undo.clear();
             self.redo.clear();
-            return Ok(view);
         }
         let table = self.table.as_mut().ok_or("試し対局を開始してください。")?;
         let seat = cmd["seat"].as_u64().unwrap_or(table.turn() as u64) as usize;
         let mut form = Input::default();
         match op {
+            "events.start" => {}
+            // Keep the optional opponent out of the bundle and the shared
+            // 256 KiB request that carries the rules and their own strategy.
+            "events.reference" => {
+                let policy = bot::Policy::Custom(string(&cmd["wasm"]).into());
+                policy.validate()?;
+                self.reference = Some(policy);
+                return Ok(json!(true));
+            }
+            "events.restart" => {
+                // A new independent deal, including for rules that exchange
+                // cards or award points based on previous games.
+                table.games.clear();
+                table.series = None;
+                table.start(cmd["seed"].as_u64().unwrap_or(57), Some(0))?;
+                self.undo.clear();
+                self.redo.clear();
+            }
             "events.undo" | "events.redo" => {
                 let (from, to) = if op == "events.undo" {
                     (&mut self.undo, &mut self.redo)
@@ -751,7 +772,8 @@ impl Trial {
             }
             "events.view" => form = input,
             _ => {
-                let before = table.pos.clone();
+                let batch = op == "events.bot" && cmd["batch"] == true;
+                let before = (!batch).then(|| table.pos.clone());
                 match op {
                     "events.act" => table.act(
                         seat,
@@ -762,28 +784,59 @@ impl Trial {
                         input,
                         0,
                     )?,
-                    "events.bot" if table.bundle.bot_wasm.is_some() => {
+                    "events.bot" => {
                         let revision = cmd["revision"]
                             .as_u64()
                             .ok_or("局面番号を指定してください。")?;
                         let seed = cmd["seed"].as_u64().unwrap_or(57).wrapping_add(revision);
-                        let (input, _) = table.bot_turn(seat, 3, seed, &bot::Policy::Auto)?;
+                        let level = match cmd.get("level") {
+                            Some(v) => v
+                                .as_u64()
+                                .filter(|n| (1..=5).contains(n))
+                                .ok_or("botの強さは1〜5で指定してください。")?
+                                as u8,
+                            None => 3,
+                        };
+                        let policy = if cmd["reference"] == true {
+                            self.reference
+                                .as_ref()
+                                .ok_or("比較用botを設定してください。")?
+                        } else {
+                            &bot::Policy::Auto
+                        };
+                        let (input, _) = table.bot_turn_in_room(
+                            seat,
+                            level,
+                            seed,
+                            policy,
+                            cmd["botsOnly"] == true,
+                        )?;
                         table.act(seat, revision as usize, input, 0)?;
                     }
                     "events.leave" => table.leave(seat)?,
                     "events.timeout" => table.timeup(0)?,
                     _ => return Err("操作がありません。".into()),
                 }
-                if self.undo.len() >= 64 {
-                    self.undo.remove(0);
+                if let Some(before) = before {
+                    if self.undo.len() >= 64 {
+                        self.undo.remove(0);
+                    }
+                    self.undo.push((before, None));
+                } else {
+                    self.undo.clear();
                 }
-                self.undo.push((before, None));
                 self.redo.clear();
             }
+        }
+        if cmd["batch"] == true {
+            return Ok(json!({
+                "turn": table.turn(), "revision": table.revision(), "ranks": table.ranks()
+            }));
         }
         let viewer = match cmd["viewer"].as_i64() {
             Some(-1) => None,
             Some(n) if n >= 0 => Some(n as usize),
+            _ if cmd["bots"][table.turn()] == true => None,
             _ => Some(table.turn()),
         };
         let mut view = table.view(viewer, form)?;

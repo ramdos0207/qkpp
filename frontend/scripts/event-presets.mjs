@@ -3,6 +3,8 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { compile } from '../src/rules/events/compile.js'
+import { compileBot } from '../src/rules/events/compile-bot.js'
+import { playSeries, summarize } from '../src/rules/events/trial-bots.ts'
 import { example as project, titles, versions } from '../src/rules/events/catalog.js'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
@@ -72,6 +74,110 @@ test('every preset version includes an editable strategy that can play a renamed
     assert.equal(request('bot', { revision: 0, seed }).revision, 1)
   }
 })
+test('trial opponents use their own view, level and seed, independent of the viewer', async () => {
+  const { minimal: bundle } = JSON.parse(read('../../rules/events.json'))
+  const seed = 57
+  const first = request('start', { bundle, players: 2, seed, viewer: 1 })
+  assert.ok(first.hands[0].every((c) => c.card === '?'))
+  assert.ok(first.hands[1].every((c) => c.id !== null))
+  const spectator = request('view', { bots: [true, false] })
+  assert.ok(spectator.hands.flat().every((c) => c.card === '?'))
+  assert.throws(() => request('reference', { wasm: 'broken' }))
+  const bot = { revision: 0, seed, reference: true, level: 5, viewer: 1 }
+  assert.throws(() => request('bot', bot), /比較用bot/)
+  const wasm = await compileBot(
+    `
+    import { addCandidate, cardId, localBotsOnly, value } from "./sdk"
+    export function generate(level:i32, seed:i32):void {
+      if (value("/hands/1/0/card") != "?" || localBotsOnly()) return
+      if (seed == 57 && level == 5)
+        addCandidate('{"id":"play","cards":{"cards":[' + cardId(0).toString() + ']}}')
+    }
+    export function choose(level:i32, seed:i32):i32 { return 0 }
+  `,
+    botSdk,
+  )
+  request('reference', { wasm })
+  for (const level of [0, 1, 6]) assert.throws(() => request('bot', { ...bot, level }))
+  assert.throws(() => request('bot', { ...bot, seed: 58 }))
+  const second = request('bot', bot)
+  assert.equal(second.turn, 1)
+  assert.equal(second.hands[0].length, first.hands[0].length - 1)
+  assert.throws(() => request('bot', bot))
+  assert.deepEqual(request('undo', { viewer: 1 }).hands, first.hands)
+  assert.deepEqual(request('bot', bot), second)
+  assert.deepEqual(request('bot', { revision: 1, seed }).ranks, [2, 1])
+  assert.deepEqual(request('restart', { seed, viewer: 1 }), first)
+  assert.deepEqual(request('bot', bot), second)
+  request('start', { bundle, players: 2, seed })
+  assert.throws(() => request('bot', bot), /比較用bot/)
+})
+
+test('bot series rotates entrants over independent deals and counts complete rotations only', async () => {
+  const { minimal: bundle } = JSON.parse(read('../../rules/events.json'))
+  const wasm = await compileBot(
+    `
+    import { addCandidate, cardId, localBotsOnly } from "./sdk"
+    export function generate(level:i32, seed:i32):void {
+      if (level == 2 && localBotsOnly())
+        addCandidate('{"id":"play","cards":{"cards":[' + cardId(0).toString() + ']}}')
+    }
+    export function choose(level:i32, seed:i32):i32 { return 0 }
+  `,
+    botSdk,
+  )
+  const seats = [
+    { kind: 'reference', level: 2 },
+    { kind: 'current', level: 3 },
+  ]
+  const run = ({ op, ...input }) => request(op.slice(7), input)
+  function play(seats, limit) {
+    const plan = { seats, seed: 37, deals: 2, limit }
+    const initial = request('start', {
+      bundle,
+      players: seats.length,
+      seed: plan.seed,
+      batch: true,
+    })
+    assert.deepEqual(initial, { turn: 0, revision: 0, ranks: [] })
+    request('reference', { wasm })
+    const games = []
+    playSeries(run, initial, plan, ({ game }) => game && games.push(game))
+    return games
+  }
+  const games = play(seats, 2)
+  assert.deepEqual(
+    games.map((g) => [g.seed, g.rotation, g.moves, ...g.ranks]),
+    [
+      [37, 0, 2, 2, 1],
+      [37, 1, 1, 2, 1],
+      [38, 0, 2, 2, 1],
+      [38, 1, 1, 2, 1],
+    ],
+  )
+  assert.deepEqual(play(seats, 2), games)
+  assert.deepEqual(summarize(games, seats).pairs, { first: 0, second: 2, tied: 0 })
+  assert.deepEqual(summarize(play([seats[1], seats[1]], 2), seats).pairs, {
+    first: 0,
+    second: 0,
+    tied: 2,
+  })
+  assert.equal(summarize(games.slice(0, 3), seats).count, 2)
+  const limited = summarize(play(seats, 1), seats)
+  assert.equal(limited.count, 0)
+  assert.equal(limited.cutoffs, 2)
+  assert.equal(limited.results[1].rate, '—')
+  const three = [...seats, seats[1]]
+  const results = summarize(play(three, 3), three)
+  assert.equal(results.count, 6)
+  assert.deepEqual(
+    results.results.map((p) => p.wins),
+    [0, 4, 2],
+  )
+  assert.equal(results.results[0].average, '3.00')
+  assert.equal(results.results[1].rate, '66.7%')
+})
+
 test('doubt hides the play, restores the exact position, rejects stale, hidden and duplicate inputs', async () => {
   const bundle = await example('doubt')
   const opening = request('start', { bundle, players: 3 })

@@ -4,7 +4,7 @@
   import { call, go, me, remember, cached, toast, route } from '../../app'
   import { example, titles, versions } from './catalog.js'
   import { preset, presets, type Preset } from '../types'
-  import type { Room } from '../../play/api'
+  import { levels, type Room } from '../../play/api'
   import Library from './Library.svelte'
   import Publish from './Publish.svelte'
   import ProjectFiles from './ProjectFiles.svelte'
@@ -13,6 +13,9 @@
   import Trial from '../Trial.svelte'
   import { configure } from './configure'
   import Board from './Board.svelte'
+  import TrialSeats from './TrialSeats.svelte'
+  import TrialSeries from './TrialSeries.svelte'
+  import { botOptions, strategy, type SeriesPlan, type TrialSeat } from './trial-bots'
   import type { EventView, Form, Project, Publication, PublishData } from './types'
 
   const files = import.meta.glob<string>('../../../../rules/presets/**/*.{toml,ts}', {
@@ -40,6 +43,33 @@
     access = 'private'
   let view: EventView | undefined,
     viewer = -2
+  let seats: TrialSeat[] = Array.from({ length: 16 }, () => ({ kind: 'human', level: 3 }))
+  let reference = ''
+  let deals = 10,
+    limit = 512
+  let series: SeriesPlan | undefined
+  let seriesButton: HTMLButtonElement
+  let paused = false
+  let botTimer = 0
+  $: validCount = Number.isInteger(count) && count >= 2 && count <= 16
+  $: active = validCount ? seats.slice(0, count) : []
+  $: bots = active.map((s) => s.kind !== 'human')
+  $: botsOnly = validCount && bots.every(Boolean)
+  $: referenceSource = active.some((s) => s.kind === 'reference') ? reference : undefined
+  $: currentSource = project && strategy(project)
+  $: validSeed = Number.isInteger(seed) && seed >= 0 && seed <= 4294967295
+  $: validTrial =
+    validCount && validSeed && (referenceSource === undefined || !!referenceSource.trim())
+  $: maxDeals = Math.min(Math.floor(1000 / count), 4294967296 - seed)
+  $: validSeries =
+    Number.isInteger(deals) &&
+    deals > 0 &&
+    deals <= maxDeals &&
+    Number.isInteger(limit) &&
+    limit >= 1 &&
+    limit <= 512
+  $: moving = !!view && !view.ranks.length && bots[view.turn] && !paused
+  $: schedule(moving, busy, view)
   let busy = false,
     error = '',
     worker: Worker | undefined,
@@ -72,14 +102,28 @@
     area.focus({ preventScroll: true })
     area.scrollIntoView({ block: 'start' })
   }
+  function schedule(automatic: boolean, pending: boolean, position?: EventView) {
+    clearTimeout(botTimer)
+    if (!automatic || pending) return
+    botTimer = window.setTimeout(() => {
+      if (!paused && view === position) void run('bot')
+    }, 400)
+  }
+  function startSeries() {
+    if (busy || !botsOnly || !validTrial || !validSeries) return
+    scroll = window.scrollY
+    series = { seats: active, deals, seed, limit }
+  }
   async function resumeEditing() {
+    const button = series ? seriesButton : trialButton
     stop()
+    series = undefined
     view = undefined
     busy = false
     error = ''
     await tick()
     window.scrollTo(0, scroll)
-    trialButton.focus({ preventScroll: true })
+    button.focus({ preventScroll: true })
   }
   // The server only receives compiled code when creating a private table.
   // A host can reopen their own most recent copy on this device.
@@ -90,6 +134,7 @@
     remember(shelf, [{ id, project: snapshot }, ...stored.filter((x) => x.id !== id)].slice(0, 5))
   }
   function load(next: Project) {
+    if (!project) reference = strategy(next)
     original = next
     project = structuredClone(next)
     file = ''
@@ -173,6 +218,7 @@
     }
   }
   function stop() {
+    clearTimeout(botTimer)
     worker?.terminate()
     worker = undefined
     clearTimeout(timer)
@@ -184,6 +230,7 @@
   })
   async function run(op: string, input?: Form, publication?: PublishData) {
     if (busy) return
+    if (op === 'undo' || op === 'redo') paused = true
     busy = true
     error = ''
     try {
@@ -197,24 +244,38 @@
       if (build) {
         stop()
         worker = new Worker(new URL('./events.worker.ts', import.meta.url), { type: 'module' })
-        viewer = -2
+        const humans = bots.filter((b) => !b).length
+        viewer = humans === 0 ? -1 : humans === 1 ? bots.indexOf(false) : -2
+        paused = false
       }
+      const deal = op === 'next' ? (seed + 1) >>> 0 : seed
       const result = await new Promise<any>((resolve, reject) => {
         timer = window.setTimeout(() => {
           stop()
           view = undefined
           reject(Error('実行時間を超えました。ルールを確認してください。'))
         }, 20000)
-        worker!.onerror = () =>
+        worker!.onerror = () => {
+          stop()
+          view = undefined
           reject(Error('コンパイラを起動できません。再読み込みしてください。'))
+        }
         worker!.onmessage = ({ data }) =>
           data.error ? reject(Error(data.error)) : resolve(data.result)
         worker!.postMessage({
           op: build && op !== 'start' ? 'build' : 'events.' + op,
           project: snapshot,
           players: count,
-          seed,
+          seed: deal,
           viewer,
+          bots,
+          referenceSource: op === 'start' ? referenceSource : undefined,
+          ...(op === 'bot' && view
+            ? botOptions(
+                active[view.turn],
+                view.players.every((p, i) => !p.active || bots[i]),
+              )
+            : {}),
           input,
           revision: view?.revision,
         })
@@ -257,6 +318,10 @@
         go('/room/' + room.id)
       } else {
         if (op === 'start') scroll = window.scrollY
+        if (op === 'next') {
+          seed = deal
+          paused = false
+        }
         view = result
         if (op === 'start') {
           await tick()
@@ -266,6 +331,7 @@
       }
     } catch (e) {
       if (op === 'publish') throw e
+      if (op === 'bot') paused = true
       error = (e as Error).message
     } finally {
       clearTimeout(timer)
@@ -316,7 +382,9 @@
     close={() => (launch = undefined)}
   />
 {:else}
-  {#if view}
+  {#if series}
+    <TrialSeries plan={series} {project} {referenceSource} close={resumeEditing} />
+  {:else if view}
     <div class="page">
       <div class="spread">
         <div class="row">
@@ -335,7 +403,9 @@
               disabled={busy}
               on:change={() => queueMicrotask(() => run('view'))}
             >
-              <option value={-2}>手番に合わせる</option><option value={-1}>観戦</option>
+              <option value={-2}>
+                {bots.some(Boolean) ? '人間の手番に合わせる' : '手番に合わせる'}
+              </option><option value={-1}>観戦</option>
               {#each view.names as name, i}<option value={i}>{name}</option>{/each}
             </select>
           </label>
@@ -344,30 +414,43 @@
         </div>
         <div class="row">
           {#if !view.ranks.length}
-            {#if view.hasBot}
-              <button disabled={busy} on:click={() => run('bot')}>botに1手任せる</button>
+            {#if bots.some(Boolean)}
+              <button on:click={() => (paused = !paused)}>
+                {paused ? 'botを再開' : 'botを一時停止'}
+              </button>
             {/if}
-            <button disabled={busy} on:click={() => run('timeout')}>時間切れ</button>
-            <button disabled={busy} on:click={() => run('leave')}>手番の人が退出</button>
+            {#if view.hasBot || bots[view.turn]}
+              <button disabled={busy || moving} on:click={() => run('bot')}>botに1手任せる</button>
+            {/if}
+            <button disabled={busy || moving} on:click={() => run('timeout')}>時間切れ</button>
+            <button disabled={busy || moving} on:click={() => run('leave')}>手番の人が退出</button>
           {:else if !view.seriesFinished}
-            <button
-              class="primary"
-              disabled={busy}
-              on:click={() => {
-                seed++
-                run('next')
-              }}
-            >
-              次の局へ
-            </button>
+            <button class="primary" disabled={busy} on:click={() => run('next')}> 次の局へ </button>
           {/if}
         </div>
       </div>
+      {#if bots.some(Boolean)}
+        <div class="row">
+          {#each active as seat, i}
+            {#if seat.kind !== 'human'}
+              <small class="tag">
+                席{i + 1}　{seat.kind === 'reference'
+                  ? '比較用'
+                  : view.hasBot
+                    ? '編集中'
+                    : '汎用'}・{levels[seat.level]}
+              </small>
+            {/if}
+          {/each}
+          {#if paused && !view.ranks.length}<small role="status">botは一時停止中です。</small>{/if}
+        </div>
+      {/if}
       {#key view.turnNumber + '-' + viewer + '-' + view.turn}
         <Board
           {view}
-          {busy}
-          seat={viewer === -2 ? view.turn : viewer}
+          {bots}
+          busy={busy || moving}
+          seat={viewer === -2 ? (bots[view.turn] ? -1 : view.turn) : viewer}
           preview={(form) => run('view', form)}
           act={(input) => run('act', input)}
         />
@@ -375,7 +458,7 @@
     </div>
   {/if}
   <!-- Keep the selected tab, controls and undo history during a trial. -->
-  <div hidden={!!view}>
+  <div hidden={!!view || !!series}>
     <fieldset class="page" disabled={busy}>
       <div class="spread">
         <div class="row title">
@@ -457,16 +540,58 @@
               <label class="field">
                 人数<input type="number" min="2" max="16" bind:value={count} />
               </label>
-              <label class="field">配札番号<input type="number" min="0" bind:value={seed} /></label>
+              <label class="field">
+                配札番号<input type="number" min="0" max="4294967295" bind:value={seed} />
+              </label>
             </div>
+            <TrialSeats
+              bind:count
+              bind:seats
+              bind:reference
+              current={currentSource}
+              original={strategy(original)}
+            />
+            {#if !validCount}
+              <small class="error">人数は2〜16の整数を指定してください。</small>
+            {:else if referenceSource !== undefined && !referenceSource.trim()}
+              <small class="error">「席とbotを設定」で比較用botの戦略を指定してください。</small>
+            {:else if !validTrial}
+              <small class="error">配札番号は0〜4294967295の整数を指定してください。</small>
+            {/if}
             <button
               class="primary"
               bind:this={trialButton}
-              disabled={busy || invalidParams || !(count >= 2 && count <= 16)}
+              disabled={busy || invalidParams || !validTrial}
               on:click={() => run('start')}
             >
               <Play size={16} />{busy ? 'ビルド中…' : '試し対局を始める'}
             </button>
+            {#if botsOnly}
+              <div class="deal">
+                <label class="field">
+                  配札数<input type="number" min="1" max={maxDeals} bind:value={deals} />
+                </label>
+                <label class="field">
+                  1局の上限手数<input type="number" min="1" max="512" bind:value={limit} />
+                </label>
+              </div>
+              {#if validSeries}
+                <small>
+                  同じ配札で席を順に交代します。{deals}通り × {count}席で計{deals * count}局です。
+                </small>
+              {:else if validSeed}
+                <small class="error">
+                  配札数は1〜{maxDeals}、上限手数は1〜512の整数を指定してください。
+                </small>
+              {/if}
+              <button
+                bind:this={seriesButton}
+                disabled={busy || invalidParams || !validTrial || !validSeries}
+                on:click={startSeries}
+              >
+                botで連戦する
+              </button>
+            {/if}
             <button disabled={invalidParams} on:click={() => run('validate')}>ビルドを確認</button>
           </section>
           <section class="stack">
@@ -535,6 +660,7 @@
   .deal {
     display: grid;
     grid-template-columns: 2fr 3fr;
+    align-items: end;
     gap: 12px;
   }
   aside section + section {

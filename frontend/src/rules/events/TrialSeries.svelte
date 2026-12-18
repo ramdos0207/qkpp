@@ -1,0 +1,214 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { ArrowLeft } from 'lucide-svelte'
+  import { levels } from '../../play/api'
+  import { strategy, summarize, type GameResult, type SeriesPlan } from './trial-bots'
+  import type { Project } from './types'
+
+  export let plan: SeriesPlan
+  export let project: Project
+  export let referenceSource: string | undefined
+  export let close: () => void
+
+  const { seats, seed, deals, limit } = plan
+  const total = deals * seats.length
+  const current = strategy(project)
+  const labels = seats.map(
+    (seat, i) =>
+      'bot' +
+      (i + 1) +
+      ' ' +
+      (seat.kind === 'reference' ? '比較用' : current ? '編集中' : '汎用') +
+      '・' +
+      levels[seat.level],
+  )
+  let games: GameResult[] = []
+  let moves = 0
+  let worker: Worker | undefined
+  let timer = 0
+  let heading: HTMLHeadingElement
+  let running = true
+  let error = ''
+  $: summary = summarize(games, seats)
+
+  function stop(message = '') {
+    window.clearTimeout(timer)
+    worker?.terminate()
+    worker = undefined
+    running = false
+    error = message
+  }
+
+  function watch() {
+    window.clearTimeout(timer)
+    timer = window.setTimeout(
+      () => stop('処理時間を超えました。戦略やルールを確認してください。'),
+      20000,
+    )
+  }
+
+  onMount(() => {
+    heading.focus({ preventScroll: true })
+    window.scrollTo(0, 0)
+    worker = new Worker(new URL('./events.worker.ts', import.meta.url), { type: 'module' })
+    worker.onerror = () => stop('対局エンジンを起動できません。再読み込みしてください。')
+    worker.onmessage = ({ data }) => {
+      if (!running) return
+      if (!data.progress) return stop(data.error)
+      watch()
+      if (data.progress.game) games = [...games, data.progress.game]
+      moves = data.progress.moves ?? 0
+    }
+    watch()
+    worker.postMessage({
+      op: 'series',
+      project,
+      players: seats.length,
+      seed,
+      referenceSource,
+      series: plan,
+    })
+    return () => stop()
+  })
+
+  function download() {
+    const rows = [
+      ['配札番号', '席1のbot番号', '手数', '終局', ...labels.map((label) => label + ' 順位')],
+      ...games.map((g) => [
+        g.seed,
+        ((seats.length - g.rotation) % seats.length) + 1,
+        g.moves,
+        g.ranks.length ? '終局' : '打ち切り',
+        ...seats.map((_, i) => g.ranks[i] ?? ''),
+      ]),
+    ]
+    const csv = rows.map((row) => row.join(',')).join('\r\n')
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }))
+    link.download = 'bot-' + seed + '.csv'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  }
+</script>
+
+<div class="page">
+  <div class="spread">
+    <h1 bind:this={heading} tabindex="-1">botの連戦</h1>
+    <button on:click={close}><ArrowLeft size={16} />編集に戻る</button>
+  </div>
+  <div class="stack panel">
+    <div class="spread">
+      <strong role="status" class="number">
+        {running ? '実行中' : games.length === total ? '完了' : '中断'}　{games.length} / {total}局
+      </strong>
+      {#if running}
+        <button on:click={() => stop()}>連戦を止める</button>
+      {:else if games.length}
+        <button on:click={download}>CSVを書き出す</button>
+      {/if}
+    </div>
+    <progress value={games.length} max={total} aria-label="連戦の進み具合"></progress>
+    <small class="number">
+      配札番号{seed}から{deals}通り × {seats.length}席・1局{limit}手まで
+      {#if running && games.length < total}
+        <br />現在の配札番号{seed + Math.floor(games.length / seats.length)}　{moves}手目
+      {/if}
+    </small>
+    {#if error}<pre class="error" role="alert">{error}</pre>{/if}
+  </div>
+  <section class="stack">
+    <div class="spread">
+      <h2>比較結果</h2>
+      <strong class="number">集計 {summary.count}局・打ち切り {summary.cutoffs}局</strong>
+    </div>
+    <table aria-label="bot別の成績" class="number">
+      <thead><tr><th>bot</th><th>1位</th><th>1位率</th><th>平均順位</th></tr></thead>
+      <tbody>
+        {#each summary.results as result, i}
+          <tr>
+            <td>{labels[i]}</td>
+            <td>{result.wins}回</td>
+            <td>{result.rate}</td>
+            <td>{result.average}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+    {#if seats.length === 2 && summary.count}
+      <p class="number">
+        同じ配札の2局で1位の回数が多かったのは、bot1が{summary.pairs.first}通り、bot2が{summary
+          .pairs.second}通りです。{summary.pairs.tied}通りは同数でした。
+      </p>
+    {/if}
+    <small class="muted">
+      bot番号は最初の席番号です。同じ配札で席を1つずつずらし、全席で終局した配札だけを集計します。同率1位はそれぞれ1回と数えます。
+    </small>
+    {#if referenceSource && current === referenceSource}
+      <small class="warning">編集中のbotと比較用botは同じコードです。</small>
+    {/if}
+  </section>
+  {#if games.length}
+    <details>
+      <summary>各局の順位と配札番号</summary>
+      <div class="games">
+        {#each games as game}
+          <div class="stack">
+            <strong class="number">
+              配札番号{game.seed}・{game.moves}手{game.ranks.length ? '' : '（打ち切り）'}
+            </strong>
+            <div class="row">
+              {#each seats as _, i}
+                {@const player = (i + seats.length - game.rotation) % seats.length}
+                <span class="number">
+                  席{i + 1}　bot{player + 1}{game.ranks.length
+                    ? '　' + game.ranks[player] + '位'
+                    : ''}
+                </span>
+              {/each}
+            </div>
+          </div>
+        {/each}
+      </div>
+    </details>
+  {/if}
+</div>
+
+<style>
+  progress {
+    width: 100%;
+    accent-color: var(--accent);
+  }
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: var(--sm);
+  }
+  th:not(:first-child),
+  td:not(:first-child) {
+    text-align: right;
+    white-space: nowrap;
+  }
+  .games .stack {
+    gap: 4px;
+    padding: 12px 0;
+    border-bottom: 2px solid var(--line);
+  }
+  .games .row {
+    gap: 4px 16px;
+    font-size: var(--sm);
+  }
+  @media (max-width: 767px) {
+    th,
+    td {
+      padding-inline: 4px;
+      font-size: var(--sm);
+    }
+    .panel {
+      padding: 16px;
+    }
+    th:last-child {
+      white-space: normal;
+      text-wrap: balance;
+    }
+  }
+</style>
