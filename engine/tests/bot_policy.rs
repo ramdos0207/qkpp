@@ -8,8 +8,8 @@ use qk_engine::{
 };
 
 #[test]
-fn the_catalog_has_a_program_for_each_preset_and_profile() {
-    assert_eq!(profiles().len(), 5);
+fn each_preset_shares_one_program_across_all_five_levels() {
+    assert!(profiles().iter().map(|p| p.level).eq(1..=5));
     for id in [
         "standard",
         "beginner",
@@ -19,18 +19,30 @@ fn the_catalog_has_a_program_for_each_preset_and_profile() {
         "doubt",
         "minimal",
     ] {
-        let mut programs = std::collections::HashSet::new();
-        for level in 1..=5 {
-            let wasm = strategy(id, level).unwrap();
-            Policy::Custom(wasm.to_owned()).validate().unwrap();
-            programs.insert(wasm);
+        let policy = Policy::Custom(strategy(id).unwrap().to_owned());
+        policy.validate().unwrap();
+        let mut table = Table::new(
+            Bundle::builtin(id).unwrap(),
+            vec!["A".into(), "B".into()],
+            11,
+            Some(0),
+        )
+        .unwrap();
+        for profile in profiles() {
+            let level = profile.level;
+            let auto = table.bot_turn(0, level, 57, &Policy::Auto).unwrap();
+            let custom = table.bot_turn(0, level, 57, &policy).unwrap();
+            assert_eq!(
+                serde_json::to_value(auto).unwrap(),
+                serde_json::to_value(custom).unwrap(),
+                "{id} level {level}"
+            );
         }
-        // The minimal example plays every card regardless of its level.
-        assert_eq!(programs.len(), if id == "minimal" { 1 } else { 5 }, "{id}");
-        assert!(strategy(id, 0).is_none());
-        assert!(strategy(id, 6).is_none());
+        assert!(table.bot_turn(0, 0, 57, &policy).is_err());
+        assert!(table.bot_turn(0, 6, 57, &policy).is_err());
     }
-    assert!(strategy("unknown", 3).is_none());
+    assert_eq!(strategy("standard"), strategy("beginner"));
+    assert!(strategy("unknown").is_none());
 }
 
 // Fix the deal and turn seed so changes to each strategy are reproducible.

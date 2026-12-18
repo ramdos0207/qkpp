@@ -5,7 +5,6 @@
   import { exampleBot, exampleId, examples } from './bot-sources'
   import { publicBots, type PublishedBot } from './bots'
   import { ArrowUpRight } from 'lucide-svelte'
-  import { titles } from '../rules/events/catalog.js'
 
   export let buildId = ''
   export let target: string | null
@@ -13,7 +12,7 @@
   export let standalone = false
   export let preset: string | undefined = target ?? undefined
   export let level = 3
-  export let source = exampleBot(preset, level)
+  export let source = exampleBot(preset)
   export let trial = false
   export let changed = () => {}
   let list: PublishedBot[] = []
@@ -28,7 +27,7 @@
     } else error = '下書きを保存できません。端末の空き容量を確認してください。'
   }
   let name = '',
-    selected = exampleId(preset, level),
+    selected = exampleId(preset),
     error = ''
   let disposed = false
   let busy = false
@@ -66,7 +65,6 @@
       const item = examples.find((item) => item.id === selected)
       source = work?.project.bot ?? (selected === 'draft' ? draft?.source : item?.source()) ?? ''
       if (selected === 'draft' && draft) level = draft.level
-      if (item?.level) level = item.level
       buildId = entry?.botTarget && entry.botTarget !== target ? '' : (work?.buildId ?? '')
       built = buildId ? source : ''
       if (entry?.botLevel) level = entry.botLevel
@@ -156,17 +154,8 @@
     <label class="field">
       お手本と公開作品
       <select aria-label="botのお手本と公開作品" bind:value={selected} disabled={busy}>
-        {#each examples.filter((item) => !item.level) as item}
+        {#each examples as item}
           <option value={item.id}>{item.name}</option>
-        {/each}
-        <option value="minimal/normal">最小構成</option>
-        {#each ['prime', 'composite', 'semiprime', 'classic', 'doubt'] as key}
-          {@const name = key === 'prime' ? '素数大富豪' : titles[key as keyof typeof titles]}
-          <optgroup label={name}>
-            {#each examples.filter((item) => item.id.startsWith(key + '/')) as item}
-              <option value={item.id}>{name}・{item.name}</option>
-            {/each}
-          </optgroup>
         {/each}
         {#if draft}<option value="draft">この端末のbot下書き</option>{/if}
         {#each list.filter((item) => !item.botTarget || item.botTarget === target || item.own) as item}

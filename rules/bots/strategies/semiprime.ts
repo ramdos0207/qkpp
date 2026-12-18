@@ -30,11 +30,11 @@ export function generate(level: i32, seed: i32): void {
     }
   }
   startBook()
-  rememberEquations()
+  rememberEquations(level)
   if (param("base") == "10") {
     remember("4 6 9 T")
     const primes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71]
-    const limit = min(primes.length, factorCount)
+    const limit = min(primes.length, 5 + 3 * level)
     for (let i = 0; i < limit; i++) {
       const row = new Array<string>()
       for (let j = i; j < limit; j++) {
@@ -70,14 +70,14 @@ export function generate(level: i32, seed: i32): void {
   }
   const w = width() || min(hand(), 2 + level)
   if (w < 2 || w > 8 || w > hand()) return
-  for (let i = 0; i < attempts; i++) addRandomPlay(w)
+  for (let i = 0; i < 4 + 4 * level; i++) addRandomPlay(w)
 }
 
 // 小さな素因数を1つ見つけた後、商を同じ範囲で試し割りする。
 // 2なら積を説明できる。1は商の素数性が未確認。0なら見送る。
 const divisors = [2, 3, 5, 7, 11, 13, 17, 19, 23]
-function check(n: i32): i32 {
-  const limit = divisorCount
+function check(n: i32, level: i32): i32 {
+  const limit = level + 2 + (level >= 3 ? 2 : 0)
   for (let i = 0; i < limit; i++) {
     const p = divisors[i]
     if (n % p) continue
@@ -107,7 +107,7 @@ export function choose(level: i32, seed: i32): i32 {
       if (digits(i) > 8) continue
       const number = candidateValue(i)
       if (!beats(number)) continue
-      const certainty = check(I32.parseInt(number))
+      const certainty = check(I32.parseInt(number), level)
       if (certainty == 1 && attempt < 0) attempt = i
       if (certainty != 2) continue
       score = used(i) * 85 + (used(i) == hand() ? 10000 : 0)

@@ -11,19 +11,40 @@ let ready = false
 let improves = false
 let completes = false
 let practice = 0
+const products = new Array<string>()
 
-function recall(): i32 {
-  rememberEquations()
-  rememberProducts(practice)
+// 積の各行は「覚えるlevel 式…」。同点の候補の順を保ち、remember の上限までまとめる。
+function prepareProducts(): void {
+  const rows = productBook.split("\n")
+  const batch = new Array<string>()
+  let length = 0
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    if (I32.parseInt(row.charAt(0)) > practice) continue
+    const formulas = row.slice(2)
+    if (length + formulas.length > 2048) {
+      products.push(batch.join(" "))
+      batch.length = 0
+      length = 0
+    }
+    batch.push(formulas)
+    length += formulas.length + 1
+  }
+  if (length) products.push(batch.join(" "))
+}
+
+function recall(level: i32): i32 {
+  rememberEquations(level)
+  for (let i = 0; i < products.length; i++) remember(products[i], true)
   return matches()
 }
 
 // 2組目と札が重複しないか、残りも1組で出せるかを確かめる。
-function continuation(i: i32, left: i32, n: i32): i32 {
+function continuation(i: i32, left: i32, n: i32, level: i32): i32 {
   if (cover(i) == 1) return 4000
   let best = 0
-  if (continuationLimit && left >= 3) {
-    const limit = min(n, continuationLimit)
+  if (level >= 3 && left >= 3) {
+    const limit = min(n, level == 3 ? 12 : level == 4 ? 32 : 64)
     for (let j = 0; j < limit; j++) {
       const rest = left - matchUsed(j)
       if (rest < 0) continue
@@ -46,16 +67,15 @@ export function generate(level: i32, seed: i32): void {
   }
   // 手が進まない局では、入門・初級も短い積を少しずつ計算して候補を広げる。
   const turns = size("/log")
-  practice = max(practiceLevel, turns > 40 ? 3 : turns > 16 ? 2 : 1)
+  practice = max(level, turns > 40 ? 3 : turns > 16 ? 2 : 1)
+  if (prepared) prepareProducts()
   let preview = 0
   if (prepared && level >= 3 && enabled("draw") && startBook(true)) {
-    preview = recall()
+    preview = recall(level)
     completes = shortlist(32, width()) > 0
   }
   startBook()
-  if (prepared) recall()
-  else rememberEquations()
-  const available = matches()
+  const available = recall(level)
   improves = preview > available
   ready = level >= 3 && cover(-1) == 1
   const n = shortlist(128)
@@ -63,7 +83,7 @@ export function generate(level: i32, seed: i32): void {
     if (width() && matchWidth(i) != width()) continue
     const take = matchUsed(i)
     const left = hand() - take
-    const next = left ? continuation(i, left, n) : 10000
+    const next = left ? continuation(i, left, n, level) : 10000
     const cut = !matchEquation(i) && (matchValue(i) == "57" || matchValue(i) == "X")
     // T・Q、次いで4・6・8を先に式に入れる。
     let score = next + take * 15 + matchTotal(i, 0x1400) * 200 + matchTotal(i, 0x150) * 100
@@ -71,8 +91,8 @@ export function generate(level: i32, seed: i32): void {
       if (cut) score += 600
     } else {
       // Xと2は別の式に使いやすい。単独で出せない1〜2枚を残さない。
-      const wildCost = leftoverMask(i) & (1 << 14) ? 90 : wildPenalty
-      score -= matchCount(i, 14) * wildCost + matchCount(i, 2) * twoPenalty
+      const wildCost = leftoverMask(i) & (1 << 14) ? 90 : 330 + max(3, level) * 50
+      score -= matchCount(i, 14) * wildCost + matchCount(i, 2) * (max(3, level) * 25)
       if (left <= 2) score -= 780
       if (left >= 3 && left <= 5) score -= 180
       if (matchCount(i, 14) && !matchEquation(i)) score -= 280
@@ -104,6 +124,6 @@ export function choose(level: i32, seed: i32): i32 {
   }
   if (best < 0) best = draw >= 0 ? draw : pass
   delay(540 + (seed & 255) + (best < 0 ? 0 : used(best) * 140) +
-    (score >= 2600 ? 310 : 0) + (practice > practiceLevel && best >= 0 && kind(best) == 1 ? 420 : 0))
+    (score >= 2600 ? 310 : 0) + (practice > level && best >= 0 && kind(best) == 1 ? 420 : 0))
   return best
 }

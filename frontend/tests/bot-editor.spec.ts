@@ -1,9 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { test, expect } from '@playwright/test'
 
-test('bot editor loads all five profiles, saves the book and plays the edited source', async ({
-  page,
-}) => {
+test('one example supports all five levels, including after editing the book', async ({ page }) => {
   await page.goto('/#/rules')
   await page.getByRole('main').getByRole('link', { name: 'bot編集' }).press('Enter')
   await expect(page.getByRole('heading', { name: 'bot編集' })).toBeVisible()
@@ -12,16 +10,16 @@ test('bot editor loads all five profiles, saves the book and plays the edited so
   const examples = page.getByLabel('botのお手本と公開作品')
   const load = page.getByRole('button', { name: 'コードを読み込む' })
   const level = page.getByLabel('SDKのlevel')
-  await expect(examples).toHaveValue('prime/normal')
-  for (const [i, profile] of ['intro', 'easy', 'normal', 'hard', 'expert'].entries()) {
-    await examples.selectOption('prime/' + profile)
-    await load.press('Enter')
-    await expect(level).toHaveValue(String(i + 1))
-    await expect(source).toHaveValue(new RegExp('level ' + (i + 1)))
-    const code = await source.inputValue()
-    expect(code).toContain('function scorePlay')
-    expect(code).not.toContain('loadBook(')
-    expect(code.includes('9998775443322TQKJKQTK')).toBe(i === 4)
+  await expect(examples).toHaveValue('prime')
+  await expect(examples.locator('option').filter({ hasText: /^素数大富豪/ })).toHaveCount(1)
+  await load.press('Enter')
+  const code = await source.inputValue()
+  expect(code).toContain('rememberPrimes(level)')
+  expect(code).not.toContain('loadBook(')
+  expect(code).toContain('9998775443322TQKJKQTK')
+  for (const n of ['1', '2', '3', '4', '5']) {
+    await level.selectOption(n)
+    await expect(source).toHaveValue(code)
   }
   await page.getByRole('button', { name: '暗記表へ' }).press('Enter')
   await expect(source).toBeFocused()
@@ -38,6 +36,9 @@ test('bot editor loads all five profiles, saves the book and plays the edited so
   await expect(level).toHaveValue('5')
   await page.getByRole('button', { name: 'ビルドする' }).click()
   await expect(page.getByText('ビルド済みです。')).toBeVisible({ timeout: 20000 })
+  await level.selectOption('1')
+  await expect(source).toHaveValue(edited)
+  await expect(page.getByText('ビルド済みです。')).toBeVisible()
   await page.getByRole('button', { name: '試し対局を始める' }).click()
   await page.getByRole('button', { name: 'botに1手任せる' }).click({ timeout: 25000 })
   await expect(page.getByRole('button', { name: '1手戻す' })).toBeEnabled()
@@ -46,10 +47,10 @@ test('bot editor loads all five profiles, saves the book and plays the edited so
   page.once('dialog', (d) => d.accept())
   await page.getByLabel('対象のプリセット').selectOption('composite')
   await expect(page).toHaveURL(/#\/bots\/composite$/)
-  await expect(source).toHaveValue(/function rememberProducts/)
+  await expect(examples).toHaveValue('composite')
+  await expect(source).toHaveValue(/const productBook/)
   await expect(page.getByText('ビルド済みです。')).toHaveCount(0)
-  await examples.selectOption('composite/expert')
-  await load.click()
+  await level.selectOption('5')
   await page.getByRole('button', { name: 'ビルドする' }).click()
   await expect(page.getByText('ビルド済みです。')).toBeVisible({ timeout: 20000 })
 })

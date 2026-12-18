@@ -36,7 +36,7 @@ export function generate(level: i32, seed: i32): void {
   } else {
     claim = numberOf(display("claim"))
     pass = addCandidate('{"id":"pass"}')
-    estimate()
+    estimate(level)
     // 長期戦で推測を控える場合でも、宣言が成り立たないときは必ず疑う。
     if (certain || !localBotsOnly() || playCount() < 52)
       challenge = addCandidate('{"id":"doubt"}')
@@ -44,7 +44,7 @@ export function generate(level: i32, seed: i32): void {
 }
 
 // 全員が見送った場合の自分の宣言を逆算し、終盤に必要な札を優先して残す。
-function playScore(r: i32): i32 {
+function playScore(r: i32, level: i32): i32 {
   const n = hand()
   let available = copies[r]
   // 嘘をつくなら同じ数字の余分な札から使い、次の宣言の選択肢を残す。
@@ -53,7 +53,7 @@ function playScore(r: i32): i32 {
     if ((claim - 1 + i * players) % 13 + 1 != r) continue
     if (--available > 0) continue
     if (i == n - 1) return score - 1000
-    if (keepEarlierClaims) score -= 100 / (n - i)
+    if (level >= 2) score -= 100 / (n - i)
     break
   }
   return score
@@ -62,10 +62,11 @@ function playScore(r: i32): i32 {
 let author: string = ""
 let remaining: i32 = 0
 let bluff: i32 = 0
+let strength: i32 = 0
 
 // 宣言に合う札を持っていれば出すと仮定し、元の手札に1枚もなかった
 // 確率を千分率で推定する。場の自分の札は既知、他人の伏せ札は未知。
-function estimate(): void {
+function estimate(level: i32): void {
   const pile = size("/field")
   author = value("/field/" + (pile - 1).toString() + "/seat")
   remaining = size("/hands/" + author)
@@ -84,7 +85,7 @@ function estimate(): void {
   for (let i = 0; i < missing && i < unseen; i++) {
     bluff = bluff * max(0, unseen - remaining - 1 - i) / (unseen - i)
   }
-  if (!trendWeight) return
+  if (level < 3) return
   // 直近に公開されたダウトの成否を、疑った席ではなく宣言者に結びつける。
   let result = 0, trend = 0
   const end = size("/log")
@@ -98,7 +99,7 @@ function estimate(): void {
       result = 0
     }
   }
-  bluff = min(990, max(0, bluff + max(-2, min(2, trend)) * trendWeight))
+  bluff = min(990, max(0, bluff + max(-2, min(2, trend)) * (level - 2) * 20))
 }
 
 // 見送りで相手の上がりが確定するなら、必ず疑う。
@@ -119,7 +120,7 @@ function evaluate(i: i32): i32 {
   const risk = remaining == 0 ? 1 : 1 + pile / 13 + playCount() / 26
   const expected = (gain * bluff - cost * (1000 - bluff) * risk) / 1000
   // 上級ほど仮の配札1回の結果よりも、見えている札からの推定を重く見る。
-  return (expected * estimateWeight + outcome * (10 - estimateWeight)) / 10
+  return (expected * (5 + strength) + outcome * (5 - strength)) / 10
 }
 
 export function choose(level: i32, seed: i32): i32 {
@@ -128,12 +129,13 @@ export function choose(level: i32, seed: i32): i32 {
   delay(pause)
   if (n == 1) return 0
   if (certain) return challenge
+  strength = level
   if (pass >= 0) delay(pause + 500 - abs(500 - bluff))
   else delay(pause + min(n, 8) * 45 + (copies[claim] ? 0 : 260))
   let best = -1, high = rejected
   for (let j = 0; j < n; j++) {
     const i = (j + (seed & 0xffff)) % n
-    const score = pass >= 0 ? sampleWith(i, 0, evaluate) : playScore(plan(i))
+    const score = pass >= 0 ? sampleWith(i, 0, evaluate) : playScore(plan(i), level)
     if (score > high) {
       high = score
       best = i

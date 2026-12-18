@@ -78,12 +78,7 @@ impl Table {
     /// For a new branch or rematch of a server-selected preset, keep the
     /// recorded rules and position but run the current packaged strategy.
     pub fn use_builtin_bot(&mut self, id: &str) -> Result<()> {
-        if bot::profiles()
-            .iter()
-            .any(|p| bot::strategy(id, p.level).is_none())
-        {
-            return Err("公式botがありません。".into());
-        }
+        bot::strategy(id).ok_or("公式botがありません。")?;
         self.bundle.bot_wasm = None;
         self.strategy = Some(id.to_owned());
         Ok(())

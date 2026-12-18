@@ -28,7 +28,7 @@ export function generate(level: i32, seed: i32): void {
 export function choose(level: i32, seed: i32): i32 {
   if (useTrials) return compareTrials(level, seed, true)
   // 局後検討では与えられた手だけを比較する。
-  if (!prepared) estimateReplies()
+  if (!prepared) estimateReplies(level)
   return selectNumber(level, seed)
 }
 
@@ -54,8 +54,29 @@ function passes(i: i32, level: i32): bool {
   if (b % 3 == 0) return false
   if (level < 3 && random(40) == 0) return true
   if (a % 7 == 0 || a % 11 == 0 || a % 13 == 0) return false
-  if (lastDivisor >= 19 && (c % 17 == 0 || c % 19 == 0)) return false
-  return lastDivisor < 23 || b % 23 != 0
+  if (level >= 4 && (c % 17 == 0 || c % 19 == 0)) return false
+  return level < 5 || b % 23 != 0
+}
+
+function novice(i: i32): i32 {
+  const n = candidateValue(i)
+  const familiar = !equation(i) && (n == "57" || n == "1213")
+  return used(i) * 45 + random(140) + (familiar ? 95 : 0) - (n == "1729" ? 100 : 0)
+}
+function learner(i: i32): i32 {
+  return used(i) * 60 + plan(i) / 4 + random(50)
+}
+function gold(i: i32): i32 {
+  return plan(i) + (100 - replies(i)) * 2
+}
+function expert(i: i32): i32 {
+  const risk = replies(i)
+  return plan(i) + (100 - risk) * 3 + (risk == 0 && used(i) >= 2 ? 130 : 0)
+}
+function master(i: i32): i32 {
+  const risk = replies(i)
+  const endgame = hand() - used(i) <= 4
+  return plan(i) + (100 - risk) * (endgame ? 6 : 3) + (risk == 0 ? 180 : 0)
 }
 
 function selectNumber(level: i32, seed: i32): i32 {
@@ -71,7 +92,11 @@ function selectNumber(level: i32, seed: i32): i32 {
       continue
     }
     const score = used(i) == hand() ? 100000 + plan(i)
-      : scorePlay(i)
+      : level == 1 ? novice(i)
+      : level == 2 ? learner(i)
+      : level == 3 ? gold(i)
+      : level == 4 ? expert(i)
+      : master(i)
     if (score > high) { high = score; best = i }
   }
   // 覚えている上がりや組み切りを優先。返せない場、または多枚数の全出しで挑戦する。
@@ -171,7 +196,7 @@ function high(n: string, w: i32): bool {
 }
 
 function recall(level: i32): void {
-  rememberBasics()
+  rememberBasics(level)
   if (level >= 4) {
     repeatPattern("57")
   }
@@ -182,7 +207,7 @@ function recall(level: i32): void {
     substitute("J=AA", 5)
   }
   if (width()) bookBound(before, reversed)
-  rememberPrimes()
+  rememberPrimes(level)
 }
 
 // 同じ枚数で返せる大きい組を残し、場を取った後の上がりまで探す。
@@ -313,9 +338,9 @@ function counter(seat: i32, w: i32): i32 {
 }
 
 // 相手の手札と次の1枚に絵札・Xが何枚あるかを仮の配札から数える。
-function estimateReplies(): void {
+function estimateReplies(level: i32): void {
   if (!prepared) inspect()
-  const trials = replyTrials
+  const trials = max(0, level-2) * 8
   if (!trials || !opponents.length) return
   const n = opponents.length
   const lengths = new StaticArray<i32>(n)
@@ -324,7 +349,7 @@ function estimateReplies(): void {
   }
   // 多人数卓では全員分の桁数を優先し、照合する式の数を制限する。
   let exact = 0
-  if (exactCounters && !reversed && n <= 3) {
+  if (level == 5 && !reversed && n <= 3) {
     for (let i = 0; i < count(); i++) {
       const w = candidateWidth(i)
       if (w >= 2 && w <= 4 && high(candidateValue(i), w)) exact |= 1 << w
@@ -415,7 +440,7 @@ function prepareNumbers(level: i32): void {
   }
   if (enabled("pass")) addCandidate('{"id":"pass"}')
   const best = scoreBook(level, false)
-  estimateReplies()
+  estimateReplies(level)
   if (level == 5 && best < 830) replenish()
   let w = width() || (level < 4 ? min(hand(), 3) : hand())
   // 並べ替えても3の倍数なら、次に単独で出せる札を1枚残す。

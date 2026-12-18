@@ -96,7 +96,7 @@ pub(in crate::events) fn validate(wasm: &str) -> Result<()> {
 struct Catalog {
     profiles: Vec<Profile>,
     strategies: BTreeMap<String, String>,
-    programs: BTreeMap<String, BTreeMap<String, String>>,
+    programs: BTreeMap<String, String>,
     auto: String,
 }
 fn catalog() -> &'static Catalog {
@@ -114,12 +114,10 @@ pub fn profiles() -> &'static [Profile] {
     &catalog().profiles
 }
 
-pub fn strategy(preset: &str, level: u8) -> Option<&'static str> {
-    let profile = profiles().iter().find(|p| p.level == level)?;
+pub fn strategy(preset: &str) -> Option<&'static str> {
     catalog()
         .programs
-        .get(catalog().strategies.get(preset)?)?
-        .get(&profile.id)
+        .get(catalog().strategies.get(preset)?)
         .map(String::as_str)
 }
 
@@ -144,7 +142,6 @@ fn packaged(wasm: &str) -> Option<&'static OnceLock<Module>> {
             catalog()
                 .programs
                 .values()
-                .flat_map(BTreeMap::values)
                 .map(String::as_str)
                 .chain([catalog().auto.as_str()])
                 .map(|wasm| (wasm, OnceLock::new()))

@@ -229,7 +229,7 @@ mod tests {
         sender
             .send(make(Policy::Custom(STANDARD.encode(spin)), &slow))
             .unwrap();
-        let fast_bot = qk_engine::events::bot::strategy("doubt", 3)
+        let fast_bot = qk_engine::events::bot::strategy("doubt")
             .unwrap()
             .to_owned();
         sender.send(make(Policy::Custom(fast_bot), &fast)).unwrap();

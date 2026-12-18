@@ -1672,7 +1672,7 @@ fn new_tables_require_build_provenance_even_for_valid_legacy_wasm() {
     let old_rules = json!({"id":"oldRules","name":"rules","config":Config::default(),"bots":[],
         "eventBundle":bundle});
     let old_bot = json!({"id":"oldBot","name":"bot","config":Config::default(),"bots":[2],
-        "policies":[{"custom":qk_engine::events::bot::strategy("doubt", 2)}]});
+        "policies":[{"custom":qk_engine::events::bot::strategy("doubt")}]});
     db.play.templates.insert(
         "alice".into(),
         serde_json::from_value(json!([old_rules, old_bot])).unwrap(),
@@ -1701,7 +1701,7 @@ fn new_tables_require_build_provenance_even_for_valid_legacy_wasm() {
             &mut db,
             "alice",
             "play.solo",
-            &json!({"level":2,"policy":{"custom":qk_engine::events::bot::strategy("doubt", 2)}})
+            &json!({"level":2,"policy":{"custom":qk_engine::events::bot::strategy("doubt")}})
         )
         .is_err()
     );
@@ -1718,7 +1718,7 @@ fn custom_bot_builds_survive_a_level_change_and_template_reload() {
             artifact: Some(Artifact {
                 hash: "b".repeat(64),
                 output: Output::Bot(
-                    qk_engine::events::bot::strategy("doubt", 2)
+                    qk_engine::events::bot::strategy("doubt")
                         .unwrap()
                         .to_owned(),
                 ),

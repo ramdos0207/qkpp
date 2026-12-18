@@ -13,7 +13,7 @@
 3. 関数を書き換えるときは、該当行の「編集」を押します。「コード」からはすべてのファイルを開けます。組み込みオブジェクトと関数の使い方は [AssemblyScript の書き方](http://localhost:8080/#/guide/assemblyscript) で確認できます。[cut.ts](presets/prime/cut.ts) が使う数は「基本設定」の「グロタンカットの数」で変更できます。
 4. 「ビルドを確認」を押し、続けて「試し対局を始める」を押します。TOML と配置したファイルをサーバーに送信し、ビルド結果を一時卓で試します。ビルドだけでは公開されません。同じ人数・配札番号で手順をやり直せます。試し対局では各席や観戦者に何が見えるかも確認できます。
 
-[botの戦略](../docs/bot.md#プリセット用のbotを作って公開する)は[bot編集](http://localhost:8080/#/bots)で編集します。[bot SDK](http://localhost:8080/#/guide/bot-sdk)で関数を調べられます。公式botの定義は [catalog.json](bots/catalog.json)、共通処理とレベル別の戦略は [strategies](bots/strategies/)、暗記表の生成元は [book.ts](bots/book.ts) と [repertoire.ts](bots/repertoire.ts) にあります。試し対局で「botに1手任せる」を押すと動作を確認できます。
+[botの戦略](../docs/bot.md#プリセット用のbotを作って公開する)は[bot編集](http://localhost:8080/#/bots)で編集します。[bot SDK](http://localhost:8080/#/guide/bot-sdk)で関数を調べられます。公式botの定義は [catalog.json](bots/catalog.json)、ゲームごとの戦略は [strategies](bots/strategies/)、暗記表の生成元は [book.ts](bots/book.ts) と [repertoire.ts](bots/repertoire.ts) にあります。各戦略は1ファイルで、実行時の `level` に応じて強さを変えます。試し対局で「botに1手任せる」を押すと動作を確認できます。
 
 「イベント」ではルール名をドラッグするか、ルール名にフォーカスして上下キーを押すと順番を変えられます。ファイル名の入力欄には拡張子を除いた名前を入力します。TOML の `[[rules]]` の `id` にもこの名前を使います。
 

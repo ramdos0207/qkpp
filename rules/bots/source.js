@@ -1,31 +1,28 @@
-// The editor, compiler tests and distribution all use the same single-file
-// AssemblyScript. Preserve the order of matches, including mixed difficulty
-// products. Only multi-card patterns may substitute a joker.
-function remember(rows, level) {
-  const calls = []
-  let line = '', wild = false
-  function flush() {
-    if (line) calls.push('  remember(' + JSON.stringify(line) + (wild ? ', true)' : ')'))
-    line = ''
+// Keep the original order for tied scores. Only multi-card patterns can use
+// a joker, and each remember call accepts up to 2048 UTF-16 code units.
+function groups(rows) {
+  const result = []
+  for (const [level, pattern] of rows) {
+    const wild = pattern.length > 1
+    const prev = result.at(-1)
+    if (prev && prev.level === level && prev.wild === wild && prev.text.length + 1 + pattern.length <= 2048) {
+      prev.text += ' ' + pattern
+    } else {
+      result.push({ level, wild, text: pattern })
+    }
   }
-  for (const [difficulty, pattern] of rows) {
-    if (difficulty > level) continue
-    const substitute = pattern.length > 1
-    if (wild !== substitute || line.length + pattern.length + 1 > 2048) flush()
-    wild = substitute
-    line += (line ? ' ' : '') + pattern
-  }
-  flush()
-  return calls.join('\n')
+  return result
 }
 
-export function strategySource(name, profile, source, books) {
-  const common = source('strategies/' + name)
-  if (name === 'minimal') return common
-  const parts = [source('strategies/' + name + '/' + profile.id), common]
-  const level = profile.level
+// The editor and the distribution compile the same source for all five levels.
+export function strategySource(name, source, books) {
+  const parts = [source]
   function table(fn, rows) {
-    parts.push('function ' + fn + '(): void {\n' + remember(rows, level) + '\n}\n')
+    const calls = groups(rows).map(({ level, wild, text }) => {
+      const guard = level > 1 ? 'if (level >= ' + level + ') ' : ''
+      return '  ' + guard + 'remember(' + JSON.stringify(text) + (wild ? ', true)' : ')')
+    })
+    parts.push('function ' + fn + '(level: i32): void {\n' + calls.join('\n') + '\n}\n')
   }
   if (name === 'prime') {
     table('rememberBasics', books.basic)
@@ -33,14 +30,10 @@ export function strategySource(name, profile, source, books) {
   }
   if (name === 'composite' || name === 'semiprime') table('rememberEquations', books.composite)
   if (name === 'composite') {
-    // The first two bots can learn up to level 3 during a long game.
-    let body = ''
-    for (let i = level; i < 3; i++) {
-      body += '  if (practice == ' + i + ') {\n' +
-        remember(books.products, i).replace(/^/gm, '  ') + '\n    return\n  }\n'
-    }
-    parts.push('function rememberProducts(practice: i32): void {\n' + body +
-      remember(books.products, Math.max(level, 3)) + '\n}\n')
+    // Products mix difficulties. Batch the selected rows at runtime to keep
+    // both the Wasm size and the number of host calls within budget.
+    const rows = groups(books.products).map(({ level, text }) => level + ' ' + text)
+    parts.push('const productBook = `' + rows.join('\n') + '`\n')
   }
   return parts.join('\n')
 }

@@ -44,14 +44,11 @@ else writeFileSync(bookFile, patterns);
 const registry = JSON.parse(readFileSync(new URL("bots/catalog.json", import.meta.url), "utf8"));
 const programs = {};
 for (const name of new Set(Object.values(registry.strategies))) {
-  programs[name] = {};
-  for (const profile of registry.profiles) {
-    const source = strategySource(name, profile, botSource, books);
-    const wasm = await compileBot(source, botSdk);
-    ok(Buffer.byteLength(JSON.stringify({ bot: source })) <= 96 * 1024, name + " source");
-    ok(wasm.length <= 128 * 1024, name + " Wasm");
-    programs[name][profile.id] = wasm;
-  }
+  const source = strategySource(name, botSource("strategies/" + name), books);
+  const wasm = await compileBot(source, botSdk);
+  ok(Buffer.byteLength(JSON.stringify({ bot: source })) <= 96 * 1024, name + " source");
+  ok(wasm.length <= 128 * 1024, name + " Wasm");
+  programs[name] = wasm;
 }
 const bots = {
   ...registry,

@@ -1424,7 +1424,8 @@ test('A host builds a custom bot and edits invalidate the previous build', async
   await page.getByLabel('対局するbot').selectOption('custom')
   const source = page.getByLabel('AssemblyScript', { exact: true })
   await expect(source).toHaveValue(/export function choose/)
-  await page.getByLabel('botのお手本と公開作品').selectOption('prime/expert')
+  await page.getByLabel('SDKのlevel').selectOption('5')
+  await page.getByLabel('botのお手本と公開作品').selectOption('prime')
   await button(page, 'コードを読み込む').click()
   await expect(source).toHaveValue(/function prepareNumbers/)
   await expect(page.getByRole('link', { name: 'bot SDK' })).toHaveAttribute(
