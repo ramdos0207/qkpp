@@ -6,7 +6,6 @@
   export let room: Room
   export let busy: boolean
   export let send: Send
-  export let afterSave: (() => void) | undefined = undefined
   export let fromResult = false
 
   const account = $me.id
@@ -59,7 +58,6 @@
       if (!(await send('saveTemplate', { name })) || !mounted) return
       saved = name
       title = ''
-      afterSave?.()
       toast('部屋テンプレートから同じ設定で部屋を作れます。')
     } catch (e) {
       if (mounted) toast((e as Error).message, true)

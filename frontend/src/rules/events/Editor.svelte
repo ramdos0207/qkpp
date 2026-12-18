@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte'
   import { ArrowLeft, ArrowUpRight, Play } from 'lucide-svelte'
-  import { call, go, me, remember, cached, toast, route, online } from '../../app'
+  import { call, go, me, remember, toast, route, online } from '../../app'
   import { example, titles, versions } from './catalog.js'
   import { preset, presets, type Preset } from '../types'
   import { levels, type Room } from '../../play/api'
   import Library from './Library.svelte'
   import Publish from './Publish.svelte'
+  import { keepSource, localProject, roomProject } from './projects'
   import ProjectFiles from './ProjectFiles.svelte'
   import Workbench from './Workbench.svelte'
   import { takeLaunch } from '../launch'
@@ -90,8 +91,8 @@
   let busy = false,
     error = ''
   let trial: EventTrial | undefined
-  const slot = 'event-project.' + $me.id
-  const draft = cached<Project | null>(slot, null)
+  const account = $me.id
+  const draft = localProject(account)
   let opened: Publication | undefined
   let trialButton: HTMLButtonElement
   let trialHeading: HTMLHeadingElement
@@ -144,11 +145,6 @@
   }
   // A host can reopen their own most recent copy on this device.
   let attached: Project | undefined
-  const shelf = 'room-project.' + $me.id
-  function keepSource(id: string, snapshot: Project) {
-    const stored = cached<{ id: string; project: Project }[]>(shelf, [])
-    remember(shelf, [{ id, project: snapshot }, ...stored.filter((x) => x.id !== id)].slice(0, 5))
-  }
   function load(next: Project) {
     if (!project) {
       originalSource = strategy(next) || (template || botPreset ? exampleBot(template) : '')
@@ -184,9 +180,7 @@
         throw Error('ホストが待合室で変更できます。')
       waiting = room
       if (room.eventPreset) {
-        attached = cached<{ id: string; project: Project }[]>(shelf, []).find(
-          (x) => x.id === tableId,
-        )?.project
+        attached = roomProject(account, tableId)
       }
     }
     if (library) return
@@ -223,7 +217,7 @@
   })
 
   function saveDraft() {
-    if (remember(slot, project)) toast('この端末に下書きを保存しました。')
+    if (remember('event-project.' + account, project)) toast('この端末に下書きを保存しました。')
     else error = '保存できませんでした。ファイルに書き出してください。'
   }
   function loadFiles(next: Project) {
@@ -334,7 +328,7 @@
           },
           ...(official ? {} : { buildId }),
         })
-        if (!official) keepSource(waiting.id, snapshot)
+        if (!official) keepSource(account, waiting.id, snapshot)
         go('/room/' + waiting.id)
       } else if (op === 'build') {
         const room = await call<{ id: string }>('play.create', {
@@ -342,7 +336,7 @@
           access,
           clock: { mode: seconds ? 'perTurn' : 'none', seconds, increment: 0 },
         })
-        if (!official) keepSource(room.id, snapshot)
+        if (!official) keepSource(account, room.id, snapshot)
         go('/room/' + room.id)
       }
     } catch (e) {

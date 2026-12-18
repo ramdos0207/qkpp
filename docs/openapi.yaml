@@ -449,6 +449,7 @@ paths:
                 config: {$ref: '#/components/schemas/Config'}
                 keepPreset: {type: boolean, description: プリセットを維持して卓の設定だけを変更する}
                 buildId: {$ref: '#/components/schemas/BuildId', description: keepPresetと併用不可}
+                ruleTemplate: {type: string, description: 自分の部屋テンプレートのID。保存した自作プリセットだけを使い、参加者とbotは維持する。config.settingsは保存した値と一致すること。keepPresetがtrueの場合やbuildIdとは併用不可}
                 setupRevision: {type: integer, minimum: 0, description: 編集開始時の設定の版。現在と異なると上書きを拒否します。}
             result: {$ref: '#/components/schemas/Id'}
           play.applyTemplate:

@@ -1,16 +1,7 @@
 <script lang="ts">
   import { ArrowUp, ArrowDown, Settings, X } from 'lucide-svelte'
   import { call, me, toast } from '../app'
-  import {
-    levels,
-    accessLabels,
-    clockLabel,
-    previousResult,
-    type Config,
-    type Room,
-    type Send,
-    type Template,
-  } from './api'
+  import { levels, accessLabels, clockLabel, previousResult, type Room, type Send } from './api'
   import BotSelect from './BotSelect.svelte'
   import { botRequest } from './bots'
   import Chat from './Chat.svelte'
@@ -25,7 +16,7 @@
   import SwapSeats from './SwapSeats.svelte'
   import FirstSeat from './FirstSeat.svelte'
   import { openRuleEditor } from '../rules/launch'
-  import { hasRule, presetLabel } from '../rules/types'
+  import { hasRule } from '../rules/types'
   import { closing, exchangeLabel, openHandsNotice, seating, usesDeck } from './setup'
   import { penaltyText } from './mode'
   import { clearPlay, receivedPlay } from './launch'
@@ -61,37 +52,7 @@
     const choice = room.players[editSeat].botId ? botRequest(replacement) : { level: strength }
     if (await send('bot', { seat: editSeat, ...choice, setupRevision: editRevision })) editSeat = -1
   }
-  let templates: Template[] = []
-  let chosen = ''
-  let templatePanel = false
   $: alone = room.players.every((p) => p.level || p.uid === room.host)
-  $: if (owner && templatePanel) void fetchTemplates()
-  $: selected = templates.find((t) => t.id === chosen)
-  async function fetchTemplates() {
-    try {
-      templates = await call<Template[]>('play.templates')
-    } catch (e) {
-      toast((e as Error).message, true)
-    }
-  }
-  async function apply() {
-    if (busy || !selected || !alone) return
-    if (
-      !chosen ||
-      !confirm(
-        '「' +
-          selected.name +
-          '」を適用して、' +
-          accessLabels[selected.config.access] +
-          'の部屋にしますか？現在の設定・bot・招待リンクは置き換わり、チャット履歴も消えます。',
-      )
-    )
-      return
-    if (await send('applyTemplate', { template: chosen })) {
-      chosen = ''
-      toast('テンプレートを適用しました。')
-    }
-  }
   let friend = ''
   let guestName = $me.name
   let renaming = false
@@ -129,19 +90,6 @@
     )
       return
     openRuleEditor(settings, mode, room.label, plan.seats)
-  }
-  async function save(config: Config, setupRevision: number) {
-    if (busy) throw new Error('部屋の更新が終わってから、もう一度保存してください。')
-    try {
-      await call('play.config', {
-        id: room.id,
-        config,
-        setupRevision,
-        keepPreset: !!room.eventPreset,
-      })
-    } finally {
-      await reload()
-    }
   }
   async function rename() {
     if (busy || !$me.guest) return
@@ -487,7 +435,8 @@
         </div>
         <div>
           <strong>{room.label}</strong>
-          {#if !room.official}<small class="warning">改変あり</small>{/if}
+          {#if room.eventPreset}<small class="tag">自作プリセット</small>
+          {:else if !room.official}<small class="warning">改変あり</small>{/if}
         </div>
         <dl>
           <dt>時計</dt>
@@ -552,56 +501,9 @@
           <StreamLinks {room} accessKey={key} />
         {/if}
         {#if mine}
-          <details bind:open={templatePanel}>
-            <summary>部屋テンプレート</summary>
-            {#if owner && templates.length}
-              <div class="stack templates">
-                <select bind:value={chosen} aria-label="保存したテンプレート">
-                  <option value="" disabled>保存した設定を選択</option>
-                  {#each templates as t}<option value={t.id}>{t.name}</option>{/each}
-                </select>
-                {#if selected}
-                  <div>
-                    <b>
-                      {selected.eventBundle?.preset.name ?? presetLabel(selected.config.settings)}
-                    </b>
-                    <p class="muted">
-                      {accessLabels[selected.config.access]} ・ {clockLabel(selected.config.clock)} ・
-                      bot {selected.bots.length}人
-                      {#if selected.config.spectatorHands}
-                        ・ 観戦者に手札を公開{/if}
-                    </p>
-                    {#if !selected.eventBundle}<RuleDetails
-                        settings={selected.config.settings}
-                      />{/if}
-                  </div>
-                  <div class="row">
-                    {#if !selected.eventBundle && !room.eventPreset}<button
-                        disabled={busy}
-                        on:click={() => {
-                          incoming = selected?.config.settings
-                          configuring = true
-                        }}
-                      >
-                        ルールだけ読み込む
-                      </button>{/if}
-                    {#if alone}<button disabled={busy} on:click={apply}>すべて適用</button>{/if}
-                  </div>
-                  <small class="muted">
-                    ルールだけ読み込むと、参加者や公開範囲を保ったまま設定画面で確認できます。
-                  </small>
-                {/if}
-              </div>
-            {/if}
-            <SaveTemplate
-              {room}
-              {send}
-              {busy}
-              afterSave={() => {
-                chosen = ''
-                if (owner) void fetchTemplates()
-              }}
-            />
+          <details>
+            <summary>部屋テンプレートに保存</summary>
+            <SaveTemplate {room} {send} {busy} />
           </details>
         {/if}
       </div>
@@ -625,7 +527,7 @@
 {#if configuring && owner}
   <Configure
     {room}
-    {save}
+    {reload}
     {busy}
     {incoming}
     close={() => {
@@ -694,10 +596,6 @@
   }
   details {
     font-size: var(--sm);
-  }
-  .templates {
-    margin-block: 12px;
-    gap: 8px;
   }
   .invite {
     flex-wrap: nowrap;

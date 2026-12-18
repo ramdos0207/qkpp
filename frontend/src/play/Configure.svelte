@@ -1,65 +1,101 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { Redo2, Undo2, X } from 'lucide-svelte'
-  import { me } from '../app'
+  import { ArrowLeft, Redo2, Undo2, X } from 'lucide-svelte'
+  import { call, me, toast } from '../app'
   import Rules from '../rules/Rules.svelte'
   import Trial, { type TrialDeal } from '../rules/Trial.svelte'
-  import { modified, hasRule, presetLabel, validateDraft, type Settings } from '../rules/types'
-  import { accessLabels, type Room, type Config } from './api'
-  import ClockPicker from './ClockPicker.svelte'
+  import { keepSource } from '../rules/events/projects'
+  import {
+    modified,
+    hasRule,
+    preset,
+    presets,
+    presetLabel,
+    validateDraft,
+    type Preset,
+    type Settings,
+  } from '../rules/types'
+  import { accessLabels, type Room, type Config, type Template } from './api'
+  import RoomFields from './RoomFields.svelte'
+  import PresetPicker from './PresetPicker.svelte'
+  import TemplatePicker from './TemplatePicker.svelte'
   import { RuleHistory, settingsKey } from './ruleHistory'
-  import { proposalChanges, seating, usesDeck } from './setup'
+  import {
+    compareRules,
+    currentRules,
+    resolvePreset,
+    roomError,
+    ruleName,
+    type CustomPreset,
+    type RoomRules,
+  } from './roomConfig'
+  import { seating, usesDeck } from './setup'
 
   export let room: Room
   export let busy: boolean
-  export let save: (config: Config, setupRevision: number) => Promise<void>
+  export let reload: () => Promise<void>
   export let close: () => void
   export let incoming: Settings | undefined = undefined
 
-  let draft: Config = structuredClone(
-    incoming ? { ...room.config, settings: incoming } : room.config,
-  )
+  const titles = {
+    main: '部屋の設定',
+    rules: 'ルールの調整',
+    presets: '自作・公開プリセット',
+    templates: '部屋テンプレート',
+  }
+  type Page = keyof typeof titles
+  const account = $me.id
+  let page: Page = 'main'
   let original = room.config
+  let originalRules = currentRules(room)
+  let originalEvent = room.eventPreset
   let seats = room.players
+  let setupRevision = room.setupRevision
+  let draft: Config = structuredClone(incoming ? { ...original, settings: incoming } : original)
+  let custom = incoming ? undefined : originalRules.custom
+  let ruleHistory = new RuleHistory(originalRules)
   let formVersion = 0
-  let ruleHistory = new RuleHistory(original.settings)
-  let rulesPanel: HTMLElement
-  let headerHeight = 64
   let restored = ''
   let restoredAt = -1
-  let setupRevision = room.setupRevision
   let modal: HTMLDialogElement
+  let heading: HTMLElement
+  let body: HTMLElement
+  let templatesButton: HTMLButtonElement
+  let presetsButton: HTMLButtonElement
+  let rulesButton: HTMLButtonElement
+  let presetSelect: HTMLSelectElement
   let saving = false
   let failure = ''
-  let notice = incoming
-    ? 'ルールを読み込みました。設定を保存すると、この部屋の参加者・観戦者がルールを確認できるようになります。'
-    : ''
+  let notice = incoming ? 'ルールを読み込みました。保存すると参加者・観戦者にも反映されます。' : ''
   let trial: { settings: Settings; seats: number } | undefined
   let previousDeal: TrialDeal | undefined
   let testButton: HTMLButtonElement
   let lastScroll = 0
   onMount(() => modal.showModal())
+
   $: stale = setupRevision !== room.setupRevision
   $: if (!stale) seats = room.players
-  $: onlySeats = stale && seatsChanged(room, original, seats)
+  $: onlySeats =
+    stale &&
+    settingsKey(originalEvent) === settingsKey(room.eventPreset) &&
+    seatsChanged(room, original, seats)
+  $: alone = room.players.every((p) => p.level || p.uid === room.host)
   $: changingAudience =
-    draft.access !== room.config.access ||
-    (draft.access === 'club' && draft.club !== room.config.club)
+    draft.access !== original.access || (draft.access === 'club' && draft.club !== original.club)
   $: canRank =
-    !room.eventPreset &&
+    !custom &&
     !modified(draft.settings) &&
-    room.players.every((p) => !p.guest && p.botKind !== 'custom' && p.botKind !== 'published')
-  $: if (!canRank) draft.ranked = false
-  $: friendsOnly =
-    !$me.guest &&
-    room.players.every(
-      (p) => p.level || p.uid === room.host || $me.friends.some((f) => f.id === p.uid),
-    )
-  $: plan = validateDraft(draft.settings)
-    ? undefined
-    : seating(draft.settings, room.players.length, room.previous, draft.capacity)
-  $: changes = plan && !stale ? proposalChanges(original.settings, draft.settings) : []
-  $: actions = ruleHistory.record(draft.settings, !!plan, editedField())
+    seats.every((p) => !p.guest && p.botKind !== 'custom' && p.botKind !== 'published')
+  $: ruleError = custom ? '' : validateDraft(draft.settings)
+  $: plan =
+    custom || ruleError
+      ? undefined
+      : seating(draft.settings, seats.length, room.previous, draft.capacity)
+  $: rules = { settings: draft.settings, custom }
+  $: changes = ruleError || stale ? [] : compareRules(originalRules, rules)
+  $: actions = ruleHistory.record(rules, !ruleError, editedField())
+  $: editing = page === 'main' || page === 'rules'
+  $: changed = !!changes.length || !!ruleError || settingsKey(draft) !== settingsKey(original)
 
   function editedField() {
     const field = document.activeElement
@@ -68,31 +104,70 @@
       ? field
       : null
   }
-  function showRules() {
-    rulesPanel.focus({ preventScroll: true })
-    rulesPanel.scrollIntoView({ block: 'start' })
+
+  function back(event: Event) {
+    if (event.defaultPrevented || (event.target as Element).closest('dialog') !== modal) return
+    if (saving || trial || page !== 'main') event.preventDefault()
+    if (saving) return
+    if (trial) void endTrial()
+    else if (page !== 'main') void navigate('main')
   }
-  async function restoreRules(direction: -1 | 1) {
+
+  async function navigate(next: Page) {
+    const from = page
+    page = next
+    failure = ''
+    await tick()
+    body?.scrollTo(0, 0)
+    const target =
+      from === 'templates' ? templatesButton : from === 'presets' ? presetsButton : rulesButton
+    if (next === 'main' && from !== 'main') (target ?? presetSelect)?.focus()
+    else heading?.focus({ preventScroll: true })
+  }
+
+  function setRules(next: RoomRules, message = '') {
+    draft.settings = structuredClone(next.settings)
+    custom = next.custom
+    notice = message
+    failure = restored = ''
+    formVersion++
+    if (page !== 'main' && (page !== 'rules' || custom)) void navigate('main')
+  }
+  function choosePreset(choice: CustomPreset) {
+    if (choice.source === 'published' && choice.id === room.botTarget && originalEvent) {
+      setRules(originalRules)
+      return
+    }
+    setRules({ settings: preset(), custom: choice })
+  }
+  function loadRules(t: Template) {
+    setRules(
+      {
+        settings: t.config.settings,
+        custom: t.eventBundle
+          ? { source: 'template', name: t.eventBundle.preset.name, id: t.id, template: t.name }
+          : undefined,
+      },
+      t.eventBundle ? '' : '「' + t.name + '」のルールだけを読み込みました。',
+    )
+  }
+  function restoreRules(direction: -1 | 1) {
     if (saving || stale) return
     const next = ruleHistory.move(direction)
     if (!next) return
-    const difference = plan ? proposalChanges(draft.settings, next) : []
+    const difference = ruleError ? [] : compareRules(rules, next)
+    setRules(next)
     restoredAt = actions.revision
     restored =
       (direction < 0 ? 'ルールを1つ戻しました。' : 'ルールの変更をやり直しました。') +
-      (difference.length === 1 ? difference[0] : presetLabel(next))
-    draft.settings = next
-    formVersion++
-    failure = ''
-    await tick()
-    rulesPanel?.scrollIntoView({ block: 'start' })
+      (difference.length === 1 ? difference[0] : ruleName(next))
+    body.scrollTo(0, 0)
   }
 
   async function beginTrial() {
-    if (saving || stale) return
-    failure = validateDraft(draft.settings)
-    if (failure || !plan) return
-    lastScroll = modal.scrollTop
+    if (saving || stale || custom) return
+    if (!plan) return showError(ruleError, 'rules')
+    lastScroll = body.scrollTop
     trial = { settings: structuredClone(draft.settings), seats: Math.min(16, plan.seats) }
     await tick()
     modal?.scrollTo(0, 0)
@@ -100,7 +175,7 @@
   async function endTrial() {
     trial = undefined
     await tick()
-    modal?.scrollTo(0, lastScroll)
+    body?.scrollTo(0, lastScroll)
     testButton?.focus({ preventScroll: true })
   }
   function seatsChanged(latest: Room, prior: Config, oldSeats: Room['players']) {
@@ -110,7 +185,7 @@
     const originalOpener = prior.first === null ? null : oldSeats[prior.first]?.uid
     const next = latest.players.findIndex((p) => p.uid === originalOpener)
     if (updated.first !== (next < 0 ? null : next)) return false
-    if (JSON.stringify(prior) !== JSON.stringify({ ...updated, first: prior.first })) return false
+    if (settingsKey(prior) !== settingsKey({ ...updated, first: prior.first })) return false
     return (
       oldSeats.length !== latest.players.length ||
       oldSeats.some((p, i) => p.uid !== latest.players[i]?.uid)
@@ -118,9 +193,11 @@
   }
   function trackRoom() {
     original = room.config
+    originalRules = currentRules(room)
+    originalEvent = room.eventPreset
     seats = room.players
     setupRevision = room.setupRevision
-    failure = ''
+    void navigate('main')
   }
   function refreshSeats() {
     if (!onlySeats || busy || saving) return
@@ -132,55 +209,69 @@
         ? '先手に指定した人が退室したため、ランダムに戻しました。'
         : '席を更新しました。先手や席ごとの設定を確認してください。'
     trackRoom()
-    modal.scrollTo(0, 0)
   }
   function resetDraft() {
-    draft = structuredClone(room.config)
-    ruleHistory = new RuleHistory(room.config.settings)
-    previousDeal = undefined
-    restored = ''
-    notice = ''
-    formVersion++
     trackRoom()
-    modal.scrollTo(0, 0)
+    draft = structuredClone(original)
+    custom = originalRules.custom
+    ruleHistory = new RuleHistory(originalRules)
+    previousDeal = undefined
+    restored = notice = ''
+    formVersion++
   }
-  async function submit() {
+
+  async function showError(message: string, where: Page) {
+    if (page !== where) await navigate(where)
+    failure = message
+    await tick()
+    body?.querySelector<HTMLElement>(':invalid')?.focus()
+  }
+
+  async function submit(template?: Template) {
     if (saving || stale || busy) return
-    failure = validateDraft(draft.settings)
-    if (failure) return
-    if (
-      !Number.isSafeInteger(draft.capacity) ||
-      draft.capacity < 0 ||
-      draft.capacity > 16 ||
-      draft.capacity === 1
-    ) {
-      failure = '定員は2〜16の整数、または0にしてください。'
-      return
-    }
-    if (draft.capacity && draft.capacity < room.players.length) {
-      failure = '参加者が' + room.players.length + '人います。定員を増やすか0にしてください。'
-      return
-    }
-    if (draft.clock.mode === 'none') draft.clock.seconds = 60
-    if (draft.clock.mode !== 'fischer') draft.clock.increment = 5
-    if (!Number.isInteger(draft.clock.seconds) || !Number.isInteger(draft.clock.increment)) {
-      failure = '持ち時間と加算時間は整数で指定してください。'
-      return
-    }
-    if (draft.access !== 'club') draft.club = ''
-    if (draft.access === 'club' && !draft.club) {
-      failure = '公開先のクラブを選択してください。'
-      return
-    }
-    // Closing an unchanged draft should not cancel everyone else's readiness.
-    if (settingsKey(draft) === settingsKey(room.config)) {
-      close()
-      return
+    if (template) {
+      if (
+        !alone ||
+        !confirm(
+          '「' +
+            template.name +
+            '」をすべて適用し、' +
+            accessLabels[template.config.access] +
+            'の部屋にしますか？現在の設定・bot・招待リンクは置き換わり、チャット履歴が消えます。' +
+            (changed ? '編集中の内容は破棄されます。' : '') +
+            (room.round > 1 ? '連戦が終了し、通算成績がリセットされます。' : ''),
+        )
+      )
+        return
+    } else {
+      if (ruleError) return showError(ruleError, 'rules')
+      const problem = roomError(draft, seats.length)
+      if (problem) return showError(problem, 'main')
+      // Closing an unchanged draft should not cancel everyone else's readiness.
+      if (!changed) return modal.close()
     }
     saving = true
+    failure = ''
+    const config = structuredClone(draft)
+    config.ranked = canRank && draft.ranked
+    if (config.access !== 'club') config.club = ''
     try {
-      await save(draft, setupRevision)
-      close()
+      const selection = template ? undefined : await resolvePreset(custom)
+      if (!modal?.open || $me.id !== account || stale || busy) return
+      const target = { id: room.id, setupRevision }
+      try {
+        if (template) {
+          await call('play.applyTemplate', { ...target, template: template.id })
+          toast('テンプレートを適用しました。')
+        } else {
+          await call('play.config', { ...target, config, ...selection?.data })
+        }
+        if (selection?.project || (originalEvent && (template || custom?.source !== 'current')))
+          keepSource(account, room.id, selection?.project)
+      } finally {
+        await reload()
+      }
+      modal.close()
     } catch (e) {
       failure = (e as Error).message
     } finally {
@@ -189,19 +280,62 @@
   }
 </script>
 
+{#snippet undoRedo()}
+  <div class="row history">
+    <button
+      class="icon"
+      disabled={saving || stale || !actions.undo}
+      aria-label="ルールを1つ戻す"
+      title="ルールを1つ戻す"
+      on:click={() => restoreRules(-1)}
+    >
+      <Undo2 size={18} />
+    </button>
+    <button
+      class="icon"
+      disabled={saving || stale || !actions.redo}
+      aria-label="ルールの変更をやり直す"
+      title="ルールの変更をやり直す"
+      on:click={() => restoreRules(1)}
+    >
+      <Redo2 size={18} />
+    </button>
+  </div>
+{/snippet}
+
+{#snippet summary()}
+  {#if plan?.warning}
+    <small class="warning" role="status">{plan.warning}</small>
+  {:else if plan && !plan.uncertain}
+    <small class="row plan">
+      <span class="num">{plan.seats}人で開始</span>
+      <span class="num">{plan.perDeck}枚 × {plan.copies}組</span>
+      {#if hasRule(draft.settings, 'dealAll')}
+        <span>全札配り</span>
+      {:else}
+        <span class="num">配札 {draft.settings.handSize}枚</span>
+        <span class="num">
+          {usesDeck(draft.settings) ? '配札後の山札' : '配らない札'}
+          {plan.remaining}枚
+        </span>
+      {/if}
+    </small>
+  {/if}
+  {#if plan?.team && draft.capacity !== 4 && seats.length <= 4}
+    <div><button on:click={() => (draft.capacity = 4)}>定員を4人に合わせる</button></div>
+  {/if}
+{/snippet}
+
 <dialog
   closedby="any"
   aria-labelledby={trial ? undefined : 'config-title'}
   aria-label={trial ? '保存前の試し対局' : undefined}
   bind:this={modal}
-  style:scroll-padding-top={trial ? undefined : headerHeight + 12 + 'px'}
   data-trial={trial ? '' : undefined}
-  on:cancel={(e) => {
-    if (trial && e.target === modal) {
-      e.preventDefault()
-      void endTrial()
-    }
+  on:keydown={(event) => {
+    if (event.key === 'Escape' && !event.isComposing) back(event)
   }}
+  on:cancel={back}
   on:close={close}
 >
   {#if trial}
@@ -215,290 +349,315 @@
       />
     </div>
   {/if}
-  <div class="stack" class:hidden={!!trial}>
-    <div class="spread header" bind:clientHeight={headerHeight}>
-      <h2 id="config-title">部屋の設定</h2>
-      <div class="row edits">
-        {#if !room.eventPreset}<button class="link" on:click={showRules}>ルールへ</button>
-          <button
-            class="icon"
-            disabled={saving || stale || !actions.undo}
-            aria-label="ルールを1つ戻す"
-            title="ルールを1つ戻す"
-            on:click={() => restoreRules(-1)}
-          >
-            <Undo2 size={18} />
-          </button>
-          <button
-            class="icon"
-            disabled={saving || stale || !actions.redo}
-            aria-label="ルールの変更をやり直す"
-            title="ルールの変更をやり直す"
-            on:click={() => restoreRules(1)}
-          >
-            <Redo2 size={18} />
-          </button>
-        {/if}<button class="icon" aria-label="閉じる" on:click={close}><X size={20} /></button>
-      </div>
+  <div class="shell" class:hidden={!!trial}>
+    <div class="row header" class:main={page === 'main'}>
+      {#if page !== 'main'}
+        <button
+          class="icon"
+          disabled={saving}
+          aria-label="部屋の設定に戻る"
+          title="部屋の設定に戻る"
+          on:click={() => navigate('main')}
+        >
+          <ArrowLeft size={20} />
+        </button>
+      {/if}
+      <h2 id="config-title" tabindex="-1" bind:this={heading}>{titles[page]}</h2>
+      {#if page === 'main'}
+        <button
+          bind:this={templatesButton}
+          class="templates"
+          disabled={saving}
+          on:click={() => navigate('templates')}
+          aria-label="テンプレートを使う"
+        >
+          <span>テンプレート<span class="verb">を使う</span></span>
+        </button>
+        <button class="icon" aria-label="閉じる" disabled={saving} on:click={() => modal.close()}>
+          <X size={20} />
+        </button>
+      {:else if page === 'rules'}
+        {@render undoRedo()}
+      {/if}
     </div>
-    {#if notice && !stale}<p class="warning" role="status">{notice}</p>{/if}
-    <div class="layout">
-      <section class="stack room">
-        <h3>参加と進行</h3>
-        <div class="form-grid">
-          <label class="field">
-            部屋名<input
-              bind:value={draft.title}
-              maxlength="40"
-              placeholder="未入力ならホスト名を使用"
-            />
-          </label>
-          <label class="field">
-            定員（0で最大16人）<input
-              type="number"
-              min="0"
-              max="16"
-              step="1"
-              bind:value={draft.capacity}
-            />
-          </label>
-          <label class="field">
-            公開範囲
-            <select bind:value={draft.access}>
-              {#each Object.entries(accessLabels) as [id, name]}
-                <option value={id} disabled={id === 'club' && !$me.clubs.length}>{name}</option>
-              {/each}
-            </select>
-          </label>
-          {#if draft.access === 'club'}
-            <label class="field">
-              クラブ
-              <select bind:value={draft.club}>
-                <option value="" disabled>所属クラブを選択</option>
-                {#each $me.clubs as c}<option value={c.id}>{c.name}</option>{/each}
-              </select>
-            </label>
-          {/if}
-          <label class="field">
-            {hasRule(draft.settings, 'diamondStart') ? 'ダイヤの3がないときの先手' : '先手'}
-            <select bind:value={draft.first}>
-              <option value={null}>ランダム</option>
-              {#each seats as p, i}<option value={i}>{i + 1}. {p.name}</option>{/each}
-            </select>
-          </label>
-        </div>
-        {#key setupRevision}
-          <ClockPicker bind:clock={draft.clock} guest={$me.guest} {friendsOnly} />
-        {/key}
-        <div>
-          <label class="check">
-            <input type="checkbox" disabled={!canRank} bind:checked={draft.ranked} />レート戦
-          </label>
-          {#if !canRank}<small class="muted">
-              レート戦には全員の登録と公式プリセットが必要です。
-            </small>{/if}
-        </div>
-        <div>
-          <label class="check">
-            <input type="checkbox" bind:checked={draft.spectatorHands} />観戦者に手札を公開
-          </label>
-          <small class="muted">
-            {#if !room.eventPreset && draft.settings.openHands}
-              オープン戦では、この設定にかかわらず対局者と観戦者に手札を公開します。
-            {:else if draft.spectatorHands && draft.access === 'public'}
-              公開卓ではゲストも全員の手札を見られます。観戦者を限定するには公開範囲を変更してください。
+
+    <div class="body" bind:this={body} inert={saving} on:focusout={() => ruleHistory.endInput()}>
+      {#if page === 'presets'}
+        <PresetPicker choose={choosePreset} />
+      {:else if page === 'templates'}
+        <TemplatePicker {alone} disabled={busy || stale || saving} {loadRules} apply={submit} />
+      {:else}
+        {#if notice && !stale}<small class="accent" role="status">{notice}</small>{/if}
+        {#if page === 'main'}
+          <section class="stack selection">
+            <div class="row pick">
+              {#if custom}
+                <div class="chosen">
+                  <small class="muted">
+                    {#if custom.source === 'published'}公開プリセット　作者　{custom.author}
+                    {:else if custom.source === 'draft'}この端末の下書き
+                    {:else if custom.source === 'template'}部屋テンプレート　{custom.template}
+                    {:else}自作プリセット{/if}
+                  </small>
+                  <h3>{ruleName(rules)}</h3>
+                </div>
+              {/if}
+              <label class="field" class:switcher={!!custom}>
+                <span class:sr-only={!!custom}>{custom ? '公式に切り替え' : '公式プリセット'}</span>
+                <select
+                  bind:this={presetSelect}
+                  value={custom ? '' : draft.settings.preset}
+                  on:change={(e) => setRules({ settings: preset(e.currentTarget.value as Preset) })}
+                >
+                  {#if custom}<option value="" disabled>公式に切り替え</option>{/if}
+                  {#each Object.entries(presets) as [id, name]}<option value={id}>
+                      {name}
+                    </option>{/each}
+                </select>
+              </label>
+              <button bind:this={presetsButton} on:click={() => navigate('presets')}>
+                自作・公開から選ぶ
+              </button>
+              {#if !custom}<button bind:this={rulesButton} on:click={() => navigate('rules')}>
+                  ルールを調整
+                </button>{/if}
+            </div>
+            {#if custom}
+              {#if custom.source === 'current'}
+                <small class="muted">
+                  {originalEvent?.actions
+                    .map((a) => (typeof a.label === 'string' ? a.label : a.id))
+                    .join('・')}
+                </small>
+              {/if}
             {:else}
-              観戦者に全員の手札を表示します。対局者の画面やレートの扱いは変わりません。
+              {@render summary()}
+              {#if modified(draft.settings)}
+                <div class="row">
+                  <small class="accent">公式の設定から変更あり</small>
+                  <button
+                    class="link"
+                    on:click={() => setRules({ settings: preset(draft.settings.preset) })}
+                  >
+                    公式の設定に戻す
+                  </button>
+                </div>
+              {/if}
             {/if}
-          </small>
-        </div>
-      </section>
-      <section
-        class="stack preset"
-        aria-label="ルール設定"
-        tabindex="-1"
-        bind:this={rulesPanel}
-        on:focusout={() => ruleHistory.endInput()}
-      >
-        {#if restored && plan && restoredAt === actions.revision}
-          <small class="accent" role="status">{restored}</small>
-        {/if}
-        {#if room.eventPreset}<h3>ルール</h3>
-          <b>{room.label}</b><small>
-            この画面で保存してもプリセットは変わりません。
-          </small>{:else}{#key formVersion}
-            <Rules bind:config={draft.settings} />
-          {/key}{/if}
-        {#if !room.players.some((p) => p.level)}
-          <div class="stack custom">
-            <a href={'#/rules/table/' + room.id}>公開・自作プリセットを選ぶ</a>
-            <small class="muted">
-              保存済みの部屋設定を引き継ぎます。自作プリセットの対局は非レートです。
-            </small>
-          </div>
-        {/if}
-        {#if !room.eventPreset}{#if plan?.warning}
-            <p class="warning" role="status">{plan.warning}</p>
-          {:else if plan && !plan.uncertain && !hasRule(draft.settings, 'dealAll')}
-            <small class="muted">
-              {plan.seats}人で開始した場合　{plan.perDeck}枚 × {plan.copies}組　{usesDeck(
-                draft.settings,
-              )
-                ? '配札後の山札'
-                : '配らない札'}
-              {plan.remaining}枚
-            </small>
-          {/if}
-        {/if}{#if plan?.team && draft.capacity !== 4 && room.players.length <= 4}
-          <div class="row">
-            <button on:click={() => (draft.capacity = 4)}>定員を4人に合わせる</button>
-          </div>
-        {/if}
-        {#if changes.length}
-          <section class="changes">
-            <h3>待合室からのルール変更　{changes.length}件</h3>
-            {#each changes as line}<p class="number">{line}</p>{/each}
-            <button
-              on:click={() => {
-                draft.settings = structuredClone(original.settings)
-                restored = ''
-                formVersion++
-              }}
-            >
-              ルールだけ元に戻す
-            </button>
           </section>
         {/if}
-      </section>
-    </div>
-    <div class="actions">
-      {#if busy}
-        <p class="muted" role="status">待合室の更新後に設定を保存できます。</p>
-      {:else if stale && !saving}
-        <p class="error" role="alert">
-          部屋の設定か席順が変わりました。最新の内容を確認してください。
-        </p>
-      {:else if failure}
-        <p class="error" role="alert">{failure}</p>
-      {:else if changingAudience}
-        <p class="warning" role="status">
-          公開範囲を変えると、招待リンクが更新され、チャット履歴が消えます。
-        </p>
-      {/if}
-      <div class="spread">
-        {#if stale && !saving}
-          {#if onlySeats}
-            <button disabled={busy} on:click={refreshSeats}>入力を残して席を更新</button>
-          {/if}
-          <button disabled={busy} on:click={resetDraft}>入力を破棄して読み直す</button>
-        {:else if room.players.some((p) => !p.level && p.uid !== room.host)}
-          <small class="muted">変更すると、参加者の準備が解除されます。</small>
+        {#if changes.length || (page === 'main' && (actions.undo || actions.redo))}
+          <div class="row review">
+            {#if changes.length}
+              <details>
+                <summary>待合室からのルール変更　{changes.length}件</summary>
+                {#each changes as line}<p class="number">{line}</p>{/each}
+              </details>
+              <button class="link" on:click={() => setRules(originalRules)}>
+                ルールだけ元に戻す
+              </button>
+            {/if}
+            {#if page === 'main'}{@render undoRedo()}{/if}
+          </div>
         {/if}
-        <div class="row buttons">
-          {#if !stale && !room.eventPreset}
-            <button disabled={saving} on:click={beginTrial} bind:this={testButton}>
-              保存前に試す
-            </button>
-          {/if}
-          <button class="primary" disabled={saving || stale || busy} on:click={submit}>
-            設定を保存
-          </button>
-        </div>
+        {#if restored && restoredAt === actions.revision}
+          <small class="accent" role="status">{restored}</small>
+        {/if}
+        {#if page === 'rules'}
+          <section class="stack" aria-label="ルール設定">
+            {@render summary()}
+            {#key formVersion}<Rules bind:config={draft.settings} />{/key}
+          </section>
+        {:else if ruleError}
+          <p class="error" role="alert">{ruleError}</p>
+        {/if}
+      {/if}
+      <div hidden={page !== 'main'}>
+        {#key setupRevision}
+          <RoomFields bind:draft {seats} host={room.host} {canRank} custom={!!custom} />
+        {/key}
       </div>
     </div>
+
+    {#if editing || failure || stale || busy || saving}
+      <div class="actions">
+        {#if saving}
+          <p role="status">設定を保存しています。</p>
+        {:else if busy}
+          <p class="muted" role="status">待合室の更新後に設定を保存できます。</p>
+        {:else if stale}
+          <p class="error" role="alert">
+            部屋の設定か席順が変わりました。最新の内容を確認してください。
+          </p>
+        {:else if failure}
+          <p class="error" role="alert">{failure}</p>
+        {:else if editing}
+          {#if changingAudience}
+            <p class="warning" role="status">
+              公開範囲を変えると、招待リンクが更新され、チャット履歴が消えます。
+            </p>
+          {/if}
+          {#if original.ranked && !canRank}
+            <p class="warning" role="status">保存すると非レート戦になります。</p>
+          {/if}
+          {#if changes.length && room.round > 1}
+            <p class="warning">ルールを変更すると連戦が終了し、通算成績がリセットされます。</p>
+          {/if}
+        {/if}
+        {#if stale && !saving}
+          <div class="row">
+            {#if onlySeats}
+              <button disabled={busy} on:click={refreshSeats}>入力を残して席を更新</button>
+            {/if}
+            <button disabled={busy} on:click={resetDraft}>入力を破棄して読み直す</button>
+            <button class="primary" disabled>設定を保存</button>
+          </div>
+        {:else if editing}
+          <div class="spread">
+            {#if changed && !alone}
+              <small class="muted">変更すると、参加者の準備が解除されます。</small>
+            {/if}
+            <div class="row buttons">
+              {#if !custom}
+                <button disabled={saving} on:click={beginTrial} bind:this={testButton}>
+                  保存前に試す
+                </button>
+              {/if}
+              <button class="primary" disabled={saving || stale || busy} on:click={() => submit()}>
+                設定を保存
+              </button>
+            </div>
+          </div>
+        {/if}
+      </div>
+    {/if}
   </div>
 </dialog>
 
 <style>
-  .layout {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: start;
-    gap: 24px;
-  }
-  .room {
-    flex: 1 1 15rem;
-    background: var(--surface);
-    border-radius: var(--large-radius);
-    padding: 16px;
-  }
-  .preset {
-    flex: 2 1 26rem;
-  }
-  .changes {
-    font-size: var(--sm);
-  }
-  .changes p {
-    margin-top: 4px;
-  }
-  .changes button {
-    margin-top: 12px;
-  }
   dialog {
-    width: 1160px;
+    width: 880px;
     max-width: calc(100% - 32px);
     padding: 0;
-    scroll-padding-bottom: 144px;
-  }
-  .header {
-    position: sticky;
-    top: 0;
-    background: var(--bg);
-    z-index: 1;
-    gap: 4px;
-    padding-block: 8px;
-    margin-block: -8px;
-  }
-  .edits {
-    gap: 4px;
-    margin-left: auto;
-  }
-  .edits .link {
-    margin-right: 4px;
-  }
-  .custom {
-    gap: 4px;
-    font-size: var(--sm);
-  }
-  dialog > .stack {
-    padding: 24px 24px 0;
+    --inset: 24px;
   }
   dialog[data-trial] {
     width: 1200px;
-    scroll-padding-bottom: 16px;
-    scroll-padding-top: 16px;
+    scroll-padding: 16px;
   }
   .practice {
-    padding: 24px;
+    padding: var(--inset);
+  }
+  .shell {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 32px);
   }
   .hidden {
     display: none;
   }
-  .actions {
-    position: sticky;
-    bottom: 0;
-    background: var(--bg);
-    padding-block: 12px 24px;
-    border-top: 2px solid var(--line);
+  .header {
+    padding: 16px var(--inset);
+    flex-wrap: nowrap;
   }
-  .actions p {
+  h2 {
+    flex: 1;
+  }
+  .main h2 {
+    flex: 1 0 max-content;
+  }
+  .body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 16px;
+    overflow-y: auto;
+    padding: 4px var(--inset) 24px;
+    scroll-padding: 12px;
+  }
+  .selection {
+    gap: 8px;
+    background: var(--surface);
+    border-radius: var(--large-radius);
+    padding: 16px;
     margin-bottom: 8px;
+  }
+  .pick {
+    align-items: end;
+  }
+  .pick label,
+  .chosen {
+    flex: 1 1 16rem;
+  }
+  .pick .switcher {
+    flex: 1 1 12rem;
+  }
+  .pick button {
+    flex: 1 0 auto;
+  }
+  .plan {
+    gap: 4px 16px;
+    color: var(--muted);
+  }
+  .review {
+    font-size: var(--sm);
+    gap: 8px 16px;
+  }
+  .history {
+    margin-left: auto;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .actions {
+    font-size: var(--sm);
+    padding: 16px var(--inset);
+    border-top: 2px solid var(--line);
+    max-height: 40dvh;
+    overflow: auto;
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
   }
   .actions small {
     flex: 1 1 160px;
   }
-  .actions .buttons {
+  .buttons {
     margin-left: auto;
   }
+  .primary {
+    min-width: 9rem;
+  }
   @media (max-width: 767px) {
-    dialog > .stack {
-      padding: 16px 16px 0;
+    dialog {
+      --inset: 16px;
     }
-    .practice {
-      padding: 16px;
+    .header {
+      gap: 4px;
+      padding: 12px;
     }
-    .actions {
-      padding-bottom: 16px;
+    .header h2 {
+      font-size: var(--md);
+    }
+    .templates {
+      padding-inline: 4px;
+      letter-spacing: 0;
+    }
+    .verb {
+      display: none;
+    }
+    .selection {
+      padding: 12px;
+    }
+    .pick button {
+      padding-inline: 8px;
+    }
+    .buttons {
+      width: 100%;
+    }
+    .buttons button {
+      flex: 1 1 auto;
+      min-width: 0;
     }
   }
 </style>

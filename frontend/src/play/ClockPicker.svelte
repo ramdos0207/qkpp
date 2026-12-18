@@ -119,14 +119,18 @@
     display: grid;
     gap: 8px;
   }
+  .form-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr));
+    gap: 12px;
+    align-items: end;
+  }
   .shortcuts {
     display: grid;
     gap: 8px;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    max-width: 320px;
   }
   .shortcuts.pair {
-    max-width: 480px;
+    grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr));
   }
   .shortcuts button {
     padding: 4px;
@@ -136,10 +140,5 @@
     border-color: var(--accent);
     color: var(--accent);
     background: var(--subtle);
-  }
-  @media (max-width: 767px) {
-    .shortcuts.pair {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
   }
 </style>

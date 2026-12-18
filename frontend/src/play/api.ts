@@ -1,7 +1,7 @@
 import { botRequest, profiles } from './bots'
 import { get } from 'svelte/store'
 import { call, go, me, identityVersion } from '../app'
-import type { Action, Field, Settings, View } from '../rules/types'
+import { presetLabel, type Action, type Field, type Settings, type View } from '../rules/types'
 
 export const levels = ['', '入門', '初級', '中級', '上級', '達人']
 export const accessLabels = { public: '公開', private: '招待制', club: 'クラブ限定' }
@@ -39,6 +39,20 @@ export interface Template {
 export function templateBot(t: Template, i: number) {
   const bot = t.publications?.[i]
   return bot ? bot.name + '（' + bot.author + '）v' + bot.version : levels[t.bots[i]] + 'bot'
+}
+
+export function matchesTemplate(t: Template, search: string) {
+  return [
+    t.name,
+    t.config.title,
+    t.eventBundle?.preset.name ?? presetLabel(t.config.settings),
+    clockLabel(t.config.clock),
+    accessLabels[t.config.access],
+    ...t.bots.map((_, i) => templateBot(t, i)),
+  ]
+    .join(' ')
+    .toLowerCase()
+    .includes(search.trim().toLowerCase())
 }
 
 const limits = {

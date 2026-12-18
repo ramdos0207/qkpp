@@ -5,7 +5,7 @@
   import {
     accessLabels,
     clockLabel,
-    templateBot,
+    matchesTemplate,
     create,
     startTemplate,
     type Template,
@@ -22,19 +22,7 @@
   }
   $: templates = $request.data ?? []
   let templateSearch = ''
-  $: matchingTemplates = templates.filter((t) =>
-    [
-      t.name,
-      t.config.title,
-      t.eventBundle?.preset.name ?? presetLabel(t.config.settings),
-      clockLabel(t.config.clock),
-      accessLabels[t.config.access],
-      ...t.bots.map((_, i) => templateBot(t, i)),
-    ]
-      .join(' ')
-      .toLowerCase()
-      .includes(templateSearch.trim().toLowerCase()),
-  )
+  $: matchingTemplates = templates.filter((t) => matchesTemplate(t, templateSearch))
   function quickTemplate(t: Template) {
     const cfg = t.config
     return (

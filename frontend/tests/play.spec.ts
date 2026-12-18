@@ -246,6 +246,7 @@ test('A penalty in another tab keeps saved hands and cancels a pending selection
   const page = await context.newPage()
   try {
     const settings = await room(page)
+    await button(page, 'ルールを調整').click()
     await settings.getByLabel(/配札/).fill('3')
     await settings.getByLabel(/デッキ数/).fill('1')
     await settings.getByLabel(/1組のジョーカー/).fill('0')
@@ -479,9 +480,10 @@ test('The current play, declarations, seats and revolution stay visible across t
     ),
   )
   const config = await room(page)
+  await config.getByLabel('時計').selectOption('fischer')
+  await button(page, 'ルールを調整').click()
   await config.getByLabel(/配札/).fill('7')
   await config.getByLabel(/1組の札のリスト/).fill('20*X')
-  await config.getByLabel('時計').selectOption('fischer')
   await button(page, '設定を保存').click()
   const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
   async function playJokers(player: Page, values: string[]) {
@@ -561,6 +563,7 @@ test('Factor inputs show a live power and product and keep declarations through 
     ),
   )
   const config = await room(page)
+  await button(page, 'ルールを調整').click()
   await config.getByLabel(/配札/).fill('4')
   await config.getByLabel(/1組の札のリスト/).fill('8*X')
   await button(page, '設定を保存').click()
@@ -607,6 +610,7 @@ test('Factor inputs show a live power and product and keep declarations through 
 
 test('Jokers can form a complete factorization, replay and share the result', async ({ page }) => {
   const config = await room(page)
+  await button(page, 'ルールを調整').click()
   await config.getByLabel(/配札/).fill('3')
   await config.getByLabel(/1組の札のリスト/).fill('6*X')
   await button(page, '設定を保存').click()
@@ -717,7 +721,6 @@ test('A player can save a finished table and relaunch only the reviewed bot line
   await config.getByLabel('公開範囲').selectOption('private')
   await config.getByLabel('部屋名', { exact: true }).fill('ルール練習卓')
   await button(page, '30秒').click()
-  await button(page, 'ルールへ').click()
   const presets = config.getByLabel('公式プリセット')
   await presets.selectOption('classic')
   await button(page, 'ルールを1つ戻す').click()
@@ -865,6 +868,7 @@ test('Personal chat, drag, timer, vibration and replay preferences survive reloa
   const pulses = () => page.evaluate(() => Number(sessionStorage.getItem('pulseCount')))
   const settings = await room(page)
   await settings.getByLabel('持ち時間（秒）').fill('30')
+  await button(page, 'ルールを調整').click()
   await settings.getByLabel(/配札/).fill('1')
   await settings.getByLabel(/1組のジョーカー/).fill('0')
   await settings.getByLabel(/1組の札のリスト/).fill('4*4')
@@ -903,7 +907,7 @@ test('A full lobby table offers live watching instead of an invalid join', async
   const settings = await room(page)
   const title = '満席確認卓' + Date.now()
   await settings.getByLabel('部屋名').fill(title)
-  await settings.getByLabel(/定員/).fill('2')
+  await settings.getByLabel('定員').selectOption('2')
   await button(page, '設定を保存').click()
   await button(page, 'botを追加').click()
   await expect(button(page, '対局開始')).toBeEnabled()
@@ -966,6 +970,7 @@ test('An explicitly open table can hide both hands and names on a prepared strea
 }) => {
   const config = await room(page)
   await config.getByLabel('公開範囲').selectOption('private')
+  await button(page, 'ルールを調整').click()
   await config.getByLabel(/オープン戦/).check()
   await button(page, '設定を保存').click()
   await expect(config).toBeHidden()
@@ -1014,6 +1019,7 @@ test('An explicitly open table can hide both hands and names on a prepared strea
 test('A stalled bot-only game stays paused on reload and restarts by request', async ({ page }) => {
   const settings = await room(page)
   await settings.getByLabel('公開範囲').selectOption('private')
+  await button(page, 'ルールを調整').click()
   await settings.getByLabel(/配札/).fill('1')
   await settings.getByLabel(/デッキ数/).fill('1')
   await settings.getByLabel(/1組のジョーカー/).fill('0')
@@ -1332,6 +1338,7 @@ test('Review jumps to the decision before a filtered move and retains a masked U
   browser,
 }) => {
   const config = await room(page)
+  await button(page, 'ルールを調整').click()
   await config.getByLabel(/配札/).fill('3')
   await config.getByLabel(/1組の札のリスト/).fill('8*X')
   await button(page, '設定を保存').click()
@@ -1469,6 +1476,7 @@ test('composite rooms require factorization while retaining the three specials',
   await expect(select.locator('option')).toHaveCount(5)
   await select.selectOption({ label: '合成数大富豪' })
   await expect(select).toHaveValue('composite')
+  await button(page, 'ルールを調整').click()
   const kinds = config.getByRole('group', { name: /式なしで出せる数/ })
   await expect(kinds.getByRole('checkbox', { checked: true })).toHaveCount(0)
   for (const name of ['合成数出し', '57で場を流す', '1729で革命'])
@@ -1495,7 +1503,7 @@ test('room rule options can be reset and reviewed against the official preset', 
 }) => {
   await page.setViewportSize({ width: 360, height: 820 })
   const config = await room(page)
-  await button(page, 'ルールへ').click()
+  await button(page, 'ルールを調整').click()
   const half = config.getByRole('checkbox', { name: '半素数', exact: true })
   await half.check()
   await expect(config.getByText('公式の設定から変更あり')).toBeVisible()
@@ -1514,16 +1522,21 @@ test('room rule options can be reset and reviewed against the official preset', 
   await expect(guide).toBeHidden()
 })
 
-test('room settings and rule guide expose three columns and reflow on smaller screens', async ({
+test('room settings keep advanced controls separate and the rule guide reflows on small screens', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   const config = await room(page)
   const roomName = await config.getByLabel('部屋名', { exact: true }).boundingBox()
   const preset = await config.getByLabel('公式プリセット').boundingBox()
+  const first = await config.getByLabel('先手').boundingBox()
+  expect(preset!.y + preset!.height).toBeLessThan(roomName!.y)
+  expect(roomName!.x + roomName!.width).toBeLessThan(first!.x)
+  await expect(config.getByLabel('デッキ数')).toBeHidden()
+  await button(page, 'ルールを調整').click()
   const decks = await config.getByLabel('デッキ数').boundingBox()
-  expect(roomName!.x + roomName!.width).toBeLessThan(preset!.x)
-  expect(preset!.x + preset!.width).toBeLessThan(decks!.x)
+  const dealInput = await config.getByLabel('配札', { exact: true }).boundingBox()
+  expect(dealInput!.x + dealInput!.width).toBeLessThan(decks!.x)
   await button(page, 'Aを1枚減らす').click()
   await expect(config.getByText('1組 53枚')).toBeVisible()
   await expect(button(page, 'ルールだけ元に戻す')).toBeVisible()

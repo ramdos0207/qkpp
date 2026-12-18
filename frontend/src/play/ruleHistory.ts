@@ -1,5 +1,3 @@
-import type { Settings } from '../rules/types'
-
 // Server responses and local presets may use different property orders.
 // Arrays retain their order because the order of rule modules matters.
 export function settingsKey(value: unknown) {
@@ -14,25 +12,21 @@ export function settingsKey(value: unknown) {
   })
 }
 
-function fingerprint(s: Settings) {
-  return settingsKey(s)
-}
-
 // A room may get a new clock or new participants during editing. Keep only
 // rule snapshots, never other settings, seats, readiness or invitation keys.
-export class RuleHistory {
-  private steps: { settings: Settings; key: string }[]
+export class RuleHistory<T> {
+  private steps: { settings: T; key: string }[]
   private at = 0
   private field: EventTarget | null = null
   private incomplete = false
   private revision = 0
 
-  constructor(s: Settings) {
-    this.steps = [{ settings: structuredClone(s), key: fingerprint(s) }]
+  constructor(s: T) {
+    this.steps = [{ settings: structuredClone(s), key: settingsKey(s) }]
   }
 
-  record(s: Settings, valid: boolean, field: EventTarget | null) {
-    const key = fingerprint(s)
+  record(s: T, valid: boolean, field: EventTarget | null) {
+    const key = settingsKey(s)
     this.incomplete = !valid
     if (valid && this.steps[this.at].key !== key) {
       this.revision++

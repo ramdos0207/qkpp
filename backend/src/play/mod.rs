@@ -533,13 +533,16 @@ fn branch(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
     insert(db, room)
 }
 
-fn apply_template(db: &Db, uid: &str, template: &str, room: &mut Room) -> Result<(), String> {
-    let t = db
-        .play
+fn saved_template<'a>(db: &'a Db, uid: &str, template: &str) -> Result<&'a Template, String> {
+    db.play
         .templates
         .get(uid)
         .and_then(|entries| entries.iter().find(|x| x.id == template))
-        .ok_or("テンプレートがありません。一覧を更新してください。")?;
+        .ok_or_else(|| "テンプレートがありません。一覧を更新してください。".into())
+}
+
+fn apply_template(db: &Db, uid: &str, template: &str, room: &mut Room) -> Result<(), String> {
+    let t = saved_template(db, uid, template)?;
     if room.players.iter().any(|p| p.level == 0 && p.uid != uid) {
         return Err("ほかの参加者がいます。テンプレートは1人のときに適用してください。".into());
     }
@@ -969,7 +972,23 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                         {
                             room.reset_audience();
                         }
-                        let bundle = if data["keepPreset"] == true {
+                        let bundle = if data.get("ruleTemplate").is_some() {
+                            // Copy only the reviewed rule snapshot. The host can do this
+                            // with other players seated, even for an unpublished preset.
+                            let t = saved_template(db, uid, string(data, "ruleTemplate"))?;
+                            if data["keepPreset"] == true
+                                || data.get("buildId").is_some()
+                                || t.event_bundle.is_none()
+                                || config.settings != t.config.settings
+                            {
+                                return Err(
+                                    "テンプレートの自作プリセットを選び直してください。".into()
+                                );
+                            }
+                            room.rule_id = t.rule_id.clone();
+                            room.rule_hash = t.rule_hash.clone();
+                            t.event_bundle.clone()
+                        } else if data["keepPreset"] == true {
                             if data.get("buildId").is_some()
                                 || config.settings != room.config.settings
                             {
@@ -995,6 +1014,9 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                         let changed =
                             room.event_bundle != bundle || room.config.settings != config.settings;
                         room.event_bundle = bundle;
+                        if data.get("ruleTemplate").is_some() {
+                            room.validate_saved_builds()?;
+                        }
                         room.config = config;
                         room.config.title = room.config.title.trim().to_owned();
                         if room.event_bundle.is_some() || !room.config.settings.official() {

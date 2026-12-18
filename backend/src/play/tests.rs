@@ -1352,6 +1352,48 @@ fn test_build(db: &mut Db, preset: &str) -> String {
 }
 
 #[test]
+fn host_can_reuse_only_a_saved_custom_rule_with_other_players_seated() {
+    let (mut db, id) = setup();
+    let build = test_build(&mut db, "doubt");
+    let source = write(&mut db, "alice", "play.create", &json!({"buildId":build})).unwrap();
+    write(
+        &mut db,
+        "alice",
+        "play.saveTemplate",
+        &json!({"id":source["id"],"name":"練習用"}),
+    )
+    .unwrap();
+    let saved = read(&db, "alice", "play.templates", &json!({})).unwrap();
+    let room = json!({"id":id});
+    write(&mut db, "bob", "play.join", &room).unwrap();
+    write(&mut db, "bob", "play.ready", &json!({"id":id,"ready":true})).unwrap();
+    write(
+        &mut db,
+        "bob",
+        "play.chat",
+        &json!({"id":id,"body":"こんにちは"}),
+    )
+    .unwrap();
+    let before = read(&db, "alice", "play.room", &room).unwrap();
+    let mut change = json!({"id":id, "setupRevision":before["setupRevision"],
+        "ruleTemplate":saved[0]["id"], "config":{"title":"友達と","ranked":true}});
+    change["config"]["settings"] = json!({"preset":"classic"});
+    assert!(write(&mut db, "alice", "play.config", &change).is_err());
+    change["config"]["settings"] = saved[0]["config"]["settings"].clone();
+    write(&mut db, "alice", "play.config", &change).unwrap();
+    assert!(write(&mut db, "alice", "play.config", &change).is_err());
+    let after = read(&db, "alice", "play.room", &room).unwrap();
+    assert_eq!(after["eventPreset"], saved[0]["eventBundle"]["preset"]);
+    assert_eq!(after["key"], before["key"]);
+    assert_eq!(after["chat"], before["chat"]);
+    assert_eq!(after["players"][1]["uid"], "bob");
+    assert_eq!(after["players"][1]["ready"], false);
+    assert_eq!(after["config"]["access"], "public");
+    assert_eq!(after["config"]["title"], "友達と");
+    assert_eq!(after["config"]["ranked"], false);
+}
+
+#[test]
 fn a_user_bundle_with_official_code_stays_custom_through_templates_and_history() {
     let (mut db, id) = setup();
     let build = test_build(&mut db, "standard");
