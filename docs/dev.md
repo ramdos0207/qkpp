@@ -67,13 +67,13 @@ QK_PORT=8081 docker compose -p qkpp-restore up -d --build
 
 `POST /api/session` でセッションを取得してから `/api/ws` に接続します。要求は `{"id":1,"op":"play.lobby","data":{}}` の形式で、応答は同じ `id` と `ok`、`data` または `error` を含みます。更新通知 `{"changed":true}` を受けたら表示中のデータを再取得します。コマンド一覧は [OpenAPI](openapi.yaml) を参照してください。
 
-`mise run --skip-tools wasm` は数の計算用の `qk_math.wasm` と対局エンジンの `qk_engine.wasm` を生成します。公式ルールを変更したら先に `mise run --skip-tools rules` で `rules/events.json` を再生成します。両方のビルドが同じカタログを使います。
+`mise run --skip-tools wasm` でブラウザの数の計算用に `qk_math.wasm` を生成します。対局エンジンはサーバーに組み込みます。公式ルールを変更したら `mise run --skip-tools rules` で `rules/events.json` と `rules/bots.json` を再生成してサーバーを再ビルドします。
 
 旧方式の実行環境は廃止しました。旧ルール・公開作品・部屋テンプレートの自動変換はありません。旧データのある環境では切り替え前にバックアップを確保し、複製で起動を確認してください。公式設定に付いていた未使用の拡張欄は保存データの読込時に除外します。旧方式の独自設定や作品が含まれるデータでは起動時に読込エラーになる場合があります。
 
 ## テスト
 
-- `mise run --skip-tools check` はルールの再現性、Rust のテスト、Svelte の型、フロントのビルドを確認します。
+- `mise run --skip-tools check` はルールの再現性、一時サーバーでの試し対局、Rust のテスト、Svelte の型、フロントのビルドを確認します。
 - `mise run --skip-tools verify` は上記に加え、書式、Clippy、API 契約、Chromium を使ったブラウザ操作を確認します。API 契約とブラウザの各テストが専用のサーバーを起動します。
 - ビルド済みの画面だけ再検査する場合は `npm --prefix frontend run test:browser -- platform.spec.ts` のようにファイル名を指定できます。Service Worker は本番ビルドで生成します。
 - `mise run --skip-tools e2e` は起動中の開発用インスタンスにデータを書き込みます。初期の接続先は `http://127.0.0.1:5173` です。

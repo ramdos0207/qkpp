@@ -440,7 +440,7 @@
       {#key layoutId}<PositionCards bind:value={current} bind:dealing />{/key}
       <div class="page">
         <section class="stack">
-          <h3>この端末で検討</h3>
+          <h3>サーバーで検討</h3>
           <p>
             全員の手札と山札を見ながら手を試せます。別の手と比較し、「手順」から下書きに残せます。
           </p>

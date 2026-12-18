@@ -13,8 +13,19 @@ async function openPreset(page: Page, name: string, version?: string) {
 const save = (page: Page) => page.getByRole('button', { name: '保存', exact: true }).click()
 const library = (page: Page) => page.getByRole('link', { name: 'プリセット一覧' }).click()
 
-test('TOML presets compile in the worker, with per-viewer cards and undo', async ({ page }) => {
+test('TOML presets compile in the worker and play on the server, with per-viewer cards and undo', async ({
+  page,
+}) => {
   const errors: string[] = []
+  const commands: string[] = []
+  page.on('websocket', (socket) => {
+    socket.on('framesent', ({ payload }) => {
+      const { op, data } = JSON.parse(String(payload))
+      if (op !== 'trial.run') return
+      commands.push(data.command.op)
+      if (data.command.project || data.command.sources) errors.push('Unpublished source sent')
+    })
+  })
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto('/#/presets')
   await openPreset(page, standard)
@@ -36,6 +47,9 @@ test('TOML presets compile in the worker, with per-viewer cards and undo', async
   await button('1手戻す').click()
   await expect(page.getByText('ドロー済み')).toBeVisible()
   await button('編集に戻る').click()
+  expect(commands).toEqual(
+    expect.arrayContaining(['events.start', 'events.bot', 'events.act', 'events.undo']),
+  )
   await library(page)
   await openPreset(page, 'ダウト')
   await button('試し対局を始める').click()

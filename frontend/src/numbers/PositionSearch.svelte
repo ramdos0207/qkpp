@@ -30,7 +30,7 @@
   let expanded = false
   let picked: Picked[] = []
   let checked: Checked[] = []
-  let worker: PositionLab | undefined
+  let analysis: PositionLab | undefined
   let status = ''
   let page = 0
   let filter = 0
@@ -45,7 +45,7 @@
     checked = []
   }
   function toggle(index: number) {
-    if (worker) return
+    if (analysis) return
     const has = picked.some((p) => p.index === index)
     if (!has && picked.length >= 5) return
     picked = has
@@ -54,47 +54,50 @@
     clearResults()
   }
   function stop(message = '') {
-    worker?.close()
-    worker = undefined
+    analysis?.close()
+    analysis = undefined
     status = message
   }
   onDestroy(() => stop())
   async function run() {
-    if (worker || !possibilities?.length) return
+    if (analysis || !possibilities?.length) return
     if (view.log.length >= 512) {
       error = '検討は512手までです。手を戻してから試してください。'
       return
     }
     const actions = possibilities
     const active = new PositionLab()
-    worker = active
+    analysis = active
     error = ''
     status = '配置を準備しています…'
     const timeout = setTimeout(() => {
-      if (worker === active) stop('計算を一時停止しました。残りは続きから調べられます。')
+      if (analysis === active) stop('計算を一時停止しました。残りは続きから調べられます。')
     }, 12000)
     try {
       await active.start(setup)
       await active.follow([], view.log, (n) => {
         if (n % 10 === 0) status = n + ' / ' + view.log.length + '手を再現中…'
       })
-      for (let i = checked.length; i < actions.length; i++) {
-        if (active !== worker) return
+      for (let i = checked.length; i < actions.length; i += 20) {
+        if (active !== analysis) return
         if (i % 10 === 0) status = i + 1 + ' / ' + actions.length + '通り目を確認中…'
-        const result = await active.probe(view.log.length, actions[i])
-        if (active !== worker) return
-        checked = [...checked, result]
+        const result = await active.ask<Checked[]>('probe', {
+          index: view.log.length,
+          actions: actions.slice(i, i + 20),
+        })
+        if (active !== analysis) return
+        checked = [...checked, ...result]
       }
       status = actions.length + '通りをすべて確認しました。'
     } catch (e) {
-      if (worker === active) {
+      if (analysis === active) {
         error = (e as Error).message
         status = ''
       }
     } finally {
       clearTimeout(timeout)
       active.close()
-      if (active === worker) worker = undefined
+      if (active === analysis) analysis = undefined
     }
   }
 </script>
@@ -102,7 +105,7 @@
 <details
   bind:open={expanded}
   on:toggle={(e) => {
-    if (!e.currentTarget.open && worker) stop('計算を一時停止しました。')
+    if (!e.currentTarget.open && analysis) stop('計算を一時停止しました。')
   }}
 >
   <summary>札を選んで並べ方を調べる</summary>
@@ -119,7 +122,7 @@
           <button
             class="bare"
             aria-pressed={selected}
-            disabled={!!worker || busy || (!selected && picked.length >= 5)}
+            disabled={!!analysis || busy || (!selected && picked.length >= 5)}
             on:click={() => toggle(index)}
           >
             <Card {card} size={40} {selected} />
@@ -131,7 +134,7 @@
           {#if p.card === 'X'}
             <label class="field">
               手札の{p.index + 1}枚目のX
-              <select disabled={!!worker || busy} bind:value={p.as} on:change={clearResults}>
+              <select disabled={!!analysis || busy} bind:value={p.as} on:change={clearResults}>
                 <option value={null}>0〜13をすべて調べる</option>
                 {#each Array(14) as _, n}<option value={n}>{n}に固定</option>{/each}
               </select>
@@ -143,7 +146,7 @@
         <b>{picked.length}枚選択中</b>
         <button
           class="link"
-          disabled={!picked.length || !!worker}
+          disabled={!picked.length || !!analysis}
           on:click={() => {
             picked = []
             clearResults()
@@ -160,9 +163,9 @@
         <p class="warning">先頭が0になります。Xの値を変更してください。</p>
       {:else if possibilities.length}
         <small class="muted">
-          同じ並びと同じ宣言はまとめます。スートの違う札は区別します。計算はこの端末で行います。
+          同じ並びと同じ宣言はまとめます。スートの違う札は区別します。判定はサーバーで行います。
         </small>
-        {#if worker}
+        {#if analysis}
           <div><button on:click={() => stop('一時停止しました。')}>一時停止</button></div>
         {:else if checked.length < possibilities.length}
           <div>
@@ -177,7 +180,7 @@
       {#if status}<small role="status">{status}</small>{/if}
       {#if error}<small class="error" role="alert">{error}</small>{/if}
       {#if checked.length}
-        {#if !worker && checked.length > 1}
+        {#if !analysis && checked.length > 1}
           <PositionSuite {setup} {busy} alternatives={{ view, checks: checked }} {save} />
         {/if}
         <label class="field">
@@ -205,7 +208,7 @@
               </b>
               {#if result.move}
                 <button
-                  disabled={busy || !!worker}
+                  disabled={busy || !!analysis}
                   on:click={() => send('action', { index: view.log.length, action: result.action })}
                 >
                   この手を試す
@@ -223,7 +226,7 @@
               at={view.log.length}
               proposed={{ action: result.action, view }}
               {save}
-              busy={busy || !!worker}
+              busy={busy || !!analysis}
             />
           </section>
         {:else}

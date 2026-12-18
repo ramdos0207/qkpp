@@ -168,6 +168,68 @@ test('the daily challenge turns over at JST midnight without interrupting time t
   await expect(page.locator('main .card-btn[aria-pressed]')).toHaveCount(12)
 })
 
+test('a score with a draw and penalty can be checked and reopened on a server table', async ({
+  page,
+}) => {
+  await page.goto('/#/math/import')
+  await page.getByText('数譜の書き方と検討例').click()
+  await page.getByText('例の手順を振り返る').click()
+  await button(page, '手順を再現').click()
+  await expect(page.getByText('6 / 6手を再現しました。')).toBeVisible()
+  await button(page, '1手目の後を検討').click()
+  await expect(page.getByText('1 / 6手', { exact: true })).toBeVisible()
+  await button(page, '1手進む').click()
+  await expect(page.getByText('2 / 6手', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: '元の数譜に戻る' }).click()
+  await expect(page.getByText('6 / 6手を再現しました。')).toBeVisible()
+})
+
+test('the position editor uses independent server trials for analysis and candidate checks', async ({
+  page,
+}) => {
+  const commands: string[] = []
+  page.on('websocket', (socket) => {
+    socket.on('framesent', ({ payload }) => {
+      const { op, data } = JSON.parse(String(payload))
+      if (op === 'trial.run') commands.push(data.command.op)
+      if (op === 'trial.close') commands.push('close')
+    })
+  })
+  await page.goto('/#/learn/editor')
+  await button(page, 'ここから手を試す').click()
+  await button(page, '候補手').click()
+  await page.getByText('札を選んで並べ方を調べる').click()
+  const choices = page.locator('details[open] .cards button[aria-pressed]')
+  await choices.nth(0).click()
+  await choices.nth(1).click()
+  await button(page, '2通りを調べる').click()
+  await expect(page.getByText('2通りをすべて確認しました。')).toBeVisible()
+  await expect(page.getByText('0 / 0手', { exact: true })).toBeVisible()
+  await button(page, 'botで1手').click()
+  await expect(page.getByText('1 / 1手', { exact: true })).toBeVisible()
+  await button(page, '1手戻す').click()
+  await expect(page.getByText('0 / 1手', { exact: true })).toBeVisible()
+  await button(page, '1手進む').click()
+  await expect(page.getByText('1 / 1手', { exact: true })).toBeVisible()
+  await button(page, '編集に戻る').click()
+  await expect
+    .poll(() => commands)
+    .toEqual([
+      'position',
+      'analyze',
+      'position',
+      'probe',
+      'close',
+      'auto',
+      'analyze',
+      'seek',
+      'analyze',
+      'replay',
+      'analyze',
+      'close',
+    ])
+})
+
 test('verifies the editor, solves as a human and saves unverified drafts', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/learn/editor')

@@ -6,4 +6,4 @@
 - 部屋が保存するのは `events::Table` だけです。`Game` は公式卓の数譜・検討用に `Table::record` で組み立てます。各席・観戦者向けの表示（`Table::view`）と区別し、bot の判断に、その席から見えない札の情報を使わないでください。
 - 手番や判定を変えたら、同じ配札と操作列で局面を再現できること、過去の数譜やリプレイが当時の挙動を保つことを `engine/tests/` で確認してください。
 
-Rust 側は `cargo test --locked -p qk-engine` で検証します。ブラウザの試し対局に影響する場合は `mise run --skip-tools wasm` の後に `node frontend/scripts/event-presets.mjs` を実行してください。
+Rust 側は `cargo test --locked -p qk-engine` で検証します。試し対局に影響する場合は、一時サーバーを使う `node frontend/scripts/event-presets.mjs` を実行してください。

@@ -200,6 +200,33 @@ paths:
               properties:
                 name: {$ref: '#/components/schemas/DisplayName'}
             result: {$ref: '#/components/schemas/Me'}
+          trial.run:
+            summary: 接続専用の一時卓で試し対局・局面の検討・ルールの検証を行う
+            access: 全員
+            effect: temporary
+            description: |
+              slot は接続内だけで有効な番号です。同時に4卓まで保持し、切断時にすべて破棄します。
+              start・position・events.start で同じ番号の卓を置き換えます。
+              通常の部屋を参照せず、保存、通知、対局履歴、図鑑、成績の更新は行いません。
+              公式卓の検討では全席を操作でき、analyze で手札・山札を含む検討結果を取得できます。
+              events.* はコンパイル済みのルールを使い、指定した視点の表示だけを返します。
+            request:
+              type: object
+              required: [slot, command]
+              properties:
+                slot: &trialSlot {type: integer, minimum: 0, maximum: 4294967295}
+                command: {$ref: '#/components/schemas/TrialCommand'}
+            result: {$ref: '#/components/schemas/TrialResult'}
+          trial.close:
+            summary: この接続の一時卓を破棄する。既に閉じた番号にも成功する
+            access: 全員
+            effect: temporary
+            request:
+              type: object
+              required: [slot]
+              properties:
+                slot: *trialSlot
+            result: {const: true}
           play.lobby:
             summary: 入室・観戦できる未終局の部屋を一覧する
             access: 全員
@@ -1424,6 +1451,8 @@ components:
           enum:
             - me
             - guest.name
+            - trial.run
+            - trial.close
             - play.lobby
             - play.room
             - play.templates
@@ -2002,6 +2031,151 @@ components:
         factors:
           type: array
           items: {$ref: '#/components/schemas/Factor'}
+    EventView:
+      type: object
+      description: 参加席または観戦者向けにマスクされた局面。操作は手番の本人のみ。
+      required: [revision, turn, hands, field, actions, displays, log, ranks]
+      properties:
+        revision: {type: integer}
+        replayFrom: {type: integer, minimum: 0, description: 戻れる最初の操作番号}
+        turn: {type: integer}
+        hands: {type: array, items: {type: array, items: {type: object}}}
+        field: {type: array, items: {type: object}}
+        actions: {type: array, items: {type: object}}
+        displays: {type: array, items: {type: object}}
+        log:
+          type: array
+          items:
+            type: object
+            required: [seat, turn, text, joinNext]
+            properties:
+              seat: {type: integer}
+              turn: {type: integer}
+              text: {type: string}
+              joinNext: {type: boolean}
+              id: {type: string, description: 自席が行った操作のID。他席や観戦者には返さない}
+        ranks: {type: array, items: {type: integer}}
+    TrialCommand:
+      type: object
+      required: [op]
+      properties:
+        op: {type: string}
+        seed: {type: integer, minimum: 0, maximum: 4294967295}
+        players: {type: integer, minimum: 2, maximum: 16}
+        first: {type: [integer, 'null'], minimum: 0}
+        settings: {$ref: '#/components/schemas/Settings'}
+        index: {type: integer, minimum: 0, maximum: 512}
+        seat: {type: integer, minimum: 0}
+        action: {$ref: '#/components/schemas/LoggedAction'}
+        actions: {type: array, minItems: 1, maxItems: 32, items: {$ref: '#/components/schemas/LoggedAction'}}
+        count: {type: integer, minimum: 1, maximum: 20}
+        level: {$ref: '#/components/schemas/Level'}
+        trace: {type: boolean}
+        samples:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items:
+            type: object
+            required: [action, revolution, drew, hand, remaining]
+            properties:
+              action: {$ref: '#/components/schemas/PlayCards'}
+              hand: {type: integer, minimum: 1, maximum: 128}
+              remaining: {type: integer, minimum: 0, maximum: 1024}
+              drew: {type: boolean}
+              revolution: {type: boolean}
+              history: {type: array, maxItems: 8, items: {type: object, required: [cards, seat]}}
+        bundle: *eventBundle
+        wasm: {type: string, maxLength: 98304, contentEncoding: base64, description: 単体検証・比較に使うSDK v2のコンパイル済みbot戦略}
+        bots: {type: array, maxItems: 16, items: {type: boolean}, description: 手番に合わせた視点でbotの手番を観戦表示にする}
+        reference: {type: boolean, description: 比較用botを使用する}
+        botsOnly: {type: boolean, description: 対局中の全席がbot}
+        batch: {type: boolean, description: 連戦のため手番・局面番号・順位のみを返す}
+        input: {$ref: '#/components/schemas/EventInput'}
+        revision: {type: integer, minimum: 0}
+        viewer: {type: integer, minimum: -2, description: -2で手番の席、-1で観戦、0以上で指定席}
+      oneOf:
+        - properties: {op: {const: validate}}
+          required: [settings]
+        - properties: {op: {const: compare}}
+          required: [settings, players, samples]
+        - properties: {op: {const: start}}
+          required: [settings, players, seed]
+        - properties: {op: {const: position}}
+          required: [seed]
+          allOf: [{$ref: '#/components/schemas/Position'}]
+        - properties: {op: {const: next}}
+          required: [seed]
+        - properties: {op: {const: action}}
+          required: [index, action]
+        - properties: {op: {const: probe}, actions: {maxItems: 20}}
+          description: 現在の局面を変えず、それぞれの候補を独立に判定します。
+          required: [index, actions]
+        - properties: {op: {const: replay}}
+          description: 各手を手番の席で順に再現します。失敗した場合は今回の手順全体を取り消します。
+          required: [index, actions]
+        - properties: {op: {const: auto}}
+          required: [count, level]
+        - properties: {op: {enum: [seek, inspectPlay]}}
+          required: [index]
+        - properties: {op: {enum: [spectate, hints, analyze]}}
+        - properties: {op: {enum: [events.validate, events.start]}}
+          required: [bundle]
+        - properties: {op: {enum: [events.validateBot, events.reference]}}
+          required: [wasm]
+        - properties: {op: {const: events.restart}}
+          description: 同じルールと比較用botで、前局の結果を引き継がず配り直す。
+        - properties: {op: {const: events.act}}
+          required: [revision, input]
+        - properties: {op: {const: events.bot}}
+          required: [revision]
+        - properties: {op: {enum: [events.view, events.undo, events.redo, events.next, events.timeout, events.leave]}}
+    TrialResult:
+      anyOf:
+        - const: true
+        - type: object
+          required: [turn, revision, ranks]
+          properties:
+            turn: {type: integer}
+            revision: {type: integer, minimum: 0}
+            ranks: {type: array, items: {type: integer}}
+        - {$ref: '#/components/schemas/Settings'}
+        - {$ref: '#/components/schemas/EventView'}
+        - {$ref: '#/components/schemas/View'}
+        - {$ref: '#/components/schemas/Review'}
+        - type: object
+          required: [view, round, length, previous, seed, score]
+          properties:
+            view: {$ref: '#/components/schemas/View'}
+            round: {type: integer, minimum: 1}
+            length: {type: integer, minimum: 0, maximum: 512}
+            previous: {type: array, items: {type: integer}}
+            seed: {type: integer}
+            score: {type: string}
+        - type: object
+          required: [view, flags, trace]
+          properties:
+            view: {$ref: '#/components/schemas/View'}
+            flags: {type: integer}
+            trace: {type: array, items: {type: string}}
+        - type: array
+          items: {$ref: '#/components/schemas/Candidate'}
+        - type: array
+          items:
+            type: object
+            required: [action]
+            oneOf: [{required: [move]}, {required: [rejected]}]
+            properties:
+              action: {$ref: '#/components/schemas/Action'}
+              move: {$ref: '#/components/schemas/MoveRecord'}
+              rejected: {type: string}
+        - type: array
+          description: compare の各局面について、元のプリセットと変更後の判定を順に返します。
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items: {type: object, anyOf: [{required: [flags]}, {required: [error]}]}
     EventInput:
       type: object
       required: [id]
@@ -2313,30 +2487,7 @@ components:
         delay: {type: integer, minimum: 0}
         paused: {type: boolean}
         eventPreset: {type: object, description: TOMLの設定。Wasm・局面の内部状態を含まない}
-        eventView:
-          type: object
-          description: 参加席または観戦者向けにマスクされた局面。操作は手番の本人のみ。
-          required: [revision, turn, hands, field, actions, displays, log, ranks]
-          properties:
-            revision: {type: integer}
-            replayFrom: {type: integer, minimum: 0, description: 戻れる最初の操作番号}
-            turn: {type: integer}
-            hands: {type: array, items: {type: array, items: {type: object}}}
-            field: {type: array, items: {type: object}}
-            actions: {type: array, items: {type: object}}
-            displays: {type: array, items: {type: object}}
-            log:
-              type: array
-              items:
-                type: object
-                required: [seat, turn, text, joinNext]
-                properties:
-                  seat: {type: integer}
-                  turn: {type: integer}
-                  text: {type: string}
-                  joinNext: {type: boolean}
-                  id: {type: string, description: 自席が行った操作のID。他席や観戦者には返さない}
-            ranks: {type: array, items: {type: integer}}
+        eventView: {$ref: '#/components/schemas/EventView'}
         view:
           description: 終局した公式プリセットの卓の数譜。局後の結果・検討画面用で、対局中と自作卓は null
           anyOf:

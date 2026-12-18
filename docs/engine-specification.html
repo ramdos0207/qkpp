@@ -626,7 +626,7 @@
     <main class="main">
       <header class="hero">
         <div class="hero-badges">
-          <span class="badge">Rust (rlib + cdylib)</span>
+          <span class="badge">Rust (rlib)</span>
           <span class="badge purple">Wasmi 0.46 Sandbox</span>
           <span class="badge green">AssemblyScript Rules &amp; Bots</span>
           <span class="badge amber">qk-math BigInt / Prime</span>
@@ -642,8 +642,8 @@
       <section id="overview">
         <h2><span class="sec-num">01</span>全体構成と設計原則</h2>
         <p>
-          <code>qk-engine</code> は、オンライン対局サーバー（<code>backend</code>）にネイティブリンク（<code>rlib</code>）されるとともに、
-          ブラウザの Web Worker 向け Wasm（<code>cdylib</code>）としてもビルドされる対局エンジンです。
+          <code>qk-engine</code> は対局サーバー（<code>backend</code>）に組み込む Rust ライブラリです。
+          試し対局や局面の検討も含め、対局の進行と bot の思考はサーバーが担当します。
           公式 5 種のプリセットも、ユーザーが TOML と AssemblyScript で自作したルールも、すべて同一のトランザクショナル実行系（<code>events::Table</code>）の上で動作します。
         </p>
 
@@ -728,9 +728,9 @@
             <text x="758" y="234" text-anchor="middle" font-size="11" fill="var(--text-muted)">完全情報詰め探索 (solve)</text>
 
             <rect x="632" y="270" width="252" height="76" rx="10" fill="var(--bg-elev)" stroke="var(--border)" stroke-width="1.5" />
-            <text x="758" y="294" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">ブラウザ Wasm 試し対局</text>
-            <text x="758" y="313" text-anchor="middle" font-size="11.5" class="mono" fill="var(--accent)">trial.rs (cdylib)</text>
-            <text x="758" y="331" text-anchor="middle" font-size="11" fill="var(--text-muted)">qk_prepare / qk_run / qk_result JSON FFI</text>
+            <text x="758" y="294" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">接続ごとの一時卓</text>
+            <text x="758" y="313" text-anchor="middle" font-size="11.5" class="mono" fill="var(--accent)">trial.rs (Trial)</text>
+            <text x="758" y="331" text-anchor="middle" font-size="11" fill="var(--text-muted)">WebSocket  trial.run / trial.close</text>
 
             <!-- Arrows -->
             <line x1="211" y1="70" x2="256" y2="70" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)" />
@@ -762,7 +762,7 @@
       <section id="modules">
         <h2><span class="sec-num">02</span>モジュール構成</h2>
         <p>
-          <code>engine/src/</code> 配下の各モジュールは、イベント実行系、公式卓向け射影・解析、ブラウザ Wasm インターフェースに明確に分離されています。
+          <code>engine/src/</code> 配下の各モジュールは、イベント実行系、公式卓向け射影・解析、試し対局の処理に分かれています。
         </p>
 
         <div class="table-wrap">
@@ -780,7 +780,7 @@
               </tr>
               <tr>
                 <td><code>src/events/mod.rs</code></td>
-                <td>イベント駆動ターンエンジンの本体。<code>Bundle</code>, <code>Input</code>, <code>Table</code>, <code>Position</code>, <code>Run</code>, <code>Phase</code>。デッキ構築・イベント発火・トランザクション制御・リプレイ保持（8 MiB 上限）・フェイルセーフ復旧・wasm32 用 <code>Trial</code>。</td>
+                <td>イベント駆動ターンエンジンの本体。<code>Bundle</code>, <code>Input</code>, <code>Table</code>, <code>Position</code>, <code>Run</code>, <code>Phase</code>。デッキ構築・イベント発火・トランザクション制御・リプレイ保持（8 MiB 上限）・フェイルセーフ復旧・試し対局用の <code>Trial</code>。</td>
               </tr>
               <tr>
                 <td><code>src/events/host.rs</code></td>
@@ -824,7 +824,7 @@
               </tr>
               <tr>
                 <td><code>src/trial.rs</code></td>
-                <td>ブラウザ Web Worker 用 <code>cdylib</code> FFI（<code>qk_prepare</code>, <code>qk_run</code>, <code>qk_result</code>）。公式卓の試し対局・ルール比較（<code>compare</code>）・局面トレースと <code>events.*</code> 振り分け。</td>
+                <td>サーバー上の一時卓 <code>Trial</code>。公式卓の試し対局・ルール比較（<code>compare</code>）・局面トレースと <code>events.*</code> 振り分け。</td>
               </tr>
             </tbody>
           </table>
@@ -1259,9 +1259,9 @@
             <li>任意の <code>export function generate(level: i32, seed: i32): void</code> で最大 200 件の候補を用意できます。省略時は操作欄から候補を生成します。</li>
             <li>必須エクスポート：<code>export function choose(level: i32, seed: i32): i32</code>（候補インデックス <code>0..N-1</code>、または <code>submit(json)</code> 後に <code>-2</code> を返す）。</li>
             <li>インポート：<code>bot.query(key, a, b)</code>（候補数・手札・場・戦術評価値・<code>sample(i, depth)</code>・JSON 取得・思考時間 500〜4500ms 設定）と <code>bot.submit(ptr)</code>。</li>
-            <li>Base64 化した Wasm は最大 96 KiB、メモリは 1 MiB。初期化は 200 万 fuel、ブラウザの試し対局と配布済み戦略の自動選択は 2,400 万 fuel が上限です。</li>
-            <li>サーバーの自作戦略と配布版から変更した同梱戦略は対局時計に応じて最大 60 秒考えられます。25 万 fuel ごと、または試行が終わるたびに別の卓へ実行を譲ります。<code>saveBest</code> で暫定手の入力を保存できます。候補の削除や番号の再利用は保存済みの入力に影響しません。</li>
-            <li>ブラウザの試し対局と配布済み戦略の自動選択では、追加の応手を含め <code>18 + 9 * level</code> 操作まで試せます。サーバー上の自作戦略は思考期限まで試行できます。<code>sample</code> と <code>sampleWith</code> は拒否された候補には <code>rejected</code>、上限で試せなかった候補には <code>exhausted</code> を返します。</li>
+            <li>Base64 化した Wasm は最大 96 KiB、メモリは 1 MiB。初期化は 200 万 fuel、試し対局と配布済み戦略の自動選択は 2,400 万 fuel が上限です。</li>
+            <li>通常の卓の自作戦略と配布版から変更した同梱戦略は対局時計に応じて最大 60 秒考えられます。25 万 fuel ごと、または試行が終わるたびに別の卓へ実行を譲ります。<code>saveBest</code> で暫定手の入力を保存できます。候補の削除や番号の再利用は保存済みの入力に影響しません。</li>
+            <li>試し対局と配布済み戦略の自動選択では、追加の応手を含め <code>18 + 9 * level</code> 操作まで試せます。通常の卓の自作戦略は思考期限まで試行できます。<code>sample</code> と <code>sampleWith</code> は拒否された候補には <code>rejected</code>、上限で試せなかった候補には <code>exhausted</code> を返します。</li>
           </ul>
         </div>
       </section>
@@ -1314,15 +1314,15 @@
 
       <!-- 8. 使い方（Rust / Wasm / CLI） -->
       <section id="usage">
-        <h2><span class="sec-num">08</span>使い方（Rust API / ブラウザ Wasm / 開発コマンド）</h2>
+        <h2><span class="sec-num">08</span>使い方（Rust API / 試し対局 / 開発コマンド）</h2>
         <p>
-          用途に応じて、バックエンドからの Rust API 利用、フロントエンド Web Worker からの Wasm JSON FFI 利用、およびローカル開発・検証コマンドを使い分けます。
+          サーバーは Rust API を使い、ブラウザからは WebSocket で操作します。自作ルールのコンパイルはブラウザで行います。
         </p>
 
         <div class="tabs" data-tabs>
           <div class="tab-bar" role="tablist">
             <button class="tab-btn active" type="button" data-tab="rust">Rust API（サーバー / ツール）</button>
-            <button class="tab-btn" type="button" data-tab="wasm">ブラウザ Wasm FFI（trial.rs）</button>
+            <button class="tab-btn" type="button" data-tab="trial">試し対局の WebSocket API</button>
             <button class="tab-btn" type="button" data-tab="cli">検証・ベンチマークコマンド</button>
           </div>
 
@@ -1362,22 +1362,21 @@ let branched_table = table.branch(2)?;
 let solution = game.solve()?;</code></pre>
           </div>
 
-          <div class="tab-panel" data-panel="wasm">
+          <div class="tab-panel" data-panel="trial">
             <p>
-              ブラウザの Web Worker は <code>qk-engine</code> の <code>cdylib</code> からエクスポートされた 3 つの C ABI 関数を介して UTF-8 JSON を送受信します（入力最大 256 KiB）。
-              出力は常に <code>{"data": ...}</code> または <code>{"error": "..."}</code> です。
+              <code>/api/ws</code> の <code>trial.run</code> で接続専用の一時卓を操作します。
+              同時に 4 卓まで開けます。卓の番号（<code>slot</code>）は同じ接続内でのみ有効です。
+              <code>trial.close</code> で指定した卓を閉じ、切断時にはすべての一時卓を破棄します。
+              対局履歴、図鑑、成績には記録しません。
             </p>
-            <pre><code>// 1. 入力バッファを確保して JSON バイト列を書き込む
-const bytes = new TextEncoder().encode(JSON.stringify(command));
-const inPtr = wasm.qk_prepare(bytes.length);
-new Uint8Array(wasm.memory.buffer, inPtr, bytes.length).set(bytes);
-
-// 2. 実行して出力バイト長を取得し、結果 JSON を読み取る
-const outLen = wasm.qk_run();
-const outPtr = wasm.qk_result();
-const response = JSON.parse(
-  new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, outPtr, outLen))
-);</code></pre>
+            <pre><code>// frontend/src/rules/trial-session.ts が卓の番号と接続を管理します。
+const trial = new TrialSession()
+try {
+  await trial.ask('start', { settings: {}, players: 2, seed: 57 })
+  await trial.ask('action', { index: 0, action: { type: 'draw' } })
+} finally {
+  trial.close()
+}</code></pre>
 
             <div class="grid-2" style="margin-top:14px;">
               <div class="card">
@@ -1386,9 +1385,10 @@ const response = JSON.parse(
                   <li><code>events.validate</code>：<code>bundle</code> の構文・Wasm 検証</li>
                   <li><code>events.start</code>：<code>bundle</code>, <code>players</code>(2..16), <code>seed</code> で開局</li>
                   <li><code>events.act</code>：<code>seat</code>, <code>revision</code>, <code>input</code> で着手</li>
+                  <li><code>events.validateBot</code> で単体の bot の SDK の版と関数の型を検証します。</li>
                   <li><code>events.reference</code> で比較用戦略を検証して保持。<code>events.bot</code> は <code>level</code> と <code>reference</code> で強さと戦略を選んで1手進行</li>
                   <li><code>events.restart</code> で同じルールと戦略のまま独立した初局を開始。連戦の集計用に <code>batch</code> を指定すると手番・局面番号・順位だけを返す</li>
-                  <li><code>events.view</code>：入力途中の <code>form</code> に対する表示再評価</li>
+                  <li><code>events.view</code> で視点と入力途中の <code>input</code> に応じた表示を取得します。</li>
                   <li><code>events.undo</code> / <code>events.redo</code>：最大 64 手の巻戻し・やり直し</li>
                   <li><code>events.next</code>：連戦の次局へ（<code>rematch</code>）</li>
                   <li><code>events.leave</code> / <code>events.timeout</code>：退出・時間切れ</li>
@@ -1401,6 +1401,7 @@ const response = JSON.parse(
                   <li><code>compare</code>：公式既定と変更後設定を最大 12 局面で比較（トレース対応）</li>
                   <li><code>position</code> / <code>start</code> / <code>next</code>：編集局面・通常配札・次局開始</li>
                   <li><code>action</code> / <code>auto</code>：手動着手 / Bot 自動進行（1 局最大 512 手）</li>
+                  <li><code>replay</code> で最大 32 手の手順を再現します。<code>probe</code> は同じ局面から最大 20 手の候補を個別に判定します。</li>
                   <li><code>seek</code> / <code>inspectPlay</code>：履歴シーク / <code>onPlay</code> 通過トレース取得</li>
                   <li><code>hints</code> / <code>analyze</code> / <code>spectate</code>：候補・検討・観戦者ビュー</li>
                 </ul>
@@ -1416,8 +1417,7 @@ cargo test --locked -p qk-engine
 mise run --skip-tools rules
 npm --prefix rules test
 
-# ブラウザ用 Wasm ビルドとイベントプリセットの動作確認
-mise run --skip-tools wasm
+# 一時サーバーでイベントプリセットの動作確認
 node frontend/scripts/event-presets.mjs
 
 # Bot 同士の再現対戦ベンチマーク（試合数と任意でレベル対決を指定）
@@ -1506,14 +1506,14 @@ cargo test --locked --release -p qk-engine --lib calibrate_two_seat -- --ignored
               </tr>
               <tr>
                 <td>Bot 探索</td><td>通常のサーバー試行時間 / 深さ / 操作数</td><td class="num">900 ms / 深さ 3 / 最大 63 回</td>
-                <td><code>vm.rs</code> と <code>simulation.rs</code>。ブラウザの試し対局と配布済み戦略の自動選択は <code>18 + 9 * level</code> 操作まで。サーバー上の自作戦略は思考期限まで</td>
+                <td><code>vm.rs</code> と <code>simulation.rs</code>。試し対局と配布済み戦略の自動選択は <code>18 + 9 * level</code> 操作まで。通常の卓の自作戦略は思考期限まで</td>
               </tr>
               <tr>
                 <td>詰め探索</td><td>総札数 / 状態数 / チェック数 / 時間</td><td class="num">16 枚 / 12,000 / 180,000 / 1.2 秒</td>
                 <td><code>solve.rs</code>（公式 2 人戦専用。デバッグビルドのみ時間上限 12 秒）</td>
               </tr>
               <tr>
-                <td>ブラウザ試し対局</td><td>FFI 入力長 / 公式卓最大手数 / Undo 履歴</td><td class="num">256 KiB / 512 手 / 64 手</td>
+                <td>試し対局</td><td>WebSocket の要求 / 公式卓最大手数 / Undo 履歴</td><td class="num">192 KiB / 512 手 / 64 手</td>
                 <td><code>trial.rs</code>, <code>events/mod.rs</code>（<code>compare</code> は 1〜12 局面まで）</td>
               </tr>
             </tbody>

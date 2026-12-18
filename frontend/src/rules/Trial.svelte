@@ -32,7 +32,8 @@
   import { prepareLayout, currentLayout, openPosition } from './trial-position'
   import TrialPosition from './TrialPosition.svelte'
   import type { RecordTrial } from './launch'
-  import type { Follow, FollowResult } from './replay-trial'
+  import { follow as followRecord, type Follow } from './replay-trial'
+  import { TrialSession } from './trial-session'
   import type { BotView } from './bot-series'
 
   export let settings: Settings
@@ -56,8 +57,7 @@
     seed: number
     score: string
   }
-  let worker: Worker | undefined
-  let timer: ReturnType<typeof setTimeout> | undefined
+  const trial = new TrialSession()
   let report: Report | undefined
   let spectator: View | undefined
   let players = seats
@@ -135,38 +135,22 @@
   })
   function destroy() {
     interrupt = true
-    clearTimeout(timer)
-    worker?.terminate()
-    worker = undefined
+    trial.close()
   }
-  function request<T>(op: string, fields: object = {}): Promise<T> {
-    if (busy) return Promise.reject(new Error('処理中です。少しお待ちください。'))
+  async function request<T>(op: string, fields: object = {}): Promise<T> {
+    if (busy) throw new Error('処理中です。少しお待ちください。')
     busy = true
     failure = ''
-    const response = new Promise<T>((resolve, reject) => {
-      worker ??= new Worker(new URL('./trial.worker.ts', import.meta.url), { type: 'module' })
-      function abort(message: string) {
-        destroy()
+    try {
+      return await trial.ask<T>(op, fields)
+    } finally {
+      if (trial.lost) {
+        options = true
         report = undefined
         spectator = undefined
-        options = true
-        reject(new Error(message))
       }
-      timer = setTimeout(
-        () => abort('処理時間を超えました。設定や手数を減らして開始してください。'),
-        15000,
-      )
-      worker.onerror = () => abort('対局エンジンを起動できません。再読み込みしてお試しください。')
-      worker.onmessage = ({ data }) => {
-        if (data.error) reject(new Error(data.error))
-        else resolve(data.data)
-      }
-      worker.postMessage({ op, ...fields })
-    })
-    return response.finally(() => {
-      clearTimeout(timer)
       busy = false
-    })
+    }
   }
   async function inspect(index: number, attempt?: Action) {
     if (busy || !report) return
@@ -215,7 +199,7 @@
     }
   }
   // Only a finished game's initial deal is transferred. Apply the recorded
-  // actions afresh, with the active rules, in bounded worker requests.
+  // actions afresh, with the active rules, in bounded batches.
   async function restartRecord(end = 0) {
     if (!match || busy || following) return
     try {
@@ -240,6 +224,8 @@
   async function follow(end: number) {
     if (!match || !report || busy || following || !recorded) return
     following = true
+    busy = true
+    failure = ''
     stopping = false
     difference = ''
     divergence = undefined
@@ -259,7 +245,7 @@
           nextSeat: next?.action.type === 'leave' ? undefined : next?.seat,
           rank: finished ? source.rank : undefined,
         }
-        const result = await request<FollowResult>('follow', payload)
+        const result = await followRecord(trial, payload)
         if (result.report) report = result.report
         at += result.done
         if (result.reason) {
@@ -275,6 +261,7 @@
       failure = (e as Error).message
     } finally {
       following = false
+      busy = false
     }
   }
   const send: Send = async (op, data) => {
@@ -757,7 +744,7 @@
       </Surface>
     {/if}
     <div role="status" class="muted">
-      {#if busy}処理中です。{:else}この端末だけで動作します。対局記録は保存されません。{/if}
+      {#if busy}処理中です。{:else}サーバーで試します。接続が切れると終了し、対局記録は保存されません。{/if}
     </div>
   </div>
 {/if}

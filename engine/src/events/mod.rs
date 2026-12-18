@@ -416,10 +416,6 @@ impl Table {
         Ok(view)
     }
     fn remember(&mut self) {
-        // The browser trial maintains its own undo/redo stacks instead.
-        if cfg!(target_arch = "wasm32") {
-            return;
-        }
         let cards = std::mem::take(&mut self.pos.cards);
         let history = std::mem::take(&mut self.pos.history);
         let frame = serde_json::to_string(&self.pos).expect("serializable position");
@@ -713,18 +709,18 @@ impl Run<'_> {
     }
 }
 
-// Local trial keeps a bounded history of confirmed positions. Replaying a
-// position never executes its original effects a second time.
-#[cfg(target_arch = "wasm32")]
+// Trial undo reuses the table's size-limited replay frames. Each redo
+// frame carries just the removed move, not a copy of the entire log.
 #[derive(Default)]
 pub(crate) struct Trial {
     table: Option<Table>,
     reference: Option<bot::Policy>,
-    undo: Vec<(Position, Option<Vec<usize>>)>,
     redo: Vec<(Position, Option<Vec<usize>>)>,
 }
-#[cfg(target_arch = "wasm32")]
 impl Trial {
+    pub fn active(&self) -> bool {
+        self.table.is_some()
+    }
     pub fn execute(&mut self, cmd: Value) -> Result<Value> {
         let op = string(&cmd["op"]);
         let input: Input =
@@ -743,25 +739,35 @@ impl Trial {
         if op == "events.start" {
             let bundle =
                 serde_json::from_value(cmd["bundle"].clone()).map_err(|e| e.to_string())?;
-            let n = cmd["players"].as_u64().unwrap_or(2).clamp(2, 16);
+            let n = cmd
+                .get("players")
+                .map_or(Some(2), Value::as_u64)
+                .filter(|n| (2..=16).contains(n))
+                .ok_or("試し対局の人数は2〜16人です。")?;
             let names = (1..=n).map(|i| format!("席{i}")).collect();
-            self.table = Some(Table::new(
-                bundle,
-                names,
-                cmd["seed"].as_u64().unwrap_or(57),
-                Some(0),
-            )?);
+            let table = Table::new(bundle, names, cmd["seed"].as_u64().unwrap_or(57), Some(0))?;
+            let view = Self::render(&table, &cmd, Input::default(), false)?;
+            self.table = Some(table);
             self.reference = None;
-            self.undo.clear();
             self.redo.clear();
+            return Ok(view);
         }
         let table = self.table.as_mut().ok_or("試し対局を開始してください。")?;
+        if cmd
+            .get("revision")
+            .is_some_and(|value| value.as_u64() != Some(table.revision() as u64))
+        {
+            return Err("局面が変わりました。最新の手番を確認してください。".into());
+        }
         let seat = cmd["seat"].as_u64().unwrap_or(table.turn() as u64) as usize;
+        if cmd["viewer"]
+            .as_u64()
+            .is_some_and(|v| v >= table.names.len() as u64)
+        {
+            return Err("席がありません。".into());
+        }
         let mut form = Input::default();
         match op {
-            "events.start" => {}
-            // Keep the optional opponent out of the bundle and the shared
-            // 256 KiB request that carries the rules and their own strategy.
             "events.reference" => {
                 let policy = bot::Policy::Custom(string(&cmd["wasm"]).into());
                 policy.validate()?;
@@ -769,41 +775,54 @@ impl Trial {
                 return Ok(json!(true));
             }
             "events.restart" => {
-                // A new independent deal, including for rules that exchange
-                // cards or award points based on previous games.
-                table.games.clear();
-                table.series = None;
-                table.start(cmd["seed"].as_u64().unwrap_or(57), Some(0))?;
-                self.undo.clear();
+                // Start an independent game with the same compiled rules and opponent.
+                let games = std::mem::take(&mut table.games);
+                let series = table.series.take();
+                if let Err(error) = table.start(cmd["seed"].as_u64().unwrap_or(57), Some(0)) {
+                    table.games = games;
+                    table.series = series;
+                    return Err(error);
+                }
                 self.redo.clear();
             }
-            "events.undo" | "events.redo" => {
-                let (from, to) = if op == "events.undo" {
-                    (&mut self.undo, &mut self.redo)
-                } else {
-                    (&mut self.redo, &mut self.undo)
-                };
-                let (p, series) = from.pop().ok_or("移動できる局面がありません。")?;
+            "events.undo" => {
+                let frame = table.replay.back().ok_or("移動できる局面がありません。")?;
+                let mut previous: Position =
+                    serde_json::from_str(frame).map_err(|_| "局面を復元できません。")?;
+                table.replay.pop_back();
                 if table.finished() {
                     table.games.pop();
                 }
-                if !p.ranks.is_empty() {
-                    table.games.push(p.clone())
-                }
-                to.push((
-                    std::mem::replace(&mut table.pos, p),
-                    std::mem::replace(&mut table.series, series),
+                previous.cards = std::mem::take(&mut table.pos.cards);
+                previous.history = std::mem::take(&mut table.pos.history);
+                table
+                    .pos
+                    .history
+                    .push(previous.history.pop().expect("move for replay frame"));
+                self.redo.push((
+                    std::mem::replace(&mut table.pos, previous),
+                    table.series.take(),
                 ));
+            }
+            "events.redo" => {
+                let (mut next, series) = self.redo.pop().ok_or("移動できる局面がありません。")?;
+                table.remember();
+                next.cards = std::mem::take(&mut table.pos.cards);
+                table.pos.history.append(&mut next.history);
+                next.history = std::mem::take(&mut table.pos.history);
+                if !next.ranks.is_empty() {
+                    table.games.push(next.clone());
+                }
+                table.pos = next;
+                table.series = series;
             }
             "events.next" => {
                 table.rematch(cmd["seed"].as_u64().unwrap_or(57), Some(0))?;
-                self.undo.clear();
                 self.redo.clear();
             }
             "events.view" => form = input,
             _ => {
                 let batch = op == "events.bot" && cmd["batch"] == true;
-                let before = (!batch).then(|| table.pos.clone());
                 match op {
                     "events.act" => table.act(
                         seat,
@@ -834,30 +853,26 @@ impl Trial {
                         } else {
                             &bot::Policy::Auto
                         };
-                        let (input, _) = table.bot_turn_in_room(
-                            seat,
-                            level,
-                            seed,
-                            policy,
-                            cmd["botsOnly"] == true,
-                        )?;
+                        let input =
+                            table.trial_bot(seat, level, seed, policy, cmd["botsOnly"] == true)?;
                         table.act(seat, revision as usize, input, 0)?;
                     }
                     "events.leave" => table.leave(seat)?,
                     "events.timeout" => table.timeup(0)?,
                     _ => return Err("操作がありません。".into()),
                 }
-                if let Some(before) = before {
-                    if self.undo.len() >= 64 {
-                        self.undo.remove(0);
-                    }
-                    self.undo.push((before, None));
-                } else {
-                    self.undo.clear();
+                if batch {
+                    table.replay.clear();
+                } else if table.replay.len() > 64 {
+                    table.replay.pop_front();
                 }
                 self.redo.clear();
             }
         }
+        Self::render(table, &cmd, form, !self.redo.is_empty())
+    }
+
+    fn render(table: &Table, cmd: &Value, form: Input, redo: bool) -> Result<Value> {
         if cmd["batch"] == true {
             return Ok(json!({
                 "turn": table.turn(), "revision": table.revision(), "ranks": table.ranks()
@@ -871,8 +886,8 @@ impl Trial {
         };
         let mut view = table.view(viewer, form)?;
         view["hasBot"] = json!(table.bundle.bot_wasm.is_some());
-        view["undo"] = json!(!self.undo.is_empty());
-        view["redo"] = json!(!self.redo.is_empty());
+        view["undo"] = json!(!table.replay.is_empty());
+        view["redo"] = json!(redo);
         Ok(view)
     }
 }

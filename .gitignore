@@ -9,8 +9,7 @@
 .DS_Store
 /data/
 *.tmp
-/frontend/public/qk_math.wasm
-/frontend/public/qk_engine.wasm
+/frontend/public/*.wasm
 /playwright-report/
 /test-results/
 

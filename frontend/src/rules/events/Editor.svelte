@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte'
   import { ArrowLeft, ArrowUpRight, Play } from 'lucide-svelte'
-  import { call, go, me, remember, cached, toast, route } from '../../app'
+  import { call, go, me, remember, cached, toast, route, online } from '../../app'
   import { example, titles, versions } from './catalog.js'
   import { preset, presets, type Preset } from '../types'
   import { levels, type Room } from '../../play/api'
@@ -11,6 +11,7 @@
   import Workbench from './Workbench.svelte'
   import { takeLaunch } from '../launch'
   import Trial from '../Trial.svelte'
+  import { EventTrial } from './event-trial'
   import { configure } from './configure'
   import Board from './Board.svelte'
   import TrialSeats from './TrialSeats.svelte'
@@ -71,9 +72,8 @@
   $: moving = !!view && !view.ranks.length && bots[view.turn] && !paused
   $: schedule(moving, busy, view)
   let busy = false,
-    error = '',
-    worker: Worker | undefined,
-    timer = 0
+    error = ''
+  let trial: EventTrial | undefined
   const slot = 'event-project.' + $me.id
   const draft = cached<Project | null>(slot, null)
   let opened: Publication | undefined
@@ -125,7 +125,6 @@
     window.scrollTo(0, scroll)
     button.focus({ preventScroll: true })
   }
-  // The server only receives compiled code when creating a private table.
   // A host can reopen their own most recent copy on this device.
   let attached: Project | undefined
   const shelf = 'room-project.' + $me.id
@@ -219,9 +218,8 @@
   }
   function stop() {
     clearTimeout(botTimer)
-    worker?.terminate()
-    worker = undefined
-    clearTimeout(timer)
+    trial?.close()
+    trial = undefined
   }
   let disposed = false
   onDestroy(() => {
@@ -233,60 +231,67 @@
     if (op === 'undo' || op === 'redo') paused = true
     busy = true
     error = ''
+    const session = (trial ??= new EventTrial())
     try {
-      const build = ['start', 'build', 'publish', 'apply', 'validate'].includes(op)
-      const snapshot = build ? structuredClone(project) : undefined
+      if (!$online) throw Error('接続していません。通信が戻ってからお試しください。')
+      if (op === 'start' || view) {
+        const deal = op === 'next' ? (seed + 1) >>> 0 : seed
+        let result: EventView
+        if (op === 'start') {
+          const humans = bots.filter((b) => !b).length
+          viewer = humans === 0 ? -1 : humans === 1 ? bots.indexOf(false) : -2
+          paused = false
+          result = await session.start<EventView>(project, referenceSource, {
+            players: count,
+            seed: deal,
+            viewer,
+            bots,
+          })
+        } else {
+          result = await session.ask<EventView>('events.' + op, {
+            seed: deal,
+            viewer,
+            bots,
+            ...(op === 'bot' && view
+              ? botOptions(
+                  active[view.turn],
+                  view.players.every((p, i) => !p.active || bots[i]),
+                )
+              : {}),
+            input,
+            revision: view?.revision,
+          })
+        }
+        if (disposed || trial !== session) return
+        if (op === 'start') scroll = window.scrollY
+        if (op === 'next') {
+          seed = deal
+          paused = false
+        }
+        view = result
+        if (op === 'start') {
+          await tick()
+          window.scrollTo(0, 0)
+          trialHeading.focus({ preventScroll: true })
+        }
+        return
+      }
+      const snapshot = structuredClone(project)
       const official =
         template &&
         Object.hasOwn(presets, template) &&
         version === versions(template)[0] &&
         unchanged
-      if (build) {
-        stop()
-        worker = new Worker(new URL('./events.worker.ts', import.meta.url), { type: 'module' })
-        const humans = bots.filter((b) => !b).length
-        viewer = humans === 0 ? -1 : humans === 1 ? bots.indexOf(false) : -2
-        paused = false
-      }
-      const deal = op === 'next' ? (seed + 1) >>> 0 : seed
-      const result = await new Promise<any>((resolve, reject) => {
-        timer = window.setTimeout(() => {
-          stop()
-          view = undefined
-          reject(Error('実行時間を超えました。ルールを確認してください。'))
-        }, 20000)
-        worker!.onerror = () => {
-          stop()
-          view = undefined
-          reject(Error('コンパイラを起動できません。再読み込みしてください。'))
-        }
-        worker!.onmessage = ({ data }) =>
-          data.error ? reject(Error(data.error)) : resolve(data.result)
-        worker!.postMessage({
-          op: build && op !== 'start' ? 'build' : 'events.' + op,
-          project: snapshot,
-          players: count,
-          seed: deal,
-          viewer,
-          bots,
-          referenceSource: op === 'start' ? referenceSource : undefined,
-          ...(op === 'bot' && view
-            ? botOptions(
-                active[view.turn],
-                view.players.every((p, i) => !p.active || bots[i]),
-              )
-            : {}),
-          input,
-          revision: view?.revision,
-        })
-      })
-      clearTimeout(timer)
+      const { bundle } = await session.build(snapshot)
+      // Creation and configuration already validate the bundle on the server.
+      if (op === 'validate' || op === 'publish') await session.ask('events.validate', { bundle })
+      if (disposed) return
       if (op === 'validate') toast('ビルドに成功しました。')
-      else if (op === 'publish' && snapshot && publication) {
+      else if (op === 'publish' && publication) {
         const sources = Object.fromEntries(
-          result.preset.rules.map(({ id }: { id: string }) => [id, snapshot.sources[id]]),
+          bundle.preset.rules.map(({ id }) => [id, snapshot.sources[id]]),
         )
-        const bot = result.preset.bot?.source
+        const bot = bundle.preset.bot?.source
         if (bot) sources[bot] = snapshot.sources[bot]
         const { id } = await call<{ id: string }>('rules.save', {
           ...publication,
@@ -304,38 +309,31 @@
             ranked: false,
             settings: preset(official ? (template as Preset) : 'standard'),
           },
-          ...(official ? {} : { eventBundle: result }),
+          ...(official ? {} : { eventBundle: bundle }),
         })
-        if (!official && snapshot) keepSource(waiting.id, snapshot)
+        if (!official) keepSource(waiting.id, snapshot)
         go('/room/' + waiting.id)
       } else if (op === 'build') {
         const room = await call<{ id: string }>('play.create', {
-          ...(official ? { settings: preset(template as Preset) } : { eventBundle: result }),
+          ...(official ? { settings: preset(template as Preset) } : { eventBundle: bundle }),
           access,
           clock: { mode: seconds ? 'perTurn' : 'none', seconds, increment: 0 },
         })
-        if (!official && snapshot) keepSource(room.id, snapshot)
+        if (!official) keepSource(room.id, snapshot)
         go('/room/' + room.id)
-      } else {
-        if (op === 'start') scroll = window.scrollY
-        if (op === 'next') {
-          seed = deal
-          paused = false
-        }
-        view = result
-        if (op === 'start') {
-          await tick()
-          window.scrollTo(0, 0)
-          trialHeading.focus({ preventScroll: true })
-        }
       }
     } catch (e) {
+      if (disposed || trial !== session) return
       if (op === 'publish') throw e
       if (op === 'bot') paused = true
+      if (session.lost || op === 'start') {
+        view = undefined
+        stop()
+        busy = false
+      }
       error = (e as Error).message
     } finally {
-      clearTimeout(timer)
-      busy = false
+      if (trial === session) busy = false
     }
   }
 </script>
@@ -534,7 +532,9 @@
           <section class="stack trial">
             <div class="stack">
               <h2>試し対局</h2>
-              <small class="muted">この端末で試します。履歴や成績には残りません。</small>
+              <small class="muted">
+                サーバーで試します。接続が切れると終了し、履歴や成績には残りません。
+              </small>
             </div>
             <div class="deal">
               <label class="field">

@@ -164,7 +164,7 @@
     error = banner = progress = ''
     pendingSave = false
     try {
-      if (resync && current) {
+      if ((resync || active.lost) && current) {
         await active.start(setup)
         await active.follow([], current.view.log, (n) => (progress = n + '手を復元中…'))
       }
@@ -189,7 +189,7 @@
       return true
     } catch (e) {
       // Recover the last confirmed position before the next operation even
-      // if only part of a long replay completed when the worker timed out.
+      // if only part of a long replay completed before a disconnect.
       resync = true
       error = (e as Error).message
       return false
@@ -254,7 +254,7 @@
       数譜と照合できた手順を再現しました。山札は検討用の配置です。ここでの着手は元の対局や図鑑に記録されません。
     </p>
   {:else}
-    <p class="muted">この端末で各席の手を試せます。対局や図鑑には記録されません。</p>
+    <p class="muted">サーバーで各席の手を試せます。対局や図鑑には記録されません。</p>
   {/if}
   <RuleDetails {settings} />
   {#if error}<p class="error" role="alert">{error}</p>{/if}

@@ -13,7 +13,7 @@
   export let source: Reference
   export let open: (recording: Recording) => void
 
-  let worker: PositionLab | undefined
+  let analysis: PositionLab | undefined
   let checked: MoveRecord[] | undefined
   let first = -1
   let error = ''
@@ -47,12 +47,12 @@
     return describe(before, source.symbolsOnly) !== describe(after, symbolsOnly)
   }
   async function compare() {
-    if (worker) return
-    worker = new PositionLab()
+    if (analysis) return
+    analysis = new PositionLab()
     error = stopped = ''
     checked = undefined
     try {
-      const result = await worker.compare(position(value), source.log)
+      const result = await analysis.compare(position(value), source.log)
       checked = result.checked
       stopped = result.stopped
       first = checked.findIndex((m, i) => differs(source.log[i], m))
@@ -61,11 +61,11 @@
     } catch (e) {
       error = (e as Error).message
     } finally {
-      worker.close()
-      worker = undefined
+      analysis.close()
+      analysis = undefined
     }
   }
-  onDestroy(() => worker?.close())
+  onDestroy(() => analysis?.close())
 </script>
 
 <section class="panel stack">
@@ -78,8 +78,8 @@
     最大32手。パス済みの席やドロー済みなど、元の局面より前の履歴は引き継ぎません。
   </small>
   <div class="row">
-    <button disabled={!!worker} on:click={compare}>
-      {worker ? '照合中…' : '同じ手順を試す'}
+    <button disabled={!!analysis} on:click={compare}>
+      {analysis ? '照合中…' : '同じ手順を試す'}
     </button>
     {#if checked?.length}
       <button on:click={() => checked && open({ log: checked, cursor: first < 0 ? 0 : first })}>

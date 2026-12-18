@@ -38,7 +38,6 @@ pub(super) struct Simulation {
     pub(super) forms: forms::Options,
     pub(super) rng: StdRng,
     steps: usize,
-    #[cfg(not(target_arch = "wasm32"))]
     deadline: std::time::Instant,
 }
 
@@ -164,12 +163,10 @@ impl Simulation {
             forms: forms::Options::default(),
             rng,
             steps,
-            #[cfg(not(target_arch = "wasm32"))]
             deadline: std::time::Instant::now() + std::time::Duration::from_millis(900),
         })
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn use_deadline(&mut self, deadline: std::time::Instant) {
         // The scheduler now yields after each sample, including failed trials.
         self.deadline = deadline;
@@ -190,7 +187,6 @@ impl Simulation {
         if self.steps == 0 {
             return Err(EXHAUSTED);
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if std::time::Instant::now() >= self.deadline {
             self.steps = 0;
             return Err(EXHAUSTED);

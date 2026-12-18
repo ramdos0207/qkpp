@@ -1,3 +1,4 @@
+import { TrialSession } from './trial-session'
 import { extraDrawLabel, draft, readPlay } from '../play/draft'
 import { isClassic, type DrawEffect, type Field, type Settings } from './types'
 
@@ -248,26 +249,11 @@ export async function compare(settings: Settings, input: Suite) {
       throw new Error(i + 1 + '行目　' + (e as Error).message)
     }
   })
-  return new Promise<Result[][]>((resolve, reject) => {
-    const worker = new Worker(new URL('./trial.worker.ts', import.meta.url), { type: 'module' })
-    function stop() {
-      clearTimeout(timer)
-      worker.terminate()
-    }
-    const timer = setTimeout(() => {
-      stop()
-      reject(new Error('判定の時間を超えました。局面を減らして試してください。'))
-    }, 15000)
-    worker.onerror = () => {
-      stop()
-      reject(new Error('判定を開始できません。接続を確認して再試行してください。'))
-    }
-    worker.onmessage = ({ data }) => {
-      stop()
-      if (data.error) reject(new Error(data.error))
-      else resolve(data.data)
-    }
-    worker.postMessage({ op: 'compare', trace: true, settings, players: input.players, samples })
+  return new TrialSession().ask<Result[][]>('compare', {
+    trace: true,
+    settings,
+    players: input.players,
+    samples,
   })
 }
 export function describe(code: number): string {

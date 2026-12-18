@@ -2,7 +2,17 @@
   import { onMount } from 'svelte'
   import { ArrowLeft } from 'lucide-svelte'
   import { levels } from '../../play/api'
-  import { strategy, summarize, type GameResult, type SeriesPlan } from './trial-bots'
+  import { get } from 'svelte/store'
+  import { online } from '../../app'
+  import { EventTrial } from './event-trial'
+  import {
+    playSeries,
+    strategy,
+    summarize,
+    type GameResult,
+    type SeriesPlan,
+    type SeriesState,
+  } from './trial-bots'
   import type { Project } from './types'
 
   export let plan: SeriesPlan
@@ -24,50 +34,47 @@
   )
   let games: GameResult[] = []
   let moves = 0
-  let worker: Worker | undefined
-  let timer = 0
+  const trial = new EventTrial()
   let heading: HTMLHeadingElement
   let running = true
   let error = ''
   $: summary = summarize(games, seats)
 
   function stop(message = '') {
-    window.clearTimeout(timer)
-    worker?.terminate()
-    worker = undefined
+    if (!running) return
+    trial.close()
     running = false
     error = message
   }
 
-  function watch() {
-    window.clearTimeout(timer)
-    timer = window.setTimeout(
-      () => stop('処理時間を超えました。戦略やルールを確認してください。'),
-      20000,
-    )
+  async function start() {
+    try {
+      if (!get(online)) throw Error('接続していません。通信が戻ってからお試しください。')
+      const first = await trial.start<SeriesState>(project, referenceSource, {
+        players: seats.length,
+        seed,
+        batch: true,
+      })
+      await playSeries(
+        (op, args) => trial.ask<SeriesState>(op, args),
+        first,
+        plan,
+        (progress) => {
+          if (!running) return
+          if (progress.game) games = [...games, progress.game]
+          moves = progress.moves ?? 0
+        },
+      )
+      stop()
+    } catch (e) {
+      stop((e as Error).message)
+    }
   }
 
   onMount(() => {
     heading.focus({ preventScroll: true })
     window.scrollTo(0, 0)
-    worker = new Worker(new URL('./events.worker.ts', import.meta.url), { type: 'module' })
-    worker.onerror = () => stop('対局エンジンを起動できません。再読み込みしてください。')
-    worker.onmessage = ({ data }) => {
-      if (!running) return
-      if (!data.progress) return stop(data.error)
-      watch()
-      if (data.progress.game) games = [...games, data.progress.game]
-      moves = data.progress.moves ?? 0
-    }
-    watch()
-    worker.postMessage({
-      op: 'series',
-      project,
-      players: seats.length,
-      seed,
-      referenceSource,
-      series: plan,
-    })
+    void start()
     return () => stop()
   })
 

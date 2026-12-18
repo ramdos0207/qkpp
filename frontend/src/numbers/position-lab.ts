@@ -1,11 +1,8 @@
-// A disposable copy of an editor position in the existing rule engine worker.
-// Only the trusted engine is instantiated by the browser. Named rules stay
-// in its interpreter. No moves, cards, room IDs or account data go online.
+import { TrialSession } from '../rules/trial-session'
 import { localTable } from '../play/local'
 import { eventLabel } from '../play/draft'
 import type { Active, Position } from '../play/api'
 import type { Action, MoveRecord, Review, View } from '../rules/types'
-import type { Checked } from './position-orders'
 import { puzzleNotation, type Proof } from './learn'
 import { zoneName, type Recording } from './position'
 
@@ -35,8 +32,7 @@ export function line(review: Review): Line {
   }
 }
 
-// JSON maps crossing the server and worker boundaries can have different
-// key order. Compare the declaration and game effects, not the display text.
+// Compare the declaration and game effects independently of JSON key order.
 function declarationId(m: MoveRecord) {
   const a = m.action
   return JSON.stringify([
@@ -101,59 +97,9 @@ export function excerpt(log: MoveRecord[], classic: boolean) {
     .join('\n')
 }
 
-export class PositionLab {
-  private worker?: Worker
-  private reject?: (e: Error) => void
-
-  close() {
-    this.worker?.terminate()
-    this.worker = undefined
-    this.reject?.(new Error('試し対局を終了しました。'))
-  }
-
-  async ask<T = unknown>(op: string, args: object = {}): Promise<T> {
-    if (this.reject) throw new Error('手を処理しています。少しお待ちください。')
-    const w = (this.worker ??= new Worker(new URL('../rules/trial.worker.ts', import.meta.url), {
-      type: 'module',
-    }))
-    const timer = setTimeout(() => {
-      this.reject?.(new Error('計算時間を超えました。局面やルールを調整してください。'))
-      this.close()
-    }, 15000)
-    try {
-      return await new Promise<T>((resolve, reject) => {
-        this.reject = reject
-        w.onerror = () => {
-          reject(new Error('対局エンジンを読み込めません。再読み込みしてお試しください。'))
-          this.close()
-        }
-        w.onmessage = ({ data }) =>
-          data.error ? reject(new Error(data.error)) : resolve(data.data)
-        w.postMessage({ op, ...args })
-      })
-    } finally {
-      clearTimeout(timer)
-      this.reject = undefined
-    }
-  }
-
+export class PositionLab extends TrialSession {
   async start(start: Position) {
     return this.ask<{ view: View }>('position', { ...start, seed: 57 })
-  }
-
-  // Run on a separate worker. Restoring the entire prefix matters for
-  // rules depending on prior passes, logged moves, or previous draws.
-  async probe(index: number, action: Action): Promise<Checked> {
-    let result: Checked
-    try {
-      const { view } = await this.ask<{ view: View }>('action', { index, action })
-      result = { action, move: view.log[index] }
-    } catch (e) {
-      if (!this.worker) throw e
-      result = { action, rejected: (e as Error).message }
-    }
-    await this.ask('seek', { index })
-    return result
   }
 
   // Reference actions are tied to their original seats. Timeouts and exits
@@ -180,22 +126,28 @@ export class PositionLab {
         counts.push(view.hands.map((h) => h.length))
         options?.progress?.(index + 1)
       } catch (e) {
-        if (!this.worker) throw e
+        if (this.lost) throw e
         stopped = (e as Error).message
         break
       }
     }
     // The live view masks opponents' private draws. Only use the separate
-    // analysis view, reconstructed from the local worker's completed prefix.
+    // analysis view, reconstructed from the confirmed prefix.
     const checked = view.log.length ? (await this.ask<Review>('analyze')).view.log : []
     return { checked, stopped, counts }
   }
 
-  async replay(proof: Plan, progress: (n: number) => void) {
-    for (const [index, action] of proof.line.entries()) {
-      await this.ask('action', { index, action })
-      progress(index + 1)
+  private async advance(index: number, line: Action[], progress: (n: number) => void) {
+    while (index < line.length) {
+      const actions = line.slice(index, index + 32)
+      await this.ask('replay', { index, actions })
+      index += actions.length
+      progress(index)
     }
+  }
+
+  async replay(proof: Plan, progress: (n: number) => void) {
+    await this.advance(0, proof.line, progress)
     const end = line(await this.ask<Review>('analyze'))
     if (
       end.log.length !== proof.line.length ||
@@ -213,10 +165,11 @@ export class PositionLab {
   async follow(current: MoveRecord[], target: MoveRecord[], progress: (n: number) => void) {
     const first = splitPoint(current, target)
     if (first < current.length) await this.ask('seek', { index: first })
-    for (let index = first; index < target.length; index++) {
-      await this.ask('action', { index, action: target[index].action })
-      progress(index + 1)
-    }
+    await this.advance(
+      first,
+      target.map((move) => move.action),
+      progress,
+    )
   }
 }
 

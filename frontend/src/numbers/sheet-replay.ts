@@ -48,6 +48,6 @@ export async function recreate(
     if (reason) return { position, log: checked.slice(0, i), remaining: counts[i], stopped: reason }
   }
   const limit =
-    checked.length < score.steps.length ? '端末で再現できるのはドローを含めて512手までです。' : ''
+    checked.length < score.steps.length ? '再現できるのはドローを含めて512手までです。' : ''
   return { position, log: checked, remaining: counts[checked.length], stopped: stopped || limit }
 }

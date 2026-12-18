@@ -1,10 +1,8 @@
-//! A disposable table inside a dedicated browser worker, for testing
-//! unpublished rules. No network, clock, account, reward or storage APIs.
-//! Only this trusted crate is instantiated by the browser. Individual named
-//! modules run under the exact same Wasmi sandbox as live games.
+//! A disposable table owned by one client connection. Commands can only
+//! affect this table, never a room, account, rating or collection.
 
 use crate::{Action, Field, Game, Settings};
-use rand::{rngs::StdRng, SeedableRng};
+use rand::{rngs::StdRng, Rng, SeedableRng};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -185,6 +183,14 @@ enum Command {
         seat: Option<usize>,
         action: Action,
     },
+    Probe {
+        index: usize,
+        actions: Vec<Action>,
+    },
+    Replay {
+        index: usize,
+        actions: Vec<Action>,
+    },
     Auto {
         count: usize,
         level: u8,
@@ -203,16 +209,21 @@ enum Command {
     Spectate,
 }
 
-struct Trial {
+#[derive(Default)]
+pub struct Trial {
+    standard: Option<Standard>,
+    events: crate::events::Trial,
+}
+
+struct Standard {
     game: Game,
-    // Keep one immutable continuation while navigating. Replaying recorded
-    // effects avoids executing a custom rule again on every seek.
+    // Keep one immutable continuation until a new move creates a branch.
     continuation: Option<Game>,
     seed: u32,
     round: usize,
 }
 
-impl Trial {
+impl Standard {
     fn can_act(&self) -> Result<(), String> {
         if self.game.finished() {
             return Err("この局は終了しました。次の局を開始してください。".into());
@@ -222,12 +233,27 @@ impl Trial {
         }
         Ok(())
     }
+}
 
-    fn execute(slot: &mut Option<Self>, input: &[u8]) -> Result<Value, String> {
-        let op = serde_json::from_slice(input).map_err(|_| "試し対局の入力を確認してください。")?;
+impl Trial {
+    pub fn active(&self) -> bool {
+        self.standard.is_some() || self.events.active()
+    }
+
+    pub fn execute(&mut self, command: Value) -> Result<Value, String> {
+        let name = command["op"].as_str().unwrap_or_default();
+        if name.starts_with("events.") {
+            let start = name == "events.start";
+            let result = self.events.execute(command)?;
+            if start {
+                self.standard = None;
+            }
+            return Ok(result);
+        }
+        let slot = &mut self.standard;
+        let op =
+            serde_json::from_value(command).map_err(|_| "試し対局の入力を確認してください。")?;
         if let Command::Validate { settings } = op {
-            // Import checks the wire format, module hashes and signatures
-            // without creating a table or invoking any supplied rule hook.
             settings.validate()?;
             return Ok(json!(settings));
         }
@@ -253,8 +279,11 @@ impl Trial {
             if !(2..=16).contains(&hands.len()) {
                 return Err("試し対局の人数は2〜16人です。".into());
             }
-            let game = Game::position(*settings, hands, deck, field, turn, revolution)?;
-            *slot = Some(Self {
+            let mut game = Game::position(*settings, hands, deck, field, turn, revolution)?;
+            // A saved position must recycle its deck identically on every replay.
+            game.set_seed(StdRng::seed_from_u64(seed.into()).gen(), vec![]);
+            self.events = Default::default();
+            *slot = Some(Standard {
                 game,
                 continuation: None,
                 seed,
@@ -277,7 +306,8 @@ impl Trial {
                 &[],
                 &mut StdRng::seed_from_u64(seed.into()),
             )?;
-            *slot = Some(Self {
+            self.events = Default::default();
+            *slot = Some(Standard {
                 game,
                 continuation: None,
                 seed,
@@ -317,6 +347,39 @@ impl Trial {
                     // A recorded resignation can occur on another seat's
                     // turn. Game::act rejects any other out-of-turn move.
                     trial.game.act(seat.unwrap_or(trial.game.turn), action)?;
+                    trial.continuation = None;
+                }
+                Command::Probe { index, actions } => {
+                    trial.can_act()?;
+                    if trial.game.log.len() != index || !(1..=20).contains(&actions.len()) {
+                        return Err("現在の局面で1〜20手の候補を指定してください。".into());
+                    }
+                    // Check independent candidates without changing the cursor or continuation.
+                    let mut results = Vec::new();
+                    for action in actions {
+                        let mut game = trial.game.clone();
+                        results.push(match game.act(game.turn, action.clone()) {
+                            Ok(()) => json!({"action":action, "move":game.view(Some(game.turn), 0).log[index]}),
+                            Err(reason) => json!({"action":action, "rejected":reason}),
+                        });
+                    }
+                    return Ok(Value::Array(results));
+                }
+                Command::Replay { index, actions } => {
+                    trial.can_act()?;
+                    if trial.game.log.len() != index
+                        || !(1..=32).contains(&actions.len())
+                        || index + actions.len() > MAX_MOVES
+                    {
+                        return Err("現在の局面から再現する手順を確認してください。".into());
+                    }
+                    // Rebuild a saved line in bounded batches. A failed batch
+                    // must leave both the cursor and any continuation intact.
+                    let mut game = trial.game.clone();
+                    for action in actions {
+                        game.act(game.turn, action)?;
+                    }
+                    trial.game = game;
                     trial.continuation = None;
                 }
                 Command::Seek { index } => {
@@ -402,65 +465,12 @@ impl Trial {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-mod abi {
-    use super::Trial;
-    use serde_json::json;
-    use std::cell::RefCell;
-
-    thread_local! {
-        static INPUT: RefCell<Vec<u8>> = const {RefCell::new(Vec::new())};
-        static OUTPUT: RefCell<String> = const {RefCell::new(String::new())};
-        static TABLE: RefCell<Option<Trial>> = const {RefCell::new(None)};
-        static EVENTS: RefCell<crate::events::Trial> = RefCell::default();
-    }
-
-    // The worker never frees Rust pointers. The input lives through qk_run,
-    // the result through the next call. Reject larger messages in JS as well.
-    #[unsafe(no_mangle)]
-    pub extern "C" fn qk_prepare(length: usize) -> *mut u8 {
-        INPUT.with(|bytes| {
-            let mut bytes = bytes.borrow_mut();
-            bytes.resize(length.min(256 * 1024), 0);
-            bytes.as_mut_ptr()
-        })
-    }
-
-    #[unsafe(no_mangle)]
-    pub extern "C" fn qk_run() -> usize {
-        let result = TABLE.with(|table| {
-            INPUT.with(|bytes| {
-                let input = bytes.borrow();
-                if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&input) {
-                    if v["op"].as_str().is_some_and(|s| s.starts_with("events.")) {
-                        return EVENTS.with(|e| e.borrow_mut().execute(v));
-                    }
-                }
-                Trial::execute(&mut table.borrow_mut(), &input)
-            })
-        });
-        let output = match result {
-            Ok(data) => json!({"data":data}),
-            Err(error) => json!({"error":error}),
-        }
-        .to_string();
-        let len = output.len();
-        OUTPUT.with(|text| text.replace(output));
-        len
-    }
-
-    #[unsafe(no_mangle)]
-    pub extern "C" fn qk_result() -> *const u8 {
-        OUTPUT.with(|text| text.borrow().as_ptr())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn send(table: &mut Option<Trial>, command: Value) -> Result<Value, String> {
-        Trial::execute(table, command.to_string().as_bytes())
+    fn send(table: &mut Trial, command: Value) -> Result<Value, String> {
+        table.execute(command)
     }
 
     #[test]
@@ -469,13 +479,13 @@ mod tests {
             json!({"op":"validate","settings":{"systemRules":[]}}),
             json!({"op":"inspect","module":{}}),
         ] {
-            assert!(send(&mut None, v).is_err());
+            assert!(send(&mut Trial::default(), v).is_err());
         }
     }
 
     #[test]
     fn undo_replays_identical_bot_turns_and_spectator_cannot_see_hands() {
-        let mut slot = None;
+        let mut slot = Trial::default();
         let start =
             json!({"op":"start","players":2,"first":1,"seed":57,"settings":Settings::default()});
         let first = send(&mut slot, start).unwrap();
@@ -509,7 +519,7 @@ mod tests {
 
     #[test]
     fn invalid_steps_are_atomic_and_next_round_preserves_places() {
-        let mut slot = None;
+        let mut slot = Trial::default();
         let start = json!({"op":"start","players":2,"seed":1,"settings":Settings::default()});
         let first = send(&mut slot, start).unwrap();
         assert!(send(

@@ -9,6 +9,6 @@
 ## 確認
 
 1. `npm --prefix frontend run check` で型と Svelte の診断を確認します。
-2. ブラウザテストの前に `npm --prefix frontend run build` で本番ビルドを作ります。初回や `math/`・`engine/`・公式ルールの変更後は、ビルドに先立って `mise run --skip-tools wasm` で Wasm を更新してください。
+2. ブラウザテストの前に `npm --prefix frontend run build` で本番ビルドを作ります。初回や `math/` の変更後は、ビルドに先立って `mise run --skip-tools wasm` で数の計算用 Wasm を更新してください。
 3. 変更に対応する `frontend/tests/` のテストを実行します。レイアウトなら `npm --prefix frontend run test:browser -- layout.spec.ts` です。このコマンドはビルド済みの画面と一時サーバーを使います。
 4. UI を変えたら、幅 360px、768px の前後、PC 幅で表示と操作を確認してください。文字や札の拡大、配色の変更、キーボード操作でも内容が読めて操作できるか確認します。

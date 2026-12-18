@@ -17,20 +17,20 @@
   let sample: Scenario | undefined
   let progress = ''
   let error = ''
-  let worker: PositionLab | undefined
-  onDestroy(() => worker?.close())
+  let analysis: PositionLab | undefined
+  onDestroy(() => analysis?.close())
   async function prepare() {
-    if (sample || worker) return
+    if (sample || analysis) return
     error = ''
     progress = '直前の局面を取り出しています…'
-    worker = new PositionLab()
+    analysis = new PositionLab()
     try {
       if (proposed) {
         sample = example(proposed.view, { seat: proposed.view.turn, action: proposed.action })
         return
       }
       const result = await extractExamples(
-        worker,
+        analysis,
         setup,
         log,
         [at],
@@ -40,8 +40,8 @@
     } catch (e) {
       error = (e as Error).message
     } finally {
-      worker.close()
-      worker = undefined
+      analysis.close()
+      analysis = undefined
       progress = ''
     }
   }

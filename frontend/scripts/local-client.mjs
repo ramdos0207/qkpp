@@ -3,11 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import WebSocket from 'ws'
 
-const origin = new URL(process.env.QK_URL || 'http://127.0.0.1:5173')
-assert(['localhost', '127.0.0.1'].includes(origin.hostname))
 export const log = (message) => console.log(new Date().toISOString(), message)
 let seq = 0
-export async function create(guest = false) {
+export async function create(guest = false, url = process.env.QK_URL || 'http://127.0.0.1:5173') {
+  const origin = new URL(url)
+  assert(['localhost', '127.0.0.1'].includes(origin.hostname))
   const handle = 'check' + randomUUID().replaceAll('-', '').slice(0, 10)
   const password = randomUUID()
   const email = handle + '@example.invalid'

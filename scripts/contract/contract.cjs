@@ -212,7 +212,62 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const start = await auth({ action: 'start' })
   const guest = await connect(start.cookie)
   await guest('guest.name', { name: '例' })
-  await guest.close()
+  // A trial belongs to one socket, even for guests and tabs with the same cookie.
+  const trial = (client, slot, command, ok = true) =>
+    client('trial.run', { slot, command }, ok)
+  await t.test('guest analysis is isolated by connection and slot', async () => {
+    const deal = { op: 'start', players: 2, first: 0, seed: 57, settings: {} }
+    const opening = await trial(guest, 1, deal)
+    assert.notEqual(opening.view.hands[0][0], '?')
+    assert.equal(opening.view.hands[1][0], '?')
+    const spectate = { op: 'spectate' }
+    const spectator = await trial(guest, 1, spectate)
+    assert(spectator.hands.flat().every((card) => card === '?'))
+    assert(!('deck' in spectator))
+    const tab = await connect(start.cookie)
+    await trial(tab, 1, { op: 'analyze' }, false)
+    await trial(tab, 1, { ...deal, first: 1 })
+    const draw = { op: 'action', index: 0, action: { type: 'draw' } }
+    await trial(guest, 1, draw)
+    await trial(guest, 1, draw, false)
+    assert.equal((await trial(guest, 1, spectate)).log.length, 1)
+    assert.equal((await trial(tab, 1, spectate)).log.length, 0)
+    await tab.close()
+    const position = {
+      op: 'position', hands: [['5', '7', '3'], ['K']], deck: [], turn: 0,
+      settings: {}, revolution: false, seed: 57,
+    }
+    await trial(guest, 2, position)
+    const play = { type: 'play', cards: ['5', '7'] }
+    const probes = await trial(guest, 2, {
+      op: 'probe', index: 0, actions: [play, { type: 'play', cards: ['2'] }],
+    })
+    assert(probes[0].move.clear && probes[1].rejected)
+    assert.deepEqual((await trial(guest, 2, { op: 'analyze' })).view.hands, position.hands)
+    await trial(guest, 2, { op: 'action', index: 0, action: play })
+    await trial(guest, 2, { op: 'inspectPlay', index: 0 })
+    await trial(guest, 2, { op: 'seek', index: 0 })
+    await trial(guest, 2, { op: 'replay', index: 0, actions: [play, play] }, false)
+    assert.equal((await trial(guest, 2, spectate)).log.length, 0)
+    await trial(guest, 2, { op: 'replay', index: 0, actions: [play] })
+    await trial(guest, 2, { op: 'hints' })
+    await trial(guest, 2, { op: 'auto', count: 1, level: 2 })
+    await trial(guest, 2, {
+      op: 'compare', settings: {}, players: 2, trace: true,
+      samples: [{ action: play, hand: 3, remaining: 0, revolution: false, drew: false }],
+    })
+    await trial(guest, 3, deal)
+    await trial(guest, 4, deal)
+    await trial(guest, 5, deal, false)
+    await guest('trial.close', { slot: 2 })
+    await trial(guest, 2, spectate, false)
+    await trial(guest, 5, deal)
+    assert.deepEqual(await trial(guest, 1, { op: 'seek', index: 0 }), { ...opening, length: 1 })
+    await guest.close()
+    const reconnected = await connect(start.cookie)
+    await trial(reconnected, 1, spectate, false)
+    await reconnected.close()
+  })
   const account = async (handle, cookie) => {
     const email = handle + '@example.invalid',
       password = randomUUID()
@@ -238,6 +293,31 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   )
   const first = await connect(host.cookie),
     second = await connect(other.cookie)
+  await t.test('compiled rule trials mask hands and support undo', async () => {
+    await trial(first, 1, { op: 'events.validate', bundle: eventBundle })
+    const preview = await trial(first, 1, { op: 'events.start', bundle: eventBundle, players: 3 })
+    const observe = { op: 'events.view', viewer: -1 }
+    await trial(second, 1, observe, false)
+    const masked = await trial(first, 1, observe)
+    assert(masked.hands.flat().every((c) => c.card === '?' && c.id == null))
+    assert(masked.deck.every((c) => c === '?'))
+    assert.equal(masked.actions.length, 0)
+    const move = {
+      op: 'events.act', revision: 0, input: { id: 'play', cards: { cards: [preview.hands[0][0].id] } },
+    }
+    assert.equal((await trial(first, 1, move)).field[0].cards[0], '?')
+    await trial(first, 1, move, false)
+    assert.equal((await trial(first, 1, { op: 'events.undo' })).revision, 0)
+    assert.equal((await trial(first, 1, { op: 'events.redo' })).revision, 1)
+    await trial(first, 1, { op: 'events.reference', wasm: eventBundle.botWasm })
+    const deal = await trial(first, 1, { op: 'events.restart', batch: true, seed: 57 })
+    assert.deepEqual(deal, { turn: 0, revision: 0, ranks: [] })
+    const played = await trial(first, 1, {
+      op: 'events.bot', reference: true, botsOnly: true, level: 3, revision: 0, batch: true,
+    })
+    assert.equal(played.revision, 1)
+    await first('trial.close', { slot: 1 })
+  })
   const eventRoom = await first('play.create', {
     eventBundle,
     access: 'public',
@@ -275,6 +355,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const outdated = Buffer.from(wasm, 'base64')
   outdated[outdated.length - 1] = 1
   const obsolete = outdated.toString('base64')
+  await trial(first, 1, { op: 'events.validateBot', wasm })
+  await trial(first, 1, { op: 'events.validateBot', wasm: obsolete }, false)
   await first('play.bot', { ...mine, level: 2, policy: { custom: obsolete } }, false)
   await first('play.create', { eventBundle: { ...eventBundle, botWasm: obsolete } }, false)
   await first('play.bot', { ...mine, level: 2, policy: { custom: wasm } })

@@ -30,9 +30,11 @@ export function botOptions(seat: TrialSeat, botsOnly: boolean) {
   }
 }
 
-export function playSeries(
-  run: (input: unknown) => Pick<EventView, 'revision' | 'turn' | 'ranks'>,
-  initial: Pick<EventView, 'revision' | 'turn' | 'ranks'>,
+export type SeriesState = Pick<EventView, 'revision' | 'turn' | 'ranks'>
+
+export async function playSeries(
+  run: (op: string, args: object) => Promise<SeriesState>,
+  initial: SeriesState,
   plan: SeriesPlan,
   progress: (message: { game?: GameResult; moves?: number }) => void,
 ) {
@@ -41,12 +43,11 @@ export function playSeries(
   for (let deal = 0; deal < deals; deal++) {
     const seed = plan.seed + deal
     for (let rotation = 0; rotation < n; rotation++) {
-      let state = deal || rotation ? run({ op: 'events.restart', seed, batch: true }) : initial
+      let state = deal || rotation ? await run('events.restart', { seed, batch: true }) : initial
       while (!state.ranks.length && state.revision < limit) {
         const player = (state.turn + n - rotation) % n
         try {
-          state = run({
-            op: 'events.bot',
+          state = await run('events.bot', {
             seed,
             batch: true,
             revision: state.revision,

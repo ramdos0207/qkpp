@@ -140,13 +140,12 @@ pub(super) struct Program {
 }
 
 impl Program {
-    pub(super) fn new(wasm: Option<&str>) -> Result<Self> {
+    pub(super) fn new(wasm: Option<&str>, trial: bool) -> Result<Self> {
         let wasm = wasm.unwrap_or(&catalog().auto);
         Ok(Self {
             module: module(wasm)?,
-            // The preview runs in a disposable browser Worker. Editing an
-            // example must not reduce the budget needed to run it there.
-            extended_budget: cfg!(target_arch = "wasm32") || is_packaged(wasm),
+            // Edited examples get the same fixed budget in a trial.
+            extended_budget: trial || is_packaged(wasm),
         })
     }
 

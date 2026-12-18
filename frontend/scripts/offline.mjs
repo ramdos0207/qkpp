@@ -1,10 +1,12 @@
 import { relative, join } from 'node:path'
 // Cache only build artifacts. User data and API responses never enter this cache.
 import { createHash } from 'node:crypto'
-import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
 const dir = fileURLToPath(new URL('../dist/', import.meta.url))
+// Vite may have copied the obsolete generated binary from an older checkout.
+await rm(join(dir, 'qk_engine.wasm'), { force: true })
 const assets = (await readdir(dir, { recursive: true, withFileTypes: true }))
   .filter(
     (entry) =>
@@ -18,8 +20,6 @@ const assets = (await readdir(dir, { recursive: true, withFileTypes: true }))
   .sort()
 
 if (!assets.includes('/qk_math.wasm')) throw new Error('Build qk_math.wasm first. See README.md.')
-if (!assets.includes('/qk_engine.wasm'))
-  throw new Error('Build qk_engine.wasm first. See README.md.')
 const hash = createHash('sha256')
 const integrity = {}
 for (const file of assets) {

@@ -20,11 +20,10 @@ run = [
 ]
 
 [tasks.wasm]
-description = "Build the shared number library and rule test engine for offline use"
+description = "Build the shared number library for offline use"
 run = [
-  "cargo build --locked --release -p qk-math -p qk-engine --target wasm32-unknown-unknown -j 1",
+  "cargo build --locked --release -p qk-math --target wasm32-unknown-unknown -j 1",
   "cp target/wasm32-unknown-unknown/release/qk_math.wasm frontend/public/qk_math.wasm",
-  "cp target/wasm32-unknown-unknown/release/qk_engine.wasm frontend/public/qk_engine.wasm",
 ]
 
 [tasks.rules]

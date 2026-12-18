@@ -1,6 +1,9 @@
 // End-to-end contract for the actual compiler, Wasmi host and shipped presets.
 import { readFileSync, readdirSync } from 'node:fs'
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
+import { setTimeout as wait } from 'node:timers/promises'
+import { startServer } from './test-server.mjs'
+import { create } from './local-client.mjs'
 import assert from 'node:assert/strict'
 import { compile } from '../src/rules/events/compile.js'
 import { compileBot } from '../src/rules/events/compile-bot.js'
@@ -10,19 +13,19 @@ import { example as project, titles, versions } from '../src/rules/events/catalo
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const sdk = read('../src/rules/events/sdk.as')
 const botSdk = read('../../rules/bots/sdk.ts')
-const {
-  instance: { exports: engine },
-} = await WebAssembly.instantiate(
-  readFileSync(new URL('../public/qk_engine.wasm', import.meta.url)),
-)
-function request(op, data = {}) {
-  const input = Buffer.from(JSON.stringify({ op: 'events.' + op, ...data }))
-  const address = engine.qk_prepare(input.length)
-  new Uint8Array(engine.memory.buffer, address, input.length).set(input)
-  const len = engine.qk_run()
-  const response = JSON.parse(Buffer.from(engine.memory.buffer, engine.qk_result(), len).toString())
-  if (response.error) throw Error(response.error)
-  return response.data
+let server, client
+before(async () => {
+  server = await startServer()
+  client = await create(true, server.origin)
+})
+after(async () => {
+  client?.disconnect()
+  await server?.stop()
+})
+
+async function request(op, data = {}) {
+  await wait(20) // Keep the socket below 60 requests per second.
+  return client.request('trial.run', { slot: 1, command: { op: 'events.' + op, ...data } })
 }
 const act = (view, id, input = {}) =>
   request('act', { revision: view.revision, input: { id, ...input } })
@@ -51,40 +54,40 @@ test('every preset version includes an editable strategy that can play a renamed
       assert.match(sources[bundle.preset.bot.source], /export function choose/)
       if (version === versions(id)[0]) assert.equal(bundle.botWasm, catalog[id].botWasm)
       bundle.preset.name = 'コピー'
-      const start = request('start', { bundle, players: 2, seed: 11 })
+      const start = await request('start', { bundle, players: 2, seed: 11 })
       assert.equal(start.hasBot, true, id)
-      const turn = request('bot', { revision: start.revision })
+      const turn = await request('bot', { revision: start.revision })
       assert.equal(turn.revision, 1, id)
       if (id === 'minimal') assert.equal(turn.hands[0].length, 0)
-      const undo = request('undo')
-      const retry = request('bot', { revision: undo.revision })
+      const undo = await request('undo')
+      const retry = await request('bot', { revision: undo.revision })
       assert.deepEqual(retry.hands, turn.hands, id)
       assert.deepEqual(retry.field, turn.field, id)
     }
   }
 
-  // Changing the strategy's scoring produces new bytecode. The browser
+  // Changing the strategy's scoring produces new bytecode. The trial
   // still needs enough fuel to match the full book against hands with X.
   const { toml, sources } = project('standard', files)
   sources.strategy = sources.strategy.replace('use * 90', 'use * 95')
   const edited = await compile(toml, sources, sdk, botSdk)
   assert.notEqual(edited.botWasm, catalog.standard.botWasm)
   for (const seed of [1, 2, 3, 11, 57, 1729]) {
-    request('start', { bundle: edited, players: 2, seed })
-    assert.equal(request('bot', { revision: 0, seed }).revision, 1)
+    await request('start', { bundle: edited, players: 2, seed })
+    assert.equal((await request('bot', { revision: 0, seed })).revision, 1)
   }
 })
 test('trial opponents use their own view, level and seed, independent of the viewer', async () => {
   const { minimal: bundle } = JSON.parse(read('../../rules/events.json'))
   const seed = 57
-  const first = request('start', { bundle, players: 2, seed, viewer: 1 })
+  const first = await request('start', { bundle, players: 2, seed, viewer: 1 })
   assert.ok(first.hands[0].every((c) => c.card === '?'))
   assert.ok(first.hands[1].every((c) => c.id !== null))
-  const spectator = request('view', { bots: [true, false] })
+  const spectator = await request('view', { bots: [true, false] })
   assert.ok(spectator.hands.flat().every((c) => c.card === '?'))
-  assert.throws(() => request('reference', { wasm: 'broken' }))
+  await assert.rejects(() => request('reference', { wasm: 'broken' }))
   const bot = { revision: 0, seed, reference: true, level: 5, viewer: 1 }
-  assert.throws(() => request('bot', bot), /比較用bot/)
+  await assert.rejects(() => request('bot', bot), /比較用bot/)
   const wasm = await compileBot(
     `
     import { addCandidate, cardId, localBotsOnly, value } from "./sdk"
@@ -97,20 +100,20 @@ test('trial opponents use their own view, level and seed, independent of the vie
   `,
     botSdk,
   )
-  request('reference', { wasm })
-  for (const level of [0, 1, 6]) assert.throws(() => request('bot', { ...bot, level }))
-  assert.throws(() => request('bot', { ...bot, seed: 58 }))
-  const second = request('bot', bot)
+  await request('reference', { wasm })
+  for (const level of [0, 1, 6]) await assert.rejects(() => request('bot', { ...bot, level }))
+  await assert.rejects(() => request('bot', { ...bot, seed: 58 }))
+  const second = await request('bot', bot)
   assert.equal(second.turn, 1)
   assert.equal(second.hands[0].length, first.hands[0].length - 1)
-  assert.throws(() => request('bot', bot))
-  assert.deepEqual(request('undo', { viewer: 1 }).hands, first.hands)
-  assert.deepEqual(request('bot', bot), second)
-  assert.deepEqual(request('bot', { revision: 1, seed }).ranks, [2, 1])
-  assert.deepEqual(request('restart', { seed, viewer: 1 }), first)
-  assert.deepEqual(request('bot', bot), second)
-  request('start', { bundle, players: 2, seed })
-  assert.throws(() => request('bot', bot), /比較用bot/)
+  await assert.rejects(() => request('bot', bot))
+  assert.deepEqual((await request('undo', { viewer: 1 })).hands, first.hands)
+  assert.deepEqual(await request('bot', bot), second)
+  assert.deepEqual((await request('bot', { revision: 1, seed })).ranks, [2, 1])
+  assert.deepEqual(await request('restart', { seed, viewer: 1 }), first)
+  assert.deepEqual(await request('bot', bot), second)
+  await request('start', { bundle, players: 2, seed })
+  await assert.rejects(() => request('bot', bot), /比較用bot/)
 })
 
 test('bot series rotates entrants over independent deals and counts complete rotations only', async () => {
@@ -130,22 +133,22 @@ test('bot series rotates entrants over independent deals and counts complete rot
     { kind: 'reference', level: 2 },
     { kind: 'current', level: 3 },
   ]
-  const run = ({ op, ...input }) => request(op.slice(7), input)
-  function play(seats, limit) {
+  const run = (op, input) => request(op.slice(7), input)
+  async function play(seats, limit) {
     const plan = { seats, seed: 37, deals: 2, limit }
-    const initial = request('start', {
+    const initial = await request('start', {
       bundle,
       players: seats.length,
       seed: plan.seed,
       batch: true,
     })
     assert.deepEqual(initial, { turn: 0, revision: 0, ranks: [] })
-    request('reference', { wasm })
+    await request('reference', { wasm })
     const games = []
-    playSeries(run, initial, plan, ({ game }) => game && games.push(game))
+    await playSeries(run, initial, plan, ({ game }) => game && games.push(game))
     return games
   }
-  const games = play(seats, 2)
+  const games = await play(seats, 2)
   assert.deepEqual(
     games.map((g) => [g.seed, g.rotation, g.moves, ...g.ranks]),
     [
@@ -155,20 +158,20 @@ test('bot series rotates entrants over independent deals and counts complete rot
       [38, 1, 1, 2, 1],
     ],
   )
-  assert.deepEqual(play(seats, 2), games)
+  assert.deepEqual(await play(seats, 2), games)
   assert.deepEqual(summarize(games, seats).pairs, { first: 0, second: 2, tied: 0 })
-  assert.deepEqual(summarize(play([seats[1], seats[1]], 2), seats).pairs, {
+  assert.deepEqual(summarize(await play([seats[1], seats[1]], 2), seats).pairs, {
     first: 0,
     second: 0,
     tied: 2,
   })
   assert.equal(summarize(games.slice(0, 3), seats).count, 2)
-  const limited = summarize(play(seats, 1), seats)
+  const limited = summarize(await play(seats, 1), seats)
   assert.equal(limited.count, 0)
   assert.equal(limited.cutoffs, 2)
   assert.equal(limited.results[1].rate, '—')
   const three = [...seats, seats[1]]
-  const results = summarize(play(three, 3), three)
+  const results = summarize(await play(three, 3), three)
   assert.equal(results.count, 6)
   assert.deepEqual(
     results.results.map((p) => p.wins),
@@ -180,23 +183,23 @@ test('bot series rotates entrants over independent deals and counts complete rot
 
 test('doubt hides the play, restores the exact position, rejects stale, hidden and duplicate inputs', async () => {
   const bundle = await example('doubt')
-  const opening = request('start', { bundle, players: 3 })
+  const opening = await request('start', { bundle, players: 3 })
   const [{ id, card }] = opening.hands[0]
   const input = { cards: { cards: [id] } }
-  assert.throws(() => act(opening, 'doubt'))
-  assert.throws(() => act(opening, 'play', { cards: { cards: [id, id] } }))
-  const hidden = act(opening, 'play', input)
+  await assert.rejects(() => act(opening, 'doubt'))
+  await assert.rejects(() => act(opening, 'play', { cards: { cards: [id, id] } }))
+  const hidden = await act(opening, 'play', input)
   assert.equal(hidden.field[0].cards[0], '?')
-  assert.equal(request('view', { viewer: -1 }).field[0].cards[0], '?')
-  assert.equal(request('view', { viewer: 0 }).field[0].cards[0], card)
-  assert.throws(() => act(opening, 'pass'))
-  assert.throws(() => act(hidden, 'collect'))
-  const open = act(hidden, 'doubt')
+  assert.equal((await request('view', { viewer: -1 })).field[0].cards[0], '?')
+  assert.equal((await request('view', { viewer: 0 })).field[0].cards[0], card)
+  await assert.rejects(() => act(opening, 'pass'))
+  await assert.rejects(() => act(hidden, 'collect'))
+  const open = await act(hidden, 'doubt')
   assert.equal(open.field[0].cards[0], card)
   assert.equal(open.turn, card[0] === 'A' ? 1 : 0)
-  assert.deepEqual(request('undo').field, hidden.field)
-  assert.deepEqual(request('redo').field, open.field)
-  const collected = request('timeout')
+  assert.deepEqual((await request('undo')).field, hidden.field)
+  assert.deepEqual((await request('redo')).field, open.field)
+  const collected = await request('timeout')
   assert.equal(collected.field.length, 0)
   assert.equal(collected.hands.flat().length, 52)
   assert.equal(collected.turn, 1 - open.turn)
@@ -205,14 +208,14 @@ test('doubt hides the play, restores the exact position, rejects stale, hidden a
 test('doubt asks only the current checker and identifies the original claim after a pass', async () => {
   const bundle = await example('doubt')
   const display = (view, id) => view.displays.find((d) => d.id === id)
-  const opening = request('start', { bundle, players: 3, seed: 57 })
-  const first = request('timeout')
+  const opening = await request('start', { bundle, players: 3, seed: 57 })
+  const first = await request('timeout')
   assert.equal(first.turn, 1)
-  assert.equal(request('view', { viewer: 0 }).field[0].cards[0], opening.hands[0][0].card)
-  const second = act(first, 'pass')
+  assert.equal((await request('view', { viewer: 0 })).field[0].cards[0], opening.hands[0][0].card)
+  const second = await act(first, 'pass')
   assert.equal(second.turn, 2)
   for (const viewer of [-1, 0, 1, 2]) {
-    const view = request('view', { viewer })
+    const view = await request('view', { viewer })
     assert.equal(display(view, 'claim').label, '席1の宣言')
     assert.equal(display(view, 'claim').value, 'A')
     assert.equal(!!display(view, 'question'), viewer === 2)
@@ -221,67 +224,67 @@ test('doubt asks only the current checker and identifies the original claim afte
       viewer === 2 ? ['doubt', 'pass'] : [],
     )
   }
-  const next = request('timeout')
+  const next = await request('timeout')
   assert.equal(next.turn, 1)
   assert.equal(display(next, 'nextRank').value, '2')
   for (const honest of [true, false]) {
     const { id, card } = next.hands[1].find((c) => (c.card[0] === '2') === honest)
-    const check = act(next, 'play', { cards: { cards: [id] } })
-    const open = act(act(check, 'pass'), 'doubt')
+    const check = await act(next, 'play', { cards: { cards: [id] } })
+    const open = await act(await act(check, 'pass'), 'doubt')
     const loser = honest ? 0 : 1
     assert.equal(open.turn, loser)
     assert.equal(display(open, 'result').value, honest ? 'ダウト失敗' : 'ダウト成功')
-    const observer = request('view', { viewer: -1 })
+    const observer = await request('view', { viewer: -1 })
     assert.deepEqual(
       observer.field.map((row) => row.cards),
       [['?'], [card]],
     )
-    assert.equal(request('view', { viewer: 0 }).field[0].cards[0], opening.hands[0][0].card)
+    assert.equal((await request('view', { viewer: 0 })).field[0].cards[0], opening.hands[0][0].card)
     assert.equal(observer.log[check.revision - 1].text, '宣言(2)')
     assert.equal(display(observer, 'claim').label, '席2の宣言')
     assert.equal(display(observer, 'collector').value, `席${loser + 1}が場札2枚を引き取ります。`)
-    const collected = act(open, 'collect')
+    const collected = await act(open, 'collect')
     assert.equal(collected.turn, 1 - loser)
     assert.equal(collected.hands[loser].length, check.hands[loser].length + 2)
     assert.equal(display(collected, 'nextRank').value, '3')
     assert.deepEqual(collected.field, [])
-    for (let i = collected.revision; i > next.revision; i--) request('undo')
+    for (let i = collected.revision; i > next.revision; i--) await request('undo')
   }
 })
 test('doubt advances one rank per face-down card across collections, departures and K', async () => {
   const bundle = await example('doubt')
-  let view = request('start', { bundle, players: 4 })
+  let view = await request('start', { bundle, players: 4 })
   for (const rank of ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']) {
     assert.equal(view.displays.find((d) => d.id === 'nextRank').value, rank)
     const actor = view.turn
     const card = view.hands[actor].find((c) => c.card[0] !== (rank === '10' ? 'T' : rank))
-    const check = act(view, 'play', { cards: { cards: [card.id] } })
+    const check = await act(view, 'play', { cards: { cards: [card.id] } })
     assert.equal(check.log.at(-1).text, `宣言(${rank})`)
-    const open = act(check, 'doubt')
+    const open = await act(check, 'doubt')
     assert.equal(open.log.at(-1).text, 'ダウト成功')
     assert.equal(open.turn, actor)
-    view = rank === '2' ? request('leave', { seat: actor }) : act(open, 'collect')
+    view = rank === '2' ? await request('leave', { seat: actor }) : await act(open, 'collect')
     assert.equal(view.turn, check.turn)
     assert.deepEqual(view.field, [])
   }
   assert.deepEqual(view.discard, ['?'])
-  assert.equal(request('undo').displays.find((d) => d.id === 'claim').value, 'A')
-  assert.equal(request('redo').displays.find((d) => d.id === 'nextRank').value, '2')
+  assert.equal((await request('undo')).displays.find((d) => d.id === 'claim').value, 'A')
+  assert.equal((await request('redo')).displays.find((d) => d.id === 'nextRank').value, '2')
 })
 test('the doubt bot plays an honest ace and catches a provable bluff in a three-seat game', async () => {
   const bundle = await example('doubt')
-  const honest = request('start', { bundle, players: 3, seed: 0 })
+  const honest = await request('start', { bundle, players: 3, seed: 0 })
   assert.ok(honest.hands[0].some((c) => c.card[0] === 'A'))
-  request('bot', { revision: honest.revision })
-  assert.equal(request('view', { viewer: 0 }).field[0].cards[0][0], 'A')
+  await request('bot', { revision: honest.revision })
+  assert.equal((await request('view', { viewer: 0 })).field[0].cards[0][0], 'A')
 
-  const bluff = request('start', { bundle, players: 3, seed: 26 })
-  const check = request('bot', { revision: bluff.revision })
+  const bluff = await request('start', { bundle, players: 3, seed: 26 })
+  const check = await request('bot', { revision: bluff.revision })
   assert.equal(check.field[0].cards[0], '?')
   assert.equal(check.hands[1].filter((c) => c.card[0] === 'A').length, 4)
-  const reveal = request('bot', { revision: check.revision })
+  const reveal = await request('bot', { revision: check.revision })
   assert.equal(reveal.log.at(-1).text, 'ダウト成功')
-  const next = request('bot', { revision: reveal.revision })
+  const next = await request('bot', { revision: reveal.revision })
   assert.equal(next.turn, 1)
   assert.equal(next.displays.find((d) => d.id === 'nextRank').value, '2')
 })
@@ -294,19 +297,19 @@ test('doubt waits for the last card to be settled and stops prompting after the 
         Array.from('shdc', (s) => [r + s, r === rank && s !== 'c' ? 1 : 0]),
       ),
     )
-    const start = request('start', { bundle, players: 3 })
-    const check = act(start, 'play', { cards: { cards: [start.hands[0][0].id] } })
-    const last = act(check, 'pass')
+    const start = await request('start', { bundle, players: 3 })
+    const check = await act(start, 'play', { cards: { cards: [start.hands[0][0].id] } })
+    const last = await act(check, 'pass')
     assert.equal(last.hands[0].length, 0)
     assert.deepEqual(last.ranks, [])
-    const passed = act(last, 'pass')
+    const passed = await act(last, 'pass')
     assert.deepEqual(passed.ranks, [1, 2, 2])
     assert.deepEqual(passed.displays, [])
     // The last checker must challenge a play that would otherwise win.
-    const open = request('bot', { revision: request('undo').revision })
+    const open = await request('bot', { revision: (await request('undo')).revision })
     assert.ok(open.actions.some((a) => a.id === 'collect'))
     assert.deepEqual(open.ranks, [])
-    const taken = request('timeout')
+    const taken = await request('timeout')
     if (rank === 'A') {
       assert.deepEqual(taken.ranks, [1, 2, 2])
       assert.deepEqual(taken.displays, [])
@@ -317,9 +320,9 @@ test('doubt waits for the last card to be settled and stops prompting after the 
     }
   }
 })
-function dealWith(bundle, wanted) {
+async function dealWith(bundle, wanted) {
   for (let seed = 0; seed < 500; seed++) {
-    const start = request('start', { bundle, seed })
+    const start = await request('start', { bundle, seed })
     const hand = start.hands[0].slice(),
       ids = []
     for (const name of wanted) {
@@ -331,30 +334,30 @@ function dealWith(bundle, wanted) {
   }
   throw Error('no matching seed')
 }
-test('a copied composite strategy can shed its face cards and finish with legal equations', () => {
+test('a copied composite strategy can shed its face cards and finish with legal equations', async () => {
   const { composite: bundle } = JSON.parse(read('../../rules/events.json'))
   bundle.preset.name = '合成数のコピー'
   for (const seed of [11, 57, 1729]) {
-    let view = request('start', { bundle, players: 2, seed })
+    let view = await request('start', { bundle, players: 2, seed })
     while (!view.ranks.length && view.revision < 180) {
-      view = request('bot', { revision: view.revision, seed })
+      view = await request('bot', { revision: view.revision, seed })
       assert.doesNotMatch(view.log.at(-1).text, /,P\(/)
     }
     assert.equal(view.ranks.length, 2, 'seed ' + seed)
   }
 })
-test('composite requires an equation except for X, 57 and 1729', () => {
+test('composite requires an equation except for X, 57 and 1729', async () => {
   const { composite: bundle } = JSON.parse(read('../../rules/events.json'))
   const deal = (wanted) => dealWith(bundle, wanted)
   for (const rank of ['7', '6']) {
-    const { start, ids } = deal(rank)
-    const foul = act(start, 'play', { cards: { cards: ids } })
+    const { start, ids } = await deal(rank)
+    const foul = await act(start, 'play', { cards: { cards: ids } })
     assert.deepEqual(foul.field, [])
     assert.equal(foul.hands[0].length, 12)
     assert.equal(foul.log[0].text, rank + ',P(?)')
   }
-  const { start, ids } = deal('623')
-  const play = act(start, 'play', {
+  const { start, ids } = await deal('623')
+  const play = await act(start, 'play', {
     cards: { cards: [ids[0]], 'factors.0.base': [ids[1]], 'factors.1.base': [ids[2]] },
     rows: { factors: 2 },
   })
@@ -362,8 +365,8 @@ test('composite requires an equation except for X, 57 and 1729', () => {
   assert.equal(play.field[0].cards.length, 1)
   assert.equal(play.discard.length, 2)
   for (const cards of ['X', '57', 'A729']) {
-    const { start, ids } = deal(cards)
-    const result = act(start, 'play', { cards: { cards: ids } })
+    const { start, ids } = await deal(cards)
+    const result = await act(start, 'play', { cards: { cards: ids } })
     assert.equal(result.log[0].text, cards)
     assert.equal(
       result.displays.some((d) => d.id === 'revolution'),
@@ -374,18 +377,18 @@ test('composite requires an equation except for X, 57 and 1729', () => {
 })
 test('prime compares, cuts, recycles, declares X and checks repeated factors', async () => {
   const bundle = await example('prime')
-  const initial = request('start', { bundle, players: 5 })
+  const initial = await request('start', { bundle, players: 5 })
   assert.equal(initial.deck.length, 108 - 55)
   assert.equal(initial.hands[0].length, 11)
-  const drawn = act(initial, 'draw')
+  const drawn = await act(initial, 'draw')
   assert.equal(drawn.hands[0].length, 12)
-  assert.throws(() => act(drawn, 'draw'))
-  const passed = request('timeout')
+  await assert.rejects(() => act(drawn, 'draw'))
+  const passed = await request('timeout')
   assert.equal(passed.log[0].text, 'D(?)')
   assert.equal(passed.log[1].text, '% timeout')
   bundle.preset.params.handSize = 27
   const deal = (wanted) => dealWith(bundle, wanted)
-  const { start, ids } = deal('5222A3')
+  const { start, ids } = await deal('5222A3')
   const form = {
     cards: {
       cards: ids.slice(0, 2),
@@ -395,58 +398,59 @@ test('prime compares, cuts, recycles, declares X and checks repeated factors', a
     },
     rows: { factors: 2 },
   }
-  const accepted = act(start, 'play', form)
+  const accepted = await act(start, 'play', form)
   assert.equal(accepted.log[0].text, '52=2^2*A3')
   assert.equal(accepted.field[0].cards.length, 2)
   assert.equal(accepted.discard.length, 4)
-  const refilled = act(accepted, 'draw')
+  const refilled = await act(accepted, 'draw')
   assert.deepEqual(refilled.deck, accepted.discard.slice(1))
   const card = refilled.hands[1][0]
-  assert.throws(() => act(refilled, 'play', { cards: { cards: [card.id] } }))
-  assert.equal(request('view').revision, 2)
-  const cut = deal('57')
-  const fresh = act(cut.start, 'play', { cards: { cards: cut.ids } })
+  await assert.rejects(() => act(refilled, 'play', { cards: { cards: [card.id] } }))
+  assert.equal((await request('view')).revision, 2)
+  const cut = await deal('57')
+  const fresh = await act(cut.start, 'play', { cards: { cards: cut.ids } })
   assert.equal(fresh.turn, 0)
   assert.equal(fresh.turnNumber, 2)
   assert.deepEqual(fresh.field, [])
   assert.equal(fresh.discard.length, 2)
-  const rev = deal('A729')
+  const rev = await deal('A729')
   assert(
-    act(rev.start, 'play', { cards: { cards: rev.ids } }).displays.some(
+    (await act(rev.start, 'play', { cards: { cards: rev.ids } })).displays.some(
       (x) => x.id === 'revolution',
     ),
   )
-  const joker = deal('X7')
+  const joker = await deal('X7')
   for (const d of [undefined, 0, 14]) {
-    assert.throws(() =>
+    await assert.rejects(() =>
       act(joker.start, 'play', {
         cards: { cards: joker.ids },
         declarations: { [joker.ids[0]]: d },
       }),
     )
   }
-  const good = act(joker.start, 'play', {
+  const good = await act(joker.start, 'play', {
     cards: { cards: joker.ids },
     declarations: { [joker.ids[0]]: 5 },
   })
   assert.equal(good.log[0].text, 'X7|X=5')
-  const foul = deal('99')
-  const penalty = act(foul.start, 'play', { cards: { cards: foul.ids } })
+  const foul = await deal('99')
+  const penalty = await act(foul.start, 'play', { cards: { cards: foul.ids } })
   assert.equal(penalty.hands[0].length, 27)
-  for (const viewer of [-1, 0, 1]) assert.equal(request('view', { viewer }).log[0].text, '99,P()')
+  for (const viewer of [-1, 0, 1])
+    assert.equal((await request('view', { viewer })).log[0].text, '99,P()')
   assert.deepEqual(
     penalty.hands[0].filter((c) => c.card !== '?').map((c) => c.card[0]),
     ['9', '9'],
   )
   bundle.preset.params.handSize = 11
-  const wrong = deal('823')
+  const wrong = await deal('823')
   const wrongInput = {
     cards: { cards: [wrong.ids[0]], 'factors.0.base': wrong.ids.slice(1) },
     rows: { factors: 1 },
   }
-  act(wrong.start, 'play', wrongInput)
+  await act(wrong.start, 'play', wrongInput)
   for (const viewer of [1, -1]) {
-    const v = request('view', { viewer })
+    const v = await request('view', { viewer })
     assert.equal(v.log[0].text, '8=23,P(???)')
     assert.equal(v.hands[0].filter((c) => c.card !== '?').length, 3)
     assert.equal(v.hands[0].length, 14)
@@ -514,14 +518,14 @@ max=10
       return submit('{"id":"selectPrize","values":{"prize":' + display("state") + '}}')
     }`
   const bundle = await compile(source, { ...rules, picker }, sdk, botSdk)
-  assert.throws(() => request('validate', { bundle: { ...bundle, botWasm: bundle.wasm } }))
-  const initial = request('start', { bundle })
+  await assert.rejects(() => request('validate', { bundle: { ...bundle, botWasm: bundle.wasm } }))
+  const initial = await request('start', { bundle })
   assert.equal(initial.hasBot, true)
-  assert.throws(() => request('bot', { revision: 1 }))
-  const played = request('bot', { revision: initial.revision })
+  await assert.rejects(() => request('bot', { revision: 1 }))
+  const played = await request('bot', { revision: initial.revision })
   assert.deepEqual(played.ranks, [1, 2])
-  assert.deepEqual(request('undo').ranks, [])
-  assert.deepEqual(request('redo').ranks, played.ranks)
+  assert.deepEqual((await request('undo')).ranks, [])
+  assert.deepEqual((await request('redo')).ranks, played.ranks)
 })
 test('a custom game can rank book matches, plan a finish and count sampled ranks', async () => {
   const bundle = await compile(
@@ -567,8 +571,8 @@ test('a custom game can rank book matches, plan a finish and count sampled ranks
     sdk,
     botSdk,
   )
-  const initial = request('start', { bundle })
-  const played = request('bot', { revision: initial.revision })
+  const initial = await request('start', { bundle })
+  const played = await request('bot', { revision: initial.revision })
   assert.equal(played.turn, 1)
   assert.equal(played.hands[0].length, 1)
   assert.deepEqual(
@@ -639,15 +643,15 @@ max=3
     sdk,
     botSdk,
   )
-  const initial = request('start', { bundle })
-  const played = request('bot', { revision: initial.revision })
+  const initial = await request('start', { bundle })
+  const played = await request('bot', { revision: initial.revision })
   assert.equal(played.revision, initial.revision + 1)
   assert.equal(played.turn, 1)
   assert.deepEqual(
     played.hands.map((cards) => cards.length),
     [3, 1],
   )
-  assert.deepEqual(request('undo').hands, initial.hands)
+  assert.deepEqual((await request('undo')).hands, initial.hands)
 })
 test('skipped handlers roll back; completed games are visible before onGameEnd; series can end', async () => {
   const bundle = await compile(
@@ -679,18 +683,18 @@ test('skipped handlers roll back; completed games are visible before onGameEnd; 
     },
     sdk,
   )
-  let view = request('start', { bundle })
+  let view = await request('start', { bundle })
   assert.equal(view.displays[0].value, '初局')
   for (let i = 0; i < 2; i++) {
-    if (i) view = request('next', { seed: 171 })
+    if (i) view = await request('next', { seed: 171 })
     if (i) assert.equal(view.displays[0].value, '勝ち')
-    view = act(view, 'play', { cards: { cards: [view.hands[0][0].id] } })
+    view = await act(view, 'play', { cards: { cards: [view.hands[0][0].id] } })
     assert.equal(view.discard.length, 0)
     assert.equal(view.field.length, 1)
     assert.deepEqual(view.ranks, [1, 2])
   }
   assert.deepEqual(view.seriesRanks, [1, 2])
-  assert.throws(() => request('next'))
+  await assert.rejects(() => request('next'))
 })
 
 test('custom buttons enforce dynamic inputs, per-turn limits and rollback on errors', async () => {
@@ -736,25 +740,25 @@ required=true
     },
     sdk,
   )
-  const initial = request('start', { bundle })
+  const initial = await request('start', { bundle })
   const [first, second] = initial.hands[0]
-  assert.throws(() => act(initial, 'play', { cards: { cards: [first.id] } }), /NG/)
+  await assert.rejects(() => act(initial, 'play', { cards: { cards: [first.id] } }), /NG/)
   const give = (view, id, target, choice) =>
     act(view, 'give', { cards: { extra: [id] }, values: { target, choice } })
-  assert.throws(() => give(initial, first.id, 0, 4))
-  assert.throws(() => give(initial, first.id, 1, 3))
-  assert.throws(() => give(initial, first.id, 1, 2), /NG/)
-  assert.deepEqual(request('view').hands, initial.hands)
-  const moved = give(initial, first.id, 1, 4)
+  await assert.rejects(() => give(initial, first.id, 0, 4))
+  await assert.rejects(() => give(initial, first.id, 1, 3))
+  await assert.rejects(() => give(initial, first.id, 1, 2), /NG/)
+  assert.deepEqual((await request('view')).hands, initial.hands)
+  const moved = await give(initial, first.id, 1, 4)
   assert.equal(moved.turn, 0)
   assert.equal(moved.hands[1].length, 1)
   assert.equal(moved.actions.find((a) => a.id === 'give').enabled, false)
-  assert.throws(() => give(moved, second.id, 1, 4))
-  const next = request('timeout')
+  await assert.rejects(() => give(moved, second.id, 1, 4))
+  const next = await request('timeout')
   assert.equal(next.turn, 1)
   assert.equal(next.discard.length, 0)
   assert.equal(next.actions.find((a) => a.id === 'give').enabled, true)
-  assert.deepEqual(request('leave', { seat: 0 }).ranks, [2, 1])
+  assert.deepEqual((await request('leave', { seat: 0 })).ranks, [2, 1])
 })
 
 async function withStrategy(id, source) {
@@ -772,16 +776,16 @@ function deckCards(counts) {
 test('the standalone bot validator checks the SDK and both exported signatures', async () => {
   const choose = 'export function choose(l:i32,s:i32):i32{return 0}'
   const wasm = await compileBot(choose, botSdk)
-  assert.equal(request('validateBot', { wasm }), true)
+  assert.equal(await request('validateBot', { wasm }), true)
   const old = Buffer.from(wasm, 'base64')
   old[old.length - 1] = 1
-  assert.throws(() => request('validateBot', { wasm: old.toString('base64') }), /SDK/)
+  await assert.rejects(() => request('validateBot', { wasm: old.toString('base64') }), /SDK/)
   for (const [source, error] of [
     ['export function choose():i32{return 0}', /choose/],
     [choose + '\nexport function generate():void{}', /generate/],
   ]) {
     const invalid = await compileBot(source, botSdk)
-    assert.throws(() => request('validateBot', { wasm: invalid }), error)
+    await assert.rejects(() => request('validateBot', { wasm: invalid }), error)
   }
 })
 
@@ -829,11 +833,11 @@ onClick="Pass"
     sdk,
     botSdk,
   )
-  const v = act(request('start', { bundle }), 'take')
+  const v = await act(await request('start', { bundle }), 'take')
   assert.equal(v.log[0].id, 'take')
-  assert.throws(() => act(v, 'take'))
-  for (const viewer of [1, -1]) assert.equal(request('view', { viewer }).log[0].id, undefined)
-  const next = request('bot', { revision: v.revision })
+  await assert.rejects(() => act(v, 'take'))
+  for (const viewer of [1, -1]) assert.equal((await request('view', { viewer })).log[0].id, undefined)
+  const next = await request('bot', { revision: v.revision })
   assert.equal(next.turn, 1)
   assert.equal(next.hands[0].length, 1)
 })
@@ -851,19 +855,19 @@ test('simulated passes clear the same field as real passes and timeouts', async 
     }`
   for (const id of ['classic', 'standard']) {
     const bundle = await withStrategy(id, source)
-    const start = request('start', { bundle, players: 3, seed: 57 })
+    const start = await request('start', { bundle, players: 3, seed: 57 })
     const card = start.hands[start.turn].find((c) => c.card === (id === 'classic' ? '3d' : '2s'))
-    const played = act(start, 'play', { cards: { cards: [card.id] } })
-    const waiting = id === 'classic' ? act(played, 'pass') : request('timeout')
-    const result = request('bot', { revision: waiting.revision })
+    const played = await act(start, 'play', { cards: { cards: [card.id] } })
+    const waiting = id === 'classic' ? await act(played, 'pass') : await request('timeout')
+    const result = await request('bot', { revision: waiting.revision })
     assert.equal(result.field.length, 0)
     assert.equal(result.turn, start.turn)
     if (id === 'classic') {
-      const again = request('undo')
+      const again = await request('undo')
       const higher = again.hands[again.turn].find((c) => '45679TJQK'.includes(c.card[0]))
-      const reply = act(again, 'play', { cards: { cards: [higher.id] } })
+      const reply = await act(again, 'play', { cards: { cards: [higher.id] } })
       assert.equal(reply.turn, start.turn)
-      const end = request('bot', { revision: reply.revision })
+      const end = await request('bot', { revision: reply.revision })
       assert.equal(end.field.length, 0)
       assert.equal(end.turn, again.turn)
     }
@@ -890,11 +894,11 @@ test('a run with a joker keeps its original strength after triggering revolution
   // 9–Q plus X was scored as 9–K before revolution. The other hand's
   // 8–Q now beats it and clears the field. Scoring both as 8–Q would tie.
   bundle.preset.deck.cards = deckCards({ '2s': 2, '8s': 1, '9s': 2, Ts: 2, Js: 2, Qs: 2 })
-  const v = request('start', { bundle, seed: 25 })
+  const v = await request('start', { bundle, seed: 25 })
   const ids = v.hands[0].filter((c) => c.card !== '2s').map((c) => c.id)
-  const played = act(v, 'play', { cards: { cards: ids } })
+  const played = await act(v, 'play', { cards: { cards: ids } })
   assert.ok(played.displays.some((d) => d.id === 'revolution'))
-  const end = request('bot', { revision: played.revision })
+  const end = await request('bot', { revision: played.revision })
   assert.equal(end.field.length, 0)
   assert.equal(end.turn, 1)
 })
@@ -932,8 +936,8 @@ test('book, JSON and random candidates use the declared main cards in the preset
   )
   for (const base of [10, 2]) {
     bundle.preset.params.base = base
-    request('start', { bundle, seed: 21 })
-    assert.equal(request('bot', { revision: 0 }).log[0].text, '4=2^2')
+    await request('start', { bundle, seed: 21 })
+    assert.equal((await request('bot', { revision: 0 })).log[0].text, '4=2^2')
   }
 })
 
@@ -953,8 +957,8 @@ test('a random solo joker has no declaration and can be played', async () => {
   bundle.preset.params.handSize = 1
   bundle.preset.deck.cards = deckCards({})
   bundle.preset.deck.jokers = 2
-  request('start', { bundle })
-  assert.equal(request('bot', { revision: 0 }).hands[0].length, 0)
+  await request('start', { bundle })
+  assert.equal((await request('bot', { revision: 0 })).hands[0].length, 0)
 })
 
 test('shortlisting preserves endings and repeated generators report their additions', async () => {
@@ -983,8 +987,8 @@ test('shortlisting preserves endings and repeated generators report their additi
   `,
   )
   bundle.preset.params.handSize = 2
-  request('start', { bundle, seed: 27 })
-  assert.equal(request('bot', { revision: 0 }).log[0].text, '7')
+  await request('start', { bundle, seed: 27 })
+  assert.equal((await request('bot', { revision: 0 })).log[0].text, '7')
 })
 
 test('draw previews and sampling respect FIFO, shuffled and disabled refills', async () => {
@@ -1017,15 +1021,15 @@ test('draw previews and sampling respect FIFO, shuffled and disabled refills', a
   bundle.preset.params.handSize = 27
   for (const refill of ['none', 'shuffle', 'fifo']) {
     bundle.preset.params.refill = refill
-    const initial = request('start', { bundle, seed: 2 })
+    const initial = await request('start', { bundle, seed: 2 })
     const ids = ['5', '7'].map((r) => initial.hands[0].find((c) => c.card[0] === r).id)
-    const cut = act(initial, 'play', { cards: { cards: ids } })
+    const cut = await act(initial, 'play', { cards: { cards: ids } })
     assert.equal(cut.deck.length, 0)
-    assert.equal(request('bot', { revision: cut.revision }).turn, 1)
+    assert.equal((await request('bot', { revision: cut.revision })).turn, 1)
     if (refill === 'fifo') {
-      const drawn = act(request('undo'), 'draw')
+      const drawn = await act(await request('undo'), 'draw')
       assert.deepEqual(drawn.deck, ['7c'])
-      assert.deepEqual(request('bot', { revision: drawn.revision }).deck, drawn.deck)
+      assert.deepEqual((await request('bot', { revision: drawn.revision })).deck, drawn.deck)
     }
   }
 })
@@ -1051,8 +1055,8 @@ test('the final trial scores a partial line or reports rejection before exhausti
   `,
   )
   for (const level of [1, 2, 3, 4, 5]) {
-    request('start', { bundle })
-    assert.equal(request('bot', { revision: 0, level }).turn, 1)
+    await request('start', { bundle })
+    assert.equal((await request('bot', { revision: 0, level })).turn, 1)
   }
 })
 
@@ -1060,7 +1064,7 @@ test('each strategy from the bot guide builds against the shipped SDK', async ()
   const examples = [...read('../../docs/bot.md').matchAll(/```ts\n([\s\S]*?)\n```/g)]
   assert.ok(examples.length >= 4)
   for (const [, source] of examples) {
-    request('validateBot', { wasm: await compileBot(source, botSdk) })
+    await request('validateBot', { wasm: await compileBot(source, botSdk) })
   }
 })
 
@@ -1087,7 +1091,7 @@ test('bot phase errors point to the valid callback', async () => {
     ],
   ]) {
     const bundle = await withStrategy('standard', source)
-    request('start', { bundle })
-    assert.throws(() => request('bot', { revision: 0 }), message)
+    await request('start', { bundle })
+    await assert.rejects(() => request('bot', { revision: 0 }), message)
   }
 })

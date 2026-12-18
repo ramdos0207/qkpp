@@ -102,9 +102,26 @@ impl Table {
         policy: &Policy,
         built_in_bots_only: bool,
     ) -> Result<(Input, u64)> {
-        let (program, search) = self.bot_search(seat, level, seed, policy, built_in_bots_only)?;
+        let (program, search) =
+            self.bot_search(seat, level, seed, policy, built_in_bots_only, false)?;
         let mut turn = program.start(search, level, seed, None)?;
         turn.step()?
+            .ok_or_else(|| "botの処理量が上限を超えました。".into())
+    }
+
+    pub(super) fn trial_bot(
+        &mut self,
+        seat: usize,
+        level: u8,
+        seed: u64,
+        policy: &Policy,
+        bots_only: bool,
+    ) -> Result<Input> {
+        let (program, search) = self.bot_search(seat, level, seed, policy, bots_only, true)?;
+        program
+            .start(search, level, seed, None)?
+            .step()?
+            .map(|turn| turn.0)
             .ok_or_else(|| "botの処理量が上限を超えました。".into())
     }
 
@@ -122,7 +139,6 @@ impl Table {
     }
 
     /// Prepare a server-side turn that can be paused and resumed off the room lock.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn start_custom_bot(
         &mut self,
         level: u8,
@@ -135,7 +151,7 @@ impl Table {
             return Err("自作botを指定してください。".into());
         }
         let (program, mut search) =
-            self.bot_search(self.turn(), level, seed, policy, built_in_bots_only)?;
+            self.bot_search(self.turn(), level, seed, policy, built_in_bots_only, false)?;
         search.simulation.use_deadline(deadline);
         program.start(search, level, seed, Some(deadline))
     }
@@ -147,6 +163,7 @@ impl Table {
         seed: u64,
         policy: &Policy,
         built_in_bots_only: bool,
+        trial: bool,
     ) -> Result<(vm::Program, Search)> {
         if self.finished() || self.turn() != seat || !(1..=5).contains(&level) {
             return Err("botの手番と強さを確認してください。".into());
@@ -157,7 +174,7 @@ impl Table {
             Policy::Auto => self.bundle.bot_wasm.as_deref(),
             Policy::Custom(wasm) => Some(wasm.as_str()),
         };
-        let program = vm::Program::new(wasm)?;
+        let program = vm::Program::new(wasm, trial)?;
         let rng = StdRng::seed_from_u64(seed);
         let mut search = Search {
             simulation: Simulation::new(self, &view, program.steps(level), rng)?,
@@ -172,7 +189,7 @@ impl Table {
         };
         if !program.generates() {
             // A choose-only strategy can always use the generic form candidates.
-            search = vm::Program::new(None)?.generate(search, level, seed)?;
+            search = vm::Program::new(None, false)?.generate(search, level, seed)?;
         }
         Ok((program, search))
     }
@@ -193,7 +210,7 @@ impl Search {
     }
 }
 
-// The local position editor and the paired tournament use the same Wasm
+// The position editor and the paired tournament use the same Wasm
 // policy as the online room. Project the chosen move only after selection.
 pub(crate) fn play(g: &Game, level: u8, seed: u64) -> Result<(Action, u64)> {
     let mut public = g.bot_position();
@@ -218,7 +235,7 @@ pub(crate) fn play(g: &Game, level: u8, seed: u64) -> Result<(Action, u64)> {
         .collect();
     if let Some(card) = crate::advice::tactics::recycled(g) {
         if let Some(&id) = table.pos.deck.first() {
-            // A masked local trial may know just the top of the recycled stock.
+            // A masked trial may know just the top of the recycled stock.
             table.pos.cards[id] = card;
             table.pos.game_state.insert("recycled".into(), "1".into());
         }
@@ -250,7 +267,7 @@ pub(crate) fn preferred(g: &Game, level: u8, plans: &[(i32, Candidate)]) -> Resu
             Ok(forms::choice(input, &view, number_base(&table), *plan))
         })
         .collect::<Result<Vec<_>>>()?;
-    let program = vm::Program::new(table.bundle.bot_wasm.as_deref())?;
+    let program = vm::Program::new(table.bundle.bot_wasm.as_deref(), false)?;
     let simulation = Simulation::new(&table, &view, program.steps(1), StdRng::seed_from_u64(seed))?;
     let search = Search {
         view,

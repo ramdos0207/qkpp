@@ -22,6 +22,10 @@ test('after one visit, a cold offline reload can judge a number and run the cloc
     await page.goto('/#/math/lookup/1001')
     await expect(page.getByRole('heading', { name: '合成数', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '13', exact: true }).first()).toBeVisible()
+    await page.goto('/#/learn/editor')
+    await page.getByRole('button', { name: 'ここから手を試す' }).click()
+    await expect(page.getByText('接続していません。通信が戻ってからお試しください。')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'botで1手' })).toHaveCount(0)
   } finally {
     await context.setOffline(false)
   }
@@ -42,6 +46,9 @@ test('venue readiness checks cache contents and repairs a missing judge module',
   const removed = await page.evaluate(async () => {
     const names = (await caches.keys()).filter((k) => k.startsWith('qkpp-'))
     const cache = await caches.open(names[0])
+    const modules = (await cache.keys()).map((request) => new URL(request.url).pathname)
+    if (modules.filter((path) => path.endsWith('.wasm')).join() !== '/qk_math.wasm')
+      throw Error('Only the number library should be available offline')
     if ((await cache.keys()).some((request) => new URL(request.url).pathname.startsWith('/api/')))
       throw Error('Personal data in offline cache')
     return cache.delete('/qk_math.wasm')

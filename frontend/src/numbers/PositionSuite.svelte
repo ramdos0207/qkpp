@@ -30,7 +30,7 @@
   let expanded = false
   let status = ''
   let error = ''
-  let worker: PositionLab | undefined
+  let analysis: PositionLab | undefined
   $: choices = alternatives
     ? alternatives.checks.map((r, i) => choice(r, i, alternatives!.view))
     : log.flatMap((m, i) =>
@@ -52,7 +52,7 @@
     }
   }
   function change(indexes: number[]) {
-    if (worker) return
+    if (analysis) return
     selected = indexes.slice(0, limit)
     frozen = []
     error = ''
@@ -61,16 +61,16 @@
     change(selected.includes(index) ? selected.filter((i) => i !== index) : [...selected, index])
   }
   function stop() {
-    worker?.close()
-    worker = undefined
+    analysis?.close()
+    analysis = undefined
     status = ''
   }
   onDestroy(stop)
 
   async function prepare() {
-    if (busy || worker || !picked.length) return
+    if (busy || analysis || !picked.length) return
     const lab = new PositionLab()
-    worker = lab
+    analysis = lab
     status = '各手の直前の局面を取り出しています。'
     error = ''
     try {
@@ -79,16 +79,16 @@
         : await extractExamples(lab, setup, log, selected, (n) => {
             if (n % 10 === 0) status = n + '手目まで再現しました。'
           })
-      if (worker === lab) frozen = rows.map((row, i) => ({ ...row, expect: picked[i].verdict }))
+      if (analysis === lab) frozen = rows.map((row, i) => ({ ...row, expect: picked[i].verdict }))
     } catch (e) {
-      if (worker === lab) error = (e as Error).message
+      if (analysis === lab) error = (e as Error).message
     } finally {
-      if (worker === lab) stop()
+      if (analysis === lab) stop()
     }
   }
 
   function launch(keep: boolean) {
-    if (busy || worker || !frozen.length || frozen.length !== picked.length) return
+    if (busy || analysis || !frozen.length || frozen.length !== picked.length) return
     try {
       if (keep) save?.()
       const suite = frozen.map((s) => (includeResult ? s : { ...s, expect: '' }))
@@ -112,14 +112,14 @@
         <div class="row">
           <button
             class="link"
-            disabled={busy || !!worker}
+            disabled={busy || !!analysis}
             on:click={() => change(choices.map((c) => c.index))}
           >
             {choices.length > limit ? '先頭12件' : 'すべて選ぶ'}
           </button>
           <button
             class="link"
-            disabled={busy || !!worker || !selected.length}
+            disabled={busy || !!analysis || !selected.length}
             on:click={() => change([])}
           >
             選択を解除
@@ -132,7 +132,7 @@
               <input
                 type="checkbox"
                 {checked}
-                disabled={busy || !!worker || (!checked && selected.length >= limit)}
+                disabled={busy || !!analysis || (!checked && selected.length >= limit)}
                 on:change={() => toggle(item.index)}
               />
               <span class="stack">
@@ -147,7 +147,7 @@
           {/each}
         </div>
         {#if error}<p class="error" role="alert">{error}</p>{/if}
-        {#if worker}
+        {#if analysis}
           <small role="status">{status}</small>
           <button on:click={stop}>中止</button>
         {:else if !frozen.length}

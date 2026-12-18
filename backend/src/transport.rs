@@ -148,7 +148,51 @@ struct Request {
     data: Value,
 }
 
-async fn process(server: &App, uid: &str, token: &str, request: Request) -> Reply {
+// A tab can have a board and independent analyses open at once. Slots are
+// local to this socket, including when two tabs share a session cookie.
+type Trials = HashMap<u32, qk_engine::Trial>;
+
+async fn trial(server: &App, trials: &mut Trials, op: &str, mut data: Value) -> Reply {
+    let id = data["slot"]
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok())
+        .ok_or("試し対局の番号を確認してください。")?;
+    if op == "trial.close" {
+        trials.remove(&id);
+        return Ok(json!(true));
+    }
+    if trials.len() >= 4 && !trials.contains_key(&id) {
+        return Err("試し対局を閉じてから新しい卓を開いてください。".into());
+    }
+    let command = data["command"].take();
+    let permit = server
+        .compute
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|_| "計算を続けられません。再接続してください。")?;
+    let mut table = trials.remove(&id).unwrap_or_default();
+    let (table, reply) = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let reply = table.execute(command);
+        (table, reply)
+    })
+    .await
+    .map_err(|_| "試し対局を続けられません。配り直してください。")?;
+    // A rejected move leaves the last confirmed position available.
+    if table.active() {
+        trials.insert(id, table);
+    }
+    reply
+}
+
+async fn process(
+    server: &App,
+    uid: &str,
+    token: &str,
+    request: Request,
+    trials: &mut Trials,
+) -> Reply {
     if request.op.len() > 64 {
         return Err("操作を確認できません。再読み込みしてください。".into());
     }
@@ -158,6 +202,14 @@ async fn process(server: &App, uid: &str, token: &str, request: Request) -> Repl
     let view = server.db.read().await;
     if auth::identify(&view, token).as_deref() != Some(uid) {
         return Err("再度ログインしてください。".into());
+    }
+    if matches!(op.as_str(), "trial.run" | "trial.close") {
+        drop(view);
+        let result = trial(server, trials, &op, data).await;
+        if auth::identify(&*server.db.read().await, token).as_deref() != Some(uid) {
+            return Err("再度ログインしてください。".into());
+        }
+        return result;
     }
     // Expensive projections such as move analysis run on an immutable
     // snapshot. No other table has to wait for a reader to finish searching.
@@ -228,6 +280,7 @@ async fn send(ws: &mut WebSocket, msg: Message) -> bool {
     )
 }
 async fn run(server: App, mut socket: WebSocket, uid: String, token: String) {
+    let mut trials = Trials::new();
     let mut changes = server.changed.subscribe();
     let mut personal = {
         let mut db = server.db.write().await;
@@ -255,7 +308,7 @@ async fn run(server: App, mut socket: WebSocket, uid: String, token: String) {
                         if count>60{break}
                         let Ok(req)=serde_json::from_str::<Request>(&bytes) else{break};
                         let id=req.id;
-                        let result=process(&server,&uid,&token,req).await;
+                        let result=process(&server,&uid,&token,req,&mut trials).await;
                         if !send(&mut socket,Message::Text(response(id,result).to_string().into())).await {break}
                     }
                     Message::Close(_)=>break,

@@ -1253,6 +1253,14 @@ test('Review jumps to the decision before a filtered move and retains a masked U
 })
 
 test('A host builds a custom bot and edits invalidate the previous build', async ({ page }) => {
+  const validations: string[][] = []
+  page.on('websocket', (socket) => {
+    socket.on('framesent', ({ payload }) => {
+      const { op, data } = JSON.parse(String(payload))
+      if (op === 'trial.run' && data.command.op === 'events.validateBot')
+        validations.push(Object.keys(data.command).sort())
+    })
+  })
   await room(page)
   await button(page, '設定を保存').click()
   await expect(page.getByLabel('botの種類').locator('option')).toHaveText([
@@ -1284,6 +1292,10 @@ test('A host builds a custom bot and edits invalidate the previous build', async
   await expect(
     page.getByRole('alert').filter({ hasText: 'choose(level: i32, seed: i32)' }),
   ).toBeVisible({ timeout: 20000 })
+  expect(validations).toEqual([
+    ['op', 'wasm'],
+    ['op', 'wasm'],
+  ])
   await expect(add).toBeDisabled()
   await source.fill(`import { json, submit } from './sdk'
 export function choose(level: i32, seed: i32): i32 {
@@ -1398,4 +1410,37 @@ test('room settings and rule guide expose three columns and reflow on smaller sc
   await expect(preview).not.toHaveValue(/使用する基本ルール/)
   await page.keyboard.press('Escape')
   await expect(button(page, 'ルールの詳細')).toBeFocused()
+})
+
+test('a waiting-room preview uses a private server trial and expires on reconnect', async ({
+  page,
+}) => {
+  const operations: string[] = []
+  page.on('websocket', (socket) => {
+    socket.on('framesent', ({ payload }) => {
+      const { op, data } = JSON.parse(String(payload))
+      if (op === 'trial.run') operations.push(data.command.op)
+      if (op === 'trial.close' || op === 'play.action' || op === 'play.config') operations.push(op)
+    })
+  })
+  const modal = await room(page)
+  await button(page, '保存前に試す').click()
+  await button(page, '開始する').click()
+  await button(page, 'botで1手').click()
+  await expect(modal.getByText(/1手目 \/ 512/)).toBeVisible()
+  await button(page, '1手戻す').click()
+  await expect(button(page, '1手進める')).toBeEnabled()
+  await button(page, '観戦者の視点').click()
+  await expect(button(page, '手番に戻る')).toBeVisible()
+
+  const reconnected = page.waitForEvent('websocket')
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')))
+  await reconnected
+  await button(page, '1手進める').click()
+  await expect(modal.getByRole('alert')).toContainText('試し対局を開始し直してください')
+  await button(page, '開始する').click()
+  await expect(button(page, 'botで1手')).toBeEnabled()
+  await button(page, '編集に戻る').click()
+  await expect(button(page, '保存前に試す')).toBeFocused()
+  expect(operations).toEqual(['start', 'auto', 'seek', 'spectate', 'start', 'trial.close'])
 })

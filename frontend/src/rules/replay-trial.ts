@@ -1,5 +1,5 @@
 import type { Action, MoveRecord, View } from './types'
-import type { loadEngine } from './local'
+import type { TrialSession } from './trial-session'
 
 export type Follow = {
   index: number
@@ -89,10 +89,10 @@ function changed(a: MoveRecord, b: MoveRecord) {
   return ''
 }
 
-/** Advance this worker's current table, never a second copy of the engine.
+/** Advance the current trial one server-confirmed action at a time.
  * A rejected move leaves it at the previous position. A changed ruling stays
  * on screen so it can be inspected, undone or continued in the trial. */
-export function follow(run: Awaited<ReturnType<typeof loadEngine>>, request: Follow): FollowResult {
+export async function follow(trial: TrialSession, request: Follow): Promise<FollowResult> {
   const { index, steps, finished, nextSeat, rank } = request
   if (
     !Number.isSafeInteger(index) ||
@@ -104,7 +104,7 @@ export function follow(run: Awaited<ReturnType<typeof loadEngine>>, request: Fol
     return { done: 0, reason: '本譜をたどる開始位置と手数（1〜32手）を確認してください。' }
 
   // Spectate is read-only. A seek here would silently rewind a changed table.
-  let view: View = run({ op: 'spectate' })
+  let view = await trial.ask<View>('spectate')
   let report: Report | undefined
   let done = 0
   for (const expected of steps) {
@@ -122,15 +122,19 @@ export function follow(run: Awaited<ReturnType<typeof loadEngine>>, request: Fol
 
     let after: Report
     try {
-      after = run({ op: 'action', index: at, seat: expected.seat, action: expected.action })
+      after = await trial.ask<Report>('action', {
+        index: at,
+        seat: expected.seat,
+        action: expected.action,
+      })
     } catch (e) {
+      if (trial.lost) throw e
       return stop('この手を実行できません。' + (e as Error).message)
     }
     const actual = after.view.log[at]
     if (after.view.log.length !== at + 1 || actual?.seat !== expected.seat) {
-      // An older cached engine may ignore the explicit seat on a resignation.
       // Never leave the wrong player resigned in the active position.
-      run({ op: 'seek', index: at })
+      await trial.ask('seek', { index: at })
       return stop('この手を指定の席で再現できません。ページを再読み込みしてください。')
     }
     report = after

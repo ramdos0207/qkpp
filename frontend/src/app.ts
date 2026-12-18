@@ -187,6 +187,7 @@ setInterval(() => {
 type Reply = { id: number; ok: boolean; error?: string; data: any; changed?: boolean }
 let socket: WebSocket | undefined
 let generation = 0
+export const connectionId = () => generation
 let handshake: number | undefined
 let probe: number | undefined
 let lastFrame = 0
@@ -208,6 +209,11 @@ export function call<T = any>(op: string, data: object = {}): Promise<T> {
     }
     const id = ++seq
     const payload = JSON.stringify({ id, op, data })
+    // An oversized frame would disconnect the entire tab and discard its trials.
+    if (payload.length > 48 * 1024 && new TextEncoder().encode(payload).length > 192 * 1024) {
+      reject(new Error('送信できる容量を超えました。入力を減らしてお試しください。'))
+      return
+    }
     const timer = window.setTimeout(() => {
       pending.delete(id)
       reject(new Error('応答がありません。再接続後に操作結果を確認してください。'))

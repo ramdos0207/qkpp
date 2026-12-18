@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
   import { call, toast } from '../app'
+  import { TrialSession } from '../rules/trial-session'
   import auto from '../../../rules/bots/auto.ts?raw'
   import prime from '../../../rules/presets/prime/strategy.ts?raw'
   import composite from '../../../rules/presets/prime/compositeStrategy.ts?raw'
@@ -72,12 +73,19 @@
       stop()
       error = 'コンパイラを起動できません。再読み込みしてください。'
     }
-    worker.onmessage = ({ data }) => {
-      stop()
-      if (data.error) error = data.error
-      else {
+    worker.onmessage = async ({ data }) => {
+      clearTimeout(timer)
+      const compiler = worker
+      try {
+        if (data.error) throw Error(data.error)
+        await new TrialSession().ask('events.validateBot', { wasm: data.wasm })
+        if (worker !== compiler) return
         built = snapshot
         wasm = data.wasm
+      } catch (e) {
+        error = (e as Error).message
+      } finally {
+        if (worker === compiler) stop()
       }
     }
     worker.postMessage(snapshot)

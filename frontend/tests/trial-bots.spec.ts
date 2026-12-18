@@ -77,6 +77,19 @@ export function choose(level:i32, seed:i32):i32 { return 0 }`
 test('series compares edited code to the original by rotating seats and exports each deal', async ({
   page,
 }) => {
+  const commands: string[] = []
+  const unexpected: string[] = []
+  page.on('websocket', (socket) => {
+    socket.on('framesent', ({ payload }) => {
+      const { op, data } = JSON.parse(String(payload))
+      if (op === 'trial.close') commands.push(op)
+      if (op !== 'trial.run') return
+      const command = data.command
+      commands.push(command.op)
+      if ('referenceSource' in command || 'project' in command || 'sources' in command)
+        unexpected.push(command.op)
+    })
+  })
   const button = controls(page)
   await page.goto('/#/rules/compose/minimal')
   await button('コード').click()
@@ -98,6 +111,11 @@ test('series compares edited code to the original by rotating seats and exports 
   await checkSize(page)
   await button('botで連戦する').click()
   await expect(page.getByText(/完了\s+4 \/ 4局/)).toBeVisible({ timeout: 25000 })
+  await expect.poll(() => commands.at(-1)).toBe('trial.close')
+  expect(commands.slice(0, 2)).toEqual(['events.start', 'events.reference'])
+  expect(commands.filter((op) => op === 'events.restart')).toHaveLength(3)
+  expect(commands).toContain('events.bot')
+  expect(unexpected).toEqual([])
   const rows = page.getByRole('table', { name: 'bot別の成績' }).locator('tbody tr')
   await expect(rows.first().locator('td')).toHaveText(['bot1 編集中・中級', '0回', '0.0%', '2.00'])
   await expect(rows.last().locator('td')).toHaveText(['bot2 比較用・中級', '4回', '100.0%', '1.00'])
