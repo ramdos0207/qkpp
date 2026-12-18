@@ -22,6 +22,8 @@
   --yellow: #ffdb63;
   --red: #cf2637;
   --blue: #125ab7;
+  --code-keyword: var(--blue);
+  --code-value: #843b82;
   --green: #047d2a;
   --black: #101713;
   --radius: 4px;
@@ -45,6 +47,8 @@
   --accent-fill: #59ce80;
   --on-accent: #000;
   --error: #ff848a;
+  --code-keyword: #8fc4ff;
+  --code-value: #f1a9e8;
   --warning: #ffe270;
 }
 

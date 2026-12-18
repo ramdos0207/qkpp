@@ -1,13 +1,29 @@
 import { call } from '../../app'
+import { BuildError } from '../../editor/diagnostics'
 import { TrialSession } from '../trial-session'
 import { placedFiles } from './catalog.js'
 import type { Project } from './types'
 
-export async function buildProject(project: Project | { bot: string }) {
-  const { buildId } = await call<{ buildId: string }>('rules.build', {
-    project: 'toml' in project ? placedFiles(project) : project,
-  })
-  return buildId
+export async function buildProject(project: Project | { bot: string }, reference = false) {
+  const payload = 'toml' in project ? placedFiles(project) : project
+  try {
+    const { buildId } = await call<{ buildId: string }>('rules.build', { project: payload })
+    return buildId
+  } catch (e) {
+    const error = new BuildError(
+      (e as Error).message,
+      'toml' in project ? 'rule' : reference ? 'reference' : 'bot',
+    )
+    if (reference) error.message = '比較用botの戦略を確認してください。\n' + error.message
+    if (
+      error.issues.some((issue) =>
+        'toml' in project ? !Object.hasOwn(project.sources, issue.file!) : issue.file !== 'bot',
+      )
+    ) {
+      throw Error(error.message)
+    }
+    throw error
+  }
 }
 
 export class EventTrial extends TrialSession {
@@ -19,14 +35,10 @@ export class EventTrial extends TrialSession {
     current?: { source: string; buildId: string },
   ) {
     const buildId = publishedId ?? (await buildProject(project))
-    let reference: string | undefined
-    if (referenceSource !== undefined && !this.lost) {
-      try {
-        reference = await buildProject({ bot: referenceSource })
-      } catch (e) {
-        throw Error('比較用botの戦略を確認してください。\n' + (e as Error).message)
-      }
-    }
+    const reference =
+      referenceSource !== undefined && !this.lost
+        ? await buildProject({ bot: referenceSource }, true)
+        : undefined
     const botBuildId = current?.source.trim()
       ? current.buildId || (await buildProject({ bot: current.source }))
       : undefined

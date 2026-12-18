@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte'
+  import { onDestroy, onMount, tick } from 'svelte'
   import { call, toast, cached, remember, me } from '../app'
+  import CodeEditor from '../editor/CodeEditor.svelte'
+  import { BuildError, offsetAt, type Issue } from '../editor/diagnostics'
   import { buildProject } from '../rules/events/event-trial'
   import { exampleBot, exampleId, examples } from './bot-sources'
   import { publicBots, type PublishedBot } from './bots'
@@ -32,11 +34,17 @@
   let disposed = false
   let busy = false
   let built = ''
-  let code: HTMLTextAreaElement
+  let code: CodeEditor
+  let issues: Issue[] = []
+  export async function report(problems: Issue[]) {
+    error = ''
+    issues = problems
+    await tick()
+    code?.focus(offsetAt(source, problems[0]))
+  }
   $: book = source.search(/^function remember\w+\(/m)
   function jumpToBook() {
-    code.setSelectionRange(book, book)
-    code.focus()
+    code.focus(book)
   }
   $: editPreset = target ?? preset
   $: if (source !== built) buildId = ''
@@ -63,6 +71,7 @@
         : undefined
       if (disposed) return
       const item = examples.find((item) => item.id === selected)
+      issues = []
       source = work?.project.bot ?? (selected === 'draft' ? draft?.source : item?.source()) ?? ''
       if (selected === 'draft' && draft) level = draft.level
       buildId = entry?.botTarget && entry.botTarget !== target ? '' : (work?.buildId ?? '')
@@ -78,6 +87,7 @@
   }
   async function build() {
     error = ''
+    issues = []
     busy = true
     buildId = ''
     const snapshot = source
@@ -87,7 +97,9 @@
       built = snapshot
       buildId = result
     } catch (e) {
-      error = (e as Error).message
+      if (disposed || source !== snapshot) return
+      if (e instanceof BuildError && e.issues.length) void report(e.issues)
+      else error = (e as Error).message
     } finally {
       busy = false
     }
@@ -181,13 +193,17 @@
         </a>
       </div>
     </div>
-    <textarea
-      aria-label={trial ? 'botのAssemblyScript' : 'AssemblyScript'}
+    <CodeEditor
+      label={trial ? 'botのAssemblyScript' : 'AssemblyScript'}
+      language="bot"
+      file="bot"
+      {issues}
+      on:input={() => (issues = [])}
       bind:this={code}
       bind:value={source}
       disabled={busy}
-      spellcheck="false"
-      rows={standalone ? 20 : 12}></textarea>
+      rows={standalone ? 20 : 12}
+    />
   </div>
   <small class="muted">ビルド時にコードをサーバーへ送信します。公開は任意です。</small>
   <div class="row">
@@ -248,8 +264,7 @@
   .code {
     gap: 4px;
   }
-  pre,
-  textarea {
+  pre {
     font-family: monospace;
     font-size: var(--sm);
     letter-spacing: 0;
@@ -257,7 +272,6 @@
     overflow-wrap: anywhere;
   }
   select,
-  textarea,
   pre {
     min-width: 0;
     max-width: 100%;

@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { parse, stringify } from 'smol-toml'
+  import { parse, stringify, TomlError } from 'smol-toml'
   import { Undo2, Redo2 } from 'lucide-svelte'
   import { tick } from 'svelte'
+  import CodeEditor from '../../editor/CodeEditor.svelte'
+  import { offsetAt, type Issue } from '../../editor/diagnostics'
   import drawButton from './draw.as?raw'
   import { identifierError, controlError } from './identifier'
   import FileName from './FileName.svelte'
@@ -59,7 +61,8 @@
     error = '',
     kind = 'common'
   let newIds = { actions: '', displays: '', groups: '' }
-  let code: HTMLTextAreaElement
+  let sourceEditor: CodeEditor
+  let buildIssues: Issue[] = []
   let detail: HTMLElement
   let list: HTMLElement
   function backToList() {
@@ -108,10 +111,11 @@
   let lastKey = ''
   function observe(p: Project) {
     if (JSON.stringify(last) === JSON.stringify(p)) return
-    if (!lastKey || lastKey !== (file || 'toml') || document.activeElement !== code) {
+    buildIssues = []
+    if (!lastKey || lastKey !== (file || 'toml') || !sourceEditor?.hasFocus()) {
       history = [...history.slice(-39), last]
     }
-    lastKey = document.activeElement === code ? file || 'toml' : ''
+    lastKey = sourceEditor?.hasFocus() ? file || 'toml' : ''
     last = structuredClone(p)
     future = []
   }
@@ -119,6 +123,7 @@
   function undo(redo = false) {
     const next = (redo ? future : history).pop()
     if (!next) return
+    buildIssues = []
     if (redo) history = [...history, last]
     else future = [...future, last]
     lastKey = ''
@@ -127,7 +132,7 @@
     if (!Object.hasOwn(next.sources, file)) file = ''
     error = ''
   }
-  function read(text: string): { data?: Data; issue?: string } {
+  function read(text: string): { data?: Data; issue?: string; location?: Issue } {
     try {
       const p = parse(text) as Data
       for (const k of ['rules', 'actions', 'displays', 'groups']) {
@@ -167,6 +172,11 @@
         throw Error('イベントごとにファイル名（拡張子なし）の配列を指定してください。')
       return { data: p }
     } catch (e) {
+      if (e instanceof TomlError) {
+        const reason = e.message.split('\n')[0].replace(/^Invalid TOML document: /, '')
+        const message = 'TOMLの書式を確認してください。' + reason
+        return { issue: message, location: { line: e.line, column: e.column, message } }
+      }
       return { issue: (e as Error).message }
     }
   }
@@ -216,12 +226,19 @@
     file = id
     tab = 3
     await tick()
-    code?.focus()
-    if (code && offset !== undefined) {
-      code.setSelectionRange(offset, offset)
-      const line = code.value.slice(0, offset).split('\n').length
-      code.scrollTop = (line - 3) * parseFloat(getComputedStyle(code).lineHeight)
-    }
+    sourceEditor?.focus(offset)
+  }
+  function openIssue(issue: Issue) {
+    const id = issue.file ?? ''
+    void edit(id, offsetAt(id ? project.sources[id] : project.toml, issue))
+  }
+  export function editToml() {
+    if (parsed.location) openIssue(parsed.location)
+    else void edit('')
+  }
+  export function report(issues: Issue[]) {
+    buildIssues = issues
+    openIssue(issues[0])
   }
   function rename(old: string, id: string) {
     if (!p) return
@@ -390,12 +407,6 @@
     selection = adjacent ? k + '/' + adjacent.id : ''
     move(p[k], i, -1)
   }
-  function indent(e: KeyboardEvent) {
-    if (e.key !== 'Tab' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return
-    e.preventDefault()
-    code.setRangeText('  ', code.selectionStart, code.selectionEnd, 'end')
-    code.dispatchEvent(new Event('input'))
-  }
 </script>
 
 <div class="work page">
@@ -442,8 +453,10 @@
       </div>
     </div>
   </div>
-  {#if parsed.issue}<p class="error">TOMLを確認してください。{parsed.issue}</p>
-    <button on:click={() => edit('')}>TOMLを修正</button>{/if}
+  {#if parsed.issue && (!parsed.location || tab !== 3 || file)}
+    <p class="error">{parsed.issue}</p>
+    <button on:click={editToml}>TOMLを修正</button>
+  {/if}
   {#if invalidParams && tab !== 0}
     <button class="link" on:click={() => (tab = 0)}> 「基本設定」に戻ってキーを確認する </button>
   {/if}
@@ -800,23 +813,32 @@
       </p>
     {/if}
     {#key file}
-      {#if file}<textarea
-          bind:this={code}
-          aria-label="AssemblyScript"
+      {#if file}
+        <CodeEditor
+          bind:this={sourceEditor}
+          label="AssemblyScript"
+          language="rule"
+          {file}
+          common={providers.filter((x) => x.id !== file && p?.functions[x.fn] === x.id)}
+          issues={buildIssues}
+          openFile={openIssue}
           on:blur={() => (lastKey = '')}
-          on:keydown={indent}
-          spellcheck="false"
-          bind:value={project.sources[file]}></textarea>
-      {:else}<textarea
-          bind:this={code}
-          aria-label="プリセットのTOML"
-          on:keydown={indent}
-          spellcheck="false"
-          bind:value={project.toml}></textarea>{/if}
+          bind:value={project.sources[file]}
+        />
+      {:else}
+        <CodeEditor
+          bind:this={sourceEditor}
+          label="プリセットのTOML"
+          language="toml"
+          issues={parsed.location ? [parsed.location] : buildIssues}
+          openFile={openIssue}
+          on:blur={() => (lastKey = '')}
+          bind:value={project.toml}
+        />
+      {/if}
     {/key}
     <small class="muted">
-      Tab で字下げ、Shift + Tab で入力欄を離れます。画面の設定を変更すると TOML
-      の書式が変わり、コメントは削除されます。
+      画面の設定を変更すると TOML の書式が変わり、コメントは削除されます。
     </small>
   </div>
   {#if tab === 3}
@@ -998,16 +1020,8 @@
     margin-top: 12px;
     font-size: var(--sm);
   }
-  .source textarea {
-    font-family: monospace;
-    font-size: var(--sm);
-    line-height: 1.6;
-    letter-spacing: 0;
-    width: 100%;
-    height: clamp(16rem, 45vh, 40rem);
-    tab-size: 2;
-    margin: 12px 0;
-    white-space: pre;
+  .source :global(.code-editor) {
+    margin-block: 12px;
   }
   @media (max-width: 767px) {
     .back {

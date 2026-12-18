@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte'
   import { ArrowLeft, ArrowUpRight, Play } from 'lucide-svelte'
+  import { TomlError } from 'smol-toml'
   import { call, go, me, remember, toast, route, online } from '../../app'
+  import { BuildError } from '../../editor/diagnostics'
   import { example, titles, versions } from './catalog.js'
   import { preset, presets, type Preset } from '../types'
   import { levels, type Room } from '../../play/api'
@@ -70,6 +72,9 @@
   let botLevel = 3
   let showBot = false
   let editingBot = false
+  let botEditor: BotEditor
+  let workbench: Workbench
+  let trialSeats: TrialSeats
   $: if (showBot) editingBot = true
   $: botTarget =
     unchanged && template && Object.hasOwn(presets, template) && version === versions(template)[0]
@@ -240,6 +245,15 @@
     disposed = true
     stop()
   })
+  async function reportBuildError(failure: BuildError) {
+    if (failure.target === 'bot') showBot = true
+    // Wait until the fieldset is enabled and the target editor is mounted.
+    await tick()
+    if (disposed) return
+    if (failure.target === 'bot') void botEditor.report(failure.issues)
+    else if (failure.target === 'reference') void trialSeats.report(failure.issues)
+    else workbench.report(failure.issues)
+  }
   async function run(op: string, input?: Form, publication?: PublishData) {
     if (busy) return
     if (op === 'undo' || op === 'redo') paused = true
@@ -348,7 +362,10 @@
         stop()
         busy = false
       }
-      error = (e as Error).message
+      if (e instanceof TomlError && !botPreset) workbench.editToml()
+      else if (e instanceof BuildError && e.issues.length && (e.target !== 'rule' || !botPreset))
+        void reportBuildError(e)
+      else error = (e as Error).message
     } finally {
       if (trial === session) busy = false
     }
@@ -556,6 +573,7 @@
         <div bind:this={editor} tabindex="-1">
           {#snippet editBot()}
             <BotEditor
+              bind:this={botEditor}
               trial
               standalone={!!botPreset}
               preset={template}
@@ -573,7 +591,7 @@
               <summary>botを作る・公開する</summary>
               {#if editingBot}{@render editBot()}{/if}
             </details>
-            <Workbench bind:project bind:file bind:invalidParams />
+            <Workbench bind:this={workbench} bind:project bind:file bind:invalidParams />
           {/if}
         </div>
         <aside
@@ -600,6 +618,7 @@
               </label>
             </div>
             <TrialSeats
+              bind:this={trialSeats}
               bind:count
               bind:seats
               bind:reference

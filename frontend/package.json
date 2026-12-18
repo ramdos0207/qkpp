@@ -28,6 +28,10 @@
   "dependencies": {
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@fontsource/ibm-plex-sans-jp": "^5.3.2",
+    "@lezer/common": "^1.5.7",
+    "@lezer/highlight": "^1.2.5",
+    "@lezer/javascript": "^1.5.8",
+    "lezer-toml": "^1.0.0",
     "lucide-svelte": "^1.0.1",
     "qrcode-generator": "2.0.4",
     "smol-toml": "^1.9.1"

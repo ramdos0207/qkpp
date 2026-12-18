@@ -140,12 +140,19 @@ export async function compile(toml, sources, sdk) {
   if (result.error || !bytes) {
     const message = result.stderr
       .toString()
-      .replace(/\b(r\d+)\.ts:(\d+):/g, (match, file, line) => {
-        const origin = locations.get(file)
-        return origin && +line > origin.offset
-          ? origin.id + '.ts:' + (+line - origin.offset) + ':'
-          : match
+      .split('\n\n')
+      .map((diagnostic) => {
+        // asc prints the location after the excerpt. Both use the module's
+        // line numbers, including the imports we added above the user's code.
+        const at = /^ +└─ in (r\d+)\.ts\((\d+),(\d+)\)$/m.exec(diagnostic)
+        const origin = at && locations.get(at[1])
+        if (!origin || +at[2] <= origin.offset) return diagnostic
+        const line = +at[2] - origin.offset
+        return diagnostic
+          .replace(at[0], '   └─ in ' + origin.id + '.ts(' + line + ',' + at[3] + ')')
+          .replace(/^( +)(\d+)(?= │)/m, (_, space, n) => space + String(line).padStart(n.length))
       })
+      .join('\n\n')
     throw Error(message.slice(0, 3000))
   }
   let data = ''

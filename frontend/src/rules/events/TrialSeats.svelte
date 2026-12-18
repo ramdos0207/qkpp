@@ -1,5 +1,8 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { call } from '../../app'
+  import CodeEditor from '../../editor/CodeEditor.svelte'
+  import { offsetAt, type Issue } from '../../editor/diagnostics'
   import { levels } from '../../play/api'
   import { strategy, type TrialSeat } from './trial-bots'
   import type { Project, Publication, Revision } from './types'
@@ -11,6 +14,16 @@
   export let reference: string
 
   let dialog: HTMLDialogElement
+  let code: CodeEditor
+  let editing = false
+  let issues: Issue[] = []
+  export async function report(problems: Issue[]) {
+    issues = problems
+    editing = true
+    dialog.showModal()
+    await tick()
+    code?.focus(offsetAt(reference, problems[0]))
+  }
   let file: HTMLInputElement
   let error = ''
   let reading = false
@@ -33,6 +46,7 @@
 
   function useSource(code: string, label = '') {
     error = ''
+    issues = []
     origin = label
     reference = code
   }
@@ -205,17 +219,24 @@
       {:else if entries}
         <small>公開作品がありません。</small>
       {/if}
-      <details>
+      <details bind:open={editing}>
         <summary>コードを確認・貼り付け</summary>
-        <textarea
-          aria-label="比較用botのコード"
-          bind:value={reference}
-          on:input={() => {
-            origin = ''
-            error = ''
-          }}
-          rows="8"
-          spellcheck="false"></textarea>
+        {#if editing}
+          <CodeEditor
+            bind:this={code}
+            label="比較用botのコード"
+            language="bot"
+            file="bot"
+            {issues}
+            bind:value={reference}
+            on:input={() => {
+              origin = ''
+              error = ''
+              issues = []
+            }}
+            rows={8}
+          />
+        {/if}
       </details>
     </fieldset>
     {#if reading}<small role="status">読み込んでいます。</small>{/if}
@@ -235,10 +256,8 @@
     flex: 1 1 6em;
     max-width: 7em;
   }
-  textarea {
+  details :global(.code-editor) {
     margin-top: 8px;
-    font-family: monospace;
-    font-size: var(--sm);
   }
   @media (max-width: 767px) {
     dialog {
