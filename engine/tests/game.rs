@@ -93,11 +93,11 @@ fn declaration_and_recycling() {
             factors: vec![
                 Factor {
                     cards: list("2"),
-                    exponent: vec![],
+                    ..Default::default()
                 },
                 Factor {
                     cards: list("3"),
-                    exponent: vec![],
+                    ..Default::default()
                 },
             ],
         },
@@ -130,6 +130,7 @@ fn exponent_and_false_formula() {
         factors: vec![Factor {
             cards: list(p),
             exponent: list(e),
+            ..Default::default()
         }],
     };
     g.act(0, x("8A", "3", "4")).unwrap();
@@ -183,6 +184,84 @@ fn jokers_and_large_values() {
     g.act(0, play("KKKKKKKKKKK")).unwrap();
     assert_eq!(g.log[0].value, "1313131313131313131313");
     assert!(g.log[0].penalty);
+}
+
+#[test]
+fn repeated_joker_draws_and_departures_keep_the_order_of_bottom_places() {
+    use qk_engine::events::Table;
+    // The same physical joker comes back from the discard pile twice.
+    let mut g = pos(&["X4", "X6", "7", "3", "2"], "");
+    let mut table = Table::practice(&g, (0..5).map(|i| i.to_string()).collect()).unwrap();
+    g.act(0, play("X")).unwrap();
+    g.act(0, Action::Draw).unwrap();
+    g.act(0, play("X")).unwrap();
+    g.act(4, Action::Leave).unwrap();
+    g.act(0, Action::Draw).unwrap();
+    assert_eq!(g.view(Some(0), 0).single_jokers, 2);
+    assert!(g.act(0, play("XX")).is_err());
+    g.act(0, play("X")).unwrap();
+    assert_eq!(g.turn, 1);
+    assert_eq!(g.hands[0], list("4"));
+    assert!(g.rank.is_empty());
+    assert!(!g.active(0));
+    assert!(g.active(1));
+    let public = Game::from_public(g.settings.clone(), g.view(Some(1), 0), &[]).unwrap();
+    assert!(!public.active(0));
+    assert!(!public.active(4));
+    assert!(public.active(1));
+    assert!(g.act(0, Action::Leave).is_err());
+    assert_eq!(g.view(Some(1), 0).single_jokers, 0);
+    for i in 0..3 {
+        if i > 0 {
+            g.act(1, Action::Draw).unwrap();
+        }
+        g.act(1, play("X")).unwrap();
+    }
+    assert_eq!(g.turn, 2);
+    assert!(!g.finished());
+    g.act(2, play("7")).unwrap();
+    assert_eq!(g.rank, [2, 3, 1, 0, 4]);
+    assert_eq!(g.left, [4]);
+    for m in &g.log {
+        table.play_action(m.seat, m.action.clone()).unwrap();
+        if m.disqualified {
+            table = serde_json::from_slice(&serde_json::to_vec(&table).unwrap()).unwrap();
+            table.restore().unwrap();
+            assert!(!table.active(m.seat));
+        }
+    }
+    let record = table.record(g.settings.clone()).unwrap();
+    assert_eq!(record.rank, g.rank);
+    assert_eq!(serde_json::json!(record.log), serde_json::json!(g.log));
+}
+
+#[test]
+fn non_joker_turns_break_the_streak_but_draws_do_not() {
+    for interruption in [
+        Action::Pass,
+        Action::Timeout,
+        play("4"),
+        play("57"),
+        play_x("5X", &[7]),
+    ] {
+        let mut g = pos(&["XXX457", "2"], "X");
+        g.act(0, play("X")).unwrap();
+        g.act(0, play("X")).unwrap();
+        g.act(0, interruption).unwrap();
+        if g.turn == 1 {
+            g.act(1, Action::Pass).unwrap();
+        }
+        g.act(0, Action::Draw).unwrap();
+        g.act(0, play("X")).unwrap();
+        assert_eq!(g.turn, 0);
+        assert_eq!(g.view(Some(0), 0).single_jokers, 1);
+        assert!(!g.log.last().unwrap().disqualified);
+    }
+    let mut g = pos(&["XX", "XX", "2"], "");
+    for seat in [0, 0, 1, 1] {
+        g.act(seat, play("X")).unwrap();
+    }
+    assert_eq!(g.rank, [0, 1, 2]);
 }
 
 #[test]
@@ -347,7 +426,7 @@ fn qk_and_revolution_are_not_cuts_and_special_numbers_with_factors_are_ordinary(
                 .iter()
                 .map(|p| Factor {
                     cards: list(p),
-                    exponent: vec![],
+                    ..Default::default()
                 })
                 .collect(),
         };

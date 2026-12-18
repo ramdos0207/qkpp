@@ -296,15 +296,14 @@ fn check(input: &str) -> Result<Value, String> {
     let mut bad = Vec::new();
     let mut count = 0;
     for token in rhs.split('*') {
-        let (p, e) = if let Some((p, e)) = token.split_once('^') {
-            let exp = parse(e)?
-                .to_u32()
-                .filter(|x| (2..=256).contains(x))
-                .ok_or("指数が範囲外です。2〜256の整数を指定してください。")?;
-            (parse(p)?, exp)
-        } else {
-            (parse(token)?, 1)
-        };
+        let mut numbers = token.split('^');
+        let p = parse(numbers.next().unwrap())?;
+        let levels = numbers
+            .map(|s| Ok(parse(s)?.to_u32().unwrap_or(u32::MAX)))
+            .collect::<Result<Vec<_>, String>>()?;
+        let e = crate::exponent_value(&levels)
+            .filter(|&e| e <= 256)
+            .ok_or("指数が範囲外です。各段は2以上、計算した指数は256以下にしてください。")?;
         if parts.len() >= 64 || p.bits() * u64::from(e) > 2048 {
             return Err("式が長すぎます。因数や指数を小さくしてください。".into());
         }
@@ -428,6 +427,31 @@ mod tests {
         }
         for s in ["", "=", "8=2^9999999999", "4=4^1", "T=2*", "A=2^0", "1=X"] {
             assert!(check(s).is_err())
+        }
+    }
+
+    #[test]
+    fn towers_are_right_associative_and_bounded() {
+        let checked = check("256=2^2^3").unwrap();
+        assert_eq!(checked["valid"], true);
+        assert_eq!(checked["parts"], json!([{"base":"2","exponent":8}]));
+        assert_eq!(check("64=2^2^3").unwrap()["valid"], false);
+        assert_eq!(check("768=2^2^3*3").unwrap()["valid"], true);
+        assert_eq!(check("65536=2^2^2^2").unwrap()["valid"], true);
+        assert_eq!(check("65536=2^4^2").unwrap()["valid"], true);
+        assert_eq!(check("256=4^2^2").unwrap()["valid"], false);
+        assert_eq!(check("1=2^2^8").unwrap()["parts"][0]["exponent"], 256);
+        for s in [
+            "4=2^^2",
+            "4=2^2^",
+            "4=2^2^1",
+            "4=2^1^2",
+            "4=2^2^0",
+            "4=2^2^9",
+            "4=2^2^2^2^2",
+            "4=2^2^99999999999999999",
+        ] {
+            assert!(check(s).is_err(), "{s}");
         }
     }
 }

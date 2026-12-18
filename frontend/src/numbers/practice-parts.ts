@@ -1,3 +1,4 @@
+import { factorLevels } from '../rules/expression'
 import type { MoveRecord } from '../rules/types'
 import { arrangeHand } from './arrange'
 import { parseShape, square, withHole } from './families'
@@ -40,7 +41,10 @@ export function practiceParts(move?: Declaration) {
     add(action.cards, action.factors?.length ? '左辺' : '出した数', move?.value)
   for (const [i, factor] of (action.factors ?? []).entries()) {
     add(factor.cards, '因数' + (i + 1))
-    index += factor.exponent.filter((c) => c === 'X').length
+    index += factorLevels(factor)
+      .slice(1)
+      .flat()
+      .filter((c) => c === 'X').length
   }
   return result
 }

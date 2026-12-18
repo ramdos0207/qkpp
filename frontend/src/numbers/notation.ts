@@ -1,4 +1,5 @@
-import type { Action, Factor } from '../rules/types'
+import { factorText } from '../rules/expression'
+import type { Action } from '../rules/types'
 
 export const ranks = 'A23456789TJQKX'
 export function normalize(input: string) {
@@ -21,9 +22,17 @@ export function formula(text: string) {
   return text
     .replaceAll('*', ' × ')
     .replaceAll('=', ' = ')
-    .replace(/\^([0-9ATJQK]+)/g, (_, exponent: string) =>
-      Array.from(digits(exponent), (n) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(n)]).join(''),
-    )
+    .replace(/(?:\^[0-9ATJQKX]+)+/g, (power) => {
+      // Unicode has only one superscript height. Keep the outer levels
+      // explicit so 2^2^3 can never be read as 2^23.
+      const levels = power.slice(1).split('^')
+      const last = levels.pop()!
+      let result = last.includes('X')
+        ? '^' + last
+        : Array.from(digits(last), (n) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(n)]).join('')
+      for (const level of levels.reverse()) result = '^(' + level + result + ')'
+      return result
+    })
 }
 
 export function factors(values: string[]) {
@@ -55,10 +64,7 @@ export function sequence(cards: string[]) {
 export function notation(action: Action): string {
   if (action.type === 'draw') return '引く'
   if (action.type === 'pass') return 'パス'
-  const part = (f: Factor) =>
-    sequence(f.cards) + (f.exponent.length ? '^' + sequence(f.exponent) : '')
-  const text =
-    sequence(action.cards || []) +
-    (action.factors?.length ? '=' + action.factors.map(part).join('*') : '')
+  const rhs = factorText(action.factors, sequence)
+  const text = sequence(action.cards || []) + (rhs ? '=' + rhs : '')
   return formula(text) + (action.jokers?.length ? '（X = ' + action.jokers.join('、') + '）' : '')
 }

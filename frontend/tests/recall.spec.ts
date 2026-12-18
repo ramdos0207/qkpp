@@ -46,8 +46,8 @@ function action(code: string): Action {
     cards: Array.from(left),
     factors:
       rhs?.split('*').map((term) => {
-        const [base, power] = term.split('^')
-        return { cards: Array.from(base), exponent: Array.from(power || '') }
+        const [base, power, ...tower] = term.split('^')
+        return { cards: [...base], exponent: [...(power ?? '')], tower: tower.map((n) => [...n]) }
       }) || [],
   }
 }
@@ -60,27 +60,27 @@ function legal(q: Question, code: string) {
   let product = 1
   let count = 0
   for (const part of rhs.split('*')) {
-    const [base, power] = part.split('^')
-    const exponent = power ? value(power) : 1
-    if (!prime(value(base)) || (power && exponent < 2)) return false
+    const [base, ...levels] = part.split('^').map(value)
+    if (!prime(base) || levels.some((n) => n < 2)) return false
+    const exponent = levels.reduceRight((e, n) => n ** e, 1)
     count += exponent
-    product *= value(base) ** exponent
+    product *= base ** exponent
   }
   return count >= 2 && product === n
 }
 
 function declarations(q: Question) {
   const options = new Set<string>()
-  function append(text: string, rest: string, exp = false) {
+  function append(text: string, rest: string, depth = 0) {
     if (text.length >= q.field.length) options.add(text)
     for (const c of new Set(rest)) {
       const next = rest.replace(c, '')
       if (text.length < q.field.length) append(text + c, next)
       else if (text.length === q.field.length) append(text + '=' + c, next)
       else {
-        append(text + c, next, exp)
+        append(text + c, next, depth)
         append(text + '*' + c, next)
-        if (!exp) append(text + '^' + c, next, true)
+        if (depth < 3) append(text + '^' + c, next, depth + 1)
       }
     }
   }

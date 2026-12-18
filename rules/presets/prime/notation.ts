@@ -29,14 +29,14 @@ export function PlayNotation(): string {
   const rows = action.groups("factors")
   for (let i = 0; i < rows.length; i++) {
     text += (i == 0 ? "=" : "*") + symbols(rows[i].group("base"))
-    const exponent = rows[i].group("exponent")
-    if (exponent.length > 0) text += "^" + symbols(exponent)
+    const levels = Exponents(rows[i])
+    for (let j = 0; j < levels.length; j++) text += "^" + symbols(levels[j])
   }
   if (action.tag == "foul") text += ",P(" + drawn() + ")"
   const cards = action.allCards
   for (let i = 0; i < cards.length; i++) {
     if (cards[i].declared) text += "|X=" + "0A23456789TJQK".charAt(cards[i].declaration)
   }
-  if (history[history.length - 1].player.hand.length == 0) text += "#"
+  if (action.tag != "disqualified" && history[history.length - 1].player.hand.length == 0) text += "#"
   return text
 }

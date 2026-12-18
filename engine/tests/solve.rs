@@ -19,11 +19,31 @@ fn immediate_prime_factor_and_draw() {
     assert_eq!(s.winner, Some(0));
     assert!(s.winning.iter().any(|a| a.notation() == "6=2*3"));
     assert!(s.winning.iter().any(|a| a.notation() == "263"));
+    let s = pos("256223", "K", "").solve().unwrap();
+    assert!(s.winning.iter().any(|a| a.notation() == "256=2^2^3"));
     let s = pos("4", "2", "3").solve().unwrap();
     assert_eq!(s.line.len(), 2);
     assert_eq!(s.best, Action::Draw);
     assert_eq!(s.winner, Some(0));
 }
+#[test]
+fn the_third_joker_is_not_a_winning_move() {
+    let mut g = pos("XXX", "2", "");
+    let joker = Action::Play {
+        cards: vec!["X".into()],
+        jokers: vec![],
+        factors: vec![],
+    };
+    g.act(0, joker.clone()).unwrap();
+    g.act(0, joker.clone()).unwrap();
+    assert!(!g.solve().unwrap().winning.contains(&joker));
+    assert!(!g.candidates().contains(&joker));
+    g.act(0, joker).unwrap();
+    let review = g.review(2);
+    assert!(review.mistake && review.comment.contains("失格"));
+    assert!(review.candidates.is_empty());
+}
+
 #[test]
 fn cycle_and_forced_loss() {
     let s = pos("4", "6", "").solve().unwrap();

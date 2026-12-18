@@ -750,6 +750,7 @@ mod tests {
                 factors: vec![qk_engine::Factor {
                     cards: vec!["2".into()],
                     exponent: vec!["X".into()],
+                    ..Default::default()
                 }],
             },
         )

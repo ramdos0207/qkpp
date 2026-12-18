@@ -1,3 +1,4 @@
+import { playedCards } from '../rules/expression'
 import type { MoveRecord } from '../rules/types'
 import { changesOrder } from './draft'
 
@@ -18,13 +19,6 @@ const groups = {
 }
 export type Category = keyof typeof groups
 type Bucket = { category: Category; label: string; indices: number[] }
-
-function playedCount(m: MoveRecord) {
-  return (
-    (m.action.cards?.length ?? 0) +
-    (m.action.factors ?? []).reduce((n, f) => n + f.cards.length + f.exponent.length, 0)
-  )
-}
 
 // Read the public result only. Work backwards from the actual final hand,
 // which also works for handicap deals, switched seats and mid-game practice.
@@ -79,7 +73,7 @@ export function handFlow(
           penalty += m.drawn.length
           mark('error')
         } else {
-          const n = playedCount(m)
+          const n = playedCards(m.action).length
           current += n
           played += n
           mark('play')

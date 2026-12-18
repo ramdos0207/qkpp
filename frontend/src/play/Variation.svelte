@@ -8,7 +8,7 @@
   import LineMarks from './LineMarks.svelte'
   import { notePosition, type Note } from './notes'
   import { continuation, shift, variationLimit, type Line } from './variation'
-  import { eventLabel } from './draft'
+  import { activeSeat, eventLabel } from './draft'
   import { saveFile } from './download'
   import Surface from './Surface.svelte'
   import Hand from './Hand.svelte'
@@ -64,9 +64,7 @@
   $: frozen = busy || !$online
   $: rate = pos.winRates[focus]
   $: stored = snapshots.some((s) => JSON.stringify(s.actions) === JSON.stringify(current.actions))
-  $: available = room.players
-    .map((_, i) => i)
-    .filter((i) => !view.left.includes(i) && !view.rank.includes(i))
+  $: available = room.players.map((_, i) => i).filter((i) => activeSeat(view, i))
   onMount(() => {
     headline.focus({ preventScroll: true })
     headline.scrollIntoView({ block: 'start' })

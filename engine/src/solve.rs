@@ -29,7 +29,12 @@ const MAX_NODES: usize = 180_000;
 // Identities of different suits are interchangeable except in classic mode.
 fn key(g: &Game) -> Vec<u8> {
     let encode = |s: &String| rank(s) + 16 * suit(s);
-    let mut b = vec![g.turn as u8, g.revolution as u8, g.drew as u8];
+    let mut b = vec![
+        g.turn as u8,
+        g.revolution as u8,
+        g.drew as u8,
+        g.single_jokers as u8,
+    ];
     for h in &g.hands {
         let start = b.len();
         b.extend(h.iter().map(encode));
@@ -211,6 +216,7 @@ fn choice_key(g: &Game) -> Vec<u8> {
     key.extend(g.hands[g.turn].iter().map(|c| rank(c) + 16 * suit(c)));
     key[3..].sort_unstable();
     key.push(0);
+    key.push(g.single_jokers as u8);
     if let Some(f) = &g.field {
         key.extend([f.stair as u8, f.cards.len() as u8]);
         key.extend_from_slice(f.value.as_bytes());
@@ -491,7 +497,7 @@ impl<'a> Choices<'a> {
                         xs.extend(rest[..take].iter().filter_map(|c| (c == "X").then_some(1)));
                         let f = Factor {
                             cards: rest[..take].to_vec(),
-                            exponent: vec![],
+                            ..Default::default()
                         };
                         this.push(Action::Play {
                             cards: cards.clone(),
@@ -613,6 +619,41 @@ fn join(row: &[Digit]) -> u128 {
     })
 }
 
+struct Exponent<'a> {
+    value: u32,
+    levels: Vec<&'a [Digit]>,
+    rest: &'a [Digit],
+}
+
+// Try omitting the exponent or spelling it from a prefix of the remaining
+// cards. After a level n, the next exponent is at most floor(log_n(limit)).
+fn exponents(row: &[Digit], limit: u32) -> Vec<Exponent<'_>> {
+    let mut choices = vec![Exponent {
+        value: 1,
+        levels: vec![],
+        rest: row,
+    }];
+    if limit < 2 || row.first().is_some_and(|d| d.1 == 0) {
+        return choices;
+    }
+    for end in 1..=row.len() {
+        let n = join(&row[..end]);
+        if n > u128::from(limit) {
+            break;
+        }
+        if n < 2 {
+            continue;
+        }
+        let n = n as u32;
+        for mut upper in exponents(&row[end..], limit.ilog(n)) {
+            upper.value = n.pow(upper.value);
+            upper.levels.insert(0, &row[..end]);
+            choices.push(upper);
+        }
+    }
+    choices
+}
+
 // Different splittings of the same ordered physical RHS produce exactly
 // the same successor. Keep one proof of the product for that ordering.
 fn split(hand: &[String], row: &[Digit], target: u128) -> Option<Vec<Factor>> {
@@ -630,32 +671,20 @@ fn split(hand: &[String], row: &[Digit], target: u128) -> Option<Vec<Factor>> {
         if p < 2 || !target.is_multiple_of(p) || !prime(p) {
             continue;
         }
-        for j in i..=row.len() {
-            let exp = if i == j {
-                1
-            } else {
-                let e = join(&row[i..j]);
-                if row[i].1 == 0 || e >= 128 {
-                    break;
-                }
-                if e < 2 {
-                    continue;
-                }
-                e as u32
-            };
-            let Some(power) = p.checked_pow(exp) else {
-                break;
-            };
+        for exp in exponents(&row[i..], target.ilog(p)) {
+            let power = p.pow(exp.value);
             if !target.is_multiple_of(power) {
                 continue;
             }
-            if let Some(mut result) = split(hand, &row[j..], target / power) {
+            if let Some(mut result) = split(hand, exp.rest, target / power) {
                 let cards = |r: &[Digit]| r.iter().map(|(i, _)| hand[*i].clone()).collect();
+                let mut levels = exp.levels.into_iter().map(cards);
                 result.insert(
                     0,
                     Factor {
                         cards: cards(&row[..i]),
-                        exponent: cards(&row[i..j]),
+                        exponent: levels.next().unwrap_or_default(),
+                        tower: levels.collect(),
                     },
                 );
                 return Some(result);

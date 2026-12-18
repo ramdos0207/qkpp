@@ -1750,7 +1750,7 @@ components:
             op: {const: prime}
             input: {type: string}
         - type: object
-          description: 例は6=2*3、16=2^4。指数は2〜256。
+          description: 例は6=2*3、16=2^4、256=2^2^3。指数は各段が2以上で、右から計算した値は256以下。
           required: [op, input]
           properties:
             op: {const: check}
@@ -2036,6 +2036,8 @@ components:
     Factor:
       type: object
       required: [cards]
+      description: 底の札をcards、最初の指数の札をexponent、続く指数の各段をtowerに入力順で指定します。指数は右から計算します。
+      example: {cards: ['2'], exponent: ['2'], tower: [['3']]}
       properties:
         cards:
           type: array
@@ -2043,6 +2045,14 @@ components:
         exponent:
           type: array
           items: {$ref: '#/components/schemas/Card'}
+        tower:
+          type: array
+          description: exponentに札を指定したときに追加できます。
+          maxItems: 2
+          items:
+            type: array
+            minItems: 1
+            items: {$ref: '#/components/schemas/Card'}
     PlayCards:
       type: object
       description: cards は場に残る札、factors は合成数出しの右辺です。jokers は左辺から右辺へ読む順に指定します。
@@ -2296,6 +2306,7 @@ components:
         clear: {type: boolean}
         revolution: {type: boolean}
         out: {type: boolean}
+        disqualified: {type: boolean, description: この手で失格した場合のみtrue。上がりや途中退出とは区別します。}
         text: {type: string}
     View:
       type: object
@@ -2339,7 +2350,7 @@ components:
         singleJokers:
           type: integer
           minimum: 0
-          description: ジョーカーを1枚で出した連続回数。局面指定時に場にあるジョーカーを含みます。
+          description: 手番の人がジョーカーを1枚で出した連続回数。ドローを挟んでも継続します。
     Candidate:
       type: object
       required: [action, value, text, reason]

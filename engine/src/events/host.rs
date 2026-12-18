@@ -170,6 +170,7 @@ fn invoke(mut c: Caller<'_, Host>, key: i32, a: i32, b: i32, d: i32) -> Vm<i32> 
         "turn" => Ok(p.turn as i32),
         "viewer" => Ok(r.viewer),
         "active" => Ok(seat()?.active() as i32),
+        "disqualified" => Ok(seat()?.disqualified as i32),
         "placeOf" => Ok(seat()?.place as i32),
         "name" => text(r.names.get(i).ok_or_else(bad)?),
         "generation" => Ok(*r.generations.get(i).ok_or_else(bad)?),
@@ -362,6 +363,11 @@ fn invoke(mut c: Caller<'_, Host>, key: i32, a: i32, b: i32, d: i32) -> Vm<i32> 
         "place" => {
             require(phase == Phase::Resolve && seat()?.active())?;
             p.seats[i].place = 1 + p.seats.iter().filter(|s| s.place > 0).count();
+            Ok(0)
+        }
+        "disqualify" => {
+            require(phase == Phase::Resolve && seat()?.active())?;
+            p.seats[i].disqualified = true;
             Ok(0)
         }
         "finish" | "series" => {

@@ -1,3 +1,22 @@
+// 右から計算する。2^(4d) > 10^d なので、途中でも上限を超えたら打ち切れる。
+function exponent(levels: Card[][], limit: i32): i32 {
+  const max = limit.toString()
+  let power = 1
+  for (let i = levels.length - 1; i >= 0; i--) {
+    const digits = Digits(levels[i])
+    if (digits.length > max.length || (digits.length == max.length && digits > max)) return 0
+    const n = I32.parseInt(digits)
+    if (n < 2) return 0
+    let value = 1
+    for (let j = 0; j < power; j++) {
+      if (value > limit / n) return 0
+      value *= n
+    }
+    power = value
+  }
+  return power
+}
+
 // 左辺を底で繰り返し割る。巨大な指数でも左辺を超える累乗を生成しない。
 function CheckExpression(): bool {
   let remaining = BigInt.fromString(Digits(action.cards))
@@ -7,16 +26,8 @@ function CheckExpression(): bool {
     const base = BigInt.fromString(Digits(rows[i].group("base")))
     if (!isPrime(base)) return false
 
-    const exponent = rows[i].group("exponent")
-    let times = 1
-    if (exponent.length > 0) {
-      // 2^(4d) > 10^d。指数を i32 に変換する前に桁数で上限を調べる。
-      const digits = Digits(exponent)
-      const limit = (4 * remaining.toString().length).toString()
-      if (digits.length > limit.length || (digits.length == limit.length && digits > limit)) return false
-      times = I32.parseInt(digits)
-      if (times < 2) return false
-    }
+    const times = exponent(Exponents(rows[i]), 4 * remaining.toString().length)
+    if (times == 0) return false
     for (let j = 0; j < times; j++) {
       if ((remaining % base).toString() != "0") return false
       remaining = remaining / base
@@ -40,7 +51,8 @@ export function onPlay(): void {
   PutCards()
   for (let i = 0; i < rows.length; i++) {
     discardCards(rows[i].group("base"))
-    discardCards(rows[i].group("exponent"))
+    const levels = Exponents(rows[i])
+    for (let j = 0; j < levels.length; j++) discardCards(levels[j])
   }
   return accept()
 }

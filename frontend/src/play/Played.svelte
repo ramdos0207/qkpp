@@ -33,6 +33,7 @@
   .cards {
     display: flex;
     align-items: center;
+    white-space: nowrap;
     gap: 4px;
     padding-block: 8px;
   }

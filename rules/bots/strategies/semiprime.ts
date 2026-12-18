@@ -105,9 +105,11 @@ export function choose(level: i32, seed: i32): i32 {
     return compareTrials(level, seed, true)
   }
   let draw = -1, pass = -1, best = -1, high = -1, attempt = -1
+  const avoidJoker = shown("jokerWarning")
   for (let i = 0; i < count(); i++) {
     if (kind(i) == 2) { draw = i; continue }
     if (kind(i) == 3) { pass = i; continue }
+    if (avoidJoker && candidateValue(i) == "X") continue
     let score = plan(i)
     if (guess(i)) {
       if (digits(i) > 8) continue

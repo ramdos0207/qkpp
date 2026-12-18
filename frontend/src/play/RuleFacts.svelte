@@ -74,7 +74,7 @@
         <dd>{hasRule(settings, 'revolution1729') ? 'あり' : 'なし'}</dd>
       {/if}
       {#if included.includes('jokerCut')}<dt>Xの1枚出し</dt>
-        <dd>すぐに場が流れる</dd>{/if}
+        <dd>すぐに場が流れる。同じ人が3回連続で出すと失格</dd>{/if}
     </dl>
   </section>
   <section>

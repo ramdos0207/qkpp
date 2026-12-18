@@ -11,7 +11,7 @@ export function boundary(tokens: Token[], card: number): Boundary {
   return typeof token === 'string' ? token : ''
 }
 
-/** Changing a gap can invalidate a later exponent, e.g. joining two powers.
+/** Changing a gap can invalidate a later operator, e.g. joining two towers.
  * Keep the rest of the expression untouched and disable that edit instead.
  * A trailing operator is allowed while selecting an operand. */
 export function setBoundary(tokens: Token[], card: number, symbol: Boundary) {

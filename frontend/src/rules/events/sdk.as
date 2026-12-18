@@ -131,6 +131,9 @@ export class Player extends Destination {
   get active(): bool {
     return op("active", this.id) != 0
   }
+  get disqualified(): bool {
+    return op("disqualified", this.id) != 0
+  }
   get place(): i32 {
     return op("placeOf", this.id)
   }
@@ -297,6 +300,9 @@ export function continueTurn(): void {
 }
 export function place(p: Player): void {
   op("place", p.seat)
+}
+export function disqualify(p: Player): void {
+  op("disqualify", p.seat)
 }
 export function finish(ranks: i32[]): void {
   if (ranks.length != players.length) assert(false)

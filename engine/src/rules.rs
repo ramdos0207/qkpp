@@ -105,6 +105,15 @@ impl Game {
                 low.to_string()
             }
         } else if cards == &["X"] && factors.is_empty() {
+            // A repeated cut can lose even with an empty hand. Ask the
+            // preset before treating it as a winning move in search/review.
+            if seat == self.turn && self.single_jokers > 0 {
+                let mut next = self.clone();
+                next.act(seat, action.clone())?;
+                if next.log.last().is_some_and(|m| m.disqualified) {
+                    return Err("この手で失格になります。".into());
+                }
+            }
             flags |= CLEAR;
             "X".into()
         } else {

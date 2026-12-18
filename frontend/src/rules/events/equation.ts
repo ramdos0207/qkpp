@@ -1,6 +1,8 @@
 import { ranks } from '../../play/draft'
 import type { Field, Form } from './types'
 
+export const exponentFields = ['exponent', 'exponent2', 'exponent3']
+
 // The server expands each visible repeat row into individual inputs. Only
 // replace the generic form when all its fields fit the standard expression.
 export function equationFor(
@@ -13,7 +15,8 @@ export function equationFor(
   if (input.id !== 'play' || main?.type !== 'cards' || main.name !== 'cards') return
   if (factors && (factors.type !== 'repeat' || factors.name !== 'factors')) return
   const count = factors?.rows ?? 0
-  if (parts.length !== count * 2) return
+  const width = factors?.fields?.length ?? 0
+  if (parts.length !== count * width || (count && (width < 2 || width > 4))) return
 
   let hint = ''
   function entry(field: Field) {
@@ -39,18 +42,21 @@ export function equationFor(
   let text = left.value || '□'
   const terms = []
   for (let i = 0; i < count; i++) {
-    const [b, e] = parts.slice(i * 2, i * 2 + 2)
-    if (
-      b.type !== 'cards' ||
-      b.name !== 'factors.' + i + '.base' ||
-      e.type !== 'cards' ||
-      e.name !== 'factors.' + i + '.exponent'
-    )
-      return
+    const [b, ...fields] = parts.slice(i * width, (i + 1) * width)
+    const prefix = 'factors.' + i + '.'
+    if (b.type !== 'cards' || b.name !== prefix + 'base') return
+    if (fields.some((f, j) => f.type !== 'cards' || f.name !== prefix + exponentFields[j])) return
     const base = entry(b)
-    const exponent = entry(e)
-    terms.push({ base, exponent })
-    text += (i ? '*' : '=') + (base.value || '□') + (exponent.value ? '^' + exponent.value : '')
+    const levels = fields.map(entry)
+    let end = levels.length
+    while (end && !levels[end - 1].length) end--
+    // Keep gaps editable, and show one empty slot above the last filled level.
+    terms.push({ base, levels: levels.slice(0, end + 1) })
+    text += (i ? '*' : '=') + (base.value || '□')
+    for (const level of levels.slice(0, end)) {
+      if (!level.length) hint ||= '指数は途中を空けずに選んでください。'
+      text += '^' + (level.value || '□')
+    }
   }
   return { left, factors, terms, text, hint }
 }

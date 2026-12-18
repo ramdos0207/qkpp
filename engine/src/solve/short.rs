@@ -185,12 +185,19 @@ fn factor_digits(
             continue;
         }
         digits.truncate(place);
-        if exp > 1 {
-            digits.push_str(&exp.to_string());
-            digits.push(' ');
-        }
-        if factor_digits(rest, p, exp, digits, visit) {
-            return true;
+        if exp == 1 {
+            if factor_digits(rest, p, exp, digits, visit) {
+                return true;
+            }
+        } else {
+            for spelling in qk_math::exponent_spellings(exp) {
+                digits.truncate(place);
+                digits.push_str(&spelling.replace('^', " "));
+                digits.push(' ');
+                if factor_digits(rest, p, exp, digits, visit) {
+                    return true;
+                }
+            }
         }
     }
     digits.truncate(original);
@@ -209,23 +216,12 @@ fn products(row: &[Digit], product: u128, targets: &mut Vec<u128>) {
         if !prime(p) {
             continue;
         }
-        for j in i..=row.len() {
-            let exp = if j == i {
-                1
-            } else {
-                let e = join(&row[i..j]);
-                if e >= 128 {
-                    break;
-                }
-                if e < 2 {
-                    continue;
-                }
-                e as u32
-            };
-            let Some(next) = p.checked_pow(exp).and_then(|x| x.checked_mul(product)) else {
-                break;
-            };
-            products(&row[j..], next, targets);
+        let limit = (u128::MAX / product).ilog(p);
+        if limit == 0 {
+            break;
+        }
+        for exp in super::exponents(&row[i..], limit) {
+            products(exp.rest, product * p.pow(exp.value), targets);
         }
     }
 }
@@ -327,6 +323,8 @@ mod tests {
             "Q223",
             "KKATA3",
             "327682A5",
+            "256223",
+            "655362222",
             "2T2357",
             "A23456789",
         ] {

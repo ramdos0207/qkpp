@@ -2,19 +2,27 @@
   export let text: string
 </script>
 
+{#snippet power(levels: string[], depth: number)}
+  {levels[depth] || '□'}{#if depth + 1 < levels.length}<sup>
+      {@render power(levels, depth + 1)}
+    </sup>{/if}
+{/snippet}
+
 <span class="num">
   {#each text.split('*') as part, i}
     {#if i > 0}
       ×
     {/if}
-    {part.split('^')[0].replace('=', ' = ')}
-    {#if part.includes('^')}<sup>{part.split('^')[1] || '□'}</sup>{/if}
+    {@render power(part.replace('=', ' = ').split('^'), 0)}
   {/each}
 </span>
 
 <style>
   sup {
-    font-size: 0.75em;
+    font-size: max(var(--xs), 0.75em);
     line-height: 0;
+  }
+  sup sup {
+    line-height: 1.4;
   }
 </style>

@@ -71,8 +71,10 @@ impl Search<'_> {
                     while left.is_multiple_of(p) {
                         exponent += 1;
                         left /= p;
-                        if self.exponent(next, left, exponent.to_string().as_bytes())? {
-                            return Ok(true);
+                        for spelling in qk_math::exponent_spellings(exponent) {
+                            if self.exponent(next, left, spelling.as_bytes())? {
+                                return Ok(true);
+                            }
                         }
                     }
                 }
@@ -86,6 +88,7 @@ impl Search<'_> {
     }
 
     fn exponent(&mut self, mask: usize, remainder: u128, text: &[u8]) -> Result<bool, String> {
+        let text = text.strip_prefix(b"^").unwrap_or(text);
         if text.is_empty() {
             return self.factor(mask, remainder);
         }
@@ -174,6 +177,9 @@ mod tests {
     fn divisor_search_preserves_every_reachable_discard_order() {
         for (cards, n) in [
             ("223", 8),
+            ("223", 256),
+            ("2222", 65536),
+            ("2X33", 768),
             ("2AX", 1024),
             ("2A5", 32768),
             ("JK7", 1001),

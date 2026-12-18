@@ -1,5 +1,9 @@
-// 退出者の手札はその席に残し、先に退出した人ほど下位にする。
 export function OnLeave(player: Player): void {
+  PlaceLast(player)
+}
+
+// 退出と失格は先に抜けた人から下位を割り当て、finish で確定する。
+export function PlaceLast(player: Player): void {
   let rank = players.length
   for (let i = 0; i < players.length; i++) {
     if (players[i].state["leftPlace"] != "") rank--

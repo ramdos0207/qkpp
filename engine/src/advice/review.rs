@@ -78,7 +78,7 @@ fn lead(g: &Game, first: &Action) -> Option<(Game, Vec<Action>)> {
     let actor = g.turn;
     let mut next = g.clone();
     next.act(actor, first.clone()).ok()?;
-    if next.log.last()?.penalty {
+    if next.log.last()?.penalty || !next.active(actor) {
         return None;
     }
     let mut path = vec![first.clone()];
@@ -107,7 +107,7 @@ pub(super) fn describe_line(c: &mut Candidate) {
 pub(super) fn pair(g: &Game, first: &Action, second: &Action) -> Option<Vec<Action>> {
     let (mut next, mut path) = lead(g, first)?;
     next.act(g.turn, second.clone()).ok()?;
-    if next.log.last()?.penalty || !next.hands[g.turn].is_empty() {
+    if !next.log.last()?.out {
         return None;
     }
     path.push(second.clone());
@@ -151,7 +151,7 @@ fn finish(g: &Game, level: u8, budget: &mut usize, path: &mut Vec<Action>) -> bo
             continue;
         }
         let mut end = g.clone();
-        if end.act(actor, action.clone()).is_ok() && end.hands[actor].is_empty() {
+        if end.act(actor, action.clone()).is_ok() && end.log.last().is_some_and(|m| m.out) {
             path.push(action);
             return true;
         }
@@ -176,7 +176,10 @@ fn finish(g: &Game, level: u8, budget: &mut usize, path: &mut Vec<Action>) -> bo
         if next.act(actor, cut.clone()).is_err()
             || next.turn != actor
             || next.field.is_some()
-            || !next.log.last().is_some_and(|m| m.clear && !m.penalty)
+            || !next
+                .log
+                .last()
+                .is_some_and(|m| m.clear && !m.penalty && !m.disqualified)
         {
             continue;
         }
@@ -196,6 +199,12 @@ fn immediate(c: &Candidate) -> bool {
 pub(super) fn feedback(g: &Game, m: &MoveRecord, candidates: &[Candidate]) -> (bool, String) {
     if m.action == Action::Leave || m.out || m.seat != g.turn {
         return Default::default();
+    }
+    if m.disqualified {
+        return (
+            true,
+            "ジョーカーの1枚出しを3回続けたため失格です。パスやほかの出し方で連続回数をリセットできます。".into(),
+        );
     }
     if m.action == Action::Timeout {
         return (

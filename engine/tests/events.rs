@@ -94,6 +94,14 @@ fn seeded_moves_and_saved_snapshots_agree_after_restart() {
         assert_eq!(b.replay(None, i).unwrap()["hands"][i][0]["card"], "?");
     }
     assert!(b.replay(None, 3).is_err());
+    // These saved rules wait until both players have played. Rebuilding a
+    // variation under today's rules would end the game on the first play.
+    let record = b.record(qk_engine::Settings::default()).unwrap();
+    let mut prior = record.branch(1).unwrap();
+    assert!(prior.hands[0].is_empty());
+    assert!(!prior.finished());
+    prior.act(1, record.log[1].action.clone()).unwrap();
+    assert_eq!(prior.rank, record.rank);
 }
 
 #[test]
@@ -238,6 +246,143 @@ fn official_single_card_plays_agree_with_the_hand_composer_and_analysis() {
 }
 
 #[test]
+fn third_solo_joker_disqualifies_even_on_the_last_card_in_all_numbers_games() {
+    use qk_engine::{Action, Game, Settings};
+    let joker = Action::Play {
+        cards: vec!["X".into()],
+        jokers: vec![],
+        factors: vec![],
+    };
+    for preset in ["standard", "beginner", "composite", "semiprime"] {
+        let settings = Settings::preset(preset);
+        let mut game = Game::position(
+            settings.clone(),
+            vec![vec!["X".into(); 3], vec!["2".into()]],
+            vec![],
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        let mut table = Table::practice(&game, vec!["A".into(), "B".into()]).unwrap();
+        for count in 1..=2 {
+            table.play_action(0, joker.clone()).unwrap();
+            game.act(0, joker.clone()).unwrap();
+            let view = table.view(Some(0), Input::default()).unwrap();
+            assert_eq!(view["turn"], 0);
+            assert_eq!(
+                view["displays"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|d| d["id"] == "jokerWarning"),
+                count == 2
+            );
+            assert_eq!(game.view(Some(0), 0).single_jokers, count);
+            assert!(!table.finished());
+        }
+        let mut saved: Table =
+            serde_json::from_slice(&serde_json::to_vec(&table).unwrap()).unwrap();
+        saved.restore().unwrap();
+        for level in 1..=5 {
+            let suggestion = saved.sandbox().bot_input(0, level, 57).unwrap();
+            assert_ne!(suggestion.id, "play", "{preset} level {level}");
+        }
+        saved.play_action(0, joker.clone()).unwrap();
+        game.act(0, joker.clone()).unwrap();
+        let result = saved.view(None, Input::default()).unwrap();
+        assert_eq!(result["ranks"], json!([2, 1]), "{preset}");
+        assert_eq!(result["players"][0]["left"], false);
+        assert_eq!(result["log"][2]["text"], "X");
+        assert!(result["displays"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["id"] == "jokerOut" && d["seat"] == 0));
+        assert!(saved.left().is_empty());
+        for g in [game, saved.record(settings).unwrap()] {
+            assert_eq!(g.rank, [1, 0]);
+            assert!(g.left.is_empty());
+            assert!(g.log[2].disqualified && g.log[2].clear && !g.log[2].out && !g.log[2].penalty);
+            assert_eq!(g.discard, vec!["X"; 3]);
+            assert!(g.hands[0].is_empty());
+            let mut branch = g.branch(2).unwrap();
+            branch.act(0, joker.clone()).unwrap();
+            assert_eq!(branch.rank, [1, 0]);
+        }
+        let mut branch = saved.branch(2).unwrap();
+        branch.play_action(0, Action::Pass).unwrap();
+        branch.play_action(1, Action::Pass).unwrap();
+        branch.play_action(0, joker.clone()).unwrap();
+        assert_eq!(
+            branch.view(None, Input::default()).unwrap()["ranks"],
+            json!([1, 2])
+        );
+    }
+}
+
+#[test]
+fn exponent_towers_keep_card_order_declarations_and_replay() {
+    use qk_engine::{Action, Game, Settings};
+    for (lhs, exponents, jokers, text, valid) in [
+        ("256", "23", vec![], "256=2^2^3", true),
+        ("256", "XX", vec![2, 3], "256=2^X^X|X=2|X=3", true),
+        ("65536", "222", vec![], "65536=2^2^2^2", true),
+        ("64", "23", vec![], "64=2^2^3", false),
+        ("4", "2A", vec![], "4=2^2^A", false),
+        ("4", "2KK", vec![], "4=2^2^K^K", false),
+    ] {
+        let settings = Settings::default();
+        let cards = |s: &str| s.chars().map(|c| c.to_string()).collect::<Vec<_>>();
+        let rhs = cards(&format!("2{exponents}"));
+        let game = Game::position(
+            settings.clone(),
+            vec![cards(&format!("{lhs}2{exponents}9")), cards("KJ")],
+            cards("A23456789"),
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        let mut table = Table::practice(&game, vec!["A".into(), "B".into()]).unwrap();
+        let action: Action = serde_json::from_value(json!({
+            "type": "play", "cards": cards(lhs), "jokers": jokers,
+            "factors": [{"cards": ["2"], "exponent": [rhs[1]],
+                "tower": rhs[2..].chunks(1).collect::<Vec<_>>()}],
+        }))
+        .unwrap();
+        assert_eq!(action.notation(), text);
+        let mut input = table.action_input(0, action.clone()).unwrap();
+        let first = input.cards.remove("factors.0.exponent").unwrap();
+        assert!(table.act(0, 0, input.clone(), 0).is_err());
+        input.cards.insert("factors.0.exponent".into(), first);
+        table.act(0, 0, input, 0).unwrap();
+        let mut saved: Table =
+            serde_json::from_slice(&serde_json::to_vec(&table).unwrap()).unwrap();
+        saved.restore().unwrap();
+        let board = saved.record(settings).unwrap();
+        assert_eq!(board.log[0].action, action);
+        assert_eq!(board.log[0].penalty, !valid, "{text}");
+        if valid {
+            assert_eq!(board.field.unwrap().cards, cards(lhs));
+            assert_eq!(board.hands[0], ["9"]);
+            assert_eq!(board.discard, rhs);
+            assert_eq!(
+                board.log[0].declared_factors(10),
+                [("2".into(), "2".into())]
+            );
+            assert_eq!(
+                saved.view(None, Input::default()).unwrap()["log"][0]["text"],
+                text
+            );
+        } else {
+            assert!(board.field.is_none());
+            assert_eq!(board.log[0].drawn.len(), lhs.len() + rhs.len());
+        }
+    }
+}
+
+#[test]
 fn a_bad_equation_is_logged_without_revealing_returned_cards_or_penalty_draws() {
     use qk_engine::{Action, Factor, Game, Settings};
     let cards = |names: &[&str]| names.iter().map(|c| c.to_string()).collect::<Vec<_>>();
@@ -257,6 +402,7 @@ fn a_bad_equation_is_logged_without_revealing_returned_cards_or_penalty_draws() 
         factors: vec![Factor {
             cards: cards(&["2h"]),
             exponent: cards(&[exponent]),
+            ..Default::default()
         }],
     };
     t.play_action(0, equation("3c")).unwrap();

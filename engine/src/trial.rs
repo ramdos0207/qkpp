@@ -92,6 +92,7 @@ impl Sample {
                 clear: p.clear,
                 revolution: p.revolution,
                 out: false,
+                disqualified: false,
                 text: String::new(),
             }));
         Ok(game)

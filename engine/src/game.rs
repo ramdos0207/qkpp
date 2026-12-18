@@ -23,6 +23,8 @@ struct Opening {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Game {
     pub settings: Settings,
+    #[serde(skip)]
+    pub(crate) archived_rules: Option<crate::events::ArchivedRules>,
     pub hands: Vec<Hand>,
     pub turn: usize,
     pub field: Option<Field>,
@@ -133,7 +135,6 @@ impl Game {
                     factors: vec![],
                 },
             )?;
-            game.single_jokers = usize::from(v.field.value == "X");
             game.field = Some(v.field.clone());
             game.opening.field = Some(v.field);
         }
@@ -143,6 +144,7 @@ impl Game {
     fn open(settings: Settings, opening: Opening) -> Self {
         Self {
             settings,
+            archived_rules: None,
             hands: opening.hands.clone(),
             deck: opening.deck.clone(),
             field: opening.field.clone(),
@@ -156,7 +158,7 @@ impl Game {
             left: vec![],
             passed: vec![],
             log: vec![],
-            single_jokers: usize::from(opening.field.as_ref().is_some_and(|f| f.value == "X")),
+            single_jokers: 0,
             opening,
             pile: vec![],
             revealed: vec![],
@@ -171,6 +173,12 @@ impl Game {
     }
     pub fn finished(&self) -> bool {
         self.rank.len() == self.hands.len()
+    }
+    pub fn active(&self, seat: usize) -> bool {
+        seat < self.hands.len()
+            && !self.rank.contains(&seat)
+            && !self.left.contains(&seat)
+            && !self.log.iter().any(|m| m.seat == seat && m.disqualified)
     }
 
     pub fn remaining(&self) -> usize {
@@ -220,6 +228,7 @@ impl Game {
 
     pub(crate) fn replay(&self, index: usize, mut visit: impl FnMut(&Self)) -> Self {
         let mut game = Self::open(self.settings.clone(), self.opening.clone());
+        game.archived_rules.clone_from(&self.archived_rules);
         visit(&game);
 
         for record in self.log.iter().take(index) {
@@ -276,6 +285,7 @@ impl Game {
             || !previous.is_empty() && !complete_ranking(n, previous)
             || view.log.iter().any(|r| {
                 r.seat >= n
+                    || r.disqualified && (r.seat == seat || view.give_to == Some(r.seat))
                     || r.give_to.is_some_and(|i| i >= n || i == r.seat)
                     || r.lead_to.is_some_and(|i| i >= n || !r.clear)
                     || r.draw_to.is_some_and(|i| i >= n)
@@ -304,18 +314,16 @@ impl Game {
                 row.text = row.notation();
             }
         }
-        // Views created before the counter was added have only the log.
-        // A position can also start on a lone X, before the first record.
+        // Older views have only the log. Draws and another seat's departure
+        // do not interrupt the current player's consecutive turns.
         let logged = view
             .log
             .iter()
             .rev()
-            .filter(|r| !r.penalty && matches!(r.action, Action::Play { .. }))
-            .take_while(|r| r.value == "X")
+            .filter(|r| !matches!(r.action, Action::Draw | Action::Leave))
+            .take_while(|r| r.seat == seat && r.value == "X" && !r.penalty && !r.disqualified)
             .count();
-        let single_jokers = view.single_jokers.max(logged).max(usize::from(
-            view.field.as_ref().is_some_and(|f| f.value == "X"),
-        ));
+        let single_jokers = if settings.is_classic() { 0 } else { logged };
 
         Ok(Self::policy_input(
             settings,
@@ -370,12 +378,14 @@ impl Game {
 
     /// Read-only policy input for post-game review and simulations.
     pub fn bot_position(&self) -> Self {
-        Self::policy_input(
+        let mut game = Self::policy_input(
             self.settings.clone(),
             self.redact(Some(self.turn), false),
             self.opening.previous.clone(),
             self.single_jokers,
-        )
+        );
+        game.archived_rules.clone_from(&self.archived_rules);
+        game
     }
     pub fn view(&self, seat: Option<usize>, delay: usize) -> View {
         if delay > 0 && !self.finished() {

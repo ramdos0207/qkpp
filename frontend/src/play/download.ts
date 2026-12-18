@@ -168,12 +168,14 @@ export async function renderImage(room: Active, anonymous: boolean, index?: numb
       text(displayName(room.players[move.seat], move.seat, anonymous), 672, 540, 40, 'text', 448)
     } else {
       const pieces = line.text.split(/([=*^])/)
-      const chunks = pieces.map((s, i) => {
-        const exponent = pieces[i - 1] === '^'
+      let depth = 0
+      const chunks = pieces.map((s) => {
+        if (s === '^') depth++
+        if (s === '=' || s === '*') depth = 0
         const value = s === '=' ? ' = ' : s === '*' ? ' × ' : s === '^' ? '' : s
-        const size = exponent ? 28 : 48
+        const size = depth ? 28 : 48
         ctx.font = '700 ' + size + 'px ' + font
-        return { value, size, width: ctx.measureText(value).width, exponent }
+        return { value, size, width: ctx.measureText(value).width, depth }
       })
       const total = chunks.reduce((n, c) => n + c.width, 0)
       if (total > 896) {
@@ -182,7 +184,7 @@ export async function renderImage(room: Active, anonymous: boolean, index?: numb
         const scale = Math.min(1, 448 / Math.max(total, 1))
         let left = 896 - (total * scale) / 2
         for (const chunk of chunks) {
-          text(chunk.value, left, chunk.exponent ? 540 - 20 * scale : 540, chunk.size * scale)
+          text(chunk.value, left, 540 - chunk.depth * 20 * scale, chunk.size * scale)
           left += chunk.width * scale
         }
       }

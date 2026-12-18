@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { factorText } from '../rules/expression'
   import { cached, remember, sound, me } from '../app'
   import { soloRoom } from './lesson'
   import type { Action } from '../rules/types'
@@ -64,7 +65,7 @@
       hint: '9、Xの順に選び、Xの値を7にします。',
       goal: '97',
       after:
-        '数の先頭に0は使えません。Xを1枚で出すと、相手のパスを待たずに場が流れます。手札があれば続けて自分の手番です。',
+        '数の先頭に0は使えません。Xを1枚で出すと、相手のパスを待たずに場が流れます。手札があれば続けて自分の手番です。ただし、同じ人がXの1枚出しを3回続けると失格です。',
     },
     {
       name: '57で場を流す',
@@ -145,9 +146,7 @@
         n = digits(left.replaceAll('X', () => String(action.jokers?.[k++] ?? 'X')))
         ok = n === lesson.goal
         if (lesson.expression) {
-          const terms = action.factors
-            ?.map((f) => sequence(f.cards) + (f.exponent.length ? '^' + sequence(f.exponent) : ''))
-            .join('*')
+          const terms = factorText(action.factors, sequence)
           ok =
             ok &&
             !!terms &&

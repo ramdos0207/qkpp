@@ -1,3 +1,4 @@
+import { actionKey } from '../rules/expression'
 import type { Action, MoveRecord } from '../rules/types'
 import { numeric, type Declared } from './draft'
 import type { Selection } from './sequence'
@@ -15,15 +16,6 @@ export function reservations(plans: Plan[]) {
   return marks
 }
 
-function signature(action: Action) {
-  return JSON.stringify([
-    action.type,
-    action.cards ?? [],
-    action.jokers ?? [],
-    (action.factors ?? []).map((f) => [f.cards, f.exponent]),
-  ])
-}
-
 // Carry plans only across our own confirmed play. A second tab's action,
 // a rewind, a penalty, or an unexpected change to the hand invalidates them.
 // Matching by rank AND suit uses each occurrence once. Cards received after
@@ -35,7 +27,7 @@ export function afterPlay(
   row: MoveRecord,
   sent: Submission,
 ) {
-  if (row.penalty || signature(row.action) !== signature(sent.action)) return []
+  if (row.penalty || actionKey(row.action) !== actionKey(sent.action)) return []
   const spent = new Set(sent.indices)
   const remaining = before.map((_, index) => index).filter((id) => !spent.has(id))
   const size = remaining.length

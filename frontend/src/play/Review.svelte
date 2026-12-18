@@ -32,7 +32,7 @@
   import SuggestedMove from './SuggestedMove.svelte'
   import Knowledge from './Knowledge.svelte'
   import { saveScore } from './download'
-  import { eventLabel } from './draft'
+  import { activeSeat, eventLabel } from './draft'
   import { queueRefresh } from './refresh'
   import { replayPath } from './replay'
   import WinGraph from './WinGraph.svelte'
@@ -269,7 +269,7 @@
   function edit() {
     if (!pos || pos.view.finished) return
     const v = pos.view
-    const seats = v.hands.map((_, i) => i).filter((i) => !v.rank.includes(i) && !v.left.includes(i))
+    const seats = v.hands.map((_, i) => i).filter((i) => activeSeat(v, i))
     let field = v.field
     if (field) field = { ...field, seat: seats.indexOf(field.seat) }
     if (field && field.seat < 0) {
@@ -553,7 +553,7 @@
                         手番の人{room.me === pos.view.turn ? '（自分）' : ''}
                       </option>
                       {#each room.players as p, i}
-                        {#if i !== pos.view.turn && !pos.view.left.includes(i) && !pos.view.rank.includes(i)}
+                        {#if i !== pos.view.turn && activeSeat(pos.view, i)}
                           <option value={i}>{p.name}{room.me === i ? '（自分）' : ''}</option>
                         {/if}
                       {/each}

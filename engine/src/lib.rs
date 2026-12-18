@@ -25,6 +25,9 @@ pub struct Factor {
     pub cards: Vec<String>,
     #[serde(default)]
     pub exponent: Vec<String>,
+    /// Further exponent levels, in card order after the first exponent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tower: Vec<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
@@ -88,6 +91,8 @@ pub struct MoveRecord {
     pub clear: bool,
     pub revolution: bool,
     pub out: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disqualified: bool,
     pub text: String,
 }
 

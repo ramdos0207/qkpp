@@ -38,7 +38,9 @@
     <div class="term" role="group" aria-label={'因数' + (i + 1)}>
       <b>{i ? '×' : '='}</b>
       {@render entry(term.base, '底')}
-      <sup>{@render entry(term.exponent, '指数')}</sup>
+      {#each term.levels as level}
+        <sup>{@render entry(level, '指数')}</sup>
+      {/each}
     </div>
   {/each}
   {#if factors}
@@ -108,9 +110,14 @@
     border-style: solid;
   }
   sup {
-    align-self: start;
     min-width: 0;
     margin-bottom: 24px;
+  }
+  sup + sup {
+    margin-bottom: 40px;
+  }
+  sup + sup + sup {
+    margin-bottom: 56px;
   }
   sup button {
     padding: 4px 8px;

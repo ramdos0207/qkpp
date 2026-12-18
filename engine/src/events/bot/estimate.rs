@@ -131,7 +131,7 @@ impl Model {
             g.hands
                 .iter()
                 .enumerate()
-                .map(|(i, h)| (!g.left.contains(&i)).then_some(h.len())),
+                .map(|(i, h)| g.active(i).then_some(h.len())),
             g.turn,
             g.field.as_ref().map(|f| (Some(f.seat), f.cards.len())),
             g.log.is_empty(),

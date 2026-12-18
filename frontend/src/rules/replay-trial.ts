@@ -1,4 +1,5 @@
 import type { Action, MoveRecord, View } from './types'
+import { factorLevels } from './expression'
 import type { TrialSession } from './trial-session'
 
 export type Follow = {
@@ -47,10 +48,11 @@ function sameAction(a: Action, b: Action) {
     sameCards(a.cards, b.cards) &&
     same(a.jokers, b.jokers) &&
     left.length === right.length &&
-    left.every(
-      (factor, i) =>
-        sameCards(factor.cards, right[i].cards) && sameCards(factor.exponent, right[i].exponent),
-    )
+    left.every((factor, i) => {
+      const a = factorLevels(factor)
+      const b = factorLevels(right[i])
+      return a.length === b.length && a.every((level, j) => sameCards(level, b[j]))
+    })
   )
 }
 

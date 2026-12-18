@@ -6,7 +6,7 @@
   import { saveScore, saveImage } from './download'
   import Chat from './Chat.svelte'
   import { highlights } from './highlights'
-  import { extraDrawLabel } from './draft'
+  import { disqualified, extraDrawLabel } from './draft'
   import { replayPath } from './replay'
   import Played from './Played.svelte'
   import HandFlow from './HandFlow.svelte'
@@ -120,6 +120,9 @@
                   {#if seat === room.me}<small>（自分）</small>{/if}
                   {#if player.level && room.config.ranked}<span class="tag">bot</span>{/if}
                   {#if view.left.includes(seat)}<span class="tag">退出</span>{/if}
+                  {#if disqualified(view, seat)}
+                    <span class="tag">X単独3回連続で失格</span>
+                  {/if}
                 </td>
                 <td class="num">{view.hands[seat].length}枚</td>
                 {#if room.config.ranked}<td class="num">

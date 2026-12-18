@@ -29,13 +29,16 @@ enum Recording<'a> {
 const MAX_PLAYERS: usize = 16;
 const MAX_CARDS: usize = 864;
 
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bundle {
     pub preset: Value,
     pub wasm: String,
     #[serde(rename = "botWasm", default, skip_serializing_if = "Option::is_none")]
     pub bot_wasm: Option<String>,
 }
+
+// Only retained in memory when reviewing a table built with older rules.
+pub(crate) type ArchivedRules = std::sync::Arc<(Bundle, Option<Module>)>;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -52,11 +55,13 @@ struct Seat {
     hand: Cards,
     place: usize,
     left: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    disqualified: bool,
     state: State,
 }
 impl Seat {
     fn active(&self) -> bool {
-        !self.left && self.place == 0
+        !self.left && !self.disqualified && self.place == 0
     }
 }
 
@@ -503,7 +508,7 @@ impl Table {
             let first = 1 + p.seats.iter().filter(|s| s.place > 0).count();
             for player in &mut p.seats {
                 if player.place == 0 {
-                    player.place = if player.left {
+                    player.place = if player.left || player.disqualified {
                         first + remaining
                     } else {
                         first

@@ -43,12 +43,12 @@ version = "v1"
 [[rules]]
 id = "numbers"
 rule = "十進数の宣言と場の制約"
-version = "v1"
+version = "v2"
 
 [[rules]]
 id = "joker"
-rule = "X単独で場流し"
-version = "v1"
+rule = "X単独で場流し・3回連続で失格"
+version = "v2"
 
 [[rules]]
 id = "cut"
@@ -63,7 +63,7 @@ version = "v2"
 [[rules]]
 id = "factors"
 rule = "合成数出し"
-version = "v1"
+version = "v2"
 
 [[rules]]
 id = "prime"
@@ -73,17 +73,18 @@ version = "v1"
 [[rules]]
 id = "notation"
 rule = "素数大富豪の数譜"
-version = "v1"
+version = "v2"
 
 [events]
 onStart = ["stock"]
 onPlay = ["numbers", "joker", "cut", "revolution", "factors", "prime"]
 onTimeup = ["table"]
 OnLeave = ["ranking"]
-onResolve = ["ranking", "table"]
+onResolve = ["joker", "ranking", "table"]
 onView = ["stock"]
 
 [functions]
+PlaceLast = "ranking"
 Draw = "stock"
 Penalty = "penalty"
 Pass = "table"
@@ -91,6 +92,7 @@ PutCards = "table"
 ClearField = "table"
 Cut = "table"
 Digits = "numbers"
+Exponents = "numbers"
 IsSoloJoker = "numbers"
 IsPlainNumber = "numbers"
 
@@ -127,6 +129,21 @@ label = "指数（省略可）"
 min = 0
 declaration = { rank = 14, min = 0, max = 13, required = true }
 
+# 指数を4段重ねると最小でも 2^65536 になり、左辺の上限を超える。
+[[actions.inputs.fields]]
+name = "exponent2"
+type = "cards"
+label = "指数（2段目）"
+min = 0
+declaration = { rank = 14, min = 0, max = 13, required = true }
+
+[[actions.inputs.fields]]
+name = "exponent3"
+type = "cards"
+label = "指数（3段目）"
+min = 0
+declaration = { rank = 14, min = 0, max = 13, required = true }
+
 [[actions]]
 id = "draw"
 type = "button"
@@ -142,6 +159,28 @@ type = "button"
 label = "パス"
 onClick = "Pass"
 notation = "PassNotation"
+
+[[displays]]
+id = "singleJokers"
+type = "text"
+position = "player"
+label = "X単独の連続回数"
+visible = { fn = "ShowJokers" }
+value = { state = "playerState", key = "singleJokers" }
+
+[[displays]]
+id = "jokerWarning"
+type = "text"
+position = "game"
+label = "次もX単独で出すと失格"
+visible = { fn = "JokerWarning" }
+
+[[displays]]
+id = "jokerOut"
+type = "text"
+position = "player"
+label = "X単独3回連続で失格"
+visible = { fn = "JokerOut" }
 
 [[displays]]
 id = "number"

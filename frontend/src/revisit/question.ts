@@ -1,3 +1,4 @@
+import { actionKey } from '../rules/expression'
 import { call } from '../app'
 import type { Active } from '../play/api'
 import type { Action, MoveRecord, Review } from '../rules/types'
@@ -18,13 +19,6 @@ export interface Attempt {
   same: boolean
 }
 
-const comparable = (a: Action) =>
-  JSON.stringify([
-    a.type,
-    a.cards ?? [],
-    a.jokers ?? [],
-    (a.factors ?? []).map((f) => [f.cards, f.exponent]),
-  ])
 export async function loadQuestion(t: Target, level: number): Promise<Trial> {
   const { id, index, key } = t
   const source = await call<Active>('play.room', { id, key })
@@ -79,12 +73,12 @@ export async function answer(
   const played = after.view.log[index]
   if (!played || played.seat !== trial.position.view.turn)
     throw new Error('回答を確認できません。局面を読み直してください。')
-  const query = comparable(played.action)
+  const query = actionKey(played.action)
   return {
     action,
     after,
     played,
-    same: query === comparable(trial.original.action),
-    candidate: trial.position.candidates.findIndex((c) => comparable(c.action) === query),
+    same: query === actionKey(trial.original.action),
+    candidate: trial.position.candidates.findIndex((c) => actionKey(c.action) === query),
   }
 }

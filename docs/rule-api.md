@@ -49,7 +49,7 @@ export function Draw(n: i32): i32 {
 
 - スートなしの数字札は `card.rank` が札の数、`card.suit` が0、`card.symbol` が十進表記になる。14の札とXはどちらもランク14なので、Xを調べるには `card.symbol == "X"` を使う。通常札とXの宣言欄は数字札には適用されない。
 - `Card` は札1枚への参照。ルールは山札や他人の手札を含め、すべての札の `.rank` と `.suit` を読める。Xの宣言値や、札の強さはルール側で解釈する。
-- `Player` は `.seat`、`.hand`、`.active`、`.place`、`.state` を持つ。`card.move(player)` の移動先はその席の手札。自動交換では `players[i].hand[j].move(players[k])` のように移動できる。対局者が入力した札についてはエンジンが所有を確認する。
+- `Player` は `.seat`、`.hand`、`.active`、`.disqualified`、`.place`、`.state` を持つ。`card.move(player)` の移動先はその席の手札。自動交換では `players[i].hand[j].move(players[k])` のように移動できる。対局者が入力した札についてはエンジンが所有を確認する。
 - `action` は操作の処理中とその数譜の生成時に、`currentPlayer` は手番がある間に使える。開局時には `players[i]` で席を指定する。出す札を受理したときのタグは `onResolve` や数譜の生成時に `action.tag` から読める。既定値は空文字。
 - [時間切れ](rule-events.md#時間切れ)の `onTimeup()` とそれに続く `onResolve()` では、`currentPlayer` は時間切れになった人で、`action.cards` は空。時間切れの効果はルールが決める。
 - [投了・途中退出](rule-events.md#投了と途中退出)の `OnLeave(player: Player)` では、`player.active` はすでに偽。退出者の札と状態は `player.hand` と `player.state` で参照する。手番外の退出では `currentPlayer` と `playerState` は手番の人を指す。
@@ -209,6 +209,7 @@ export function onPlay(): void {
 | `reject(reason)` | 札を出す操作または独自操作を拒否し、変更を破棄して同じ手番に戻す。理由は省略可 |
 | `continueTurn()`、`nextTurn()`、`nextTurn(player)` | 手番の継続、次席、指定席を予約する。開局時の指定は先手を決める |
 | `place(player)` | 上がった順に1位から順位を付け、以後の手番から外す。直後から `player.place` に順位が入り、`player.active` は偽になる |
+| `disqualify(player)` | 参加中の席を失格にして以後の手番から外す。`player.disqualified` は真、`player.active` は偽になる。`OnLeave` は呼ばれず、順位はルールが `finish` で指定する |
 | `finish(places)` | 席番号順に渡した順位を検証して終局する。例として2人戦で `finish([2, 1])` は席1の勝ち、`finish([1, 1])` は同点 |
 | `finishSeries()`、`finishSeries(places)` | `onGameEnd` で連戦を終了する。総合順位を指定する場合は `finish` と同じ形式で渡す |
 
@@ -233,7 +234,7 @@ export function onPlay(): void {
 | `onClick` | ○ | ○ | ○ | ○ | ○ | ○ | — |
 | `onTimeup` | ○ | ○ | ○ | ○ | 新手番のみ | — | — |
 | `OnLeave` | ○ | ○ | ○ | ○ | ○ | — | — |
-| `onResolve` | ○ | ○ | ○ | ○ | ○ | — | `place`、`finish` |
+| `onResolve` | ○ | ○ | ○ | ○ | ○ | — | `place`、`disqualify`、`finish` |
 | `onGameEnd` | ○ | — | — | — | — | — | `finishSeries` |
 | `notation` | 公開範囲内 | — | — | — | — | — | — |
 

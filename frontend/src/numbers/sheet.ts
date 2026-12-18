@@ -1,3 +1,4 @@
+import { playedCards } from '../rules/expression'
 // A score sheet is a sequence of *lines*. D(...) followed by a play on
 // the same line represents two separate engine actions. Retain both the
 // source line and the offset for opening a position before either action.
@@ -140,13 +141,6 @@ export function readScore(text: string, names: string[] = []): Score {
   return score
 }
 
-function spent(action: Action) {
-  return [
-    ...(action.cards || []),
-    ...(action.factors || []).flatMap((f) => [...f.cards, ...f.exponent]),
-  ]
-}
-
 // Reverse a *complete* public log using the remaining cards. Restore both
 // sides of a correct equation, keep the cards on a penalty, and undo every
 // draw in order. No random cards, assumed number of decks, or hidden hands.
@@ -163,7 +157,7 @@ export function recoverHand(score: Score, seat: number, remaining: string) {
     if (s.action.type === 'give')
       throw new Error('渡した相手が不明です。最初の手札を直接入力してください。')
     if (s.seat !== seat) continue
-    if (!s.penalty) hand.push(...spent(s.action))
+    if (!s.penalty) hand.push(...playedCards(s.action))
     for (const card of s.drawn) {
       const index = hand.indexOf(card)
       if (index < 0)

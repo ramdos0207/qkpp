@@ -1,3 +1,4 @@
+import { factorText, factorLevels } from '../rules/expression'
 import type { Action } from '../rules/types'
 import { beatsField } from '../play/draft'
 import { compute, type NumberResult, type Request, type Verification } from './compute'
@@ -66,9 +67,7 @@ export async function judge(
 ): Promise<Judgment> {
   const left = sequence(action.cards ?? [])
   const parts = action.factors ?? []
-  const rhs = parts
-    .map((p) => sequence(p.cards) + (p.exponent.length ? '^' + sequence(p.exponent) : ''))
-    .join('*')
+  const rhs = factorText(parts, sequence)
   const text = left + (parts.length ? '=' + rhs : '')
   const number = digits(left)
   if (action.type !== 'play' || action.jokers?.length)
@@ -96,11 +95,14 @@ export async function judge(
   if (parts.length) {
     if (parts.some((p) => !p.cards.length)) return invalid('右辺に素因数を選んでください。')
     for (const part of parts) {
-      if (!part.exponent.length) continue
-      const exponent = Number(digits(sequence(part.exponent)))
-      if (exponent < 2) return invalid('指数は2以上にしてください。')
-      if (exponent > Math.log2(Number(number)))
-        return invalid('指数が大きすぎます。2の累乗でも左辺を超えてしまいます。')
+      let power = 1
+      for (const level of factorLevels(part).slice(1).reverse()) {
+        const n = Number(digits(sequence(level)))
+        if (n < 2) return invalid('指数は各段を2以上にしてください。')
+        power = n ** power
+        if (power > Math.log2(Number(number)))
+          return invalid('指数が大きすぎます。2の累乗でも左辺を超えてしまいます。')
+      }
     }
     const result = await math<Verification>({ op: 'check', input: text })
     if (result.invalid.length)

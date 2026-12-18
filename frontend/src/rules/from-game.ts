@@ -1,3 +1,4 @@
+import { factorText } from './expression'
 import type { Action, MoveRecord, View } from './types'
 import { scenario, type Prior, type Scenario } from './samples'
 
@@ -5,9 +6,7 @@ import { scenario, type Prior, type Scenario } from './samples'
 // cards, room ID, invitation, account names or the order of the deck.
 function literal(action: Action) {
   if (action.type !== 'play' || !action.cards) return ''
-  const factors = action.factors
-    ?.map((f) => f.cards.join('') + (f.exponent.length ? '^' + f.exponent.join('') : ''))
-    .join('*')
+  const factors = factorText(action.factors)
   return (
     action.cards.join('') +
     (factors ? '=' + factors : '') +

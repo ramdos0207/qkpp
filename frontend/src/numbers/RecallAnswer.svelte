@@ -23,10 +23,10 @@
         side
           .split('*')
           .map((part) => {
-            const [factor, exponent] = part.split('^')
+            const [factor, ...levels] = part.split('^')
             return (
               Array.from(factor, (c) => label(c, true)).join('・') +
-              (exponent ? formula('^' + exponent) : '')
+              (levels.length ? formula('^' + levels.join('^')) : '')
             )
           })
           .join(' × '),

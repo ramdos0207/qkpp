@@ -499,7 +499,12 @@
                 : view.revolution
                   ? '場より小さく'
                   : '場より大きく'}
-            {:else if $prefs.smartHints && hasRule(settings, 'jokerCut') && made.text === 'X'}出すとすぐ場が流れます。{/if}
+            {:else if hasRule(settings, 'jokerCut') && made.text === 'X'}
+              {#if view.singleJokers === 2}<span class="error">
+                  X単独が3回連続になるため失格です。
+                </span>
+              {:else if $prefs.smartHints}出すとすぐ場が流れます。{/if}
+            {/if}
           </small>
         {:else}
           <small class="muted">
@@ -874,7 +879,7 @@
               </b>。4桁ですが、場には2枚として出します。{:else}各札を{settings.base}進数で表して、その順につなぎます。{/if}
           </p>
           <p>
-            {#if hasRule(settings, 'jokerCut')}Xを1枚で出すと、相手の手番を挟まずに場が流れます。{/if}Xをほかの札と使うときは0〜13を宣言します。数の先頭に0は使えません。
+            {#if hasRule(settings, 'jokerCut')}Xを1枚で出すと、相手の手番を挟まずに場が流れます。同じ人が3回連続で出すと失格です。{/if}Xをほかの札と使うときは0〜13を宣言します。数の先頭に0は使えません。
           </p>
           {#if allowFactors && settings.base === 10}
             <p>
@@ -897,7 +902,7 @@
     <p>選んだ札は「数譜入力」で編集できます。入力後に手札で確認し、「出す」を押してください。</p>
     {#if allowFactors}
       <p>
-        合成数出しは、数を作って「分解する」を押し、残りの札で式を作ります。「×」で次の素因数、「指数」で累乗を入力します。
+        合成数出しは、数を作って「分解する」を押し、残りの札で式を作ります。「×」で次の素因数、「指数」で累乗を入力します。「指数」をもう一度押すと指数を重ねられます。
       </p>
       <p>
         札を先に並べた場合は「札と式を編集」で札を選び、その後の記号を決めます。「つなぐ」で記号を外せます。別の位置で「＝」を押すと等号を移動します。

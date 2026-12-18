@@ -181,9 +181,12 @@ pub(super) fn penalty(g: &Game, m: &MoveRecord, no_known_play: bool) -> (bool, S
             || (g.field.is_some() && g.drew && used >= 3)
             || (no_known_play && (g.drew || used >= 2)));
     if possible_refill {
-        let cost = if g.hands.iter().enumerate().any(|(i, h)| {
-            i != g.turn && !g.left.contains(&i) && !g.rank.contains(&i) && h.len() <= 2
-        }) {
+        let cost = if g
+            .hands
+            .iter()
+            .enumerate()
+            .any(|(i, h)| i != g.turn && g.active(i) && h.len() <= 2)
+        {
             "相手の残りが少なく、次の手番が来ない可能性もあります。"
         } else {
             "手番を譲る代わりに、次に同じ枚数で返す切り札を探せます。"
@@ -260,16 +263,8 @@ fn wrong_formula(action: &Action) -> Option<String> {
                 "右辺の{p}は素数ではありません。素因数まで分けましょう。"
             ));
         }
-        let exp = if f.exponent.is_empty() {
-            1
-        } else {
-            let n = number(&f.exponent, &mut wild, 10).ok()?.to_u32()?;
-            if n < 2 {
-                return Some(
-                    "指数を付けるときは2以上にします。1乗は指数の札を省いてください。".into(),
-                );
-            }
-            n
+        let Some(exp) = f.power(&mut wild, 10).ok()? else {
+            return Some("指数は各段を2以上にして、右から計算した値を確認してください。".into());
         };
         right = right.checked_mul(u128::from(p).checked_pow(exp)?)?;
     }

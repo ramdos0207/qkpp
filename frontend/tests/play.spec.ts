@@ -1,7 +1,15 @@
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { randomUUID } from 'node:crypto'
-import { beatsField, draft, eventLabel, readPlay, remapOrder, writePlay } from '../src/play/draft'
+import {
+  beatsField,
+  compose,
+  draft,
+  eventLabel,
+  readPlay,
+  remapOrder,
+  writePlay,
+} from '../src/play/draft'
 import { preset, type MoveRecord, type View } from '../src/rules/types'
 import { handFlow } from '../src/play/flow'
 import { arrivals } from '../src/play/arrivals'
@@ -595,6 +603,46 @@ test('V assigns the selected X before the preview returns and keeps later input 
   await leave(page)
 })
 
+test('Exponent towers can be entered by key or by selecting each level and played out', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'qk.prefs',
+      JSON.stringify({
+        theme: 'dark',
+        textSize: 140,
+        cardSize: 140,
+        highContrast: true,
+      }),
+    ),
+  )
+  await page.goto('/#/learn/editor')
+  await page.getByLabel('自分の手札').fill('256223')
+  await page.getByLabel('CPUの手札').fill('K')
+  await button(page, 'この局面から指す').click()
+  await expect(button(page, 'パス')).toBeEnabled()
+  await page.keyboard.type('256=2^2^3')
+  const preview = page.getByRole('group', { name: '選んだ札' }).locator('strong')
+  await expect(preview.locator('sup sup')).toHaveText('3')
+  await expect(button(page, '出す')).toBeEnabled()
+  await page.keyboard.press('Control+z')
+  await expect(preview.locator('sup')).toHaveText('2')
+  await page.getByRole('button', { name: /^指数（2段目）/ }).click()
+  await page.locator('.card-btn[data-rank="3"]').click()
+  await expect(preview.locator('sup sup')).toHaveText('3')
+  for (const width of [360, 767, 768, 769, 1280]) {
+    await page.setViewportSize({ width, height: 820 })
+    await noOverflow(page)
+    await expect(page.getByRole('button', { name: /^指数（2段目）.*3$/ })).toBeVisible()
+  }
+  await button(page, '出す').click()
+  await expect(page.getByRole('heading', { name: '勝者の上がり' })).toBeVisible()
+  const article = page.getByRole('article').filter({ hasText: '勝者の上がり' })
+  await expect(article.getByRole('img')).toHaveCount(6)
+  await expect(article.locator('sup sup')).toHaveText('3')
+})
+
 test('Factor inputs show a live power and product and keep declarations through undo', async ({
   page,
 }) => {
@@ -662,6 +710,47 @@ test('Factor inputs show a live power and product and keep declarations through 
   await button(page, '出す').click()
   await expect(page.getByRole('heading', { name: '対局結果' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '勝者の上がり' })).toBeVisible()
+})
+
+test('the third solo joker disqualifies its player even when it empties the hand', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'qk.prefs',
+      JSON.stringify({ theme: 'dark', textSize: 140, cardSize: 140, highContrast: true }),
+    ),
+  )
+  const config = await room(page)
+  await button(page, 'ルールを調整').click()
+  await config.getByLabel(/配札/).fill('3')
+  await config.getByLabel(/1組の札のリスト/).fill('6*X')
+  await button(page, '設定を保存').click()
+  await button(page, 'botを追加').click()
+  await button(page, '対局開始').click()
+  const cards = page.getByRole('button', { name: 'ジョーカー', pressed: false })
+  const warning = page.getByText('次もX単独で出すと失格')
+  for (const count of [3, 2]) {
+    await expect(page.getByRole('heading', { name: '手札 ' + count + '枚' })).toBeVisible()
+    await expect(cards).toHaveCount(count)
+    await expect(warning).toHaveCount(0)
+    await cards.first().click()
+    await button(page, '出す').click()
+    await expect(page.getByText('X単独の連続回数 ' + (4 - count))).toBeVisible()
+  }
+  for (const width of [360, 767, 768, 769, 1280]) {
+    await page.setViewportSize({ width, height: 820 })
+    await expect(warning).toBeVisible()
+    await noOverflow(page)
+  }
+  await page.keyboard.press('x')
+  await button(page, '出す').click()
+  await expect(page.getByRole('heading', { name: '対局結果' })).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: '自分' })).toContainText('2位')
+  await expect(page.getByRole('row').filter({ hasText: '自分' })).toContainText(
+    'X単独3回連続で失格',
+  )
+  await expect(page.getByRole('heading', { name: '勝者の上がり' })).toHaveCount(0)
 })
 
 test('Jokers can form a complete factorization, replay and share the result', async ({ page }) => {
@@ -1252,6 +1341,24 @@ test('Comparing the main number respects revolution, huge values and lone jokers
   expect(beatsField('2', 'X', true)).toBe(false)
   expect(beatsField('X', '13', true)).toBe(true)
   expect(beatsField('X', 'X', true)).toBe(true)
+})
+
+test('Tower notation preserves each exponent, X declarations and factor boundaries', () => {
+  const hand = ['7s', '6s', '8d', '2d', 'X', '3h', 'X']
+  const order = hand.map((_, i) => i)
+  const text = '768=2^X^3*X|X=2|X=3'
+  const selection = readPlay(text, hand, order, true, false)
+  const made = draft(selection.tokens, hand, selection.declared, 10, false)
+  expect(made.complete).toBe(true)
+  expect(made.text).toBe('768=2^2^3*3')
+  expect(made.action.factors).toEqual([
+    { cards: ['2d'], exponent: ['X'], tower: [['3h']] },
+    { cards: ['X'], exponent: [] },
+  ])
+  expect(compose(hand, made.action)).toEqual(selection)
+  expect(writePlay(selection.tokens, hand, selection.declared, false)).toBe(text)
+  for (const invalid of ['768=2^^3', '768=2^3^', '7=6^8^2^3^X'])
+    expect(() => readPlay(invalid, hand, order, true, false)).toThrow()
 })
 
 test('Manual order and typed plays distinguish physical duplicates', () => {

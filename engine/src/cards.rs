@@ -77,6 +77,38 @@ pub(crate) fn number(cards: &[String], jokers: &mut &[u8], base: u32) -> Result<
     Ok(n)
 }
 
+impl Factor {
+    pub(crate) fn exponents(&self) -> impl Iterator<Item = &Vec<String>> {
+        std::iter::once(&self.exponent)
+            .filter(|level| !level.is_empty())
+            .chain(&self.tower)
+    }
+
+    pub(crate) fn used(&self) -> impl Iterator<Item = &String> {
+        self.cards.iter().chain(self.exponents().flatten())
+    }
+
+    pub(crate) fn check_levels(&self) -> Result<(), String> {
+        if self.tower.len() > 2
+            || (!self.tower.is_empty() && self.exponent.is_empty())
+            || self.tower.iter().any(Vec::is_empty)
+        {
+            return Err("指数は途中を空けずに3段まで指定してください。".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn power(&self, jokers: &mut &[u8], base: u32) -> Result<Option<u32>, String> {
+        self.check_levels()?;
+        // Consume declarations in play order before evaluating right to left.
+        let mut levels = vec![];
+        for level in self.exponents() {
+            levels.push(number(level, jokers, base)?.to_u32().unwrap_or(u32::MAX));
+        }
+        Ok(qk_math::exponent_value(&levels))
+    }
+}
+
 pub(crate) fn expression(
     n: &BigUint,
     factors: &[Factor],
@@ -97,15 +129,7 @@ fn evaluate_expression(
     let mut correct = !factors.is_empty();
     for factor in factors {
         let p = number(&factor.cards, jokers, base)?;
-        let exp = if factor.exponent.is_empty() {
-            1
-        } else {
-            let v = number(&factor.exponent, jokers, base)?
-                .to_u32()
-                .unwrap_or(u32::MAX);
-            correct &= v > 1;
-            v
-        };
+        let exp = factor.power(jokers, base)?.unwrap_or(u32::MAX);
         // Limit exponentiation by the bit length, even for malicious inputs.
         if exp as u64 > n.bits() || !is_prime(&p) {
             correct = false;
@@ -126,11 +150,7 @@ impl Action {
         match self {
             Self::Play { cards, factors, .. } => cards
                 .iter()
-                .chain(
-                    factors
-                        .iter()
-                        .flat_map(|f| f.cards.iter().chain(&f.exponent)),
-                )
+                .chain(factors.iter().flat_map(Factor::used))
                 .collect(),
             _ => vec![],
         }
@@ -157,9 +177,9 @@ impl Action {
                             .iter()
                             .map(|f| {
                                 let mut s = chars(&f.cards);
-                                if !f.exponent.is_empty() {
+                                for level in f.exponents() {
                                     s.push('^');
-                                    s.push_str(&chars(&f.exponent));
+                                    s.push_str(&chars(level));
                                 }
                                 s
                             })
@@ -256,10 +276,11 @@ pub(crate) fn assemble(hand: &[String], pattern: &str) -> Option<Action> {
         .split('*')
         .filter(|s| !s.is_empty())
         .map(|s| {
-            let (p, e) = s.split_once('^').unwrap_or((s, ""));
+            let mut levels = s.split('^');
             Some(Factor {
-                cards: take(p)?,
-                exponent: take(e)?,
+                cards: take(levels.next()?)?,
+                exponent: take(levels.next().unwrap_or(""))?,
+                tower: levels.map(&mut take).collect::<Option<_>>()?,
             })
         })
         .collect::<Option<Vec<_>>>()?;

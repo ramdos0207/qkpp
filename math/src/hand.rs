@@ -148,8 +148,10 @@ impl Search {
                     } else {
                         let mut more = next.clone();
                         more.text.push('^');
-                        if let Some(answer) = self.literal(&more, &e.to_string(), remain, p) {
-                            return Some(answer);
+                        for spelling in crate::exponent_spellings(e) {
+                            if let Some(answer) = self.literal(&more, spelling, remain, p) {
+                                return Some(answer);
+                            }
                         }
                     }
                     power /= p;
@@ -188,8 +190,13 @@ impl Search {
             copy.text.push('*');
             return self.rhs(&copy, remaining, min, 0);
         }
+        if let Some(rest) = digits.strip_prefix('^') {
+            let mut copy = hand.clone();
+            copy.text.push('^');
+            return self.literal(&copy, rest, remaining, min);
+        }
         for width in (1..=2.min(digits.len())).rev() {
-            if width == 2 && !digits.starts_with('1') {
+            if width == 2 && (!digits.starts_with('1') || digits.as_bytes()[1] == b'^') {
                 continue;
             }
             let rank = digits[..width].parse::<usize>().unwrap();
@@ -262,6 +269,8 @@ mod tests {
         assert!(has("632", 1, "6=2*3"));
         assert!(has("Q223", 1, "Q=2^2*3"));
         assert!(has("A624", 2, "A6=2^4"));
+        assert!(has("256223", 3, "256=2^2^3"));
+        assert!(has("655362222", 5, "65536=2^2^2^2"));
         assert!(has("2J22", 1, "J"));
         assert!(has("T25", 1, "T=2*5"));
         assert!(!has("Q34", 1, "Q=3*4"));

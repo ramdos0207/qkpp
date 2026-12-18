@@ -1,4 +1,5 @@
 import type { Preferences } from '../app'
+import { factorLevels } from '../rules/expression'
 import type { Action, DrawEffect, Factor, MoveRecord, View } from '../rules/types'
 
 // Index by physical position in the server hand. Distinct cards may have the
@@ -35,7 +36,10 @@ export function canSeparate(tokens: Token[], op: Exclude<Token, number>) {
   const eq = tokens.indexOf('=')
   if (op === '=') return eq < 0
   if (eq < 0) return false
-  if (op === '^') return tokens.lastIndexOf('^') < Math.max(eq, tokens.lastIndexOf('*'))
+  if (op === '^') {
+    const start = Math.max(eq, tokens.lastIndexOf('*'))
+    return tokens.slice(start + 1).filter((t) => t === '^').length < 3
+  }
   return true
 }
 
@@ -59,11 +63,17 @@ export function draft(
     if (!numeric(t)) {
       text += t
       if (t === '^') {
-        if (!factors.length) {
+        const factor = factors.at(-1)
+        if (!factor || !target.length || (factor.tower?.length ?? 0) >= 2) {
           complete = false
           continue
         }
-        target = factors[factors.length - 1].exponent
+        if (!factor.exponent.length) target = factor.exponent
+        else {
+          target = []
+          factor.tower ??= []
+          factor.tower.push(target)
+        }
       } else {
         target = []
         factors.push({ cards: target, exponent: [] })
@@ -147,8 +157,17 @@ export function clockText(ms: number) {
   )
 }
 
+export function disqualified(view: View, index: number) {
+  return view.log.some((m) => m.seat === index && m.disqualified)
+}
+
+export function activeSeat(view: View, index: number) {
+  return !view.left.includes(index) && !view.rank.includes(index) && !disqualified(view, index)
+}
+
 export function status(view: View, index: number) {
   const place = view.rank.indexOf(index)
+  if (disqualified(view, index)) return '失格'
   if (view.left.includes(index)) return '退出'
   if (place >= 0) return (view.team ? Math.floor(place / 2) : place) + 1 + '位'
   if (view.turn === index) return '手番'
@@ -201,6 +220,7 @@ function actionLabel(m: MoveRecord, players?: Names) {
     case 'discard':
       return '捨てる'
     case 'play': {
+      if (m.disqualified) return 'X単独3回連続で失格'
       if (m.penalty) return m.drawn.length ? '誤宣言・' + m.drawn.length + '枚引く' : '誤宣言'
       const parts = []
       if (m.clear) parts.push('場流し')
@@ -229,10 +249,9 @@ export function compose(hand: string[], action: Action) {
   add(action.cards ?? [])
   for (const [i, factor] of (action.factors ?? []).entries()) {
     tokens.push(i === 0 ? '=' : '*')
-    add(factor.cards)
-    if (factor.exponent.length) {
-      tokens.push('^')
-      add(factor.exponent)
+    for (const [level, cards] of factorLevels(factor).entries()) {
+      if (level) tokens.push('^')
+      add(cards)
     }
   }
   return { tokens, declared }

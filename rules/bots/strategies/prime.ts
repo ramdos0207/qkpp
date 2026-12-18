@@ -78,11 +78,13 @@ function master(i: i32): i32 {
 
 function selectNumber(level: i32, seed: i32): i32 {
   state = u32(seed)
+  const avoidJoker = shown("jokerWarning")
   let best = -1, high = -1_000_000, draw = -1, pass = -1, attempt = -1, refill = -1
   for (let i = 0; i < count(); i++) {
     if (kind(i) == 2) { draw = i; continue }
     if (kind(i) == 3) { pass = i; continue }
     if (kind(i) != 1) continue
+    if (avoidJoker && candidateValue(i) == "X") continue
     if (guess(i)) {
       if (plan(i) == -1) { refill = i; continue }
       if (attempt < 0 && passes(i, level)) attempt = i

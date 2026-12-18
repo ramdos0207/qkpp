@@ -1,3 +1,4 @@
+import { actionKey } from '../rules/expression'
 import { TrialSession } from '../rules/trial-session'
 import { localTable } from '../play/local'
 import { eventLabel } from '../play/draft'
@@ -33,21 +34,10 @@ export function line(review: Review): Line {
 }
 
 // Compare the declaration and game effects independently of JSON key order.
-function declarationId(m: MoveRecord) {
-  const a = m.action
-  return JSON.stringify([
-    m.seat,
-    a.type,
-    a.cards,
-    a.jokers ?? [],
-    a.factors?.map((f) => [f.cards, f.exponent]) ?? [],
-  ])
-}
-
 export function splitPoint(a: MoveRecord[], b: MoveRecord[]) {
   const count = Math.min(a.length, b.length)
   for (let i = 0; i < count; i++) {
-    if (declarationId(a[i]) !== declarationId(b[i])) return i
+    if (a[i].seat !== b[i].seat || actionKey(a[i].action) !== actionKey(b[i].action)) return i
   }
   return count
 }

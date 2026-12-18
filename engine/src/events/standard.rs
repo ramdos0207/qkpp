@@ -125,8 +125,12 @@ impl Table {
                     input.rows.insert("factors".into(), factors.len());
                 }
                 for (i, f) in factors.into_iter().enumerate() {
+                    f.check_levels()?;
                     group(format!("factors.{i}.base"), f.cards)?;
                     group(format!("factors.{i}.exponent"), f.exponent)?;
+                    for (j, level) in f.tower.into_iter().enumerate() {
+                        group(format!("factors.{i}.exponent{}", j + 2), level)?;
+                    }
                 }
                 if xs.next().is_some() {
                     return Err("宣言が多すぎます。".into());
@@ -213,6 +217,17 @@ impl Table {
             module: None,
         };
         let mut g = t.opening(settings)?;
+        // Review and variations replay actions after projection. Keep their
+        // original callbacks when the packaged rules have since changed.
+        if Bundle::catalog()
+            .get(&g.settings.preset)
+            .is_some_and(|b| b.wasm != self.bundle.wasm)
+        {
+            g.archived_rules = Some(ArchivedRules::new((
+                self.bundle.clone(),
+                self.module.clone(),
+            )));
+        }
         for i in 1..=n {
             t.pos = self.frame_at(i)?;
             t.project_move(&mut g)?;
@@ -288,6 +303,10 @@ impl Table {
                 Ok(Factor {
                     cards: group(&format!("factors.{i}.base"))?,
                     exponent: group(&format!("factors.{i}.exponent"))?,
+                    tower: (2..=3)
+                        .map(|level| group(&format!("factors.{i}.exponent{level}")))
+                        .filter(|cards| !matches!(cards, Ok(v) if v.is_empty()))
+                        .collect::<Result<_>>()?,
                 })
             })
             .collect::<Result<_>>()?;
@@ -334,7 +353,6 @@ impl Table {
                     cards::number(&cards, &mut jokers.as_slice(), g.settings.base)?.to_string()
                 };
                 if !penalty {
-                    g.single_jokers = if value == "X" { g.single_jokers + 1 } else { 0 };
                     g.field = Some(Field {
                         seat,
                         cards: cards.clone(),
@@ -363,6 +381,11 @@ impl Table {
         g.revolution = revolution;
         g.drew = p.turn_state.contains_key("drawn") && !self.finished();
         g.turn = p.turn;
+        g.single_jokers = p.seats[p.turn]
+            .state
+            .get("singleJokers")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or_default();
         g.deck = names(&p.deck).into();
         g.discard = names(&p.discard).into();
         g.hands = p.seats.iter().map(|s| names(&s.hand)).collect();
@@ -399,7 +422,9 @@ impl Table {
             .filter(|m| m.2 == seat as i32)
             .map(|m| p.cards[m.0].clone())
             .collect();
-        let out = matches!(action, Action::Play { .. }) && g.hands[seat].is_empty();
+        let disqualified = p.seats[seat].disqualified;
+        let out =
+            !disqualified && matches!(action, Action::Play { .. }) && g.hands[seat].is_empty();
         let mut row = MoveRecord {
             seat,
             give_to: None,
@@ -414,6 +439,7 @@ impl Table {
             clear,
             revolution,
             out,
+            disqualified,
             text: String::new(),
         };
         row.text = row.notation();
@@ -553,6 +579,11 @@ impl Table {
     pub(crate) fn from_board(g: &Game) -> Result<Self> {
         let n = g.hands.len();
         let mut t = Self::standard(&g.settings, n)?;
+        if let Some(rules) = &g.archived_rules {
+            t.bundle.clone_from(&rules.0);
+            t.module.clone_from(&rules.1);
+            t.restore()?;
+        }
         let mut p = Position {
             turn: g.turn,
             number: g.log.len() + 1,
@@ -568,17 +599,33 @@ impl Table {
             let mut seat = Seat {
                 hand: add(h),
                 place: g.rank.iter().position(|&v| v == i).map_or(0, |j| j + 1),
+                left: g.left.contains(&i),
                 ..Default::default()
             };
             if let Some(mask) = g.revealed.get(i).filter(|m| !m.is_empty()) {
                 seat.state.insert("revealed".into(), mask.clone());
             }
-            if let Some(j) = g.left.iter().position(|&v| v == i) {
-                seat.left = true;
-                seat.state.insert("leftPlace".into(), (n - j).to_string());
-            }
             p.seats.push(seat);
         }
+        if !g.settings.is_classic() && g.single_jokers > 0 {
+            p.seats[g.turn]
+                .state
+                .insert("singleJokers".into(), g.single_jokers.to_string());
+        }
+        for m in g.log.iter().filter(|m| m.disqualified) {
+            p.seats
+                .get_mut(m.seat)
+                .ok_or("失格した席を確認してください。")?
+                .disqualified = true;
+        }
+        restore_bottom_places(
+            &mut p.seats,
+            g.log
+                .iter()
+                .rev()
+                .map(|m| m.seat)
+                .chain(g.left.iter().rev().copied()),
+        );
         p.deck = add(&g.deck.iter().cloned().collect::<Vec<_>>());
         p.discard = add(&g.discard.iter().cloned().collect::<Vec<_>>());
         if !g.pile.is_empty() {
@@ -634,9 +681,34 @@ impl Table {
     }
 }
 
+// The last action of each eliminated player gives the combined order of
+// departures and disqualifications. A simulated position may have no log.
+fn restore_bottom_places(seats: &mut [Seat], latest_first: impl Iterator<Item = usize>) {
+    let mut last = seats.iter().filter(|s| !s.left && !s.disqualified).count();
+    if last == seats.len() {
+        return;
+    }
+    for i in latest_first.chain(0..seats.len()) {
+        let Some(seat) = seats.get_mut(i) else {
+            continue;
+        };
+        if (seat.left || seat.disqualified) && !seat.state.contains_key("leftPlace") {
+            last += 1;
+            seat.state.insert("leftPlace".into(), last.to_string());
+        }
+    }
+}
+
 // Rebuild only effects encoded by the public notation and displays.
 pub(super) fn restore_public_state(p: &mut Position, v: &Value, classic: bool, open_hands: bool) {
     let shown = |id: &str| items(&v["displays"]).iter().any(|d| d["id"] == id);
+    restore_bottom_places(
+        &mut p.seats,
+        items(&v["log"])
+            .iter()
+            .rev()
+            .filter_map(|row| row["seat"].as_u64().map(|i| i as usize)),
+    );
     if !classic && !open_hands {
         for (i, hand) in items(&v["hands"]).iter().enumerate() {
             if i == p.turn {

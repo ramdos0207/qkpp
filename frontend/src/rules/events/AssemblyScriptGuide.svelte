@@ -58,7 +58,7 @@
   const values = [
     [
       'Player',
-      'seat は席番号、name は名前、hand は手札、active は手番に参加できるか、place は順位、state はその人の状態です。',
+      'seat は席番号、name は名前、hand は手札、active は手番に参加できるか、disqualified は失格したか、place は順位、state はその人の状態です。',
     ],
     [
       'Card',
@@ -105,6 +105,10 @@
       '次の席の新しい手番を予約します。「出す」が成立したときの既定です。nextTurn(currentPlayer) なら同じ人が新しい手番を始めます。',
     ],
     ['place(player)', 'onResolve で上がった人に順に順位を付け、手番から外します。'],
+    [
+      'disqualify(player)',
+      'onResolve で失格にして手番から外します。player.disqualified が真になり、順位は finish で決めます。',
+    ],
     [
       'finish(places)',
       'onResolve で席順の順位を渡して終局します。2人なら finish([1, 2]) で先頭の席が勝ちます。',

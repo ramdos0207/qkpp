@@ -24,8 +24,7 @@ pub(super) fn unanswerable(g: &Game, action: &Action) -> bool {
     );
     g.hands.iter().enumerate().all(|(i, h)| {
         i == g.turn
-            || g.left.contains(&i)
-            || g.rank.contains(&i)
+            || !g.active(i)
             || g.settings.is_classic() && g.passed.contains(&i)
             || h.len() + draw < cards.len()
     })

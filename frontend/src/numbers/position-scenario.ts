@@ -1,3 +1,4 @@
+import { factorText } from '../rules/expression'
 import type { Scenario } from '../rules/samples'
 import type { Position } from '../play/api'
 import type { Action, MoveRecord, View } from '../rules/types'
@@ -7,12 +8,7 @@ import type { PositionLab } from './position-lab'
 // language. Display notation, especially a superscript, is not reversible.
 export function declaration(play: Action) {
   let text = play.cards?.join('') ?? ''
-  if (play.factors?.length)
-    text +=
-      '=' +
-      play.factors
-        .map((f) => f.cards.join('') + (f.exponent.length ? '^' + f.exponent.join('') : ''))
-        .join('*')
+  if (play.factors?.length) text += '=' + factorText(play.factors)
   return text + (play.jokers ?? []).map((n) => '|X=' + n).join('')
 }
 

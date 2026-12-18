@@ -3,7 +3,7 @@ import {
   startBook, remember, width, shortlist, matchUsed, matchCount, matchTotal, cover,
   matchWidth, matchValue, matchEquation, matches, prioritize, addBookCandidates,
   addCandidate, addFormCandidates, formOptions, compareTrials, param, enabled, display,
-  count, kind, plan, hand, used, sample, foul, exhausted, delay, size, leftoverMask, hasPlayRule
+  count, kind, plan, hand, used, sample, foul, exhausted, delay, size, leftoverMask, hasPlayRule, candidateValue
 } from "./sdk"
 
 let prepared = false
@@ -102,9 +102,11 @@ export function generate(level: i32, seed: i32): void {
 export function choose(level: i32, seed: i32): i32 {
   if (!prepared) return compareTrials(level, seed, true)
   let draw = -1, pass = -1, best = -1
+  const avoidJoker = shown("jokerWarning")
   for (let i = 0; i < count(); i++) {
     if (kind(i) == 2) { draw = i; continue }
     if (kind(i) == 3) { pass = i; continue }
+    if (avoidJoker && candidateValue(i) == "X") continue
     const score = sample(i, 0)
     if (score == exhausted) break
     if (score <= foul) continue

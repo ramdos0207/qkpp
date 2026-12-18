@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { actionKey } from '../rules/expression'
   import { onDestroy } from 'svelte'
   import { call, online } from '../app'
   import { levels, type Active } from './api'
@@ -31,20 +32,13 @@
   const titles = levels.slice(1)
   const cfg = room.config.settings
   const classic = cardsOnly(cfg)
-  const signature = (a: Action) =>
-    JSON.stringify([
-      a.type,
-      a.cards ?? [],
-      a.jokers ?? [],
-      (a.factors ?? []).map((f) => [f.cards, f.exponent]),
-    ])
-  const actual = signature(room.view.log[index].action)
+  const actual = actionKey(room.view.log[index].action)
   type Row = { id: string; candidate: Candidate; positions: number[]; best: number }
   function matrix(results: typeof lists) {
     const map = new Map<string, Row>()
     for (const [k, list] of Object.entries(results)) {
       for (const [i, candidate] of list.entries()) {
-        const id = signature(candidate.action)
+        const id = actionKey(candidate.action)
         const row: Row = map.get(id) ?? { id, candidate, positions: Array(5).fill(0), best: i + 1 }
         row.positions[Number(k) - 1] = i + 1
         row.best = Math.min(row.best, i + 1)

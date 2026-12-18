@@ -44,6 +44,22 @@ test('number lookup works locally, on the server, with wildcards and card decomp
   await expect(page.getByRole('cell', { name: 'Q = 2² × 3' })).toBeVisible()
 })
 
+test('Exponent towers are checked right to left on the device and the server', async ({ page }) => {
+  await page.goto('/#/math/check')
+  const input = page.locator('main form input[type="text"]')
+  for (const mode of ['端末で計算', 'サーバーで計算']) {
+    await page.getByLabel('計算する場所').selectOption({ label: mode })
+    await input.fill('256=2^2^3')
+    await button(page, '検算する').click()
+    await expect(page.getByText('正しい合成数出しです')).toBeVisible()
+    await expect(page.locator('strong.expression sup sup')).toHaveText('3')
+    await input.fill('64=2^2^3')
+    await button(page, '検算する').click()
+    await expect(page.getByText('式が正しくありません')).toBeVisible()
+    await expect(page.getByText('右辺の積　256')).toBeVisible()
+  }
+})
+
 test('live judging and score entry at 360px', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/math/live')

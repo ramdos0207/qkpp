@@ -15,8 +15,7 @@ pub(crate) fn recycled(g: &Game) -> Option<String> {
             if !row.penalty {
                 pile.extend(cards);
                 for f in factors {
-                    discard.extend(&f.cards);
-                    discard.extend(&f.exponent);
+                    discard.extend(f.used());
                 }
             }
         }

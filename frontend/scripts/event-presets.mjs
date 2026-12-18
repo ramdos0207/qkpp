@@ -427,6 +427,24 @@ test('numeric faces are single cards and special numbers are preset parameters',
   assert.deepEqual(flipped.field[0].cards, ['14'])
 })
 
+test('the third solo joker eliminates its player and undo restores the warning', async () => {
+  const bundle = example('prime')
+  bundle.preset.params.handSize = 3
+  bundle.preset.deck.jokers = 30
+  const { start, ids } = await dealWith(bundle, 'XXX')
+  let view = start
+  for (const id of ids) {
+    view = await act(view, 'play', { cards: { cards: [id] } })
+  }
+  assert.deepEqual(view.ranks, [2, 1])
+  assert.equal(view.log.at(-1).text, 'X')
+  assert(view.displays.some((d) => d.id === 'jokerOut' && d.seat === 0))
+  const prior = await request('undo')
+  assert(prior.players[0].active)
+  assert(prior.displays.some((d) => d.id === 'jokerWarning'))
+  assert.deepEqual((await request('redo')).ranks, view.ranks)
+})
+
 test('prime compares, cuts, recycles, declares X and checks repeated factors', async () => {
   const bundle = example('prime')
   const initial = await request('start', { bundle, players: 5 })

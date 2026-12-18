@@ -19,6 +19,13 @@ export function Digits(cards: Card[]): string {
   return text
 }
 
+// 末尾の省略だけを取り除き、途中の空欄は valid で拒否する。
+export function Exponents(row: Action): Card[][] {
+  const levels = [row.group("exponent"), row.group("exponent2"), row.group("exponent3")]
+  while (levels.length > 0 && levels[levels.length - 1].length == 0) levels.pop()
+  return levels
+}
+
 export function NeedsDeclaration(): bool {
   return form.cards.length > 1 || form.groups("factors").length > 0
 }
@@ -57,9 +64,10 @@ export function onPlay(): void {
   if (!valid(cards)) return reject("出す札の宣言と先頭の数字を確認してください")
   const rows = action.groups("factors")
   for (let i = 0; i < rows.length; i++) {
-    const exponent = rows[i].group("exponent")
-    if (!valid(rows[i].group("base")) || (exponent.length > 0 && !valid(exponent))) {
-      return reject("底と指数の宣言と先頭の数字を確認してください")
+    if (!valid(rows[i].group("base"))) return reject("底の宣言と先頭の数字を確認してください")
+    const levels = Exponents(rows[i])
+    for (let j = 0; j < levels.length; j++) {
+      if (!valid(levels[j])) return reject("指数の空欄、宣言と先頭の数字を確認してください")
     }
   }
   if (field.length == 0) return

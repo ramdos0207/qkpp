@@ -1,5 +1,6 @@
 <script lang="ts">
   import GoalAdd from '../stats/GoalAdd.svelte'
+  import Expression from '../play/Expression.svelte'
   import { shortToken } from '../stats/goals'
   import { practiceToken } from './practice'
   import HandResults from './HandResults.svelte'
@@ -199,7 +200,8 @@
       {#if error}<p role="alert" class="error">{error}</p>{/if}
       <small class="muted">
         {#if mode === 'number'}A・T・J・Q・K は 1・10・11・12・13。X は3枚まで指定できます。
-        {:else if mode === 'check'}積は × または *、指数は ^ で入力します。
+        {:else if mode === 'check'}積は × または *、指数は ^ で入力します。256=2^2^3
+          のように指数を重ねると右から計算します。
         {:else}A〜K・X を1文字ずつ入力します。絵札は T・J・Q・K を使ってください。{/if}
       </small>
     </form>
@@ -322,7 +324,7 @@
         <h2 class:error={!check.valid} class:accent={check.valid}>
           {check.valid ? '正しい合成数出しです' : '式が正しくありません'}
         </h2>
-        <strong class="number expression">{formula(digits(current))}</strong>
+        <strong class="number expression"><Expression text={digits(current)} /></strong>
         <p class="number">右辺の積　{check.product}</p>
         {#if check.invalid.length}<p class="error">
             {check.invalid.join('、')} は素数ではありません。素因数に分けてください。
@@ -445,6 +447,9 @@
   }
   .prime {
     background: var(--subtle);
+  }
+  .expression :global(.num) {
+    white-space: normal;
   }
   .expression,
   .factorization,

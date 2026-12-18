@@ -96,9 +96,7 @@ impl Simulation {
                 left: player["left"] == true,
                 ..Default::default()
             };
-            if s.left {
-                s.state.insert("leftPlace".into(), hands.len().to_string());
-            }
+            s.disqualified = !s.left && s.place == 0 && player["active"] == false;
             p.seats.push(s)
         }
         for row in items(&v["field"]) {
@@ -256,6 +254,9 @@ impl Simulation {
         let lead = t.turn() == seat;
         self.advance(&mut t, depth, None);
         let p = &t.pos.seats[seat];
+        if p.disqualified {
+            return REJECTED;
+        }
         if p.place > 0 {
             // Compare only with the players still competing before this trial.
             let beaten = self

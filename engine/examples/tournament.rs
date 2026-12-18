@@ -104,6 +104,7 @@ fn doubling(rounds: usize) {
             factors: vec![Factor {
                 cards: h[1..2].to_vec(),
                 exponent: h[2..].to_vec(),
+                ..Default::default()
             }],
         };
         let mut winners = vec![];

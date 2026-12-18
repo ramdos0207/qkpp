@@ -7,7 +7,7 @@
   import FieldCards from './FieldCards.svelte'
   import Seats from './Seats.svelte'
   import Equation from './Equation.svelte'
-  import { equationFor } from './equation'
+  import { equationFor, exponentFields } from './equation'
   import Expression from '../../play/Expression.svelte'
   import { cardSymbol, ranks } from '../../play/draft'
   import { handleJokerKey, jokerTarget, rankKey } from '../../play/keys'
@@ -198,7 +198,7 @@
     update()
   }
   function queuedTarget() {
-    const match = /^factors\.(\d+)\.(base|exponent)$/.exec(target)
+    const match = /^factors\.(\d+)\.(base|exponent[23]?)$/.exec(target)
     return match && +match[1] < input.rows.factors && refreshing ? target : undefined
   }
   function row(f: Field, n: number) {
@@ -313,7 +313,14 @@
         return
       const n = input.rows.factors ?? f.rows ?? 0
       if (key === '^') {
-        if (n) target = 'factors.' + (n - 1) + '.exponent'
+        if (!n) return
+        const prefix = 'factors.' + (n - 1) + '.'
+        const next = exponentFields.find(
+          (name) =>
+            !input.cards[prefix + name]?.length &&
+            f.fields?.some((field) => field.name === name && field.type === 'cards'),
+        )
+        if (next) target = prefix + next
       } else if (n < (f.max ?? 128)) row(f, n + 1)
     } else {
       const rank = rankKey(key)
@@ -457,7 +464,7 @@
             </p>
             {#if equation && fields.some((f) => f.name === 'factors')}
               <p>
-                合成数を出すときは「因数を追加」を押し、底を手札から選びます。累乗は右上の「指数」を押してから選びます。指数は省略できます。
+                合成数を出すときは「因数を追加」を押し、底を手札から選びます。指数を重ねるには、札を選ぶたびに右上の「指数」を押します。指数は省略できます。
               </p>
               {#if $prefs.keys}<p>＝ で分解を始め、* で次の因数、^ で指数に移ります。</p>{/if}
             {/if}
@@ -519,7 +526,12 @@
             {@render picked(equation.left.field)}
             {#each equation.terms as term, i}
               {@render picked(term.base.field, '因数' + (i + 1) + 'の底')}
-              {@render picked(term.exponent.field, '因数' + (i + 1) + 'の指数')}
+              {#each term.levels as level, j}
+                {@render picked(
+                  level.field,
+                  '因数' + (i + 1) + 'の指数' + (j ? j + 1 + '段目' : ''),
+                )}
+              {/each}
             {/each}
             {#if equation.terms.length}
               <strong class="preview scroll" aria-live="polite">

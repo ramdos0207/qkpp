@@ -248,6 +248,9 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     ['hand', 'QK762'],
   ])
     await post('/api/math', { op, input })
+  const tower = await post('/api/math', { op: 'check', input: '256=2^2^3' })
+  assert.equal(tower.me.valid, true)
+  assert.deepEqual(tower.me.parts, [{ base: '2', exponent: 8 }])
   await post('/api/math', { op: 'number', input: '?' }, '', false)
   const auth = (data, cookie) => post('/api/session', data, cookie)
   const start = await auth({ action: 'start' })
@@ -297,6 +300,23 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
       op: 'compare', settings: {}, players: 2, trace: true,
       samples: [{ action: play, hand: 3, remaining: 0, revolution: false, drew: false }],
     })
+    await trial(guest, 2, { ...position, hands: [['2', '5', '6', '2', '2', '3'], ['K']] })
+    const equation = {
+      type: 'play', cards: ['2', '5', '6'], jokers: [],
+      factors: [{ cards: ['2'], exponent: ['2'], tower: [['3']] }],
+    }
+    const result = await trial(guest, 2, { op: 'action', index: 0, action: equation })
+    assert.deepEqual(result.view.log[0].action, equation)
+    assert.equal(result.view.log[0].text, '256=2^2^3#')
+    await trial(guest, 2, { ...position, hands: [['X', 'X', 'X'], ['K']] })
+    const solo = { type: 'play', cards: ['X'] }
+    await trial(guest, 2, { op: 'action', index: 0, action: solo })
+    const warning = await trial(guest, 2, { op: 'action', index: 1, action: solo })
+    assert.equal(warning.view.singleJokers, 2)
+    const loss = await trial(guest, 2, { op: 'action', index: 2, action: solo })
+    assert.deepEqual(loss.view.rank, [1, 0])
+    assert.equal(loss.view.log[2].disqualified, true)
+    assert.equal(loss.view.log[2].out, false)
     await trial(guest, 3, deal)
     await trial(guest, 4, deal)
     await trial(guest, 5, deal, false)

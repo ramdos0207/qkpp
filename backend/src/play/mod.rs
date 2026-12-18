@@ -537,7 +537,7 @@ fn branch(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
     } else {
         parse(&data["seat"])?
     };
-    if seat >= game.hands.len() || game.rank.contains(&seat) || game.left.contains(&seat) {
+    if !game.active(seat) {
         return Err("その席は指せません。まだ対局に参加している席を選んでください。".into());
     }
     let mut table = table.branch(index)?;

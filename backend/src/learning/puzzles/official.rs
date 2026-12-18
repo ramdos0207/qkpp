@@ -196,10 +196,11 @@ mod tests {
             factors: expression
                 .flat_map(|f| f.split('*'))
                 .map(|f| {
-                    let (base, exponent) = f.split_once('^').unwrap_or((f, ""));
+                    let mut levels = f.split('^');
                     Factor {
-                        cards: cards(base),
-                        exponent: cards(exponent),
+                        cards: cards(levels.next().unwrap()),
+                        exponent: cards(levels.next().unwrap_or("")),
+                        tower: levels.map(cards).collect(),
                     }
                 })
                 .collect(),

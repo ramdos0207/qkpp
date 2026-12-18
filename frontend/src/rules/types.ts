@@ -51,7 +51,7 @@ export const featureDescriptions = {
   },
   jokerCut: {
     name: '1枚のXで場流し',
-    description: 'Xを1枚だけ出すと直ちに場が流れます。',
+    description: 'Xを1枚だけ出すと直ちに場が流れます。同じ人が3回連続で出すと失格です。',
     group: '出し方',
   },
   numberOrder: {
@@ -176,7 +176,7 @@ export function preset(id: Preset = 'standard'): Settings {
     openHands: false,
   }
 }
-export type Factor = { cards: string[]; exponent: string[] }
+export type Factor = { cards: string[]; exponent: string[]; tower?: string[][] }
 export type Action = {
   type: 'draw' | 'play' | 'pass' | 'timeout' | 'leave' | 'give' | 'discard'
   cards?: string[]
@@ -206,6 +206,7 @@ export interface MoveRecord extends DrawEffect {
   clear: boolean
   revolution: boolean // after action
   out: boolean
+  disqualified?: boolean
   text: string // score sheet fragment, no name
 }
 export interface View {

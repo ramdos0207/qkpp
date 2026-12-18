@@ -7,7 +7,7 @@
   import { fieldHint } from './conditions'
   import { usesDeck } from './setup'
   import type { Config, Player, Timer } from './api'
-  import { clockText, eventLabel, renderBase, status } from './draft'
+  import { activeSeat, clockText, eventLabel, renderBase, status } from './draft'
 
   export let view: View
   export let config: Config
@@ -62,7 +62,7 @@
         <div
           class="person"
           class:active={!syncing && !view.finished && i === view.turn}
-          class:out={view.left.includes(i) || view.rank.includes(i)}
+          class:out={!activeSeat(view, i)}
         >
           <div class="name">
             {#if !p.level && !p.guest}<span class="portrait">
