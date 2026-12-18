@@ -16,18 +16,175 @@ export function kind(i: i32): i32 { return query(7, i, 0) }
 export function plan(i: i32): i32 { return query(8, i, 0) }
 export function guess(i: i32): bool { return query(9, i, 0) != 0 }
 export function digit(i: i32, j: i32): i32 { return query(10, i, j) }
-// 伏せ札を配り直す。素数大富豪の専用思考中は使えない。
+// 伏せ札を配り直して試行する。
 export function sample(i: i32, depth: i32): i32 { return query(11, i, depth) }
+// generate(level: i32, seed: i32): void を公開すると、空の候補一覧から始まる。
+// generate の中で合計で最大200件を登録できる。戻り値は候補番号、hint は plan(i) で読める。
+export function addCandidate(input: string, hint: i32 = 0): i32 {
+  return query(22, changetype<i32>(input), hint)
+}
+// 候補を試し、自分の席から見た試行後の局面を evaluate で採点する。
+// depth は追加で進める操作数（0〜3）。拒否や試行上限では採点せず rejected を返す。
+export function sampleWith(i: i32, depth: i32, evaluate: (index: i32) => i32): i32 {
+  return query(23, i, depth) == 1 ? evaluate(i) : rejected
+}
+// evaluate の中で使う。試行前の情報は引き続き value / size で読める。
+export function afterValue(path: string): string { return read(query(18, changetype<i32>(path), 1)) }
+export function afterSize(path: string): i32 { return query(19, changetype<i32>(path), 1) }
 export function replies(i: i32): i32 { return query(12, i, 0) }
 export function equation(i: i32): bool { return query(13, i, 0) != 0 }
 export function delay(ms: i32): void { query(14, ms, 0) }
 export function revision(): i32 { return query(15, 0, 0) }
 // 自席の表示または候補を JSON 文字列で取得する。
 export function json(index: i32 = -1): string {
-  const size = query(16, index, 0)
+  return read(query(16, index, 0))
+}
+function read(size: i32): string {
   const buffer = new ArrayBuffer(size)
   query(17, changetype<i32>(buffer), 0)
   return String.UTF16.decode(buffer)
 }
+// 自席の表示を JSON Pointer で参照する。例: value("/players/0/active")
+// 文字列、数値、真偽値は文字列で、それ以外は空文字で返す。
+export function value(path: string): string { return read(query(18, changetype<i32>(path), 0)) }
+// 配列の長さ。配列でなければ -1。
+export function size(path: string): i32 { return query(19, changetype<i32>(path), 0) }
+export function display(id: string, seat: i32 = -1): string {
+  const n = size("/displays")
+  for (let i = 0; i < n; i++) {
+    const path = "/displays/" + i.toString()
+    if (value(path + "/id") == id && (seat < 0 || value(path + "/seat") == seat.toString()))
+      return value(path + "/value")
+  }
+  return ""
+}
+// 入力待ちで無効なボタンも含めて、自席に表示された操作かを調べる。
+export function hasAction(id: string): bool {
+  const n = size("/actions")
+  for (let i = 0; i < n; i++) if (value("/actions/" + i.toString() + "/id") == id) return true
+  return false
+}
+// 対局中の全席が自動選択のときだけ真。卓の情報がなければ偽。
+export function localBotsOnly(): bool { return query(20, 0, 0) != 0 }
+// この局で受理された play の回数。時間切れや別の操作は含まない。
+export function playCount(): i32 { return query(21, 0, 0) }
+// サーバーの自作botの思考期限までのミリ秒。試し対局など時間枠がなければ0。
+export function remainingMs(): i32 { return query(24, 0, 0) }
+// 思考期限に備えて暫定手を更新する。通常は choose の戻り値が優先される。
+export function saveBest(i: i32): i32 { return query(25, i, 0) }
 export const rejected = -1000000
 export const foul = -500000
+
+// サーバーが選んだ公式プリセットID。設定変更時は configured、自作卓は空文字。
+// base が真なら設定変更時も変更元のIDを返す。
+export function preset(base: bool = false): string { return read(query(26, i32(base), 0)) }
+// フォーム候補と試行中の応手を同じ条件で作る。
+// groupsOnly は同ランクの組・階段に限定、preferWidth は場と同枚数の組を優先する。
+export function formOptions(groupsOnly: bool, preferWidth: bool): void {
+  query(52, i32(groupsOnly), i32(preferWidth))
+}
+// 以下は generate から使う。画面の入力欄から組み立てる候補を追加する。
+export function addFormCandidates(): i32 { return query(27, 0, 0) }
+// 公式卓の自席からの検討候補を先頭に加える。
+export function addReviewCandidates(limit: i32): i32 { return query(28, limit, 0) }
+
+// 札の組み合わせを照合する。公開済みの次の札を加えて調べる場合は true。
+// その場合は予測専用で、候補には追加できない。
+export function startBook(draw: bool = false): i32 { return query(29, i32(draw), 0) }
+// 空白区切りの定型を追加。例 "AA 234 57"。Xによる代用は任意。
+export function remember(patterns: string, wild: bool = false): i32 {
+  return query(30, changetype<i32>(patterns), i32(wild))
+}
+export function loadBook(name: string, level: i32): i32 {
+  return query(31, changetype<i32>(name), level)
+}
+export function matches(): i32 { return query(32, 0, 0) }
+// 枚数を指定して候補を絞る。0なら全枚数から均等に残す。番号は振り直す。
+export function shortlist(limit: i32, width: i32 = 0): i32 { return query(49, limit, width) }
+// 以降に登録する定型を十進数の大小で絞る。残り札の組み切りには全件使う。
+export function bookBound(number: string, smaller: bool = false): void {
+  query(51, changetype<i32>(number), i32(smaller))
+}
+export function matchTotal(i: i32, mask: i32): i32 { return query(50, i, mask) }
+export function matchWidth(i: i32): i32 { return query(33, i, 0) }
+export function matchUsed(i: i32): i32 { return query(33, i, 1) }
+// ビット r が立っていればランク r の札を含む。
+export function matchMask(i: i32): i32 { return query(33, i, 2) }
+export function leftoverMask(i: i32): i32 { return query(33, i, 3) }
+export function matchEquation(i: i32): bool { return query(33, i, 4) != 0 }
+export function matchCount(i: i32, rank: i32): i32 { return query(33, i, 5 + rank) }
+export function matchValue(i: i32): string { return read(query(34, i, 0)) }
+export function matchCardId(i: i32, pos: i32): i32 { return query(48, i, pos) }
+// 採点した組み合わせを優先度の高い順に play 候補へ変換する。
+export function prioritize(i: i32, score: i32): void { query(35, i, score) }
+export function addBookCandidates(limit: i32): i32 { return query(36, limit, 0) }
+// 1〜2手を使った後、残りが空か定型で出し切れれば1、残れば0、札が重複すれば−1。
+export function cover(i: i32, second: i32 = -1, repeats: i32 = 0): i32 {
+  return query(37, i, (second << 8) | clampRepeats(repeats))
+}
+function clampRepeats(n: i32): i32 { return min(16, max(0, n)) }
+export function substitute(rule: string, minWidth: i32 = 1): void { query(38, changetype<i32>(rule), minWidth) }
+export function repeatPattern(pattern: string): void { query(39, changetype<i32>(pattern), 0) }
+// 未知の札を配り直して、各席の指定ランクの枚数を数える。実際の配札にはアクセスしない。
+export function sampleCounts(mask: i32, draw: bool = false): void { query(40, mask, i32(draw)) }
+export function sampledCount(seat: i32): i32 { return query(41, seat, 0) }
+export function addRandomPlay(n: i32): i32 { return query(42, n, 0) }
+export function dropLast(): void { query(43, 0, 0) }
+export function setReplies(i: i32, percent: i32): void { query(44, i, percent) }
+export function candidateValue(i: i32): string { return read(query(45, i, 0)) }
+export function candidateWidth(i: i32): i32 { return query(46, i, 0) }
+export function markGuess(i: i32, number: string): void { query(47, i, changetype<i32>(number)) }
+
+// モンテカルロで手を比較する。事前に検査する卓では合法手を一巡ずつ試す。
+// 独自の非公開状態を復元できない卓では、表示された手も選択肢に残す。
+export function compareTrials(level: i32, seed: i32, checkFirst: bool = false): i32 {
+  const n = count()
+  if (!checkFirst && n == 1) return 0
+  const legal = new Array<i32>()
+  const totals = new Array<i32>()
+  const visits = new Array<i32>()
+  let hasPlay = false
+  for (let i = 0; i < n; i++) {
+    if (used(i) > 0) hasPlay = true
+    const score = checkFirst ? sample(i, 0) : 0
+    if (score <= foul) continue
+    legal.push(i)
+    totals.push(score)
+    visits.push(i32(checkFirst))
+    if (checkFirst && legal.length >= 4 + 2 * level) break
+  }
+  const m = legal.length
+  if (!m) return -1
+  const offset = (seed & 0xffff) % m
+  const rounds = checkFirst ? 1 + level : 1
+  const trials = checkFirst ? 1 : 1 + level / 2
+  const depth = checkFirst ? 1 + level / 2 : 1
+  for (let k = 0; k < rounds; k++) {
+    let changed = false
+    for (let j = 0; j < m; j++) {
+      const slot = (j + offset) % m
+      for (let t = 0; t < trials; t++) {
+        const score = sample(legal[slot], depth)
+        if (score == rejected) break
+        totals[slot] += score
+        visits[slot]++
+        changed = true
+      }
+    }
+    if (!changed) break
+  }
+  let best = -1, high = rejected
+  for (let j = 0; j < m; j++) {
+    const slot = checkFirst ? j : (j + offset) % m
+    if (!visits[slot]) continue
+    const i = legal[slot]
+    const bonus = checkFirst
+      ? kind(i) == 1 ? 400 + 40 * used(i) : kind(i) == 2 ? 180 : 0
+      : kind(i) == 3 ? (!hasPlay && revision() > 80 ? 2000 : 90) : used(i) * 110
+    const score = totals[slot] / visits[slot] + bonus
+    if (score > high) { high = score; best = i }
+  }
+  const length = best < 0 ? 0 : digits(best)
+  delay(checkFirst ? 540 + 80 * level + length * 100 : 520 + 70 * level + length * 90)
+  return !checkFirst && best < 0 ? offset : best
+}

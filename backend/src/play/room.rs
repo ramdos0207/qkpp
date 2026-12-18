@@ -50,11 +50,21 @@ impl Default for Config {
     }
 }
 
+// Old room snapshots stored the specific implementation selected at the time.
+// The wire format for newly added seats only accepts Auto or a custom Wasm.
+pub(super) fn saved_policy<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Policy, D::Error> {
+    let value = Value::deserialize(d)?;
+    if matches!(value.as_str(), Some("general" | "family" | "prime")) {
+        return Ok(Policy::Auto);
+    }
+    Policy::deserialize(value).map_err(serde::de::Error::custom)
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Player {
     pub uid: String,
     pub level: u8,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_policy")]
     pub policy: Policy,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote: Option<String>,
@@ -211,12 +221,8 @@ impl Room {
                 );
             }
             if p.level != 0 {
-                let settings = self.standard().then_some(&cfg.settings);
                 if cfg.ranked && (p.policy != Policy::Auto || p.remote.is_some()) {
                     return Err("レート戦では自動選択の公式botを使ってください。".into());
-                }
-                if p.policy == Policy::Prime {
-                    p.policy.validate(settings)?;
                 }
                 continue;
             }
@@ -486,13 +492,17 @@ impl Room {
                 if p.level > 0 {
                     value["botKind"] = if p.remote.is_some() {
                         json!("http")
+                    } else if p.policy == Policy::Auto
+                        && self
+                            .event_bundle
+                            .as_ref()
+                            .is_some_and(|b| b.bot_wasm.is_some())
+                    {
+                        json!("preset")
                     } else {
-                        match p
-                            .policy
-                            .resolve(self.standard().then_some(&self.config.settings))
-                        {
+                        match p.policy {
                             Policy::Custom(_) => json!("custom"),
-                            kind => json!(kind),
+                            Policy::Auto => json!("auto"),
                         }
                     };
                     if self.standard()

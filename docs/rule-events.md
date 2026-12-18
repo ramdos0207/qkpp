@@ -440,17 +440,18 @@ AssemblyScript から参照できる情報と命令は[組み込みオブジェ�
 ```ts
 export function onView(): void {
   const me = viewer.player
-  for (let i = 0; i < field.length; i++) {
+  const covered = fieldState["result"] != "" ? field.length - 1 : field.length
+  for (let i = 0; i < covered; i++) {
     const play = field[i]
     const owner = play.player
-    if (play.state["open"] == "1") continue
     if (me != null && owner != null && me.seat == owner.seat) continue
     for (let j = 0; j < play.length; j++) play[j].hide()
   }
+  for (let i = 0; i < discard.length; i++) discard[i].hide()
 }
 ```
 
-ダウトの判定で公開する手に `play.state["open"] = "1"` を書けば、次の表示ではその手に初期表示の「表」が適用される。伏せたまま捨て札へ移す遊びなら、捨て札に対しても表示ルールを設定する。
+ダウトの判定で `fieldState["result"]` に結果が入ると、直前の手だけが伏せる処理の対象から外れ、全員に表向きで表示される。引き取る人が退出したときは、捨て札へ移した札をすべて伏せる。
 
 #### 履歴から順番が分かる山札を見せる
 

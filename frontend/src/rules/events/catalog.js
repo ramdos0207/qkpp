@@ -29,6 +29,7 @@ export function example(id, files, version = versions(id)[0]) {
   const sources = Object.fromEntries(
     preset.rules.map(({ id }) => [id, read(id === 'ranking' ? 'prime' : directory, id + '.ts')]),
   )
+  if (preset.bot) sources[preset.bot.source] = read(directory, preset.bot.source + '.ts')
   // Before revealed hands, only stock and table differed (0b04803).
   if (version === 'v1' && versions(id)[0] === 'v2') {
     for (const rule of preset.rules) {

@@ -40,6 +40,7 @@ fn table() -> Table {
             "actions":[{"id":"play","type":"button"}]
         }),
         wasm: STANDARD.encode(wasm),
+        bot_wasm: None,
     };
     Table::new(bundle, vec!["A".into(), "B".into()], 57, Some(0)).unwrap()
 }

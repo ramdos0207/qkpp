@@ -1,6 +1,6 @@
 use super::repertoire::book;
 use super::strategy::signature;
-use super::tactics::{recycled, replenish};
+use super::tactics::recycled;
 use super::*;
 use crate::Settings;
 use rand::{rngs::StdRng, SeedableRng};
@@ -33,7 +33,11 @@ fn recall_is_finite_and_every_stored_sequence_is_prime() {
     }
     eprintln!("book entries by level {sizes:?}, by width {lengths:?}");
     assert!(lengths[1..].iter().all(|n| *n > 0));
-    assert!(sizes[1..].iter().all(|n| *n > 0));
+    // Cumulative sizes are part of the five published difficulty levels.
+    for i in 1..=5 {
+        sizes[i] += sizes[i - 1];
+    }
+    assert_eq!(sizes, [0, 43, 151, 577, 1721, 4637]);
 }
 
 #[test]
@@ -145,9 +149,8 @@ fn a_deliberate_replenishment_is_judged_by_the_normal_rules() {
     .unwrap();
     g.act(0, play("AA3")).unwrap();
     g.act(1, Action::Draw).unwrap();
-    let public = g.bot_position();
-    assert!(replenish(&public, 4, 0).is_none());
-    let guess = replenish(&public, 5, 0).unwrap();
+    let (guess, _) = crate::events::bot::play(&g, 5, 57).unwrap();
+    assert_ne!(crate::events::bot::play(&g, 4, 57).unwrap().0, guess);
     assert_eq!(guess.used().len(), 12);
     g.act(1, guess).unwrap();
     assert!(g.log[2].penalty);
@@ -171,6 +174,15 @@ fn fixture(preset: &str, hand: &str, opponent: &str, field: &str, rev: bool) -> 
         rev,
     )
     .unwrap()
+}
+
+#[test]
+fn a_response_can_reserve_a_longer_finish_with_a_split_face_card() {
+    // Q23 beats 757 and leaves 842AAA, the memorized 842AJ with J split into AA.
+    let g = fixture("standard", "43A22QA8A", "KT4689", "757", false);
+    let (response, _) = crate::events::bot::play(&g, 5, 57).unwrap();
+    assert_eq!(response, play("Q23"));
+    assert_eq!(g.review(0).candidates[0].action, response);
 }
 
 #[test]

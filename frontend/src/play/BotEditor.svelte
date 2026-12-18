@@ -1,19 +1,18 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
   import { call, toast } from '../app'
-  import general from '../../../rules/bots/general.ts?raw'
-  import family from '../../../rules/bots/family.ts?raw'
-  import prime from '../../../rules/bots/prime.ts?raw'
+  import auto from '../../../rules/bots/auto.ts?raw'
+  import doubt from '../../../rules/presets/doubt/strategy.ts?raw'
   import sdk from '../../../rules/bots/sdk.ts?raw'
 
   export let wasm = ''
-  const examples = { general, family, prime }
+  const examples = { auto, doubt }
   type Entry = { id: string; name: string; author: string; own: boolean; format: string }
   let list: Entry[] = []
   let opened: Entry | undefined
-  let source = general,
+  let source = auto,
     name = '',
-    selected = 'general',
+    selected = 'auto',
     error = ''
   let worker: Worker | undefined,
     timer = 0,
@@ -104,7 +103,7 @@
     try {
       await call('rules.delete', { id: opened.id, latest: opened.id })
       opened = undefined
-      selected = 'general'
+      selected = 'auto'
       await refresh()
     } catch (e) {
       error = (e as Error).message
@@ -119,9 +118,8 @@
   <small>コードを編集してビルドすると、この卓で使えます。公開は任意です。</small>
   <div class="row">
     <select aria-label="botのお手本と公開作品" bind:value={selected} disabled={busy}>
-      <option value="general">汎用bot</option>
-      <option value="family">素数大富豪系bot</option>
-      <option value="prime">素数大富豪bot</option>
+      <option value="auto">自動選択の戦略</option>
+      <option value="doubt">ダウトの戦略</option>
       {#each list as item}
         <option value={item.id}>{item.name}（{item.author}）</option>
       {/each}

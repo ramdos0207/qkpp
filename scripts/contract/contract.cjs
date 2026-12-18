@@ -229,8 +229,12 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const source = (file) => require('node:fs').readFileSync(join(root, file), 'utf8')
   const eventBundle = await compile(
     source('rules/presets/doubt/preset.toml'),
-    { doubt: source('rules/presets/doubt/doubt.ts') },
+    {
+      doubt: source('rules/presets/doubt/doubt.ts'),
+      strategy: source('rules/presets/doubt/strategy.ts'),
+    },
     source('frontend/src/rules/events/sdk.as'),
+    source('rules/bots/sdk.ts'),
   )
   const first = await connect(host.cookie),
     second = await connect(other.cookie)
@@ -242,11 +246,15 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   // Every preset accepts bots.
   const botRoom = await first('play.create', { eventBundle, access: 'private' })
   await first('play.bot', { ...botRoom, level: 1 })
+  await first('play.bot', { ...botRoom, level: 2, policy: 'auto' })
   const withBot = await first('play.room', botRoom)
   assert.equal(withBot.custom, true)
   assert.equal(withBot.players[1].level, 1)
   await first('play.leave', botRoom)
-  assert.equal(withBot.players[1].botKind, 'general')
+  assert.equal(withBot.players[1].botKind, 'preset')
+  assert.equal(withBot.players[2].botKind, 'preset')
+  assert(!JSON.stringify(withBot).includes(eventBundle.botWasm))
+  await first('play.create', { eventBundle: { ...eventBundle, botWasm: 'AA==' } }, false)
   const { compileBot } = await import('../../frontend/src/rules/events/compile-bot.js')
   const bot = `import {json, submit, kind, count} from "./sdk"
     export function choose(level:i32, seed:i32):i32 {
@@ -260,6 +268,9 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.deepEqual((await second('rules.get', work)).project, { bot })
   await first('rules.delete', work)
   const mine = await first('play.create')
+  await first('play.bot', { ...mine, level: 3 })
+  assert.equal((await first('play.room', mine)).players[1].botKind, 'auto')
+  await first('play.remove', { ...mine, seat: 1 })
   await first('play.bot', { ...mine, level: 2, policy: { custom: 'AA==' } }, false)
   await first('play.bot', { ...mine, level: 2, policy: { custom: wasm } })
   const customSeat = await first('play.room', mine)

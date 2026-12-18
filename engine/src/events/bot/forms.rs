@@ -1,10 +1,33 @@
 use super::*;
-use crate::{advice::repertoire::classic_moves, cards, Action};
+use crate::{advice::repertoire::groups_and_runs, cards, Action};
+
+pub(super) fn choice(input: Input, view: &Value, plan: i32) -> Choice {
+    let hand = items(&view["hands"][view["turn"].as_u64().unwrap() as usize]);
+    let number = input
+        .cards
+        .values()
+        .flatten()
+        .filter_map(|&id| hand.iter().find(|c| c["id"] == id))
+        .map(|c| cards::rank(string(&c["card"])).to_string())
+        .collect();
+    Choice {
+        input,
+        number,
+        plan,
+        ..Default::default()
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+pub(super) struct Options {
+    pub groups_only: bool,
+    pub prefer_width: bool,
+}
 
 pub(super) fn choices(
     table: &Table,
     view: &Value,
-    settings: Option<&Settings>,
+    options: Options,
     level: u8,
     rng: &mut StdRng,
 ) -> Vec<Choice> {
@@ -23,18 +46,7 @@ pub(super) fn choices(
     let mut seen = BTreeSet::new();
     let mut add = |input: Input| {
         if seen.insert(serde_json::to_string(&input).unwrap()) {
-            let number = input
-                .cards
-                .values()
-                .flatten()
-                .filter_map(|id| hand.iter().find(|(i, _)| i == id))
-                .map(|(_, name)| cards::rank(name).to_string())
-                .collect::<String>();
-            out.push(Choice {
-                input,
-                number,
-                ..Default::default()
-            });
+            out.push(choice(input, view, 0));
         }
     };
     let width = items(&view["field"])
@@ -60,8 +72,7 @@ pub(super) fn choices(
         if let Some(f) = main {
             let min = bound(&f["min"], 1).clamp(0, 128) as usize;
             let max = bound(&f["max"], 128).clamp(0, 128) as usize;
-            let classic = settings.is_some_and(Settings::is_classic);
-            let mut sets = classic_moves(
+            let mut sets = groups_and_runs(
                 &hand.iter().map(|(_, s)| s.clone()).collect::<Vec<_>>(),
                 width,
             );
@@ -71,7 +82,7 @@ pub(super) fn choices(
                     continue;
                 };
                 if !(min..=max).contains(&cards.len())
-                    || classic && width != 0 && cards.len() != width
+                    || options.groups_only && width != 0 && cards.len() != width
                 {
                     continue;
                 }
@@ -89,7 +100,7 @@ pub(super) fn choices(
                     groups.push(ids);
                 }
             }
-            if !classic && hand.len() >= min && max >= min {
+            if !options.groups_only && hand.len() >= min && max >= min {
                 let mut ids = hand.iter().map(|(id, _)| *id).collect::<Vec<_>>();
                 for i in 0..budget {
                     ids.shuffle(rng);
@@ -105,7 +116,7 @@ pub(super) fn choices(
                 }
             }
             groups.shuffle(rng);
-            if classic || settings.is_some() && width != 0 {
+            if options.groups_only || options.prefer_width && width != 0 {
                 groups.sort_by_key(|ids| {
                     (
                         width > 0 && ids.len() != width,
@@ -128,7 +139,7 @@ pub(super) fn choices(
                     || group
                         .iter()
                         .any(|id| hand.iter().any(|(i, c)| i == id && c == "X"))
-                    || settings.is_none() && items(&action["inputs"]).len() > 1)
+                    || !options.prefer_width && items(&action["inputs"]).len() > 1)
             {
                 refresh -= 1;
                 if let Ok(v) = table.view(Some(seat), input.clone()) {

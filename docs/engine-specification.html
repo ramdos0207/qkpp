@@ -710,8 +710,8 @@
             <!-- Center Bottom: Bot Sandbox -->
             <rect x="260" y="270" width="320" height="76" rx="12" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1.5" />
             <text x="420" y="294" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">Bot 専用サンドボックス (events::bot)</text>
-            <text x="420" y="313" text-anchor="middle" font-size="11" fill="var(--text-muted)">Table::view のみ入力 / 別 Wasm ストア (2M fuel)</text>
-            <text x="420" y="330" text-anchor="middle" font-size="11" fill="var(--text-muted)">General / Family / Prime / Custom + 仮配札 Simulation</text>
+            <text x="420" y="313" text-anchor="middle" font-size="11" fill="var(--text-muted)">Table::view のみ入力 / 手番ごとに別 Wasm ストア</text>
+            <text x="420" y="330" text-anchor="middle" font-size="11" fill="var(--text-muted)">Auto / Custom + ブック照合・仮配札 Simulation</text>
 
             <!-- Right: Projections -->
             <rect x="632" y="24" width="252" height="92" rx="10" fill="var(--bg-elev)" stroke="var(--border)" stroke-width="1.5" />
@@ -795,8 +795,8 @@
                 <td>公式プリセットの組込カタログ読込（<code>Bundle::builtin</code>）、簡易設定の展開（<code>Bundle::configured</code>）、<code>Action</code>↔<code>Input</code> 変換、保存フレームからの <code>Table::record</code>・<code>Table::branch</code>・<code>Table::practice</code>。</td>
               </tr>
               <tr>
-                <td><code>src/events/bot.rs</code><br /><code>bot/{vm,forms,prime,simulation}.rs</code></td>
-                <td>Bot 実行系。<code>Policy</code>（<code>Auto</code> / <code>General</code> / <code>Family</code> / <code>Prime</code> / <code>Custom</code>）、専用 Wasmi ストア（<code>vm.rs</code>）、汎用フォーム候補生成（<code>forms.rs</code>）、素数大富豪候補評価（<code>prime.rs</code>）、仮配札モンテカルロ（<code>simulation.rs</code>）。</td>
+                <td><code>src/events/bot.rs</code><br /><code>bot/{vm,forms,book,simulation}.rs</code></td>
+                <td>Bot 実行系。<code>Policy</code>（<code>Auto</code> / <code>Custom</code>）、専用 Wasmi ストア（<code>vm.rs</code>）、汎用フォーム候補生成（<code>forms.rs</code>）、ブック照合と残り札の検索（<code>book.rs</code>）、仮配札モンテカルロ（<code>simulation.rs</code>）。</td>
               </tr>
               <tr>
                 <td><code>src/game.rs</code></td>
@@ -1196,30 +1196,22 @@
           各手番ごとに<strong>ルール実行系とは完全に分離された新しい Wasmi ストア</strong>を起動し、<code>Table::view(Some(seat))</code> で得た自席の公開情報のみを入力とします。
         </p>
 
+        <p>
+          自動選択では自作卓の同梱戦略を優先します。それ以外の卓には <code>rules/bots/auto.ts</code> を使います。
+          自作戦略にも同じ SDK、候補生成と選択の手順、強さの 5 段階を提供します。
+        </p>
         <div class="grid-3">
           <div class="card">
-            <div class="card-title">
-              <span>汎用 Bot</span>
-              <span class="badge">General</span>
-            </div>
-            <p style="font-size:13px; color:var(--text-muted);">自動選択先：自作ルール卓（<code>settings == None</code>）</p>
-            <p><code>view</code> の操作ボタンと入力欄定義から合法そうな <code>Input</code> 候補を列挙し（<code>forms.rs</code>）、未見カードを再配札するフラットモンテカルロで順位・手札増減を比較します。</p>
+            <div class="card-title"><span>候補を作る</span><span class="badge">generate</span></div>
+            <p>表示中の操作と入力欄から候補を作るか、独自の入力を組み立てます。<code>generate</code> を省略した戦略には組み込みの候補を渡します。</p>
           </div>
           <div class="card">
-            <div class="card-title">
-              <span>素数大富豪系 Bot</span>
-              <span class="badge purple">Family</span>
-            </div>
-            <p style="font-size:13px; color:var(--text-muted);">自動選択先：半素数・普通の大富豪・設定変更卓</p>
-            <p>実際のプリセット Wasm で試行して拒否・誤宣言を除外したうえで、最大深さ 3 のシミュレーションを複数回平均して手を選びます（半素数では特殊役・合成数候補も併合）。</p>
+            <div class="card-title"><span>定型を照合する</span><span class="badge purple">remember</span></div>
+            <p>段階別のブックと手札を照合し、残り札を使い切れる組や、次の一手に残したい札を調べます。優先順位は AssemblyScript で指定します。</p>
           </div>
           <div class="card">
-            <div class="card-title">
-              <span>素数大富豪 Bot</span>
-              <span class="badge green">Prime</span>
-            </div>
-            <p style="font-size:13px; color:var(--text-muted);">自動選択先：標準・初心者向け・拡張の公式卓</p>
-            <p><code>Simulation</code> を使わず、段階別の暗記表・残り手札の組み切り・相手到達桁数見積り・山札先頭読み・人間的な簡易素数判定を用いて高速に指します。</p>
+            <div class="card-title"><span>手を選ぶ</span><span class="badge green">choose</span></div>
+            <p>仮の配札での試行や自席からの評価を使って手を選びます。素数大富豪では相手が返せる桁数を見積もり、未知の数には段階別の簡易判定を使います。</p>
           </div>
         </div>
 
@@ -1238,7 +1230,7 @@
             <tbody>
               <tr>
                 <td class="num">1</td><td>入門</td><td class="num">1150</td><td class="num">43 通り</td>
-                <td>1〜2 枚中心 + 偶数 2 枚を使う 3 枚出し。末尾・3 の倍数・1001 チェックを低確率で見落とす。</td>
+                <td>1〜2 枚を中心に 57 や 1729 も使う。1001 チェックを低確率で見落とす。</td>
               </tr>
               <tr>
                 <td class="num">2</td><td>初級</td><td class="num">1250</td><td class="num">151 通り</td>
@@ -1265,8 +1257,9 @@
           <ul>
             <li>必須エクスポート：<code>export function choose(level: i32, seed: i32): i32</code>（候補インデックス <code>0..N-1</code>、または <code>submit(json)</code> 後に <code>-2</code> を返す）。</li>
             <li>インポート：<code>bot.query(key, a, b)</code>（候補数・手札・場・戦術評価値・<code>sample(i, depth)</code>・JSON 取得・思考時間 500〜4500ms 設定）と <code>bot.submit(ptr)</code>。</li>
-            <li>制限：Base64 Wasm 最大 96 KiB、メモリ 1 MiB、2,000,000 fuel（<code>query</code> 100 fuel、JSON 取得 100,000 fuel、<code>submit</code> 10,000 fuel）。</li>
-            <li><code>Simulation</code> の予算：1 手番最大 900 ms、ステップ数は自作卓で <code>4 + 2 * level</code>、公式系で <code>18 + 9 * level</code>。未見プールから毎試行シャッフルして仮配札するため、非公開情報は一切漏洩しません。</li>
+            <li>Base64 化した Wasm は最大 96 KiB、メモリは 1 MiB。初期化と試し対局の自作コードは 200 万 fuel、組み込み戦略は 2,400 万 fuel が上限です。</li>
+            <li>サーバーの自作・同梱戦略は対局時計に応じて最大 60 秒考えられます。25 万 fuel ごと、または試行が終わるたびに別の卓へ実行を譲ります。<code>saveBest</code> で暫定手を保存できます。</li>
+            <li>通常の試行回数は追加の応手を含め自作卓で <code>4 + 2 * level</code>、公式系で <code>18 + 9 * level</code> です。サーバーの自作・同梱戦略では思考期限まで試行を繰り返せます。</li>
           </ul>
         </div>
       </section>
@@ -1504,12 +1497,12 @@ cargo test --locked --release -p qk-engine --lib calibrate_two_seat -- --ignored
                 <td><code>host.rs</code>（<code>prime</code> = 重み 1、<code>semiprime</code> = 重み 127）</td>
               </tr>
               <tr>
-                <td>Bot Wasm</td><td>Wasm サイズ (Base64) / メモリ / Fuel</td><td class="num">96 KiB / 1 MiB / 2,000,000 fuel</td>
+                <td>Bot Wasm</td><td>Wasm サイズ (Base64) / メモリ / Fuel</td><td class="num">96 KiB / 1 MiB / 初期化 200 万 fuel</td>
                 <td><code>events/bot/vm.rs</code>。JSON 取得バッファ上限 256 KiB、待ち時間 500〜4,500 ms</td>
               </tr>
               <tr>
-                <td>Bot 探索</td><td>Simulation 時間 / 深さ / ステップ数</td><td class="num">900 ms / 深さ 3 / 最大 63 回</td>
-                <td><code>simulation.rs</code>（自作卓 <code>4+2*lv</code>、公式系 <code>18+9*lv</code>）</td>
+                <td>Bot 探索</td><td>通常のサーバー試行時間 / 深さ / 操作数</td><td class="num">900 ms / 深さ 3 / 最大 63 回</td>
+                <td><code>simulation.rs</code>（自作卓 <code>4+2*lv</code>、公式系 <code>18+9*lv</code>）。自作・同梱戦略は思考期限まで</td>
               </tr>
               <tr>
                 <td>詰め探索</td><td>総札数 / 状態数 / チェック数 / 時間</td><td class="num">16 枚 / 12,000 / 180,000 / 1.2 秒</td>

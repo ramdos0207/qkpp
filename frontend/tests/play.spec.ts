@@ -1255,6 +1255,11 @@ test('Review jumps to the decision before a filtered move and retains a masked U
 test('A host builds a custom bot and edits invalidate the previous build', async ({ page }) => {
   await room(page)
   await button(page, '設定を保存').click()
+  await expect(page.getByLabel('botの種類').locator('option')).toHaveText([
+    '自動選択',
+    '自作',
+    '外部HTTP',
+  ])
   await page.getByLabel('botの種類').selectOption('custom')
   const source = page.getByLabel('AssemblyScript', { exact: true })
   await expect(source).toHaveValue(/export function choose/)

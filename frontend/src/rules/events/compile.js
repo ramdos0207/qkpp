@@ -1,8 +1,9 @@
 import { parse } from 'smol-toml'
+import { compileBot } from './compile-bot.js'
 
 // Each placement is an AssemblyScript module. Let asc resolve signatures,
 // imports and type errors, including between common functions.
-export async function compile(toml, sources, sdk) {
+export async function compile(toml, sources, sdk, botSdk) {
   const { default: asc } = await import('assemblyscript/asc')
   const preset = parse(toml)
   const files = new Map([['sdk.ts', sdk]])
@@ -31,6 +32,9 @@ export async function compile(toml, sources, sdk) {
       exports.get(name).push(id)
     }
   }
+  const bot = preset.bot?.source
+  if (preset.bot !== undefined && (!valid(bot) || ids.has(bot) || typeof sources[bot] !== 'string'))
+    throw Error('[bot] の source にルールとは別のファイル名（拡張子なし）を指定してください。')
   const functions = Object.entries(preset.functions ?? {})
   for (const [key, id] of functions)
     if (!valid(key) || !exports.get(key)?.includes(id))
@@ -148,5 +152,13 @@ export async function compile(toml, sources, sdk) {
   }
   let data = ''
   for (const byte of bytes) data += String.fromCharCode(byte)
-  return { preset, wasm: btoa(data) }
+  const bundle = { preset, wasm: btoa(data) }
+  if (bot) {
+    try {
+      bundle.botWasm = await compileBot(sources[bot], botSdk)
+    } catch (error) {
+      throw Error(error.message.replaceAll('bot.ts', bot + '.ts'))
+    }
+  }
+  return bundle
 }

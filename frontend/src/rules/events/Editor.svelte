@@ -225,6 +225,8 @@
         const sources = Object.fromEntries(
           result.preset.rules.map(({ id }: { id: string }) => [id, snapshot.sources[id]]),
         )
+        const bot = result.preset.bot?.source
+        if (bot) sources[bot] = snapshot.sources[bot]
         const { id } = await call<{ id: string }>('rules.save', {
           ...publication,
           project: { toml: snapshot.toml, sources },
@@ -342,6 +344,9 @@
         </div>
         <div class="row">
           {#if !view.ranks.length}
+            {#if view.hasBot}
+              <button disabled={busy} on:click={() => run('bot')}>botに1手任せる</button>
+            {/if}
             <button disabled={busy} on:click={() => run('timeout')}>時間切れ</button>
             <button disabled={busy} on:click={() => run('leave')}>手番の人が退出</button>
           {:else if !view.seriesFinished}

@@ -1258,12 +1258,16 @@ fn bots_finish_every_preset_and_only_standard_tables_keep_a_score_sheet() {
         let custom = preset == "doubt";
         if custom {
             config["eventBundle"] = json!(qk_engine::events::Bundle::builtin(preset).unwrap());
+            // The accelerated clock must not resolve checks on behalf of the bots.
+            config["config"]["clock"] = json!({"mode":"none","seconds":0,"increment":0});
         } else {
             config["config"]["settings"] = json!(Settings::preset(preset));
         }
         write(&mut db, "alice", "play.config", &config).unwrap();
-        write(&mut db, "alice", "play.bot", &json!({"id":id,"level":3})).unwrap();
-        write(&mut db, "alice", "play.bot", &json!({"id":id,"level":3})).unwrap();
+        let bots = if custom { 3 } else { 2 };
+        for _ in 0..bots {
+            write(&mut db, "alice", "play.bot", &json!({"id":id,"level":3})).unwrap();
+        }
         write(&mut db, "alice", "play.start", &room).unwrap();
         write(&mut db, "alice", "play.leave", &room).unwrap();
         let limit = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -1271,6 +1275,7 @@ fn bots_finish_every_preset_and_only_standard_tables_keep_a_score_sheet() {
         while !db.play.rooms[&id].done() {
             assert!(std::time::Instant::now() < limit, "{preset} did not finish");
             if db.play.rooms[&id].paused {
+                assert!(!custom, "doubt must finish without manual intervention");
                 write(&mut db, "alice", "play.resume", &room).unwrap();
             }
             at += 5_000;
@@ -1282,7 +1287,12 @@ fn bots_finish_every_preset_and_only_standard_tables_keep_a_score_sheet() {
         assert_eq!(finished["phase"], "finished");
         assert_eq!(finished["view"].is_null(), custom, "{preset}");
         assert_eq!(finished["score"].is_null(), custom, "{preset}");
-        if !custom {
+        if custom {
+            // The three bots share at most 39 cards after the human leaves.
+            let table = db.play.rooms[&id].event_game.as_ref().unwrap();
+            assert!(table.play_count() <= 52 + 39);
+            assert_eq!(table.ranks()[0], 4);
+        } else {
             let sheet = game(&db, &id);
             assert!(sheet.finished());
             assert_eq!(
@@ -1334,6 +1344,39 @@ fn external_seat_never_runs_a_local_job_and_cannot_become_ranked() {
 }
 
 #[test]
+fn legacy_bot_kinds_are_only_migrated_when_loading_rooms_and_templates() {
+    let (mut db, id) = setup();
+    for old in ["prime", "family", "general"] {
+        let player: Player = serde_json::from_value(json!({
+            "uid":"bot:test","level":4,"policy":old,"ready":true,"wins":0
+        }))
+        .unwrap();
+        assert!(player.policy == Policy::Auto);
+        assert_eq!(player.level, 4);
+        assert!(
+            write(
+                &mut db,
+                "alice",
+                "play.bot",
+                &json!({"id":id,"level":4,"policy":old})
+            )
+            .is_err()
+        );
+    }
+    let template: Template = serde_json::from_value(json!({
+        "id":"id", "name":"test", "config":Config::default(), "bots":[1,2,3,4,5],
+        "policies":["prime","family","general","auto",{"custom":"wasm"}]
+    }))
+    .unwrap();
+    let saved = serde_json::to_value(template).unwrap();
+    assert_eq!(
+        saved["policies"],
+        json!(["auto","auto","auto","auto",{"custom":"wasm"}])
+    );
+    assert_eq!(saved["bots"], json!([1, 2, 3, 4, 5]));
+}
+
+#[test]
 fn human_rating_uses_the_disclosed_fixed_bot_strength() {
     let loss = |level| {
         let (mut db, id) = setup();
@@ -1350,7 +1393,7 @@ fn human_rating_uses_the_disclosed_fixed_bot_strength() {
                 &mut db,
                 "alice",
                 "play.bot",
-                &json!({"id":id,"level":level,"policy":"general"})
+                &json!({"id":id,"level":level,"remote":true})
             )
             .is_err()
         );

@@ -19,10 +19,12 @@ const sdk = readFileSync(
   "utf8",
 );
 const output = new URL("events.json", import.meta.url);
+const botSource = (id) => readFileSync(new URL("bots/" + id + ".ts", import.meta.url), "utf8");
+const botSdk = botSource("sdk");
 const catalog = {};
 for (const id of Object.keys(titles)) {
   const { toml, sources } = example(id, files);
-  catalog[id] = await compile(toml, sources, sdk);
+  catalog[id] = await compile(toml, sources, sdk, botSdk);
 }
 if (process.argv.includes("--check"))
   deepStrictEqual(
@@ -32,12 +34,13 @@ if (process.argv.includes("--check"))
 else writeFileSync(output, JSON.stringify(catalog, null, 2) + "\n");
 
 const { compileBot } = await import("../frontend/src/rules/events/compile-bot.js");
-const botSource = (id) => readFileSync(new URL("bots/" + id + ".ts", import.meta.url), "utf8");
-const bots = {};
-for (const id of ["general", "family", "prime"])
-  bots[id] = await compileBot(botSource(id), botSource("sdk"));
+const { basicBook, primeBook } = await import("./bots/book.mjs");
+const bots = {
+  auto: await compileBot(botSource("auto"), botSdk),
+  books: { basic: basicBook, prime: primeBook() },
+};
 const botFile = new URL("bots.json", import.meta.url);
-const built = JSON.stringify(bots, null, 2) + "\n";
+const built = JSON.stringify(bots) + "\n";
 if (process.argv.includes("--check"))
   deepStrictEqual(readFileSync(botFile, "utf8"), built);
 else writeFileSync(botFile, built);

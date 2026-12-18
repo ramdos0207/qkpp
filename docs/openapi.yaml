@@ -307,6 +307,7 @@ paths:
                   properties:
                     preset: {type: object}
                     wasm: {type: string, maxLength: 140000, contentEncoding: base64}
+                    botWasm: {type: string, maxLength: 98304, contentEncoding: base64, description: 自動選択の席で使う独立したbot用Wasm}
                 clock: {$ref: '#/components/schemas/Clock'}
                 access: {$ref: '#/components/schemas/Access', description: settingsを指定したときの既定はprivate。clubならclubのIDも必要}
                 title: {type: string}
@@ -1841,9 +1842,9 @@ components:
         - {$ref: '#/components/schemas/Failure'}
     Preset: {type: string, enum: [standard, beginner, extended, semiprime, classic]}
     BotPolicy:
-      description: 省略時とレート戦はauto。primeは公式の素数大富豪専用。customはコンパイル済みWasm。
+      description: 省略時とレート戦はauto。卓に応じて戦略を選ぶ。customはコンパイル済みWasm。
       oneOf:
-        - {type: string, enum: [auto, general, family, prime]}
+        - {type: string, const: auto}
         - type: object
           required: [custom]
           additionalProperties: false
@@ -2179,7 +2180,7 @@ components:
         handle: {type: string}
         icon: {type: string}
         guest: {type: boolean}
-        botKind: {enum: [general, family, prime, custom, http]}
+        botKind: {enum: [auto, custom, http, preset]}
         botRating: {type: integer}
         level: {type: integer, minimum: 0}
         ready: {type: boolean}

@@ -190,6 +190,7 @@ impl Table {
             bundle: Bundle {
                 preset: Value::Null,
                 wasm: String::new(),
+                bot_wasm: None,
             },
             names: self.names.clone(),
             pos: self.frame_at(0)?,
@@ -616,5 +617,123 @@ impl Table {
         }
         t.pos = p;
         Ok(t)
+    }
+}
+
+pub(super) fn public_position(view: &Value, settings: Settings) -> Result<Game> {
+    let displays = items(&view["displays"]);
+    let shown = |id: &str| displays.iter().find(|d| d["id"] == id);
+    let field = items(&view["field"]).last().map(|f| Field {
+        cards: items(&f["cards"])
+            .iter()
+            .map(|c| string(c).into())
+            .collect(),
+        jokers: items(&f["declarations"])
+            .iter()
+            .filter_map(|n| n.as_u64().map(|v| v as u8))
+            .collect(),
+        value: shown("number").map_or("", |d| string(&d["value"])).into(),
+        seat: f["seat"].as_u64().unwrap_or_default() as usize,
+        stair: false,
+    });
+    let mut public = crate::View {
+        hands: items(&view["hands"])
+            .iter()
+            .map(|h| items(h).iter().map(|c| string(&c["card"]).into()).collect())
+            .collect(),
+        turn: view["turn"].as_u64().unwrap() as usize,
+        remaining: items(&view["deck"]).len()
+            + if settings.refill == "none" {
+                0
+            } else {
+                items(&view["discard"]).len()
+            },
+        field,
+        revolution: shown("revolution").is_some(),
+        drew: shown("drawn").is_some(),
+        rank: vec![],
+        left: vec![],
+        passed: vec![],
+        log: vec![],
+        single_jokers: 0,
+        no_draw: false,
+        team: false,
+        finished: false,
+        reverse: false,
+        give_to: None,
+        can_discard: false,
+    };
+    for (i, p) in items(&view["players"]).iter().enumerate() {
+        if p["left"] == true {
+            public.left.push(i)
+        } else if p["active"] == false {
+            public.rank.push(i)
+        }
+    }
+    Game::from_public(settings, public, &[])
+}
+
+// Rebuild only the public effects encoded by the official notation and displays.
+// Other presets expose public State through their own display bindings.
+pub(super) fn restore_public_state(p: &mut Position, v: &Value, settings: &Settings) {
+    let shown = |id: &str| items(&v["displays"]).iter().any(|d| d["id"] == id);
+    if !settings.is_classic() && !settings.open_hands {
+        for (i, hand) in items(&v["hands"]).iter().enumerate() {
+            if i == p.turn {
+                continue;
+            }
+            let marks: String = items(hand)
+                .iter()
+                .map(|c| if c["card"] == "?" { '0' } else { '1' })
+                .collect();
+            if marks.contains('1') {
+                p.seats[i].state.insert("revealed".into(), marks);
+            }
+        }
+    }
+    if shown("drawn") {
+        p.turn_state.insert("drawn".into(), "1".into());
+    }
+    let revolution = shown("revolution");
+    if revolution {
+        p.game_state.insert("revolution".into(), "1".into());
+    }
+    let classic = settings.is_classic();
+    let Some(top) = p.field.last_mut() else {
+        return;
+    };
+    if classic {
+        let values = top
+            .cards
+            .iter()
+            .map(|&i| cards::rank(&p.cards[i]))
+            .filter(|&r| r < 14)
+            .map(|r| ((r + 10) % 13) as usize);
+        let mut low = values.clone().min().unwrap_or(13);
+        let high = values.max().unwrap_or(0);
+        if low < high {
+            top.state.insert("stair".into(), "1".into());
+            low = if revolution {
+                (high + 1).saturating_sub(top.cards.len())
+            } else {
+                low.min(13usize.saturating_sub(top.cards.len()))
+            };
+        }
+        top.state.insert("strength".into(), low.to_string());
+    }
+    for row in items(&v["log"]).iter().rev() {
+        let line = string(&row["text"]);
+        if line.starts_with("D(") {
+            continue;
+        }
+        if line != "%" && !line.contains(",P(") {
+            break;
+        }
+        let state = if classic {
+            &mut p.field_state
+        } else {
+            &mut top.state
+        };
+        state.insert(format!("pass:{}", row["seat"]), "1".into());
     }
 }

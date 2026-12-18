@@ -1,5 +1,8 @@
 name = "ダウト（1枚出し・順番に確認）"
 
+[bot]
+source = "strategy"
+
 [deck]
 copies = 1
 jokers = 0
@@ -33,33 +36,42 @@ displays = ["claim", "question"]
 id = "revealing"
 visible = { fn = "IsRevealing" }
 actions = ["collect"]
-displays = ["claim", "result"]
+displays = ["claim", "result", "collector"]
 
 [[displays]]
 id = "nextRank"
 type = "text"
 position = "field"
 label = "次の宣言"
-value = { fn = "NextRank" }
+value = { state = "gameState", key = "claim" }
+visible = { fn = "InProgress" }
 
 [[displays]]
 id = "claim"
 type = "text"
 position = "field"
-label = "直前の宣言"
-value = { state = "fieldState", key = "claim" }
+label = { fn = "ClaimLabel" }
+value = { state = "gameState", key = "claim" }
 
 [[displays]]
 id = "question"
 type = "text"
 position = "actions"
-label = "最後の1枚を疑いますか？"
+value = { state = "fieldState", key = "question" }
+visible = { fn = "MyTurn" }
 
 [[displays]]
 id = "result"
 type = "text"
 position = "field"
 value = { state = "fieldState", key = "result" }
+
+[[displays]]
+id = "collector"
+type = "text"
+position = "field"
+value = { fn = "Collector" }
+visible = { fn = "InProgress" }
 
 [[actions]]
 id = "play"
@@ -71,6 +83,7 @@ notation = "PlayNotation"
 [[actions.inputs]]
 name = "cards"
 type = "cards"
+label = "伏せる札"
 min = 1
 max = 1
 

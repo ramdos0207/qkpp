@@ -1,7 +1,8 @@
 use super::*;
-use std::sync::OnceLock;
+use std::{sync::OnceLock, time::Instant};
 use wasmi::{
-    Caller, Error, Instance, InstancePre, Linker, Store, StoreLimits, StoreLimitsBuilder, TypedFunc,
+    Caller, Error, Instance, InstancePre, Linker, ResumableCall, Store, StoreLimits,
+    StoreLimitsBuilder, Val,
 };
 type Vm<T> = std::result::Result<T, Error>;
 fn bad() -> Error {
@@ -19,24 +20,16 @@ fn compile(wasm: &str) -> Result<Module> {
     config.consume_fuel(true);
     Module::new(&Engine::new(&config), bytes.as_slice()).map_err(|_| bad().to_string())
 }
-fn builtin(id: &str) -> Module {
-    static BUILT: OnceLock<BTreeMap<String, Module>> = OnceLock::new();
-    BUILT.get_or_init(|| {
-        let catalog: BTreeMap<String, String> =
-            serde_json::from_str(include_str!("../../../../rules/bots.json")).unwrap();
-        catalog
-            .into_iter()
-            .map(|(k, v)| (k, compile(&v).expect("bot catalog")))
-            .collect()
-    })[id]
-        .clone()
-}
-struct Host<'a> {
-    search: Option<&'a mut Search>,
+struct Host {
+    search: Option<Search>,
+    deadline: Option<Instant>,
+    best: Option<i32>,
     limits: StoreLimits,
     buffer: Vec<u8>,
+    generating: bool,
+    after: Option<Value>,
 }
-fn load<'a>(module: &Module, search: Option<&'a mut Search>) -> Vm<(Store<Host<'a>>, InstancePre)> {
+fn load(module: &Module, search: Option<Search>) -> Vm<(Store<Host>, InstancePre)> {
     let engine = module.engine();
     let mut linker = Linker::new(engine);
     linker
@@ -58,8 +51,12 @@ fn load<'a>(module: &Module, search: Option<&'a mut Search>) -> Vm<(Store<Host<'
         engine,
         Host {
             search,
+            deadline: None,
+            best: None,
             limits,
             buffer: vec![],
+            generating: false,
+            after: None,
         },
     );
     store.limiter(|h| &mut h.limits);
@@ -67,13 +64,16 @@ fn load<'a>(module: &Module, search: Option<&'a mut Search>) -> Vm<(Store<Host<'
     let instance = linker.instantiate(&mut store, module)?;
     Ok((store, instance))
 }
-fn entry(store: &Store<Host>, instance: Instance) -> Vm<TypedFunc<(i32, i32), i32>> {
-    instance.get_typed_func(store, "choose")
-}
-pub(super) fn validate(wasm: &str) -> Result<()> {
+pub(in crate::events) fn validate(wasm: &str) -> Result<()> {
     let module = compile(wasm)?;
     load(&module, None).map_err(|_| bad().to_string())?;
     use wasmi::core::ValType::I32;
+    if let Some(export) = module.get_export("generate") {
+        if !matches!(export, wasmi::ExternType::Func(ty) if ty.params() == [I32, I32] && ty.results().is_empty())
+        {
+            return Err("generate(level: i32, seed: i32): void の形式を確認してください。".into());
+        }
+    }
     match module.get_export("choose") {
         Some(wasmi::ExternType::Func(ty)) if ty.params() == [I32, I32] && ty.results() == [I32] => {
             Ok(())
@@ -81,37 +81,257 @@ pub(super) fn validate(wasm: &str) -> Result<()> {
         _ => Err("choose(level: i32, seed: i32): i32 を公開してください。".into()),
     }
 }
-pub(super) fn choose(policy: &Policy, search: &mut Search, level: u8, seed: u64) -> Result<i32> {
-    let module = match policy {
-        Policy::General => builtin("general"),
-        Policy::Family => builtin("family"),
-        Policy::Prime => builtin("prime"),
-        Policy::Custom(wasm) => compile(wasm)?,
-        Policy::Auto => return Err("botの種類を確認してください。".into()),
-    };
-    let (mut store, instance) = load(&module, Some(search)).map_err(|e| e.to_string())?;
-    let instance = instance.start(&mut store).map_err(|e| e.to_string())?;
-    entry(&store, instance)
-        .and_then(|f| f.call(&mut store, (level.into(), seed as i32)))
-        .map_err(|e| e.to_string())
+#[derive(Deserialize)]
+struct Catalog {
+    auto: String,
+    books: BTreeMap<String, Vec<(u8, String)>>,
+}
+fn catalog() -> &'static Catalog {
+    static DATA: OnceLock<Catalog> = OnceLock::new();
+    DATA.get_or_init(|| serde_json::from_str(include_str!("../../../../rules/bots.json")).unwrap())
+}
+pub(crate) fn patterns(name: &str) -> Option<&'static [(u8, String)]> {
+    catalog().books.get(name).map(Vec::as_slice)
 }
 
-fn charge(c: &mut Caller<Host>, cost: u64) -> Vm<()> {
-    c.set_fuel(c.get_fuel()?.checked_sub(cost).ok_or_else(bad)?)
+pub(super) struct Program {
+    module: Module,
+    built_in: bool,
 }
-fn submit(mut c: Caller<Host>, ptr: i32) -> Vm<i32> {
-    charge(&mut c, 10000)?;
+
+impl Program {
+    pub(super) fn automatic() -> Self {
+        static BUILT: OnceLock<Module> = OnceLock::new();
+        Self {
+            module: BUILT
+                .get_or_init(|| compile(&catalog().auto).expect("bot catalog"))
+                .clone(),
+            built_in: true,
+        }
+    }
+
+    pub(super) fn new(policy: &Policy) -> Result<Self> {
+        Ok(match policy {
+            Policy::Auto => Self::automatic(),
+            Policy::Custom(wasm) => Self {
+                module: compile(wasm)?,
+                built_in: false,
+            },
+        })
+    }
+
+    pub(super) fn generate(self, search: Search, level: u8, seed: u64) -> Result<Search> {
+        let mut turn = self.start(search, level, seed, None)?;
+        turn.index(true)?;
+        turn.store
+            .data_mut()
+            .search
+            .take()
+            .ok_or_else(|| bad().to_string())
+    }
+
+    pub(super) fn review(self, search: Search, level: u8, seed: u64) -> Result<i32> {
+        let mut turn = self.start(search, level, seed, None)?;
+        turn.store.data_mut().generating = false;
+        turn.index(false)?.ok_or_else(|| bad().to_string())
+    }
+
+    pub(super) fn generates(&self) -> bool {
+        self.module.get_export("generate").is_some()
+    }
+
+    pub(super) fn start(
+        self,
+        search: Search,
+        level: u8,
+        seed: u64,
+        deadline: Option<Instant>,
+    ) -> Result<Thinking> {
+        let (mut store, instance) = load(&self.module, Some(search)).map_err(|e| e.to_string())?;
+        // Instantiation and the optional Wasm start function always have a hard limit.
+        let instance = instance.start(&mut store).map_err(|e| e.to_string())?;
+        if self.built_in {
+            // Only the checked-in strategy gets a larger synchronous budget.
+            store.set_fuel(24_000_000).map_err(|e| e.to_string())?;
+        }
+        store.data_mut().deadline = deadline;
+        store.data_mut().generating = self.generates();
+        Ok(Thinking {
+            store,
+            instance,
+            args: [Val::I32(level.into()), Val::I32(seed as i32)],
+            paused: None,
+        })
+    }
+}
+
+/// A single, isolated invocation. The Wasm stack and memory survive each yield.
+pub struct Thinking {
+    store: Store<Host>,
+    instance: Instance,
+    args: [Val; 2],
+    paused: Option<ResumableCall>,
+}
+
+const SLICE: u64 = 250_000;
+
+impl Thinking {
+    /// None means the caller should return this turn to the back of the queue.
+    pub fn step(&mut self) -> Result<Option<(Input, u64)>> {
+        let Some(index) = self.index(false)? else {
+            return Ok(None);
+        };
+        self.store
+            .data_mut()
+            .search
+            .as_mut()
+            .unwrap()
+            .decision(index)
+            .map(Some)
+    }
+
+    fn index(&mut self, generate_only: bool) -> Result<Option<i32>> {
+        let deadline = self.store.data().deadline;
+        if let Some(end) = deadline {
+            if Instant::now() >= end {
+                return self
+                    .store
+                    .data()
+                    .best
+                    .map(Some)
+                    .ok_or_else(|| "botの思考時間が終了しました。".into());
+            }
+            self.store.set_fuel(SLICE).map_err(|e| e.to_string())?;
+        }
+        loop {
+            let generating = self.store.data().generating;
+            let mut output = [Val::I32(0)];
+            let results = if generating {
+                &mut output[..0]
+            } else {
+                &mut output[..]
+            };
+            let call = match self.paused.take() {
+                None => {
+                    let name = if generating { "generate" } else { "choose" };
+                    self.instance
+                        .get_func(&self.store, name)
+                        .ok_or_else(|| bad().to_string())?
+                        .call_resumable(&mut self.store, &self.args, results)
+                }
+                Some(ResumableCall::OutOfFuel(pause)) => pause.resume(&mut self.store, results),
+                Some(ResumableCall::HostTrap(pause)) => {
+                    let value = pause.host_error().downcast_ref::<Yield>().unwrap().0;
+                    pause.resume(&mut self.store, &[Val::I32(value)], results)
+                }
+                Some(ResumableCall::Finished) => unreachable!(),
+            }
+            .map_err(|e| e.to_string())?;
+            match call {
+                ResumableCall::Finished if generating => {
+                    self.store.data_mut().generating = false;
+                    if generate_only {
+                        return Ok(None);
+                    }
+                }
+                ResumableCall::Finished => {
+                    return output[0].i32().map(Some).ok_or_else(|| bad().to_string())
+                }
+                ResumableCall::HostTrap(ref p)
+                    if p.host_error().downcast_ref::<Yield>().is_none() =>
+                {
+                    return Err(p.host_error().to_string());
+                }
+                ResumableCall::OutOfFuel(ref p)
+                    if deadline.is_none() || p.required_fuel() > SLICE =>
+                {
+                    return Err(bad().to_string());
+                }
+                _ => {
+                    self.paused = Some(call);
+                    return Ok(None);
+                }
+            }
+        }
+    }
+}
+
+// Return the result of a completed host call on resume, without repeating it.
+#[derive(Debug)]
+struct Yield(i32);
+impl std::fmt::Display for Yield {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("bot yield")
+    }
+}
+impl wasmi::core::HostError for Yield {}
+
+fn charge(c: &mut Caller<Host>, cost: u64) -> Vm<()> {
+    let fuel = c.get_fuel()?;
+    if c.data().deadline.is_some() {
+        c.set_fuel(fuel.saturating_sub(cost))
+    } else {
+        c.set_fuel(fuel.checked_sub(cost).ok_or_else(bad)?)
+    }
+}
+fn input(c: &Caller<Host>, ptr: i32) -> Vm<Input> {
     let mem = c
         .get_export("memory")
         .and_then(|m| m.into_memory())
         .ok_or_else(bad)?;
-    let json = host::read(mem.data(&c), ptr)?;
-    let input: Input = serde_json::from_str(&json).map_err(|_| bad())?;
+    let json = host::read(mem.data(c), ptr)?;
+    serde_json::from_str(&json).map_err(|_| bad())
+}
+fn submit(mut c: Caller<Host>, ptr: i32) -> Vm<i32> {
+    charge(&mut c, 10000)?;
+    if c.data().generating {
+        return Err(bad());
+    }
+    let input = input(&c, ptr)?;
     c.data_mut().search.as_mut().ok_or_else(bad)?.submitted = Some(input);
     Ok(-2)
 }
 fn query(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
-    charge(&mut c, if key == 16 || key == 17 { 100000 } else { 100 })?;
+    let cost = match key {
+        16 => 100000,
+        17 => 1000 + c.data().buffer.len() as u64,
+        18 | 19 => 5000,
+        22 => 10000,
+        27 | 28 | 31 => 250000,
+        30 | 36 | 49 => 50000,
+        29 | 38..=40 | 42 | 48 => 5000,
+        _ => 100,
+    };
+    charge(&mut c, cost)?;
+    let pause = c.data().deadline.is_some() && (matches!(key, 11 | 23) || c.get_fuel()? == 0);
+    let value = answer(c, key, a, b)?;
+    if pause {
+        return Err(Error::host(Yield(value)));
+    }
+    Ok(value)
+}
+fn answer(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
+    if (26..=52).contains(&key) {
+        if !c.data().generating && !matches!(key, 26 | 40 | 41 | 44..=46 | 52) {
+            return Err(bad());
+        }
+        let text = if matches!(key, 30 | 31 | 38 | 39 | 47 | 51) {
+            let mem = c
+                .get_export("memory")
+                .and_then(|m| m.into_memory())
+                .ok_or_else(bad)?;
+            host::read(mem.data(&c), if key == 47 { b } else { a })?
+        } else {
+            String::new()
+        };
+        let h = c.data_mut();
+        return h
+            .search
+            .as_mut()
+            .ok_or_else(bad)?
+            .book_query(key, a, b, &text, &mut h.buffer)
+            .ok_or_else(bad);
+    }
     if key == 17 {
         let mem = c
             .get_export("memory")
@@ -123,6 +343,50 @@ fn query(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
             .ok_or_else(bad)?
             .copy_from_slice(&h.buffer);
         return Ok(0);
+    }
+    // Only traverse the projection for this seat, never the live position.
+    if matches!(key, 18 | 19) {
+        let mem = c
+            .get_export("memory")
+            .and_then(|m| m.into_memory())
+            .ok_or_else(bad)?;
+        let path = host::read(mem.data(&c), a)?;
+        let h = c.data_mut();
+        let view = if b == 0 {
+            &h.search.as_ref().ok_or_else(bad)?.view
+        } else {
+            h.after.as_ref().ok_or_else(bad)?
+        };
+        let value = view.pointer(&path);
+        if key == 19 {
+            return Ok(value
+                .and_then(Value::as_array)
+                .map_or(-1, |v| v.len() as i32));
+        }
+        let text = match value {
+            Some(Value::String(s)) => s.as_str(),
+            Some(v @ (Value::Number(_) | Value::Bool(_))) => &v.to_string(),
+            _ => "",
+        };
+        h.buffer = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        return Ok(h.buffer.len() as i32);
+    }
+    if key == 22 {
+        if !c.data().generating {
+            return Err(bad());
+        }
+        let input = input(&c, a)?;
+        let s = c.data_mut().search.as_mut().ok_or_else(bad)?;
+        let index = s.choices.len();
+        if index >= MAX_CHOICES
+            || !items(&s.view["actions"])
+                .iter()
+                .any(|action| action["id"] == input.id)
+        {
+            return Err(bad());
+        }
+        s.choices.push(forms::choice(input, &s.view, b));
+        return Ok(index as i32);
     }
     let h = c.data_mut();
     let s = h.search.as_mut().ok_or_else(bad)?;
@@ -159,8 +423,6 @@ fn query(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
         }
         11 => s
             .simulation
-            .as_mut()
-            .ok_or_else(bad)?
             .sample(&option()?.input, b.clamp(0, 3) as usize),
         12 => option()?.replies,
         13 => option()?.input.rows.contains_key("factors").into(),
@@ -180,6 +442,24 @@ fn query(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
             }
             h.buffer = json.encode_utf16().flat_map(u16::to_le_bytes).collect();
             h.buffer.len() as i32
+        }
+        20 => s.built_in_bots_only.into(),
+        21 => s.play_count as i32,
+        24 => h.deadline.map_or(0, |end| {
+            end.saturating_duration_since(Instant::now())
+                .as_millis()
+                .min(i32::MAX as u128) as i32
+        }),
+        25 => {
+            option()?;
+            h.best = Some(a);
+            a
+        }
+        23 => {
+            h.after = s
+                .simulation
+                .project(&option()?.input, b.clamp(0, 3) as usize);
+            h.after.is_some().into()
         }
         _ => return Err(bad()),
     })

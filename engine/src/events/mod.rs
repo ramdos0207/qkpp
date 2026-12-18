@@ -21,6 +21,8 @@ const MAX_CARDS: usize = 864;
 pub struct Bundle {
     pub preset: Value,
     pub wasm: String,
+    #[serde(rename = "botWasm", default, skip_serializing_if = "Option::is_none")]
+    pub bot_wasm: Option<String>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -171,6 +173,9 @@ fn compile(bundle: &Bundle) -> Result<Module> {
         return Err("プリセットが大きすぎます。".into());
     }
     ui::check(&bundle.preset)?;
+    if let Some(wasm) = &bundle.bot_wasm {
+        bot::validate(wasm)?;
+    }
     let mut config = Config::default();
     config.consume_fuel(true);
     let bytes = STANDARD
@@ -710,7 +715,8 @@ impl Trial {
             let n = cmd["players"].as_u64().unwrap_or(2).clamp(2, 16);
             let names = (1..=n).map(|i| format!("席{i}")).collect();
             let table = Table::new(bundle, names, cmd["seed"].as_u64().unwrap_or(57), Some(0))?;
-            let view = table.view(Some(table.turn()), Input::default())?;
+            let mut view = table.view(Some(table.turn()), Input::default())?;
+            view["hasBot"] = json!(table.bundle.bot_wasm.is_some());
             self.table = Some(table);
             self.undo.clear();
             self.redo.clear();
@@ -756,6 +762,14 @@ impl Trial {
                         input,
                         0,
                     )?,
+                    "events.bot" if table.bundle.bot_wasm.is_some() => {
+                        let revision = cmd["revision"]
+                            .as_u64()
+                            .ok_or("局面番号を指定してください。")?;
+                        let seed = cmd["seed"].as_u64().unwrap_or(57).wrapping_add(revision);
+                        let (input, _) = table.bot_turn(seat, 3, seed, &bot::Policy::Auto, None)?;
+                        table.act(seat, revision as usize, input, 0)?;
+                    }
                     "events.leave" => table.leave(seat)?,
                     "events.timeout" => table.timeup(0)?,
                     _ => return Err("操作がありません。".into()),
@@ -773,6 +787,7 @@ impl Trial {
             _ => Some(table.turn()),
         };
         let mut view = table.view(viewer, form)?;
+        view["hasBot"] = json!(table.bundle.bot_wasm.is_some());
         view["undo"] = json!(!self.undo.is_empty());
         view["redo"] = json!(!self.redo.is_empty());
         Ok(view)

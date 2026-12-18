@@ -1,5 +1,8 @@
 // 名前付きルール「ダウト」v1。組み込みは docs/rule-api.md を参照。
+const ranks = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]
+
 export function onStart(): void {
+  gameState["claim"] = ranks[0]
   let seat = 0
   while (deck.length > 0) {
     deck[0].move(players[seat])
@@ -8,27 +11,24 @@ export function onStart(): void {
 }
 
 export function IsPlaying(): bool {
-  return fieldState["phase"] == ""
+  return !IsChecking() && !IsRevealing()
 }
 
 export function IsChecking(): bool {
-  return fieldState["phase"] == "check"
+  return fieldState["question"] != ""
 }
 
 export function IsRevealing(): bool {
-  return fieldState["phase"] == "open"
+  return fieldState["result"] != ""
 }
 
-function rankName(n: i32): string {
-  if (n == 1) return "A"
-  if (n == 11) return "J"
-  if (n == 12) return "Q"
-  if (n == 13) return "K"
-  return n.toString()
+export function InProgress(): bool {
+  return currentPlayer.active
 }
 
-export function NextRank(): string {
-  return rankName(field.length % 13 + 1)
+export function MyTurn(): bool {
+  const me = viewer.player
+  return InProgress() && me != null && me.seat == currentPlayer.seat
 }
 
 export function CanPlay(): bool {
@@ -36,24 +36,28 @@ export function CanPlay(): bool {
 }
 
 function put(card: Card): void {
-  const claim = NextRank()
   card.move(field)
-  // 時間切れで自動的に置いた札も、誰が置いたかを記録する。
-  field[field.length - 1].state["seat"] = currentPlayer.seat.toString()
-  fieldState["claim"] = claim
-  fieldState["phase"] = "check"
+  fieldState["question"] = "この宣言を疑いますか？"
   nextTurn()
 }
 
 export function onPlay(): void {
   if (!IsPlaying() || action.cards.length != 1) return reject()
   put(action.cards[0])
-  return accept(fieldState["claim"])
+  return accept(gameState["claim"])
 }
 
 function author(): Player {
-  const top = field[field.length - 1]
-  return players[I32.parseInt(top.state["seat"])]
+  // 時間切れで置いた札も、出した席はその手に記録される。
+  return field[field.length - 1].player!
+}
+
+export function ClaimLabel(): string {
+  return author().name + "の宣言"
+}
+
+export function Collector(): string {
+  return currentPlayer.name + "が場札" + field.length.toString() + "枚を引き取ります。"
 }
 
 function nextActive(seat: i32): Player {
@@ -64,13 +68,20 @@ function nextActive(seat: i32): Player {
   return players[seat]
 }
 
+// 確認が済んだ札ごとに1回だけ進める。場札を引き取っても宣言の順番は続く。
+function resumePlay(lead: Player): void {
+  const index = ranks.indexOf(gameState["claim"])
+  gameState["claim"] = ranks[(index + 1) % ranks.length]
+  fieldState["question"] = ""
+  nextTurn(lead)
+}
+
 function advanceCheck(): void {
   const owner = author()
   const next = nextActive(currentPlayer.seat)
   if (next.seat == owner.seat) {
     // 全員が見送った。伏せ札を残し、出した人の次席から再開する。
-    fieldState["phase"] = ""
-    nextTurn(nextActive(owner.seat))
+    resumePlay(nextActive(owner.seat))
   } else {
     nextTurn(next)
   }
@@ -85,11 +96,10 @@ export function Doubt(): void {
   if (!IsChecking()) return reject()
   const owner = author()
   const top = field[field.length - 1]
-  const lied = rankName(top[0].rank) != fieldState["claim"]
+  const lied = top[0].rank != ranks.indexOf(gameState["claim"]) + 1
   const loser = lied ? owner : currentPlayer
   const winner = lied ? currentPlayer : owner
-  top.state["open"] = "1"
-  fieldState["phase"] = "open"
+  fieldState["question"] = ""
   fieldState["lead"] = winner.seat.toString()
   fieldState["result"] = lied ? "ダウト成功" : "ダウト失敗"
   nextTurn(loser)
@@ -103,7 +113,7 @@ function collectPile(): void {
     if (currentPlayer.active) field[0][0].move(currentPlayer)
     else field[0][0].move(discard)
   }
-  nextTurn(lead.active ? lead : nextActive(lead.seat))
+  resumePlay(lead.active ? lead : nextActive(lead.seat))
 }
 
 export function Collect(): void {
@@ -113,10 +123,11 @@ export function Collect(): void {
 
 export function onView(): void {
   const me = viewer.player
-  for (let i = 0; i < field.length; i++) {
+  // ダウトで公開するのは直前の1枚だけ。それ以前の札は本人だけが見られる。
+  const covered = IsRevealing() ? field.length - 1 : field.length
+  for (let i = 0; i < covered; i++) {
     const play = field[i]
-    if (play.state["open"] == "1") continue
-    if (me != null && me.seat.toString() == play.state["seat"]) continue
+    if (me != null && me.seat == play.player!.seat) continue
     play[0].hide()
   }
   for (let i = 0; i < discard.length; i++) discard[i].hide()
@@ -131,8 +142,7 @@ export function onTimeup(): void {
 export function OnLeave(player: Player): void {
   if (IsChecking()) {
     if (player.seat == author().seat) {
-      fieldState["phase"] = ""
-      nextTurn(nextActive(player.seat))
+      resumePlay(nextActive(player.seat))
     } else if (player.seat == currentPlayer.seat) {
       advanceCheck()
     }

@@ -41,20 +41,36 @@ test('TOML presets compile in the worker, with per-viewer cards and undo', async
   await button('1枚伏せる').click()
   const field = page.locator('section[aria-label="場"]')
   await expect(field.getByLabel('伏せ札')).toHaveCount(1)
+  await expect(field).toContainText('席1の宣言 A')
+  await expect(page.getByText('この宣言を疑いますか？')).toBeVisible()
+  await button('見送る').click()
+  await expect(page.getByText('席3の手番')).toBeVisible()
+  await expect(field).toContainText('席1の宣言 A')
   await button('ダウト').click()
   await expect(field.getByLabel('伏せ札')).toHaveCount(0)
+  await expect(field).toContainText(/席[13]が場札1枚を引き取ります。/)
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '140%'
+    document.documentElement.dataset.theme = 'dark'
+  })
+  async function checkWidth() {
+    for (const width of [360, 767, 768, 769, 1280]) {
+      await page.setViewportSize({ width, height: 820 })
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      ).toBeTruthy()
+    }
+  }
+  await checkWidth()
   await button('場札をすべて引き取る').click()
   await expect(field).toContainText('場は空です')
-  for (const width of [360, 767, 768, 769, 1280]) {
-    await page.setViewportSize({ width, height: 820 })
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = '140%'
-      document.documentElement.dataset.theme = 'dark'
-    })
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-    ).toBeTruthy()
-  }
+  await expect(field).toContainText('次の宣言 2')
+  await button('botに1手任せる').click()
+  await expect(field).toContainText('の宣言 2')
+  await expect(field.getByLabel('伏せ札')).toHaveCount(1)
+  await button('1手戻す').click()
+  await expect(field).toContainText('次の宣言 2')
+  await checkWidth()
   expect(errors).toEqual([])
 })
 
@@ -84,14 +100,19 @@ test('online table uses the server view and the viewer cannot act', async ({ pag
     await actor.locator('.hand button').first().click()
     await actor.getByRole('button', { name: '1枚伏せる' }).click()
     await expect(observer.locator('.pile').getByLabel('伏せ札')).toHaveCount(1)
+    await expect(opponent.getByText('この宣言を疑いますか？')).toBeVisible()
+    await expect(actor.getByText('この宣言を疑いますか？')).toHaveCount(0)
+    await expect(observer.getByText('この宣言を疑いますか？')).toHaveCount(0)
     await expect(observer.getByRole('button', { name: 'ダウト' })).toHaveCount(0)
     await opponent.getByRole('button', { name: 'ダウト', exact: true }).click()
     await expect(observer.locator('.pile').getByText(/ダウト(成功|失敗)/)).toBeVisible()
     await expect(observer.locator('.pile').getByLabel('伏せ札')).toHaveCount(0)
+    await expect(observer.locator('.pile')).toContainText('が場札1枚を引き取ります。')
     await expect(peer.locator('.pile').getByText(/ダウト(成功|失敗)/)).toBeVisible()
     peer.once('dialog', (dialog) => dialog.accept())
     await peer.getByRole('button', { name: '投了する' }).click()
     await expect(page.getByText('終局', { exact: true })).toBeVisible()
+    await expect(page.locator('.pile')).not.toContainText(/次の宣言|引き取ります/)
     await observer.getByRole('button', { name: '最初へ' }).click()
     await expect(observer.getByText('場は空です')).toBeVisible()
     await observer.getByRole('button', { name: '1手進める' }).click()
@@ -335,6 +356,10 @@ test('a conflicting save preserves the edit and allows publication under a new n
   await expect(page.getByRole('heading', { name: name + ' v1' })).toBeVisible({ timeout: 25000 })
   const otherTab = await page.context().newPage()
   await otherTab.goto(page.url())
+  await otherTab.getByRole('button', { name: 'コード', exact: true }).click()
+  await otherTab.getByLabel('編集するファイル').selectOption('strategy')
+  await expect(otherTab.getByLabel('AssemblyScript')).toHaveValue(/export function choose/)
+  await otherTab.getByRole('button', { name: '基本設定', exact: true }).click()
   await otherTab.getByLabel('ゲーム名').fill('別のタブから')
   await save(otherTab)
   await otherTab.getByRole('button', { name: '新版を公開' }).click()
@@ -389,6 +414,43 @@ test('visual editor changes event order, labels and parameters in the same proje
   await button('試し対局を始める').click()
   await expect(button('山から取る')).toBeEnabled({ timeout: 25000 })
   await expect(page.locator('.hand button')).toHaveCount(5)
+})
+
+test('a new strategy can play a custom button in the trial and be removed', async ({ page }) => {
+  await page.goto('/#/rules/compose/empty')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('コード').click()
+  for (const [name, template] of [
+    ['take', 'draw'],
+    ['myBot', 'bot'],
+  ]) {
+    await page.getByLabel('ファイル名', { exact: true }).fill(name)
+    await page.getByLabel('ひな形').selectOption(template)
+    await button('ルールを追加').click()
+  }
+  await expect(page.getByLabel('編集するファイル')).toHaveValue('myBot')
+  await page.getByText('botで使える関数').click()
+  for (const width of [360, 767, 768, 769, 1280]) {
+    await page.setViewportSize({ width, height: 820 })
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    ).toBeTruthy()
+  }
+  await page.getByLabel('AssemblyScript').fill(`import { submit } from "./sdk"
+    export function choose(level:i32, seed:i32):i32 { return submit('{"id":"take"}') }`)
+  await button('試し対局を始める').click()
+  await expect(button('botに1手任せる')).toBeVisible({ timeout: 25000 })
+  await button('botに1手任せる').click()
+  await expect(button('1枚引く')).toBeDisabled()
+  await button('編集に戻る').click()
+  await button('コード').click()
+  await page.getByLabel('編集するファイル').selectOption('myBot')
+  page.once('dialog', (dialog) => dialog.accept())
+  await button('ファイルを削除').click()
+  await expect(page.getByLabel('プリセットのTOML')).not.toHaveValue(/\[bot\]/)
+  await button('試し対局を始める').click()
+  await expect(button('1枚引く')).toBeEnabled({ timeout: 25000 })
+  await expect(button('botに1手任せる')).toHaveCount(0)
 })
 
 test('a draw button template is playable with the minimal game', async ({ page }) => {

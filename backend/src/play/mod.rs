@@ -35,8 +35,20 @@ struct Template {
     )]
     event_bundle: Option<qk_engine::events::Bundle>,
     bots: Vec<u8>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "saved_policies"
+    )]
     policies: Vec<Policy>,
+}
+
+fn saved_policies<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Policy>, D::Error> {
+    Vec::<Value>::deserialize(d)?
+        .into_iter()
+        .map(room::saved_policy)
+        .collect::<Result<_, _>>()
+        .map_err(serde::de::Error::custom)
 }
 
 #[derive(Deserialize)]
@@ -322,7 +334,7 @@ fn add_selected(room: &mut Room, data: &Value, level: u8, count: usize) -> Resul
         .map(parse)
         .transpose()?
         .unwrap_or_default();
-    policy.validate(room.standard().then_some(&room.config.settings))?;
+    policy.validate()?;
     let from = room.players.len();
     room.add_bots(std::iter::repeat_n(level, count))?;
     for player in &mut room.players[from..] {

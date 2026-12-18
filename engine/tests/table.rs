@@ -1,7 +1,7 @@
 //! Standard tables are driven only by the event engine. Their score sheet is
 //! rebuilt from committed frames, and the Wasm bot works for any preset.
 use qk_engine::{
-    events::{Bundle, Table},
+    events::{bot::Policy, Bundle, Input, Table},
     Field, Game, Settings,
 };
 
@@ -128,9 +128,74 @@ fn the_wasm_bot_finishes_standard_and_custom_presets() {
     assert!(classic.finished());
     let doubt = Bundle::builtin("doubt").unwrap();
     let mut t = Table::new(doubt, names(2), 5, Some(0)).unwrap();
-    bots(&mut t, 2000);
+    bots(&mut t, 300);
     assert!(t.finished());
     // A bot only acts on its own turn.
     let (_, fresh) = standard("standard", 3);
     assert!(fresh.sandbox().bot_input(1, 3, 0).is_err());
+}
+
+#[test]
+fn doubt_replay_keeps_the_claim_after_collecting_a_bluff() {
+    let mut t = Table::new(Bundle::builtin("doubt").unwrap(), names(2), 5, Some(0)).unwrap();
+    let view = t.view(Some(0), Input::default()).unwrap();
+    let bluff = view["hands"][0]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| !c["card"].as_str().unwrap().starts_with('A'))
+        .unwrap();
+    let play = serde_json::json!({"id":"play","cards":{"cards":[bluff["id"]]}});
+    t.act(0, 0, serde_json::from_value(play).unwrap(), 0)
+        .unwrap();
+    t.act(
+        1,
+        1,
+        Input {
+            id: "doubt".into(),
+            ..Default::default()
+        },
+        0,
+    )
+    .unwrap();
+    t.timeup(0).unwrap();
+    t.leave(0).unwrap();
+    assert_eq!(t.replay(None, 1).unwrap()["field"][0]["cards"][0], "?");
+    let open = t.replay(None, 2).unwrap();
+    assert_eq!(open["field"][0]["cards"][0], bluff["card"]);
+    assert_eq!(open["displays"][0]["value"], "A");
+    let next = t.replay(None, 3).unwrap();
+    assert_eq!(next["turn"], 1);
+    assert_eq!(next["displays"][0]["value"], "2");
+    let mut branch = t.branch(2).unwrap();
+    branch.timeup(0).unwrap();
+    assert_eq!(
+        branch.view(None, Input::default()).unwrap()["displays"],
+        next["displays"]
+    );
+}
+
+#[test]
+fn doubt_bots_finish_after_the_human_leaves_without_timeouts() {
+    let mut t = Table::new(Bundle::builtin("doubt").unwrap(), names(3), 2, Some(0)).unwrap();
+    t.leave(0).unwrap();
+    for seed in 0..200 {
+        if t.finished() {
+            break;
+        }
+        let seat = t.turn();
+        let (input, _) = t
+            .bot_turn_in_room(seat, 3, seed, &Policy::Auto, None, true)
+            .unwrap();
+        if t.play_count() >= 52 {
+            assert_ne!(input.id, "doubt");
+        }
+        t.act(seat, t.revision(), input, 0).unwrap();
+    }
+    assert!(t.finished());
+    assert_eq!(t.ranks()[0], 3);
+    assert!(t.play_count() >= 52);
+    // In a mixed room, a bot can still challenge this last card.
+    let mut check = t.branch(t.revision() - 1).unwrap();
+    assert_eq!(check.bot_input(check.turn(), 3, 0).unwrap().id, "doubt");
 }

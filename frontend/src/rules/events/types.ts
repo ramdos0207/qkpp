@@ -36,6 +36,7 @@ export type EventView = {
   log: { seat: number; turn: number; text: string; joinNext: boolean }[]
   undo?: boolean
   redo?: boolean
+  hasBot?: boolean
   seriesFinished?: boolean
   seriesRanks?: number[] | null
 }

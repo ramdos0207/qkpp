@@ -38,9 +38,7 @@
   let incoming = receivedPlay(room.id)?.settings
   let configuring = !!incoming
   const kinds = {
-    general: '汎用',
-    family: '素数大富豪系',
-    prime: '素数大富豪',
+    auto: '自動選択',
     custom: '自作',
     http: '外部HTTP',
   }
@@ -110,8 +108,7 @@
   $: key = cfg.access === 'private' ? room.key || secret : ''
   $: path = '/room/' + room.id + (key ? '/' + key : '')
   $: settings = cfg.settings
-  $: canUsePrime = room.official && !['classic', 'semiprime'].includes(settings.preset)
-  $: if (cfg.ranked || (kind === 'prime' && !canUsePrime)) kind = 'auto'
+  $: if (cfg.ranked) kind = 'auto'
   $: if (!owner || !room.players.some((p) => p.botKind === 'http')) token = ''
   $: plan = seating(settings, room.players.length, room.previous, cfg.capacity)
   $: openSeats = Math.max(0, (cfg.capacity || 16) - room.players.length)
@@ -269,11 +266,8 @@
                 bind:value={kind}
                 disabled={busy || connecting}
               >
-                <option value="auto">自動選択</option>
                 {#each Object.entries(kinds) as [id, label]}
-                  <option value={id} disabled={id === 'prime' && !canUsePrime}>
-                    {label}
-                  </option>
+                  <option value={id}>{label}</option>
                 {/each}
               </select>
             {/if}
@@ -324,7 +318,9 @@
               {#if !p.level && !p.guest}<Avatar user={p} size={32} />{/if}
               <b>{p.name}</b>
               {#if p.botKind}<small>
-                  {kinds[p.botKind]}{p.botRating ? '・レート ' + p.botRating : ''}
+                  {p.botKind === 'preset' ? 'プリセット同梱' : kinds[p.botKind]}{p.botRating
+                    ? '・レート ' + p.botRating
+                    : ''}
                 </small>{/if}
               {#if p.level && cfg.ranked}<span class="tag">bot</span>{/if}
               {#if owner && p.level && !cfg.ranked}

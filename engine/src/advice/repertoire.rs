@@ -2,15 +2,10 @@
 //! independently of any hand by the repertoire example.
 use crate::{
     cards::{assemble, rank, suit},
+    events::bot::patterns,
     Action, Game,
 };
 use std::sync::OnceLock;
-
-const TRUMPS: &str = "KKJ KQK KJQJ KJTK KTQJ KKQKJ KKQTJ KKJTJ KQKKJ KQKQJ KQKJK KQKTJ KQQKJ
-KKKKTJ KKKQQJ KKKTJK KKKTTJ KKQQQJ KKQQTJ KKQJJJ KKQTJJ
-KKKKQTJ KKKQQQJ KKKQQJJ KKKQQTK KKKQTJK KKKJQQJ KKKJJJJ KKKJTQJ
-KKKKQQTJ KKKKJJQJ KKKKJTJJ KKKQKQTJ KKKQKTTJ KKKQQTJK KKKQJTQJ KKKQTQTJ
-KKKKQJJQJ KKKKQTQTJ KKKKJQTJJ KKKKJTQTJ KKKKTJTQJ KKKKTTQQJ KKKQKJQJJ KKKQKTQTJ";
 
 pub(super) struct Pattern {
     pub(super) text: String,
@@ -21,67 +16,25 @@ pub(super) struct Pattern {
 pub(super) fn book() -> &'static [Pattern] {
     static BOOK: OnceLock<Vec<Pattern>> = OnceLock::new();
     BOOK.get_or_init(|| {
-        fn expand(prefix: &mut String, n: u64, book: &mut Vec<Pattern>) {
-            let len = prefix.len();
-            if qk_math::prime_u64(n) {
-                // Approximate finite recall. A stable subset of long three-
-                // and four-card patterns is retained at each level.
-                let level = match (len, n) {
-                    (_, 0..=99) | (1..=2, 100..=999) => 1,
-                    (1..=2, _) | (_, 100..=299) => 2,
-                    (_, 300..=999) => {
-                        if n % 5 != 1 {
-                            2
-                        } else {
-                            3
-                        }
-                    }
-                    (3, _) if n % 4 == 1 => 3,
-                    (3, _) => 4,
-                    (4, _) if n % 11 == 1 => 3,
-                    (4, _) if n % 7 < 3 => 4,
-                    _ => 5,
-                };
-                book.push(Pattern {
-                    text: prefix.clone(),
-                    level,
-                    value: n as u128,
-                });
-            }
-            if len >= 4 {
-                return;
-            }
-            for r in (1..=13).rev() {
-                prefix.push(crate::cards::letter(r));
-                expand(prefix, n * if r >= 10 { 100 } else { 10 } + r as u64, book);
-                prefix.pop();
-            }
-        }
-        let mut patterns = vec![];
-        expand(&mut String::new(), 0, &mut patterns);
-        // Generated without seeing any deal. Only the stored permutations
-        // can be recalled: we never ask a primality oracle to permute a hand.
-        for row in include_str!("repertoire.txt").lines() {
-            let mut entries = row.split_whitespace();
-            let level = entries.next().unwrap().parse().unwrap();
-            for text in entries {
-                let value = text.as_bytes().iter().fold(0u128, |n, c| {
-                    let r = b"0A23456789TJQK".iter().position(|r| r == c).unwrap() as u128;
+        patterns("prime")
+            .expect("prime book")
+            .iter()
+            .map(|(level, text)| {
+                let value = text.bytes().fold(0u128, |n, c| {
+                    let r = b"0A23456789TJQK".iter().position(|&r| r == c).unwrap() as u128;
                     n * if r < 10 { 10 } else { 100 } + r
                 });
-                patterns.push(Pattern {
-                    text: text.to_string(),
-                    level,
+                Pattern {
+                    text: text.clone(),
+                    level: *level,
                     value,
-                });
-            }
-        }
-        patterns.sort_by_key(|p| (p.level, p.text.len(), p.value));
-        patterns
+                }
+            })
+            .collect()
     })
 }
 
-pub(crate) fn classic_moves(hand: &[String], target: usize) -> Vec<Action> {
+pub(crate) fn groups_and_runs(hand: &[String], target: usize) -> Vec<Action> {
     let mut moves = vec![];
     let mut add = |cards: Vec<String>| {
         moves.push(Action::Play {
@@ -217,7 +170,7 @@ pub(super) fn endings(g: &Game, level: u8) -> Vec<Action> {
 fn recall_matching(g: &Game, level: u8, field: Option<&crate::Field>, whole: bool) -> Vec<Action> {
     let hand = &g.hands[g.turn];
     if g.settings.is_classic() {
-        return classic_moves(hand, g.field.as_ref().map_or(0, |f| f.cards.len()));
+        return groups_and_runs(hand, g.field.as_ref().map_or(0, |f| f.cards.len()));
     }
     if g.settings.is_classic() {
         return unrestricted(g, hand);
@@ -246,47 +199,12 @@ fn recall_matching(g: &Game, level: u8, field: Option<&crate::Field>, whole: boo
             moves.push(action);
         }
     };
-    for pattern in [
-        "X", "57", "A729", "4=2^2", "6=2*3", "8=2^3", "T=2*5", "Q=2*2*3", "QK", "QTA", "QT7",
-        "QT9", "88A", "883", "887",
-    ] {
-        offer(pattern)
-    }
-    if level >= 2 {
-        for pattern in [
-            "9=3^2",
-            "Q=2^2*3",
-            "A6=2^4",
-            "A4=2*7",
-            "25=5^2",
-            "57=3*A9",
-            "A729=7*K*A9",
-            "KKJ",
-            "KJQJ",
-        ] {
-            offer(pattern)
-        }
-    }
-    if level >= 3 {
-        for pattern in "4=2^2 8=2*2*2 A4=2*7 A5=3*5 A6=2^4 A8=2*3^2 2A=3*7 25=5^2 27=3^3 32=2^5 35=5*7 49=7^2 64=2^6 8A=3^4 A28=2^7 256=2^8 5A2=2^9 32768=2^A5 2T=2*3*5*7".split_whitespace(){offer(pattern)}
-    }
-    if level >= 4 {
-        for pattern in [
-            "KK=A3*TA",
-            "KKQ=2^4*29*283",
-            "KKKQ=2^4*3*273569",
-            "KKJQ=2^3*A64K89",
-            "KKJQ=2^3*A64A389",
-            "KKQT=2*3*5*A67*262A",
-            "KKQK=3*379*J549",
-            "KKJK=29*452797",
-            "KQJK=683*A92J",
-        ] {
-            offer(pattern)
-        }
-        for pattern in TRUMPS.split_whitespace() {
-            offer(pattern)
-        }
+    for (_, pattern) in patterns("basic")
+        .expect("basic book")
+        .iter()
+        .take_while(|(l, _)| *l <= level)
+    {
+        offer(pattern);
     }
     // Special roles and ordinary factor declarations remain available
     // under the semiprime preset. Every proposal still goes through rule().

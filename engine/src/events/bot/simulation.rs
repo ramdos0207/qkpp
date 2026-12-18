@@ -2,7 +2,6 @@
 //! actual table would retain hidden State, prior games, secret declarations,
 //! and (in edited positions) even the exact multiset of hidden cards.
 use super::*;
-use crate::cards;
 
 const REJECTED: i32 = -1_000_000;
 const FOUL: i32 = -500_000;
@@ -32,14 +31,15 @@ pub(super) fn unseen(table: &Table, view: &Value) -> Result<Vec<String>> {
 }
 
 pub(super) struct Simulation {
-    root: Table,
-    pool: Vec<String>,
+    pub(super) root: Table,
+    pub(super) pool: Vec<String>,
     hidden: Vec<usize>,
-    settings: Option<Settings>,
-    rng: StdRng,
+    pub(super) settings: Option<Settings>,
+    pub(super) forms: forms::Options,
+    pub(super) rng: StdRng,
     steps: usize,
     #[cfg(not(target_arch = "wasm32"))]
-    start: std::time::Instant,
+    deadline: std::time::Instant,
 }
 
 impl Simulation {
@@ -90,15 +90,6 @@ impl Simulation {
                 left: player["left"] == true,
                 ..Default::default()
             };
-            if i != seat && settings.is_some_and(|s| !s.is_classic() && !s.open_hands) {
-                let marks: String = items(hand)
-                    .iter()
-                    .map(|c| if c["card"] == "?" { '0' } else { '1' })
-                    .collect();
-                if marks.contains('1') {
-                    s.state.insert("revealed".into(), marks);
-                }
-            }
             if s.left {
                 s.state.insert("leftPlace".into(), hands.len().to_string());
             }
@@ -154,6 +145,7 @@ impl Simulation {
             pool,
             hidden,
             settings: settings.cloned(),
+            forms: forms::Options::default(),
             rng,
             steps: if settings.is_none() {
                 4 + level as usize * 2
@@ -161,8 +153,15 @@ impl Simulation {
                 18 + level as usize * 9
             },
             #[cfg(not(target_arch = "wasm32"))]
-            start: std::time::Instant::now(),
+            deadline: std::time::Instant::now() + std::time::Duration::from_millis(900),
         })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn use_deadline(&mut self, deadline: std::time::Instant) {
+        // The scheduler now yields after each sample, including failed trials.
+        self.deadline = deadline;
+        self.steps = usize::MAX;
     }
 
     fn deal(&mut self) -> Table {
@@ -180,7 +179,7 @@ impl Simulation {
             return false;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if self.start.elapsed().as_millis() >= 900 {
+        if std::time::Instant::now() >= self.deadline {
             self.steps = 0;
             return false;
         }
@@ -189,19 +188,15 @@ impl Simulation {
             .is_ok()
     }
 
-    pub(super) fn sample(&mut self, input: &Input, depth: usize) -> i32 {
+    fn start_sample(&mut self, input: &Input) -> Option<Table> {
         if self.steps == 0 {
-            return REJECTED;
+            return None;
         }
         let mut t = self.deal();
-        let seat = t.turn();
-        if !self.step(&mut t, input.clone()) {
-            return REJECTED;
-        }
-        if t.pos.history.last().is_some_and(|r| r.tag == "foul") {
-            return FOUL;
-        }
-        let lead = t.turn() == seat;
+        self.step(&mut t, input.clone()).then_some(t)
+    }
+
+    fn advance(&mut self, t: &mut Table, depth: usize) {
         for _ in 0..depth {
             if t.finished() || self.steps == 0 {
                 break;
@@ -209,17 +204,32 @@ impl Simulation {
             let Ok(v) = t.view(Some(t.turn()), Input::default()) else {
                 break;
             };
-            let mut moves = forms::choices(&t, &v, self.settings.as_ref(), 0, &mut self.rng);
+            let mut moves = forms::choices(t, &v, self.forms, 0, &mut self.rng);
             moves.shuffle(&mut self.rng);
             moves.sort_by_key(|c| c.input.id == "pass");
-            if !moves
-                .into_iter()
-                .take(3)
-                .any(|c| self.step(&mut t, c.input))
-            {
+            if !moves.into_iter().take(3).any(|c| self.step(t, c.input)) {
                 break;
             }
         }
+    }
+
+    // Never switch the evaluator's perspective to a simulated opponent.
+    pub(super) fn project(&mut self, input: &Input, depth: usize) -> Option<Value> {
+        let mut t = self.start_sample(input)?;
+        self.advance(&mut t, depth);
+        t.view(Some(self.root.turn()), Input::default()).ok()
+    }
+
+    pub(super) fn sample(&mut self, input: &Input, depth: usize) -> i32 {
+        let Some(mut t) = self.start_sample(input) else {
+            return REJECTED;
+        };
+        if t.pos.history.last().is_some_and(|r| r.tag == "foul") {
+            return FOUL;
+        }
+        let seat = self.root.turn();
+        let lead = t.turn() == seat;
+        self.advance(&mut t, depth);
         let p = &t.pos.seats[seat];
         if p.place > 0 {
             return if p.place == 1 { 10000 } else { -10000 };
@@ -244,7 +254,6 @@ impl Simulation {
 }
 
 fn restore_public_state(p: &mut Position, v: &Value, preset: &Value, settings: Option<&Settings>) {
-    let shown = |id: &str| items(&v["displays"]).iter().any(|d| d["id"] == id);
     for d in items(&v["displays"]) {
         let Some(spec) = items(&preset["displays"])
             .iter()
@@ -262,61 +271,8 @@ fn restore_public_state(p: &mut Position, v: &Value, preset: &Value, settings: O
         };
         state.insert(string(&src["key"]).into(), string(&d["value"]).into());
     }
-    if shown("drawn") {
-        p.turn_state.insert("drawn".into(), "1".into());
-    }
-    let revolution = shown("revolution");
-    if revolution {
-        p.game_state.insert("revolution".into(), "1".into());
-    }
-    let classic = settings.is_some_and(Settings::is_classic);
-    let Some(top) = p.field.last_mut() else {
-        return;
-    };
-    if classic {
-        let values = top
-            .cards
-            .iter()
-            .map(|&i| cards::rank(&p.cards[i]))
-            .filter(|&r| r < 14)
-            .map(|r| ((r + 10) % 13) as usize);
-        let mut low = values.clone().min().unwrap_or(13);
-        let high = values.max().unwrap_or(0);
-        if low < high {
-            top.state.insert("stair".into(), "1".into());
-            low = if revolution {
-                (high + 1).saturating_sub(top.cards.len())
-            } else {
-                low.min(13usize.saturating_sub(top.cards.len()))
-            };
-        }
-        top.state.insert("strength".into(), low.to_string());
-    }
-    if settings.is_some() {
-        for row in items(&v["log"]).iter().rev() {
-            let line = string(&row["text"]);
-            if line.starts_with("D(") {
-                continue;
-            }
-            if line != "%" && !line.contains(",P(") {
-                break;
-            }
-            let state = if classic {
-                &mut p.field_state
-            } else {
-                &mut top.state
-            };
-            state.insert(format!("pass:{}", row["seat"]), "1".into());
-        }
-    }
-    if shown("question") || shown("result") {
-        p.field_state.insert(
-            "phase".into(),
-            if shown("question") { "check" } else { "open" }.into(),
-        );
-        if let Some(owner) = top.owner {
-            top.state.insert("seat".into(), owner.to_string());
-        }
+    if let Some(settings) = settings {
+        standard::restore_public_state(p, v, settings);
     }
 }
 

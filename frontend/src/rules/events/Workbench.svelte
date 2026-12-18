@@ -3,6 +3,8 @@
   import { Undo2, Redo2 } from 'lucide-svelte'
   import { tick } from 'svelte'
   import drawButton from './draw.as?raw'
+  import exampleBot from '../../../../rules/bots/example.ts?raw'
+  import botSdk from '../../../../rules/bots/sdk.ts?raw'
   import { identifierError } from './identifier'
   import FileName from './FileName.svelte'
   import Parameters from './Parameters.svelte'
@@ -128,7 +130,7 @@
         )
           throw Error(k + ' の配列とIDを確認してください。')
       }
-      for (const k of ['deck', 'params', 'events', 'functions']) {
+      for (const k of ['deck', 'params', 'events', 'functions', 'bot']) {
         if (p[k] !== undefined && (typeof p[k] !== 'object' || Array.isArray(p[k])))
           throw Error(k + ' はテーブルで指定してください。')
       }
@@ -202,7 +204,8 @@
     }
   }
   function remove(id: string) {
-    if (!p || !confirm(id + '.ts とイベント・共通関数の登録を削除しますか？')) return
+    if (!p || !confirm(id + '.ts とその登録を削除しますか？')) return
+    if (p.bot?.source === id) delete p.bot
     p.rules = p.rules.filter((r: Data) => r.id !== id)
     for (const list of Object.values(p.events) as string[][]) {
       for (let i = list.length - 1; i >= 0; i--) if (list[i] === id) list.splice(i, 1)
@@ -225,6 +228,17 @@
   }
   function create() {
     if (!p || !check(newFile, usedFiles, 'ファイル名')) return
+    if (kind === 'bot') {
+      if (p.bot) return
+      const id = newFile
+      p.bot = { source: id }
+      project.sources[id] = exampleBot
+      newFile = ''
+      kind = 'common'
+      commit()
+      void edit(id)
+      return
+    }
     const target = kind === 'event' ? event : ''
     const src =
       kind === 'draw'
@@ -725,12 +739,20 @@
           </label>
         </div>
       {/each}
-      <p class="muted">
-        {Object.entries(p?.events ?? {})
-          .filter(([, list]) => Array.isArray(list) && list.includes(file))
-          .map(([k]) => k)
-          .join(' ・ ') || 'イベントへの直接登録なし'}
-      </p>
+      {#if file === p?.bot?.source}
+        <p class="muted">「自動選択」の席で使うbotの戦略です。自席に見える情報で手を選びます。</p>
+        <details>
+          <summary>botで使える関数</summary>
+          <pre>{botSdk}</pre>
+        </details>
+      {:else}
+        <p class="muted">
+          {Object.entries(p?.events ?? {})
+            .filter(([, list]) => Array.isArray(list) && list.includes(file))
+            .map(([k]) => k)
+            .join(' ・ ') || 'イベントへの直接登録なし'}
+        </p>
+      {/if}
     {/if}
     {#key file}
       {#if file}<textarea
@@ -769,6 +791,7 @@
           <option value="draw">1枚引くボタン</option><option value="cut">
             57で場を流す
           </option><option value="common"> 共通関数 </option>
+          <option value="bot" disabled={!!p?.bot}>botの戦略</option>
         </select>
       </label>
       <button>ルールを追加</button>
@@ -933,6 +956,10 @@
     tab-size: 2;
     margin: 12px 0;
     white-space: pre;
+  }
+  .source pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   @media (max-width: 767px) {
     .back {
