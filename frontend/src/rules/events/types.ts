@@ -33,7 +33,7 @@ export type EventView = {
   players: { active: boolean; place: number; left: boolean }[]
   actions: Controls[]
   ranks: number[]
-  log: { seat: number; turn: number; text: string; joinNext: boolean }[]
+  log: { seat: number; turn: number; text: string; joinNext: boolean; id?: string }[]
   undo?: boolean
   redo?: boolean
   hasBot?: boolean

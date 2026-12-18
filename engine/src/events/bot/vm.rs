@@ -5,6 +5,7 @@ use wasmi::{
     StoreLimitsBuilder, Val,
 };
 type Vm<T> = std::result::Result<T, Error>;
+const SDK_VERSION: u8 = 2;
 fn bad() -> Error {
     Error::new("botのWasm、入力または処理量を確認してください。")
 }
@@ -18,12 +19,22 @@ fn compile(wasm: &str) -> Result<Module> {
         .map_err(|_| "botのWasmを読み込めません。")?;
     let mut config = Config::default();
     config.consume_fuel(true);
-    Module::new(&Engine::new(&config), bytes.as_slice()).map_err(|_| bad().to_string())
+    let module =
+        Module::new(&Engine::new(&config), bytes.as_slice()).map_err(|_| bad().to_string())?;
+    let mut versions = module
+        .custom_sections()
+        .filter(|s| s.name() == "qk.bot.sdk");
+    if versions.next().is_none_or(|s| s.data() != [SDK_VERSION]) || versions.next().is_some() {
+        return Err(format!(
+            "このbotはSDK v{SDK_VERSION}に対応していません。ソースを開いて再ビルドしてください。"
+        ));
+    }
+    Ok(module)
 }
 struct Host {
     search: Option<Search>,
     deadline: Option<Instant>,
-    best: Option<i32>,
+    best: Option<Input>,
     limits: StoreLimits,
     buffer: Vec<u8>,
     generating: bool,
@@ -204,6 +215,11 @@ const SLICE: u64 = 250_000;
 impl Thinking {
     /// None means the caller should return this turn to the back of the queue.
     pub fn step(&mut self) -> Result<Option<(Input, u64)>> {
+        let h = self.store.data_mut();
+        if h.deadline.is_some_and(|end| Instant::now() >= end) {
+            let input = h.best.take().ok_or("botの思考時間が終了しました。")?;
+            return Ok(Some((input, h.search.as_ref().unwrap().delay)));
+        }
         let Some(index) = self.index(false)? else {
             return Ok(None);
         };
@@ -218,15 +234,7 @@ impl Thinking {
 
     fn index(&mut self, generate_only: bool) -> Result<Option<i32>> {
         let deadline = self.store.data().deadline;
-        if let Some(end) = deadline {
-            if Instant::now() >= end {
-                return self
-                    .store
-                    .data()
-                    .best
-                    .map(Some)
-                    .ok_or_else(|| "botの思考時間が終了しました。".into());
-            }
+        if deadline.is_some() {
             self.store.set_fuel(SLICE).map_err(|e| e.to_string())?;
         }
         loop {
@@ -311,7 +319,7 @@ fn input(c: &Caller<Host>, ptr: i32) -> Vm<Input> {
 fn submit(mut c: Caller<Host>, ptr: i32) -> Vm<i32> {
     charge(&mut c, 10000)?;
     if c.data().generating {
-        return Err(bad());
+        return Err(Error::new("submit は choose の中で呼んでください。"));
     }
     let input = input(&c, ptr)?;
     c.data_mut().search.as_mut().ok_or_else(bad)?.submitted = Some(input);
@@ -337,16 +345,18 @@ fn query(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
     Ok(value)
 }
 fn answer(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
+    if !c.data().generating && matches!(key, 22 | 27 | 29..=39 | 42 | 43 | 47..=51) {
+        return Err(Error::new(
+            "候補の追加・削除とブックの照合は generate の中で行ってください。",
+        ));
+    }
     if matches!(key, 27 | 29..=52) {
-        if !c.data().generating && !matches!(key, 40 | 41 | 44..=46 | 52) {
-            return Err(bad());
-        }
-        let text = if matches!(key, 30 | 31 | 38 | 39 | 47 | 51) {
+        let text = if matches!(key, 30 | 31 | 38 | 39 | 51) {
             let mem = c
                 .get_export("memory")
                 .and_then(|m| m.into_memory())
                 .ok_or_else(bad)?;
-            host::read(mem.data(&c), if key == 47 { b } else { a })?
+            host::read(mem.data(&c), a)?
         } else {
             String::new()
         };
@@ -389,7 +399,15 @@ fn answer(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
                     .into())
             }
             _ if b == 0 => search.view.pointer(&path),
-            _ => h.after.as_ref().ok_or_else(bad)?.pointer(&path),
+            _ => h
+                .after
+                .as_ref()
+                .ok_or_else(|| {
+                    Error::new(
+                        "afterValue と afterSize は sampleWith の評価関数の中で使ってください。",
+                    )
+                })?
+                .pointer(&path),
         };
         if key == 19 {
             return Ok(value
@@ -405,9 +423,6 @@ fn answer(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
         return Ok(h.buffer.len() as i32);
     }
     if key == 22 {
-        if !c.data().generating {
-            return Err(bad());
-        }
         let input = input(&c, a)?;
         let s = c.data_mut().search.as_mut().ok_or_else(bad)?;
         let index = s.choices.len();
@@ -418,7 +433,12 @@ fn answer(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
         {
             return Err(bad());
         }
-        s.choices.push(forms::choice(input, &s.view, b));
+        s.choices.push(forms::choice(
+            input,
+            &s.view,
+            number_base(&s.simulation.root),
+            b,
+        ));
         return Ok(index as i32);
     }
     let h = c.data_mut();
@@ -436,7 +456,11 @@ fn answer(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
         3 => crate::cards::rank(string(&card()?["card"])).into(),
         4 => card()?["id"].as_i64().ok_or_else(bad)? as i32,
         5 => option()?.input.cards.values().map(Vec::len).sum::<usize>() as i32,
-        6 => option()?.number.len() as i32,
+        6 => option()?
+            .number
+            .bytes()
+            .take_while(u8::is_ascii_digit)
+            .count() as i32,
         7 => match option()?.input.id.as_str() {
             "play" => 1,
             "draw" => 2,
@@ -445,15 +469,12 @@ fn answer(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
         },
         8 => option()?.plan,
         9 => option()?.guess.into(),
-        10 => {
-            i32::from(
-                *option()?
-                    .number
-                    .as_bytes()
-                    .get(b as usize)
-                    .ok_or_else(bad)?,
-            ) - 48
-        }
+        10 => option()?
+            .number
+            .as_bytes()
+            .get(b as usize)
+            .filter(|n| n.is_ascii_digit())
+            .map_or(-1, |n| i32::from(*n - b'0')),
         11 => s
             .simulation
             .sample(&option()?.input, b.clamp(0, 3) as usize),
@@ -492,15 +513,29 @@ fn answer(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
                 .min(i32::MAX as u128) as i32
         }),
         25 => {
-            option()?;
-            h.best = Some(a);
+            h.best = Some(option()?.input.clone());
             a
         }
         23 => {
-            h.after = s
+            if h.after.is_some() {
+                return Err(Error::new(
+                    "sampleWith の評価中は sampleWith を呼び出せません。",
+                ));
+            }
+            match s
                 .simulation
-                .project(&option()?.input, b.clamp(0, 3) as usize);
-            h.after.is_some().into()
+                .project(&option()?.input, b.clamp(0, 3) as usize, &s.view)
+            {
+                Ok(view) => {
+                    h.after = Some(view);
+                    1
+                }
+                Err(code) => code,
+            }
+        }
+        56 => {
+            h.after = None;
+            0
         }
         _ => return Err(bad()),
     })

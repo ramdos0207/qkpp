@@ -15,6 +15,7 @@ impl Room {
             return Err("2人以上で全員の準備が整ってから開始してください。".into());
         }
         self.validate(db)?;
+        self.validate_saved_bots()?;
         let settings = &self.config.settings;
         let bundle = match &self.event_bundle {
             Some(bundle) => bundle.clone(),
@@ -38,6 +39,9 @@ impl Room {
         {
             let mut game = previous.clone();
             game.restore()?;
+            if self.standard() {
+                game.use_builtin_bot(&settings.preset)?;
+            }
             game.rematch(rand::random(), self.config.first)?;
             game
         } else {

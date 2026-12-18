@@ -4,7 +4,9 @@
 use super::*;
 
 const REJECTED: i32 = -1_000_000;
+const EXHAUSTED: i32 = -1_000_001;
 const FOUL: i32 = -500_000;
+type TrialResult<T> = std::result::Result<T, i32>;
 
 fn remove_visible(pool: &mut Vec<String>, view: &Value) {
     let visible = items(&view["hands"])
@@ -41,6 +43,19 @@ pub(super) struct Simulation {
 }
 
 impl Simulation {
+    // Only FIFO makes the oldest discard the next card without a shuffle.
+    pub(super) fn next_card(&self) -> Option<&str> {
+        let pos = &self.root.pos;
+        let id = pos.deck.first().or_else(|| {
+            if self.root.preset()["params"]["refill"] == "fifo" {
+                pos.discard.first()
+            } else {
+                None
+            }
+        })?;
+        Some(&pos.cards[*id])
+    }
+
     pub(super) fn new(table: &Table, v: &Value, steps: usize, rng: StdRng) -> Result<Self> {
         let seat = table.turn();
         let hands = items(&v["hands"]);
@@ -104,10 +119,14 @@ impl Simulation {
         p.deck = items(&v["deck"]).iter().map(|c| add(c, None)).collect();
         p.discard = items(&v["discard"]).iter().map(|c| add(c, None)).collect();
         p.cards = catalog;
-        // Keep public record numbers and actors. A seat's notation can
-        // include private draws, so do not give those lines to other seats.
+        // Only our own action IDs are projected. They are needed by perTurn.
+        // Keep private notation out of the simulated opponents' views.
         for row in items(&v["log"]) {
             p.history.push(Record {
+                input: Input {
+                    id: string(&row["id"]).into(),
+                    ..Default::default()
+                },
                 actor: row["seat"].as_u64().unwrap_or_default() as usize,
                 turn: row["turn"].as_u64().unwrap_or_default() as usize,
                 join_next: row["joinNext"] == true,
@@ -167,29 +186,30 @@ impl Simulation {
         t
     }
 
-    fn step(&mut self, t: &mut Table, input: Input) -> bool {
+    fn step(&mut self, t: &mut Table, input: Input, viewer: Option<usize>) -> TrialResult<()> {
         if self.steps == 0 {
-            return false;
+            return Err(EXHAUSTED);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if std::time::Instant::now() >= self.deadline {
             self.steps = 0;
-            return false;
+            return Err(EXHAUSTED);
         }
         self.steps -= 1;
-        t.apply(t.turn(), t.revision(), input, 0, Some(&mut vec![]))
-            .is_ok()
+        t.apply(t.turn(), t.revision(), input, 0, Recording::Trial(viewer))
+            .map_err(|_| REJECTED)
     }
 
-    fn start_sample(&mut self, input: &Input) -> Option<Table> {
+    fn start_sample(&mut self, input: &Input, viewer: Option<usize>) -> TrialResult<Table> {
         if self.steps == 0 {
-            return None;
+            return Err(EXHAUSTED);
         }
         let mut t = self.deal();
-        self.step(&mut t, input.clone()).then_some(t)
+        self.step(&mut t, input.clone(), viewer)?;
+        Ok(t)
     }
 
-    fn advance(&mut self, t: &mut Table, depth: usize) {
+    fn advance(&mut self, t: &mut Table, depth: usize, viewer: Option<usize>) {
         for _ in 0..depth {
             if t.finished() || self.steps == 0 {
                 break;
@@ -200,29 +220,44 @@ impl Simulation {
             let mut moves = forms::choices(t, &v, self.forms, 0, &mut self.rng);
             moves.shuffle(&mut self.rng);
             moves.sort_by_key(|c| c.input.id == "pass");
-            if !moves.into_iter().take(3).any(|c| self.step(t, c.input)) {
+            if !moves
+                .into_iter()
+                .take(3)
+                .any(|c| self.step(t, c.input, viewer).is_ok())
+            {
                 break;
             }
         }
     }
 
     // Never switch the evaluator's perspective to a simulated opponent.
-    pub(super) fn project(&mut self, input: &Input, depth: usize) -> Option<Value> {
-        let mut t = self.start_sample(input)?;
-        self.advance(&mut t, depth);
-        t.view(Some(self.root.turn()), Input::default()).ok()
+    pub(super) fn project(
+        &mut self,
+        input: &Input,
+        depth: usize,
+        before: &Value,
+    ) -> TrialResult<Value> {
+        let viewer = Some(self.root.turn());
+        let mut t = self.start_sample(input, viewer)?;
+        self.advance(&mut t, depth, viewer);
+        let mut after = t.view(viewer, Input::default()).map_err(|_| REJECTED)?;
+        for (i, row) in items(&before["log"]).iter().enumerate() {
+            after["log"][i]["text"].clone_from(&row["text"]);
+        }
+        Ok(after)
     }
 
     pub(super) fn sample(&mut self, input: &Input, depth: usize) -> i32 {
-        let Some(mut t) = self.start_sample(input) else {
-            return REJECTED;
+        let mut t = match self.start_sample(input, None) {
+            Ok(t) => t,
+            Err(code) => return code,
         };
         if t.pos.history.last().is_some_and(|r| r.tag == "foul") {
             return FOUL;
         }
         let seat = self.root.turn();
         let lead = t.turn() == seat;
-        self.advance(&mut t, depth);
+        self.advance(&mut t, depth, None);
         let p = &t.pos.seats[seat];
         if p.place > 0 {
             return if p.place == 1 { 10000 } else { -10000 };

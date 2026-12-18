@@ -14,6 +14,11 @@ use wasmi::{Config, Engine, Module};
 type Result<T> = std::result::Result<T, String>;
 type State = BTreeMap<String, String>;
 type Cards = Vec<usize>;
+enum Recording<'a> {
+    Commit,
+    Trace(&'a mut Vec<String>),
+    Trial(Option<usize>),
+}
 const MAX_PLAYERS: usize = 16;
 const MAX_CARDS: usize = 864;
 
@@ -169,13 +174,14 @@ fn string(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
 }
 fn compile(bundle: &Bundle) -> Result<Module> {
+    bundle.validate_bot()?;
+    compile_rules(bundle)
+}
+fn compile_rules(bundle: &Bundle) -> Result<Module> {
     if bundle.wasm.len() > 140_000 || bundle.preset.to_string().len() > 65536 {
         return Err("プリセットが大きすぎます。".into());
     }
     ui::check(&bundle.preset)?;
-    if let Some(wasm) = &bundle.bot_wasm {
-        bot::validate(wasm)?;
-    }
     let mut config = Config::default();
     config.consume_fuel(true);
     let bytes = STANDARD
@@ -185,6 +191,13 @@ fn compile(bundle: &Bundle) -> Result<Module> {
         .map_err(|_| "Wasmを読み込めません。".into())
 }
 impl Bundle {
+    pub fn validate_bot(&self) -> Result<()> {
+        if let Some(wasm) = &self.bot_wasm {
+            bot::validate(wasm)?;
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<()> {
         compile(self).map(|_| ())
     }
@@ -325,7 +338,8 @@ impl Table {
     }
     pub fn restore(&mut self) -> Result<()> {
         if self.module.is_none() {
-            self.module = Some(compile(&self.bundle)?)
+            // Replaying recorded positions does not require a current bot SDK.
+            self.module = Some(compile_rules(&self.bundle)?)
         }
         Ok(())
     }
@@ -355,6 +369,7 @@ impl Table {
         {
             return Err("連戦を開始できません。".into());
         }
+        self.bundle.validate_bot()?;
         self.start(seed, first)
     }
     pub fn view(&self, viewer: Option<usize>, form: Input) -> Result<Value> {
@@ -420,7 +435,7 @@ impl Table {
         if input.id.starts_with('$') {
             return Err("手番と操作を確認してください。".into());
         }
-        self.apply(seat, revision, input, elapsed, None)
+        self.apply(seat, revision, input, elapsed, Recording::Commit)
     }
     pub fn timeup(&mut self, elapsed: u32) -> Result<()> {
         self.system_action(self.turn(), "$timeout", elapsed)
@@ -439,7 +454,13 @@ impl Table {
             ..Default::default()
         };
         if self
-            .apply(seat, self.revision(), input.clone(), elapsed, None)
+            .apply(
+                seat,
+                self.revision(),
+                input.clone(),
+                elapsed,
+                Recording::Commit,
+            )
             .is_ok()
         {
             return Ok(());
@@ -492,7 +513,7 @@ impl Table {
         revision: usize,
         input: Input,
         elapsed: u32,
-        analysis: Option<&mut Vec<String>>,
+        mut recording: Recording<'_>,
     ) -> Result<()> {
         if self.finished() || !self.active(seat) || revision != self.revision() || revision >= 2048
         {
@@ -501,7 +522,7 @@ impl Table {
         if seat != self.turn() && input.id != "$leave" {
             return Err("自分の手番をお待ちください。".into());
         }
-        let simulation = analysis.is_some();
+        let simulation = !matches!(recording, Recording::Commit);
         let mut r = self.run(self.pos.clone())?;
         r.pending = Record {
             actor: seat,
@@ -531,7 +552,7 @@ impl Table {
                 r.pending.join_next = action["joinNext"] == true;
                 if id == "play" {
                     r.events("onPlay", Phase::Play)?;
-                    if let Some(trace) = analysis {
+                    if let Recording::Trace(trace) = &mut recording {
                         trace.extend(
                             items(&r.preset["events"]["onPlay"])
                                 .iter()
@@ -578,9 +599,14 @@ impl Table {
             return Err("この局の操作数が上限に達しました。".into());
         }
         r.p.history.push(r.pending.clone());
-        if !simulation {
-            let mut lines = vec![];
-            for i in 0..=self.names.len() {
+        let viewers = match recording {
+            Recording::Commit => 0..self.names.len() + 1,
+            Recording::Trial(Some(i)) => i..i + 1,
+            _ => 0..0,
+        };
+        if !viewers.is_empty() {
+            let mut lines = vec![String::new(); viewers.end];
+            for i in viewers {
                 r.mask(if i == self.names.len() { None } else { Some(i) })?;
                 r.phase = Phase::Notation;
                 let line =
@@ -589,7 +615,7 @@ impl Table {
                     } else {
                         r.fallback()
                     };
-                lines.push(line.replace(['\r', '\n'], " "))
+                lines[i] = line.replace(['\r', '\n'], " ");
             }
             r.p.history.last_mut().unwrap().lines = lines;
         }
@@ -708,6 +734,10 @@ impl Trial {
             let bundle: Bundle =
                 serde_json::from_value(cmd["bundle"].clone()).map_err(|e| e.to_string())?;
             bundle.validate()?;
+            return Ok(json!(true));
+        }
+        if op == "events.validateBot" {
+            bot::validate(string(&cmd["wasm"]))?;
             return Ok(json!(true));
         }
         if op == "events.start" {

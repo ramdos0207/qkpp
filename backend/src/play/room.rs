@@ -258,6 +258,22 @@ impl Room {
         cfg.settings.validate()
     }
 
+    // A saved room or template may predate this server's bot SDK.
+    pub(super) fn validate_saved_bots(&self) -> Result<(), String> {
+        let mut checked = HashSet::new();
+        for player in &self.players {
+            if let Policy::Custom(wasm) = &player.policy
+                && checked.insert(wasm)
+            {
+                player.policy.validate()?;
+            }
+        }
+        if let Some(bundle) = &self.event_bundle {
+            bundle.validate_bot()?;
+        }
+        Ok(())
+    }
+
     pub fn add_bots(&mut self, levels: impl IntoIterator<Item = u8>) -> Result<(), String> {
         let used: HashSet<_> = self.players.iter().map(|p| p.uid.clone()).collect();
         let mut counters = [0; LEVELS.len()];

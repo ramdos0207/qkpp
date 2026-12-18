@@ -471,10 +471,15 @@ impl Run<'_> {
             .history
             .iter()
             .map(|rec| {
-                json!({
+                let mut row = json!({
                     "seat":rec.actor, "turn":rec.turn, "joinNext":rec.join_next,
                     "text":rec.lines.get(viewer.unwrap_or(names.len()))
-                })
+                });
+                // Each seat knows its own buttons, even when notation omits them.
+                if viewer == Some(rec.actor) {
+                    row["id"] = json!(rec.input.id);
+                }
+                row
             })
             .collect();
         let players: Vec<_> = self

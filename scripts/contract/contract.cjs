@@ -272,6 +272,11 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.equal((await first('play.room', mine)).players[1].botKind, 'preset')
   await first('play.remove', { ...mine, seat: 1 })
   await first('play.bot', { ...mine, level: 2, policy: { custom: 'AA==' } }, false)
+  const outdated = Buffer.from(wasm, 'base64')
+  outdated[outdated.length - 1] = 1
+  const obsolete = outdated.toString('base64')
+  await first('play.bot', { ...mine, level: 2, policy: { custom: obsolete } }, false)
+  await first('play.create', { eventBundle: { ...eventBundle, botWasm: obsolete } }, false)
   await first('play.bot', { ...mine, level: 2, policy: { custom: wasm } })
   const customSeat = await first('play.room', mine)
   assert.equal(customSeat.players[1].botKind, 'custom')
@@ -326,14 +331,15 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await owner('play.leave', mine)
   const players = [owner, peer]
   const observer = await owner('play.room', { ...eventRoom, spectator: true })
+  assert.equal(observer.eventView.log[0].id, undefined)
   assert.equal(observer.eventView.field[0].cards[0], '?')
   assert.equal(observer.eventView.actions.length, 0)
   assert(observer.eventView.hands.flat().every((c) => c.card === '?' && c.id === null))
-  assert.equal(
-    (await players[acting]('play.room', eventRoom)).eventView.field[0].cards[0],
-    hand[0].card,
-  )
+  const ownPlay = (await players[acting]('play.room', eventRoom)).eventView
+  assert.equal(ownPlay.log[0].id, 'play')
+  assert.equal(ownPlay.field[0].cards[0], hand[0].card)
   const opponent = players[1 - acting]
+  assert.equal((await opponent('play.room', eventRoom)).eventView.log[0].id, undefined)
   await opponent('play.action', eventAction, false)
   await players[acting]('play.action', { ...eventRoom, index: 1, action: { id: 'doubt' } }, false)
   await opponent('play.action', { ...eventRoom, index: 1, action: { id: 'collect' } }, false)

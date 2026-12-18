@@ -756,3 +756,338 @@ required=true
   assert.equal(next.actions.find((a) => a.id === 'give').enabled, true)
   assert.deepEqual(request('leave', { seat: 0 }).ranks, [2, 1])
 })
+
+async function withStrategy(id, source) {
+  const bundle = JSON.parse(read('../../rules/events.json'))[id]
+  bundle.botWasm = await compileBot(source, botSdk)
+  return bundle
+}
+
+function deckCards(counts) {
+  return Object.fromEntries(
+    [...'A23456789TJQK'].flatMap((r) => [...'shdc'].map((s) => [r + s, counts[r + s] ?? 0])),
+  )
+}
+
+test('the standalone bot validator checks the SDK and both exported signatures', async () => {
+  const choose = 'export function choose(l:i32,s:i32):i32{return 0}'
+  const wasm = await compileBot(choose, botSdk)
+  assert.equal(request('validateBot', { wasm }), true)
+  const old = Buffer.from(wasm, 'base64')
+  old[old.length - 1] = 1
+  assert.throws(() => request('validateBot', { wasm: old.toString('base64') }), /SDK/)
+  for (const [source, error] of [
+    ['export function choose():i32{return 0}', /choose/],
+    [choose + '\nexport function generate():void{}', /generate/],
+  ]) {
+    const invalid = await compileBot(source, botSdk)
+    assert.throws(() => request('validateBot', { wasm: invalid }), error)
+  }
+})
+
+test('per-turn limits and the original seat’s log survive a trial', async () => {
+  const bundle = await compile(
+    toml +
+      `
+[bot]
+source="picker"
+[[actions]]
+id="take"
+type="button"
+onClick="Take"
+perTurn=1
+[[actions]]
+id="pass"
+type="button"
+onClick="Pass"
+`,
+    {
+      deal: `export function onStart():void{}
+        export function onPlay():void{return reject()}`,
+      judge: `export function Take():void{deck[0].move(currentPlayer);continueTurn()}
+        export function Pass():void{nextTurn()}
+        export function onPlay():void{}
+        export function onResolve():void{}
+        export function onGameEnd():void{}`,
+      picker: `import {addCandidate, enabled, hasAction, value, afterValue, sample, sampleWith, rejected} from "./sdk"
+        export function generate(l:i32,s:i32):void{
+          assert(hasAction("take") && !enabled("take"))
+          addCandidate('{"id":"take"}')
+          addCandidate('{"id":"pass"}')
+        }
+        function evaluate(i:i32):i32{
+          assert(i==1 && afterValue("/log/0/text")=="@take()")
+          assert(afterValue("/log/1/text")=="@pass()" && afterValue("/turn")=="1")
+          return 42
+        }
+        export function choose(l:i32,s:i32):i32{
+          assert(sample(0,0)==rejected && sampleWith(0,0,evaluate)==rejected)
+          assert(sampleWith(1,0,evaluate)==42)
+          return 1
+        }`,
+    },
+    sdk,
+    botSdk,
+  )
+  const v = act(request('start', { bundle }), 'take')
+  assert.equal(v.log[0].id, 'take')
+  assert.throws(() => act(v, 'take'))
+  for (const viewer of [1, -1]) assert.equal(request('view', { viewer }).log[0].id, undefined)
+  const next = request('bot', { revision: v.revision })
+  assert.equal(next.turn, 1)
+  assert.equal(next.hands[0].length, 1)
+})
+
+test('simulated passes clear the same field as real passes and timeouts', async () => {
+  const source = `import {addCandidate,sampleWith,afterSize,afterValue,value,size} from "./sdk"
+    export function generate(l:i32,s:i32):void{addCandidate('{"id":"pass"}')}
+    function check(i:i32):i32{
+      assert(afterValue("/turn")==value("/field/"+(size("/field")-1).toString()+"/seat"))
+      return afterSize("/field")
+    }
+    export function choose(l:i32,s:i32):i32{
+      assert(sampleWith(0,0,check)==0)
+      return 0
+    }`
+  for (const id of ['classic', 'standard']) {
+    const bundle = await withStrategy(id, source)
+    const start = request('start', { bundle, players: 3, seed: 57 })
+    const card = start.hands[start.turn].find((c) => c.card === (id === 'classic' ? '3d' : '2s'))
+    const played = act(start, 'play', { cards: { cards: [card.id] } })
+    const waiting = id === 'classic' ? act(played, 'pass') : request('timeout')
+    const result = request('bot', { revision: waiting.revision })
+    assert.equal(result.field.length, 0)
+    assert.equal(result.turn, start.turn)
+    if (id === 'classic') {
+      const again = request('undo')
+      const higher = again.hands[again.turn].find((c) => '45679TJQK'.includes(c.card[0]))
+      const reply = act(again, 'play', { cards: { cards: [higher.id] } })
+      assert.equal(reply.turn, start.turn)
+      const end = request('bot', { revision: reply.revision })
+      assert.equal(end.field.length, 0)
+      assert.equal(end.turn, again.turn)
+    }
+  }
+})
+
+test('a run with a joker keeps its original strength after triggering revolution', async () => {
+  const bundle = await withStrategy(
+    'classic',
+    `
+    import {addCandidate,hand,rank,cardId,afterSize,sampleWith} from "./sdk"
+    export function generate(l:i32,s:i32):void{
+      const ids=new Array<string>()
+      for(let i=0;i<hand();i++)if(rank(i)!=2)ids.push(cardId(i).toString())
+      addCandidate('{"id":"play","cards":{"cards":['+ids.join(",")+']}}')
+    }
+    function evaluate(i:i32):i32{return afterSize("/field")}
+    export function choose(l:i32,s:i32):i32{
+      assert(sampleWith(0,0,evaluate)==0)
+      return 0
+    }
+  `,
+  )
+  // 9–Q plus X was scored as 9–K before revolution. The other hand's
+  // 8–Q now beats it and clears the field. Scoring both as 8–Q would tie.
+  bundle.preset.deck.cards = deckCards({ '2s': 2, '8s': 1, '9s': 2, Ts: 2, Js: 2, Qs: 2 })
+  const v = request('start', { bundle, seed: 25 })
+  const ids = v.hands[0].filter((c) => c.card !== '2s').map((c) => c.id)
+  const played = act(v, 'play', { cards: { cards: ids } })
+  assert.ok(played.displays.some((d) => d.id === 'revolution'))
+  const end = request('bot', { revision: played.revision })
+  assert.equal(end.field.length, 0)
+  assert.equal(end.turn, 1)
+})
+
+test('book, JSON and random candidates use the declared main cards in the preset base', async () => {
+  const bundle = await withStrategy(
+    'standard',
+    `
+    import {startBook,remember,prioritize,addBookCandidates,addCandidate,candidateValue,json,
+      used,digit,digits,candidateWidth,matchValue,markGuess,guess,addRandomPlay,param} from "./sdk"
+    function check(pattern:string, expected:string, n:i32):void{
+      startBook()
+      assert(remember(pattern,true)==1 && matchValue(0)==expected)
+      prioritize(0,10)
+      assert(addBookCandidates(1)==1)
+      const other=addCandidate(json(n))
+      markGuess(other)
+      assert(json(n)==json(other) && guess(other))
+      assert(used(n)==used(other) && candidateWidth(n)==candidateWidth(other))
+      assert(candidateValue(n)==expected && candidateValue(other)==expected)
+      const len=expected=="X"?0:expected.length
+      assert(digits(n)==len && digits(other)==len && digit(n,len)==-1 && digit(other,-1)==-1)
+      for(let i=0;i<len;i++)assert(digit(n,i)==digit(other,i) && digit(n,i)==expected.charCodeAt(i)-48)
+    }
+    export function generate(l:i32,s:i32):void {
+      check("4=2^2","4",0)
+      check("57",param("base")=="10"?"57":"47",2)
+      check("X","X",4)
+      const r=addRandomPlay(3)
+      const copy=addCandidate(json(r))
+      assert(candidateValue(r)==candidateValue(copy))
+    }
+    export function choose(l:i32,s:i32):i32{return 1}
+  `,
+  )
+  for (const base of [10, 2]) {
+    bundle.preset.params.base = base
+    request('start', { bundle, seed: 21 })
+    assert.equal(request('bot', { revision: 0 }).log[0].text, '4=2^2')
+  }
+})
+
+test('a random solo joker has no declaration and can be played', async () => {
+  const bundle = await withStrategy(
+    'standard',
+    `
+    import {startBook,addRandomPlay,candidateValue,digits,sample,foul} from "./sdk"
+    export function generate(l:i32,s:i32):void{
+      startBook()
+      const i=addRandomPlay(1)
+      assert(candidateValue(i)=="X" && digits(i)==0 && sample(i,0)>foul)
+    }
+    export function choose(l:i32,s:i32):i32{return 0}
+  `,
+  )
+  bundle.preset.params.handSize = 1
+  bundle.preset.deck.cards = deckCards({})
+  bundle.preset.deck.jokers = 2
+  request('start', { bundle })
+  assert.equal(request('bot', { revision: 0 }).hands[0].length, 0)
+})
+
+test('shortlisting preserves endings and repeated generators report their additions', async () => {
+  const bundle = await withStrategy(
+    'standard',
+    `
+    import {startBook,remember,bookBound,shortlist,cover,prioritize,addBookCandidates,
+      addFormCandidates,loadBook,count,matches} from "./sdk"
+    export function generate(l:i32,s:i32):void{
+      startBook()
+      bookBound("5")
+      assert(remember("7 2")==1 && cover(0)==1)
+      assert(shortlist(10)==1 && cover(0)==1)
+      prioritize(0,10)
+      assert(addBookCandidates(1)==1)
+      const delta=addFormCandidates()
+      assert(delta>0 && count()==delta+1)
+      assert(addFormCandidates()==0 && count()==delta+1)
+      startBook()
+      const n=loadBook("prime",1)
+      assert(n>0 && loadBook("prime",1)==0)
+      const extra=loadBook("prime",5)
+      assert(matches()==n+extra && loadBook("prime",2)==0)
+    }
+    export function choose(l:i32,s:i32):i32{return 0}
+  `,
+  )
+  bundle.preset.params.handSize = 2
+  request('start', { bundle, seed: 27 })
+  assert.equal(request('bot', { revision: 0 }).log[0].text, '7')
+})
+
+test('draw previews and sampling respect FIFO, shuffled and disabled refills', async () => {
+  const bundle = await withStrategy(
+    'standard',
+    `
+    import {startBook,hand,rank,sampleCounts,sampledCount,param,size,value,
+      addCandidate,sampleWith,afterValue} from "./sdk"
+    export function generate(l:i32,s:i32):void{
+      addCandidate('{"id":"pass"}')
+      if(size("/deck")>0)return
+      const mode=param("refill")
+      assert(startBook(true)==(mode=="fifo"?hand()+1:0))
+      let fives=0, hits=0
+      for(let i=0;i<hand();i++)if(rank(i)==5)fives++
+      for(let i=0;i<20;i++){
+        sampleCounts(1<<5,true)
+        hits+=sampledCount(0)-fives
+      }
+      if(mode=="shuffle") assert(hits>0 && hits<20)
+      else assert(hits==(mode=="fifo"?20:0))
+    }
+    function check(i:i32):i32{return i32(afterValue("/deck/0")==value("/deck/0"))}
+    export function choose(l:i32,s:i32):i32{
+      if(size("/deck")>0)assert(sampleWith(0,0,check)==1)
+      return 0
+    }
+  `,
+  )
+  bundle.preset.params.handSize = 27
+  for (const refill of ['none', 'shuffle', 'fifo']) {
+    bundle.preset.params.refill = refill
+    const initial = request('start', { bundle, seed: 2 })
+    const ids = ['5', '7'].map((r) => initial.hands[0].find((c) => c.card[0] === r).id)
+    const cut = act(initial, 'play', { cards: { cards: ids } })
+    assert.equal(cut.deck.length, 0)
+    assert.equal(request('bot', { revision: cut.revision }).turn, 1)
+    if (refill === 'fifo') {
+      const drawn = act(request('undo'), 'draw')
+      assert.deepEqual(drawn.deck, ['7c'])
+      assert.deepEqual(request('bot', { revision: drawn.revision }).deck, drawn.deck)
+    }
+  }
+})
+
+test('the final trial scores a partial line or reports rejection before exhaustion', async () => {
+  const bundle = await withStrategy(
+    'standard',
+    `
+    import {addCandidate,sample,sampleWith,afterSize,exhausted,rejected} from "./sdk"
+    export function generate(l:i32,s:i32):void{
+      addCandidate('{"id":"play"}')
+      addCandidate('{"id":"pass"}')
+    }
+    function never(i:i32):i32{assert(false);return 0}
+    function lengthAfter(i:i32):i32{return afterSize("/log")}
+    export function choose(l:i32,s:i32):i32{
+      for(let i=0;i<18+9*l-1;i++) assert(sample(0,0)==rejected)
+      if(l%2==1) assert(sampleWith(0,0,never)==rejected)
+      else assert(sampleWith(1,3,lengthAfter)==1)
+      assert(sample(1,0)==exhausted && sampleWith(1,0,never)==exhausted)
+      return 1
+    }
+  `,
+  )
+  for (const level of [1, 2, 3, 4, 5]) {
+    request('start', { bundle })
+    assert.equal(request('bot', { revision: 0, level }).turn, 1)
+  }
+})
+
+test('each strategy from the bot guide builds against the shipped SDK', async () => {
+  const examples = [...read('../../docs/bot.md').matchAll(/```ts\n([\s\S]*?)\n```/g)]
+  assert.ok(examples.length >= 4)
+  for (const [, source] of examples) {
+    request('validateBot', { wasm: await compileBot(source, botSdk) })
+  }
+})
+
+test('bot phase errors point to the valid callback', async () => {
+  for (const [source, message] of [
+    [
+      'import {startBook} from "./sdk"; export function choose(l:i32,s:i32):i32{return startBook()}',
+      /generate/,
+    ],
+    [
+      'import {submit} from "./sdk"; export function generate(l:i32,s:i32):void{submit("{}")} export function choose(l:i32,s:i32):i32{return 0}',
+      /choose/,
+    ],
+    [
+      'import {afterSize} from "./sdk"; export function choose(l:i32,s:i32):i32{return afterSize("/hands")}',
+      /sampleWith/,
+    ],
+    [
+      `import {addCandidate,sampleWith} from "./sdk"
+       export function generate(l:i32,s:i32):void {addCandidate('{"id":"pass"}')}
+       function nested(i:i32):i32 {return sampleWith(i,0,nested)}
+       export function choose(l:i32,s:i32):i32 {return sampleWith(0,0,nested)}`,
+      /sampleWith の評価中/,
+    ],
+  ]) {
+    const bundle = await withStrategy('standard', source)
+    request('start', { bundle })
+    assert.throws(() => request('bot', { revision: 0 }), message)
+  }
+})

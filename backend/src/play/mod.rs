@@ -441,6 +441,7 @@ fn branch(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
         return Err("その席は指せません。まだ対局に参加している席を選んでください。".into());
     }
     let mut table = table.branch(index)?;
+    table.use_builtin_bot(&game.settings.preset)?;
     for record in &game.log[index..] {
         table.play_action(record.seat, record.action.clone())?;
     }
@@ -475,6 +476,7 @@ fn apply_template(db: &Db, uid: &str, template: &str, room: &mut Room) -> Result
     for (p, policy) in room.players.iter_mut().skip(1).zip(&t.policies) {
         p.policy = policy.clone()
     }
+    room.validate_saved_bots()?;
     if room.config.first.is_some_and(|i| i >= room.players.len()) {
         room.config.first = None;
     }
@@ -691,6 +693,7 @@ impl Room {
         next.previous = (0..self.players.len()).collect();
         next.previous.sort_by_key(|&i| g.ranks()[i]);
         next.validate_players(db)?;
+        next.validate_saved_bots()?;
         next.unready();
         for p in &next.players {
             if p.level == 0 && p.uid != uid {

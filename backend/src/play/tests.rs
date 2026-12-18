@@ -1344,6 +1344,26 @@ fn external_seat_never_runs_a_local_job_and_cannot_become_ranked() {
 }
 
 #[test]
+fn obsolete_bot_wasm_is_rejected_when_applying_a_saved_template() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let (mut db, _) = setup();
+    let wasm = STANDARD.encode(
+        wat::parse_str(
+            r#"(module (func (export "choose") (param i32 i32) (result i32) i32.const 0))"#,
+        )
+        .unwrap(),
+    );
+    let template: Template = serde_json::from_value(json!({
+        "id":"old", "name":"old", "config":Config::default(), "bots":[3],
+        "policies":[{"custom":wasm}]
+    }))
+    .unwrap();
+    db.play.templates.insert("alice".into(), vec![template]);
+    let err = write(&mut db, "alice", "play.create", &json!({"template":"old"})).unwrap_err();
+    assert!(err.contains("SDK"), "{err}");
+}
+
+#[test]
 fn legacy_bot_kinds_are_only_migrated_when_loading_rooms_and_templates() {
     let (mut db, id) = setup();
     for old in ["prime", "family", "general"] {

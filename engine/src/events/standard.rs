@@ -81,6 +81,16 @@ impl Bundle {
 }
 
 impl Table {
+    /// For a new branch or rematch of a server-selected preset, keep the
+    /// recorded rules and position but run the current packaged strategy.
+    pub fn use_builtin_bot(&mut self, id: &str) -> Result<()> {
+        let current = Bundle::catalog()
+            .get(id)
+            .ok_or("プリセットがありません。")?;
+        self.bundle.bot_wasm.clone_from(&current.bot_wasm);
+        Ok(())
+    }
+
     pub fn preset(&self) -> &Value {
         &self.bundle.preset
     }
@@ -251,7 +261,7 @@ impl Table {
             Action::Timeout => self.timeup(0),
             action => {
                 let input = self.action_input(seat, action)?;
-                self.apply(seat, self.revision(), input, 0, None)
+                self.apply(seat, self.revision(), input, 0, Recording::Commit)
             }
         }
     }
@@ -543,7 +553,7 @@ impl Table {
         trace: &mut Vec<String>,
     ) -> Result<()> {
         let input = self.action_input(seat, action)?;
-        self.apply(seat, 0, input, 0, Some(trace))
+        self.apply(seat, 0, input, 0, Recording::Trace(trace))
     }
     pub(crate) fn from_board(g: &Game) -> Result<Self> {
         let n = g.hands.len();
@@ -649,10 +659,16 @@ pub(super) fn restore_public_state(p: &mut Position, v: &Value, classic: bool, o
     if shown("drawn") {
         p.turn_state.insert("drawn".into(), "1".into());
     }
+    if !classic && !p.deck.is_empty() && p.deck.iter().all(|&id| p.cards[id] != "?") {
+        p.game_state.insert("recycled".into(), "1".into());
+    }
     let revolution = shown("revolution");
     if revolution {
         p.game_state.insert("revolution".into(), "1".into());
     }
+    // In classic a pass lasts for the whole field. In the numbers games
+    // only passes since the most recent successful play still count.
+    let mut plays_left = if classic { p.field.len() } else { 1 };
     let Some(top) = p.field.last_mut() else {
         return;
     };
@@ -667,7 +683,8 @@ pub(super) fn restore_public_state(p: &mut Position, v: &Value, classic: bool, o
         let high = values.max().unwrap_or(0);
         if low < high {
             top.state.insert("stair".into(), "1".into());
-            low = if revolution {
+            // A five-card (or longer) run flipped the direction after scoring.
+            low = if revolution != (top.cards.len() >= 5) {
                 (high + 1).saturating_sub(top.cards.len())
             } else {
                 low.min(13usize.saturating_sub(top.cards.len()))
@@ -677,11 +694,15 @@ pub(super) fn restore_public_state(p: &mut Position, v: &Value, classic: bool, o
     }
     for row in items(&v["log"]).iter().rev() {
         let line = string(&row["text"]);
-        if line.starts_with("D(") {
+        if line.starts_with("D(") || line == "% leave" {
             continue;
         }
-        if line != "%" && !line.contains(",P(") {
-            break;
+        if !matches!(line, "%" | "@pass()" | "% timeout") && !line.contains(",P(") {
+            plays_left -= 1;
+            if plays_left == 0 {
+                break;
+            }
+            continue;
         }
         let state = if classic {
             &mut p.field_state

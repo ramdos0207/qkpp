@@ -2,7 +2,7 @@
 import {
   startBook, loadBook, width, shortlist, matchUsed, matchCount, matchTotal, cover,
   prioritize, addBookCandidates, addCandidate, addFormCandidates, formOptions,
-  compareTrials, param, enabled, count, kind, plan, hand, sample, foul, delay
+  compareTrials, param, enabled, count, kind, plan, hand, sample, foul, exhausted, delay
 } from "./sdk"
 
 let prepared = false
@@ -38,7 +38,9 @@ export function choose(level: i32, seed: i32): i32 {
   for (let i = 0; i < count(); i++) {
     if (kind(i) == 2) { draw = i; continue }
     if (kind(i) == 3) { pass = i; continue }
-    if (sample(i, 0) <= foul) continue
+    const score = sample(i, 0)
+    if (score == exhausted) break
+    if (score <= foul) continue
     if (plan(i) > 0 || (draw < 0 && hand() > 10)) return i
     break
   }

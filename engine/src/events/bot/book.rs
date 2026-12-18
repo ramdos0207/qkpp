@@ -20,6 +20,7 @@ struct Match {
 #[derive(Default)]
 pub(super) struct Book {
     hand: Vec<String>,
+    base: u32,
     counts: [usize; 15],
     ranks: u128,
     matches: Vec<Match>,
@@ -31,7 +32,7 @@ pub(super) struct Book {
     sampled: Vec<i32>,
     sample_pool: Option<Vec<String>>,
     forms_added: bool,
-    loaded: HashSet<String>,
+    loaded: BTreeMap<String, i32>,
     order: Vec<String>,
 }
 
@@ -47,14 +48,15 @@ const UNDERFLOW: u128 = 0x80808080808080808080808080808080;
 impl Book {
     fn reset(&mut self, sim: &Simulation, draw: bool) -> Option<i32> {
         let pos = &sim.root.pos;
+        self.base = number_base(&sim.root);
         let mut hand: Vec<String> = pos.seats[sim.root.turn()]
             .hand
             .iter()
             .map(|&id| pos.cards[id].clone())
             .collect();
         if draw {
-            match pos.deck.first().or_else(|| pos.discard.first()) {
-                Some(id) if pos.cards[*id] != "?" => hand.push(pos.cards[*id].clone()),
+            match sim.next_card() {
+                Some(name) if name != "?" => hand.push(name.to_owned()),
                 _ => hand.clear(),
             }
         }
@@ -135,11 +137,7 @@ impl Book {
             return;
         }
         let text = action.notation();
-        let mut xs = jokers.as_slice();
-        // Literal wildcards in games without declarations retain their symbol.
-        let number = cards::number(main, &mut xs, 10)
-            .map(|n| n.to_string())
-            .unwrap_or_else(|_| cards::chars(main));
+        let number = number(main, jokers, self.base);
         let used = action.used();
         let ranks = signature(used.iter().copied());
         let mut counts = [0; 15];
@@ -206,7 +204,7 @@ impl Book {
     }
 
     // Keep different widths represented even when one width dominates the book.
-    // When restricting the response width, keep other widths for later leads.
+    // Only limit the next move. Keep every matching ending for cover().
     fn shortlist(&mut self, limit: usize, width: usize) -> i32 {
         self.matches.retain(|m| {
             (width == 0 || m.width == width) && (!self.preview || m.used == self.hand.len())
@@ -221,9 +219,6 @@ impl Book {
         }
         let mut seen = HashSet::new();
         self.matches.retain(|m| seen.insert(m.text.clone()));
-        if width == 0 {
-            self.endings = self.matches.iter().map(|m| m.ranks).collect();
-        }
         self.matches.len() as i32
     }
 
@@ -268,12 +263,10 @@ impl Book {
         let cards = self.order.get(..width)?.to_vec();
         let jokers: Vec<_> = cards
             .iter()
-            .filter(|c| *c == "X")
+            .filter(|c| width > 1 && *c == "X")
             .map(|_| sim.rng.gen_range(1..=13))
             .collect();
-        let number = cards::number(&cards, &mut jokers.as_slice(), 10)
-            .ok()?
-            .to_string();
+        let number = number(&cards, &jokers, self.base);
         let input = sim
             .root
             .action_input(
@@ -298,23 +291,35 @@ impl Book {
         let pool = self.sample_pool.get_or_insert_with(|| sim.pool.clone());
         pool.shuffle(&mut sim.rng);
         let mut hidden = pool.iter();
-        let mut matches = |card: &Value| {
+        let mut matches = |card: &str| {
             let name = if card == "?" {
                 hidden.next().map_or("", String::as_str)
             } else {
-                string(card)
+                card
             };
             i32::from(mask & (1 << cards::rank(name)) != 0)
         };
         self.sampled = items(&view["hands"])
             .iter()
-            .map(|h| items(h).iter().map(|card| matches(&card["card"])).sum())
+            .map(|h| {
+                items(h)
+                    .iter()
+                    .map(|card| matches(string(&card["card"])))
+                    .sum()
+            })
             .collect();
-        if let Some(next) = items(&view["deck"])
-            .first()
-            .or_else(|| items(&view["discard"]).first())
-            .filter(|_| draw)
-        {
+        if !draw {
+            return;
+        }
+        let pos = &sim.root.pos;
+        let next = if pos.deck.is_empty() && sim.root.preset()["params"]["refill"] == "shuffle" {
+            pos.discard
+                .choose(&mut sim.rng)
+                .map(|&id| pos.cards[id].as_str())
+        } else {
+            sim.next_card()
+        };
+        if let Some(next) = next {
             let extra = matches(next);
             for count in &mut self.sampled {
                 *count += extra;
@@ -347,8 +352,12 @@ impl Search {
             return None;
         }
         match key {
-            27 if !book.forms_added => {
+            27 => {
+                if book.forms_added {
+                    return Some(0);
+                }
                 book.forms_added = true;
+                let start = self.choices.len();
                 let moves =
                     forms::choices(&sim.root, &self.view, sim.forms, self.level, &mut sim.rng);
                 self.choices.extend(
@@ -356,22 +365,30 @@ impl Search {
                         .into_iter()
                         .take(MAX_CHOICES.saturating_sub(self.choices.len())),
                 );
-                Some(self.choices.len() as i32)
+                Some((self.choices.len() - start) as i32)
             }
             29 => book.reset(sim, a != 0),
             30 => {
+                let start = book.matches.len();
                 for p in text.split_ascii_whitespace() {
                     book.add(p, b != 0)
                 }
-                Some(book.matches.len() as i32)
+                Some((book.matches.len() - start) as i32)
             }
-            31 if book.loaded.insert(text.to_owned()) => {
-                for (level, p) in vm::patterns(text)? {
-                    if i32::from(*level) <= b {
+            31 => {
+                let patterns = vm::patterns(text)?;
+                let previous = book.loaded.get(text).copied().unwrap_or(0);
+                if b <= previous {
+                    return Some(0);
+                }
+                book.loaded.insert(text.to_owned(), b);
+                let start = book.matches.len();
+                for (level, p) in patterns {
+                    if previous < i32::from(*level) && i32::from(*level) <= b {
                         book.add(p, p.len() > 1)
                     }
                 }
-                Some(book.matches.len() as i32)
+                Some((book.matches.len() - start) as i32)
             }
             32 => Some(book.matches.len() as i32),
             33 => {
@@ -443,7 +460,6 @@ impl Search {
             47 => {
                 let c = self.choices.get_mut(i)?;
                 c.guess = true;
-                c.number = text.to_owned();
                 Some(0)
             }
             48 if !book.preview => {

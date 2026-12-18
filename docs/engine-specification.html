@@ -1255,11 +1255,13 @@
         <div class="callout">
           <strong>自作 Bot（<code>Policy::Custom(wasm)</code>）のインターフェースと保護</strong>
           <ul>
+            <li>SDK v2 の Wasm は <code>qk.bot.sdk</code> カスタムセクションを 1 つ持ち、内容は <code>0x02</code> の 1 バイトです。</li>
+            <li>任意の <code>export function generate(level: i32, seed: i32): void</code> で最大 200 件の候補を用意できます。省略時は操作欄から候補を生成します。</li>
             <li>必須エクスポート：<code>export function choose(level: i32, seed: i32): i32</code>（候補インデックス <code>0..N-1</code>、または <code>submit(json)</code> 後に <code>-2</code> を返す）。</li>
             <li>インポート：<code>bot.query(key, a, b)</code>（候補数・手札・場・戦術評価値・<code>sample(i, depth)</code>・JSON 取得・思考時間 500〜4500ms 設定）と <code>bot.submit(ptr)</code>。</li>
             <li>Base64 化した Wasm は最大 96 KiB、メモリは 1 MiB。初期化は 200 万 fuel、ブラウザの試し対局と配布済み戦略の自動選択は 2,400 万 fuel が上限です。</li>
-            <li>サーバーの自作戦略と配布版から変更した同梱戦略は対局時計に応じて最大 60 秒考えられます。25 万 fuel ごと、または試行が終わるたびに別の卓へ実行を譲ります。<code>saveBest</code> で暫定手を保存できます。</li>
-            <li>ブラウザの試し対局と配布済み戦略の自動選択では、追加の応手を含め <code>18 + 9 * level</code> 操作まで試せます。サーバー上の自作戦略は思考期限まで試行できます。</li>
+            <li>サーバーの自作戦略と配布版から変更した同梱戦略は対局時計に応じて最大 60 秒考えられます。25 万 fuel ごと、または試行が終わるたびに別の卓へ実行を譲ります。<code>saveBest</code> で暫定手の入力を保存できます。候補の削除や番号の再利用は保存済みの入力に影響しません。</li>
+            <li>ブラウザの試し対局と配布済み戦略の自動選択では、追加の応手を含め <code>18 + 9 * level</code> 操作まで試せます。サーバー上の自作戦略は思考期限まで試行できます。<code>sample</code> と <code>sampleWith</code> は拒否された候補には <code>rejected</code>、上限で試せなかった候補には <code>exhausted</code> を返します。</li>
           </ul>
         </div>
       </section>

@@ -1279,6 +1279,12 @@ test('A host builds a custom bot and edits invalidate the previous build', async
   await expect(add).toBeDisabled()
   await button(page, 'ビルドする').press('Enter')
   await expect(add).toBeEnabled({ timeout: 20000 })
+  await source.fill('export function choose(): i32 { return 0 }')
+  await button(page, 'ビルドする').click()
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'choose(level: i32, seed: i32)' }),
+  ).toBeVisible({ timeout: 20000 })
+  await expect(add).toBeDisabled()
   await source.fill(`import { json, submit } from './sdk'
 export function choose(level: i32, seed: i32): i32 {
   return submit(json(0))

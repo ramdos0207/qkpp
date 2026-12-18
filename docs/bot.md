@@ -23,6 +23,20 @@
 
 局後検討は当時の手番席の情報で、推測を除いた候補から同じ思考関数で推奨手を選ぶ。悪手の判定と一括見直しにもこの候補を使う。勝率グラフは[標準2人戦のbot対局から推定したモデル](engine-notes.md#局後検討の推定勝率)を使い、ほかの設定では手札枚数や手番から概算する。
 
+### SDK v2 への移行
+
+自作・同梱の戦略はソースを現在のSDKでビルドし直し、古いWasmを含むテンプレートは作り直す。公式卓の再戦や検討からの指し直しでは、記録したルールを保ったまま現在の公式戦略を使う。
+
+| 以前のコード | 移行時に確認すること |
+| --- | --- |
+| `preset()` | `param`、`hasPlayRule`、`deckCount` で必要な条件を調べる |
+| `addReviewCandidates()` | `generate` の中で `addFormCandidates()` や独自の候補生成を使う |
+| `markGuess` に数値も渡す | `markGuess(i)` で推測の印を付ける。数値は札と宣言から求める |
+| `addFormCandidates()` の戻り値で全候補を走査する | 戻り値は今回の追加件数。総数は `count()` で取得する |
+| `rejected` で試行の終了を判定する | 拒否されたら次の候補に進み、試行枠を使い切って `exhausted` が返ったら探索を終える |
+
+ビルド時にWasmのカスタムセクション `qk.bot.sdk` を1つ付ける。内容はバージョン番号の1バイト（現在は `0x02`）。版の欠落、重複、非対応の版は実行前にエラーになる。過去の対局のリプレイには戦略を実行する必要がない。
+
 ### プリセットに戦略を同梱する
 
 同梱戦略を使う席は、待合室で「プリセット同梱」と表示する。席ごとに「自作」「外部HTTP」を選んだ場合は、席の指定が優先される。
@@ -37,13 +51,13 @@
 2. 戦略ファイルの `choose(level, seed)` で、候補番号を返すか、`submit` で入力を組み立てる。ルールと戦略は別々のWasmにコンパイルされる。戦略は [bot用SDK](../rules/bots/sdk.ts) を `./sdk` からインポートし、自席から見える情報で判断する。
 3. 試し対局で「botに1手任せる」を押す。人間の席では中級の同梱戦略、botの席では指定した戦略と強さで1回操作する。配札番号と局面番号が同じなら同じ乱数シードで試せる。手を戻して比較したり、戦略を編集して再度試せる。作品を保存すると同梱した戦略のソースも一緒に公開される。
 
-たとえば独自の操作 `take` が表示されたときに、そのボタンを押す戦略は次のように書ける。ほかの手番では候補の先頭を選ぶ。
+たとえば入力不要の操作 `take` が押せるときに、そのボタンを押す戦略は次のように書ける。ほかの手番では候補の先頭を選ぶ。
 
 ```ts
-import { hasAction, submit } from "./sdk"
+import { enabled, submit } from "./sdk"
 
 export function choose(level: i32, seed: i32): i32 {
-  if (hasAction("take")) return submit('{"id":"take"}')
+  if (enabled("take")) return submit('{"id":"take"}')
   return 0
 }
 ```
@@ -78,7 +92,7 @@ export function choose(level: i32, seed: i32): i32 {
 候補を作る処理と、手を試したあとの局面を採点する処理は個別に変更できる。どちらも戦略のファイルに書く。次の例は、独自の操作 `take` で1〜3枚を受け取るゲームで、自分の札が最も増える手を選ぶ。
 
 ```ts
-import { addCandidate, afterSize, count, rejected, sampleWith, saveBest, size, value } from "./sdk"
+import { addCandidate, afterSize, count, exhausted, rejected, sampleWith, saveBest, size, value } from "./sdk"
 
 export function generate(level: i32, seed: i32): void {
   for (let n = 1; n <= 3; n++) {
@@ -95,6 +109,7 @@ export function choose(level: i32, seed: i32): i32 {
   let best = -1, high = rejected
   for (let i = 0; i < count(); i++) {
     const score = sampleWith(i, 0, evaluate)
+    if (score == exhausted) break
     if (score > high) {
       high = score
       best = saveBest(i)
@@ -104,11 +119,34 @@ export function choose(level: i32, seed: i32): i32 {
 }
 ```
 
-- `generate(level, seed)` を公開すると、毎手番、空の候補一覧で1回実行してから、同じWasmで `choose` を呼ぶ。省略すると汎用の戦略が表示された操作から候補を用意する。両関数でメモリと実行量の上限を共有する。
-- `addCandidate(input, hint = 0)` は `generate` の中で自席に表示された操作を他の追加方法と合わせて最大200件登録し、0から始まる候補番号を返す。入力は `submit` と同じJSONで、付けた整数は `plan(i)` で参照できる。登録時には操作IDを確認し、入力内容は試行時と実際の着手時にルールで判定する。
-- `sampleWith(i, depth, evaluate)` は未知の札を配り直し、候補を試す。続けて汎用の候補から最大 `depth` 操作（0〜3）進め、`evaluate(i)` の戻り値を返す。拒否されたときや試行上限に達して候補を試せなかったときは、評価関数を呼ばずに `rejected` を返す。
-- ブラウザの試し対局とサーバーの配布済み戦略では `sample` と `sampleWith` を合わせて `18 + 9 × level` 操作まで。拒否された操作や追加で進めた操作も含む。
-- 評価中は `afterValue(path)` と `afterSize(path)` で試行後の表示を、`value(path)` と `size(path)` で試行前の表示を参照する。手番が移っても視点は元のbotの席に固定する。試行は実際の手札や履歴を変更しない。
+手を選ぶたび、空の候補一覧から `generate(level, seed)` を1回実行して同じWasmで `choose(level, seed)` を呼ぶ。`generate` を省略すると汎用の戦略が表示された操作から候補を用意する。両関数でメモリと実行量の上限を共有する。
+
+| 呼べる場所 | 関数 |
+| --- | --- |
+| `generate` のみ | `addCandidate`、`addFormCandidates`、`startBook` から始めるブックの照合・採点・候補への追加、`addRandomPlay`、`dropLast`、`markGuess` |
+| `choose` のみ | `submit`。自分で作った入力を送るときは `return submit(json)` と書く |
+| `sampleWith` の評価関数のみ | `afterValue`、`afterSize`。評価関数内で `sampleWith` を再度呼ぶとエラーになる |
+| `generate` と `choose` | 自席と候補の参照、`formOptions`、`sampleCounts`、`sampledCount`、`setReplies`、`sample`、`sampleWith`、`compareTrials`、`saveBest`、`remainingMs`、`delay` |
+
+候補は全方式を合わせて最大200件。`addCandidate(input, hint = 0)` は0から始まる候補番号を返す。入力は `submit` と同じJSONで、付けた整数は `plan(i)` で参照できる。登録時には自席に表示された操作IDかを確認し、入力内容は試行時と実際の着手時にルールで判定する。`dropLast()` で末尾を削除すると次の追加でその番号を再利用する。
+
+`candidateWidth(i)` は主な札（入力の `cards.cards`）の枚数、`used(i)` は式の右辺も含む全欄の合計枚数。`candidateValue(i)` と `matchValue(i)` は主な札に宣言値を反映し、プリセットの `params.base`（2〜36、範囲外や省略時は10）で連結した値を十進文字列で返す。十進の `4=2^2` なら `"4"`、Xを5と宣言した `X7` なら `"57"`。未宣言の単独Xは `"X"`、札がない場合や数にできない場合は空文字。`digits(i)` は十進の桁数で、数でなければ0。`digit(i, j)` は左から0始まりで、数字のない位置は−1。
+
+### 試行結果の読み方
+
+`sample(i, depth)` と `sampleWith(i, depth, evaluate)` は未知の札を配り直し、候補を試す。
+`sample` は誤宣言なら直ちに `foul` を返す。それ以外の成立した操作と `sampleWith` の試行では、汎用の候補で最大 `depth` 操作（0〜3）進める。途中で終局したり試行上限に達したりした場合は、そこまでの局面を採点する。
+
+| 候補の結果 | `sample` | `sampleWith` |
+| --- | --- | --- |
+| 操作が成立 | 共通の評価値 | `evaluate(i)` の戻り値 |
+| 誤宣言として成立 | `foul`（−500000） | `evaluate(i)` の戻り値 |
+| 拒否または試行失敗 | `rejected`（−1000000） | 同左。評価関数は呼ばない |
+| 残りの試行枠がなく候補を試せない | `exhausted`（−1000001） | 同左。評価関数は呼ばない |
+
+評価関数の点数にはこれらの定数と区別できる値を使う。ブラウザの試し対局とサーバーの配布済み戦略では両関数を合わせて `18 + 9 × level` 操作まで。拒否された操作や追加で進めた操作も含む。サーバーでは配布済み戦略の試行に900ミリ秒の上限もある。
+
+評価中は `afterValue(path)` と `afterSize(path)` で試行後の表示を、`value(path)` と `size(path)` で試行前の表示を参照する。手番が移っても視点は元のbotの席に固定する。数譜の `/log` には試行前までの表示と試行で追加した記録が並ぶ。自分の操作には `id` があり、手番内の使用回数も試行に引き継ぐ。実際の手札や履歴は変更しない。
 
 ### ブックと優先順位を書く
 
@@ -143,11 +181,13 @@ export function choose(level: i32, seed: i32): i32 {
 }
 ```
 
-- `startBook()` は照合をリセットし、自分の手札の枚数を返す。`startBook(true)` は公開済みの次の札を加えた予測専用で、次が見えなければ0を返す。
+- `startBook()` は照合をリセットし、自分の手札の枚数を返す。`startBook(true)` は公開済みの次の札を加えた予測専用で、次が見えなければ0を返す。山札が空なら `refill = "fifo"` のときだけ公開された捨て札の先頭を使う。予測中は `matchCardId`、`addBookCandidates`、`addRandomPlay` は使えない。
 - `remember(patterns, wild = false)` で空白区切りの定型を登録する。1回の文字列はUTF-16で2,048単位まで。分けて呼び出せる。ランクは `A23456789TJQKX`、式は `4=2^2` のように書く。`wild` でXによる代用を許可できる。`loadBook(name, level)` は基本の役と式（`basic`）、素数（`prime`）、特殊役と合成数出し（`composite`）、合成数大富豪向けの追加の式（`products`）を読み込む。追加の式は131以下の素数2つ、または31以下の素数3つの積から作る。
-- 一致した組は最大5,000件。`shortlist(limit, width)` は指定枚数で返せる組に絞り、0なら枚数ごとに偏りなく残す。番号は振り直す。`cover(i, j = -1, repeats = 0)` は1手か2手を使った後、残りが空か定型で出し切れれば1、残れば0、札が重複する場合や手札が128枚以上なら−1を返す。枚数を指定して絞ったときは、残り札にはほかの枚数の定型も使う。照合はランクの枚数だけを見る。スートや手番、場の条件は戦略で確かめる。
-- `prioritize(i, score)` で採点した組を `addBookCandidates(limit)` で高得点順に追加する。点数は `plan(i)` に残る。独自の操作や入力欄を使うなら `matchCardId(i, pos)` で組の札IDを取り出し、`addCandidate` で入力を作れる。`addFormCandidates()` は表示中の操作から候補を追加する。事前に `formOptions(groupsOnly, preferWidth)` で同じランクの組や階段に限定するか、場と同枚数の組を優先するかを指定できる。試行中の応手にも適用される。
-- `sampleCounts(mask, draw = false)` と `sampledCount(seat)` は未知の札を配り直し、該当する札の枚数を返す。たとえば `1 << 13` はK、`0x7c00` はT・J・Q・K・Xを数える。`draw` が真なら次の1枚も含める。
+- `remember` と `loadBook` は新たに一致した件数を返す。一致した組は最大5,000件。同じ名前のブックは前回までに読んだレベルを飛ばし、同じか低いレベルを指定すると0を返す。最初から読み直すには `startBook` を呼ぶ。
+- `bookBound(number, smaller = false)` で以降の候補を指定した十進数より大きい組（`smaller` が真なら小さい組）に絞る。`shortlist(limit, width)` は指定枚数で返せる組に絞り、0なら枚数ごとに偏りなく残す。番号は振り直し、残った件数を返す。`cover(i, j = -1, repeats = 0)` は1手か2手を使った後、残りが空か定型で出し切れれば1、残れば0、札が重複する場合や手札が128枚以上なら−1を返す。残り札の照合には `bookBound` や `shortlist` で絞る前の定型も使う。照合はランクの枚数だけを見る。スートや手番、場の条件は戦略で確かめる。
+- `prioritize(i, score)` で採点した組を `addBookCandidates(limit)` で高得点順に追加する。点数は `plan(i)` に残る。独自の操作や入力欄を使うなら `matchCardId(i, pos)` で組の札IDを取り出し、`addCandidate` で入力を作れる。`addFormCandidates()` は表示中の操作から候補を追加する。どちらも今回追加した件数を返す。同じ `generate` で2回目以降の `addFormCandidates()` は0件になる。事前に `formOptions(groupsOnly, preferWidth)` で同じランクの組や階段に限定するか、場と同枚数の組を優先するかを指定できる。試行中の応手にも適用される。
+- `startBook()` の後に `addRandomPlay(n)` で手札から無作為に選んだ1〜128枚の `play` を推測候補に加え、候補番号を受け取る。手札枚数以内で指定する。複数枚に含まれるXは1〜13の値を宣言し、単独Xは宣言しない。
+- `sampleCounts(mask, draw = false)` で未知の札を配り直し、`sampledCount(seat)` でその席の該当する札の枚数を読む。たとえば `1 << 13` はK、`0x7c00` はT・J・Q・K・Xを数える。`draw` が真なら各席が次の1枚を引いた場合の枚数を返す。山札が空なら `fifo` では捨て札の先頭、`shuffle` では捨て札から無作為に選んだ1枚を使い、`none` では加算しない。
 - `compareTrials(level, seed, checkFirst = false)` は配り直して着手した結果を比較する。`checkFirst` を有効にすると最初に拒否や誤宣言を除外する。独自の勝ち方には `sampleWith` で評価関数を指定できる。
 
 ### 時計を使って長く考える
@@ -155,7 +195,7 @@ export function choose(level: i32, seed: i32): i32 {
 サーバー上の「自作」と、配布版とWasmが異なるプリセット同梱の戦略には、1回の操作ごとに思考期限がある。開始時点で残っている持ち時間から、着手のために1秒（残り2秒未満なら残りの半分）を確保する。たとえば残り60秒なら最大59秒、残り5秒なら最大4秒考えられる。時間無制限や通信対局を含め、1回の上限は60秒。ドローなどで同じ手番が続くときも、すでに使った時間は戻らない。
 
 - `remainingMs()` は思考期限までの残りミリ秒を返す。ほかの卓に実行を譲っている間も時間は進む。ブラウザの試し対局では0を返すため、最初の候補を選んでから残り時間に応じて探索を追加するとよい。
-- `saveBest(i)` は候補番号を暫定手として保存し、その番号を返す。よい手が見つかるたびに更新できる。通常は `choose` の戻り値で着手し、思考期限で中断した場合に限り最後の暫定手を使う。実行エラーや対局時計の時間切れを救済する機能はない。
+- `saveBest(i)` は候補の入力の写しを暫定手として保存し、その時点の候補番号を返す。候補を削除したり、同じ番号に別の手を追加したりしても暫定手は変わらない。よい手が見つかるたびに更新できる。通常は `choose` の戻り値で着手し、思考期限で中断した場合に限り最後の暫定手を使う。実行エラーや対局時計の時間切れを救済する機能はない。
 - `delay(ms)` は思考開始から着手までの最短時間を500〜4500ミリ秒の範囲で指定する。思考期限を超える指定は期限までに短縮する。計算が長引いた場合に待ち時間を追加することはない。
 
 サーバーは複数の卓を順番に実行する。計算量が25万fuelに達するか、`sample` または `sampleWith` の試行を1回終えると、同じWasmの状態を保ってほかの卓に実行を譲る。思考時間が同じでも、混雑時は試せる候補数が少なくなる。
@@ -221,9 +261,9 @@ export function choose(level: i32, seed: i32): i32 {
 }
 ```
 
-この例は「引く」があれば引き、なければパスする。候補番号は0から始まる。`json()` で自席の表示、`json(i)` で候補の入力を取得できる。`submit` には卓の操作と同じ入力を渡す。たとえば独自のボタンにはその操作IDを使う。`sample(i, depth)` は候補を試した後に最大3操作進めた評価を返す。拒否または試行上限は `rejected`、誤宣言は `foul` になる。素数大富豪の自動選択では、未知の数を試して正解を知るためには使わない。
+この例は「引く」があれば引き、なければパスする。候補番号は0から始まる。`json()` で自席の表示、`json(i)` で候補の入力を取得できる。`submit` には卓の操作と同じ入力を渡す。たとえば独自のボタンにはその操作IDを使う。`sample(i, depth)` は候補を試した後に最大3操作進めた評価を返す。[試行結果の読み方](#試行結果の読み方)も参照。素数大富豪の自動選択では、未知の数を試して正解を知るためには使わない。
 
-コンパイルはブラウザのWorkerで行う。サーバーはBase64化したWasmを96KiBまで受け取る。各操作でメモリ上限1MiBの新しい実行環境を作る。初期化は200万fuel、ブラウザでの試し対局と配布済み戦略の自動選択は1操作あたり2,400万fuelを上限とする。サーバー上の自作botの `generate` と `choose` は[時計を使って長く考える](#時計を使って長く考える)ことができる。サーバー上のbotはホストの退出後も動く。手番・時計・局面番号と札の検証は人間と共通で、受理できる手が返らなかった場合は、その手番を時間切れにする。
+ブラウザのWorkerでコンパイルし、SDKの版や `choose` と `generate` の引数・戻り値をエンジンで検証してからビルド成功を表示する。サーバーはBase64化したWasmを96KiBまで受け取る。各操作でメモリ上限1MiBの新しい実行環境を作る。初期化は200万fuel、ブラウザでの試し対局と配布済み戦略の自動選択は1操作あたり2,400万fuelを上限とする。サーバー上の自作botの `generate` と `choose` は[時計を使って長く考える](#時計を使って長く考える)ことができる。サーバー上のbotはホストの退出後も動く。手番・時計・局面番号と札の検証は人間と共通で、受理できる手が返らなかった場合は、その手番を時間切れにする。
 
 開発時は `mise run --skip-tools rules` で公式ルールと `rules/bots.json` を生成し、`npm --prefix rules test` で再現性を確認する。
 

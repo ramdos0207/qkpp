@@ -220,7 +220,7 @@ mod tests {
             deadline: Some(Instant::now() + Duration::from_secs(10)),
         };
         let spin = wat::parse_str(
-            r#"(module (func (export "choose") (param i32 i32) (result i32)
+            r#"(module (@custom "qk.bot.sdk" "\02") (func (export "choose") (param i32 i32) (result i32)
                 (loop br 0) unreachable))"#,
         )
         .unwrap();

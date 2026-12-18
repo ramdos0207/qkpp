@@ -347,7 +347,7 @@ function replenish(): void {
   const index = addCandidate('{"id":"play","cards":{"cards":[' + main.join(",") +
     '],"factors.0.base":[' + rest.join(",") + '],"factors.0.exponent":[]},"rows":{"factors":1},"declarations":{' +
     xs.join(",") + '}}', -1)
-  markGuess(index, digits)
+  markGuess(index)
 }
 
 function prepareNumbers(level: i32): void {

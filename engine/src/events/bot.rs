@@ -5,13 +5,30 @@ mod forms;
 mod simulation;
 mod vm;
 use super::*;
-use crate::{Action, Candidate, Game};
+use crate::{cards, Action, Candidate, Game};
 use simulation::Simulation;
 pub(crate) use vm::patterns;
 pub(super) use vm::validate;
 pub use vm::Thinking;
 
 const MAX_CHOICES: usize = 200;
+
+fn number_base(table: &Table) -> u32 {
+    table.preset()["params"]["base"]
+        .as_u64()
+        .filter(|base| (2..=36).contains(base))
+        .unwrap_or(10) as u32
+}
+
+// Candidates and book matches share the value of the main card group.
+fn number(main: &[String], mut jokers: &[u8], base: u32) -> String {
+    if main.len() == 1 && main[0] == "X" && jokers.is_empty() {
+        return "X".into();
+    }
+    cards::number(main, &mut jokers, base)
+        .map(|n| n.to_string())
+        .unwrap_or_default()
+}
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -229,12 +246,8 @@ pub(crate) fn preferred(g: &Game, level: u8, plans: &[(i32, Candidate)]) -> Resu
         .iter()
         .take(160)
         .map(|(plan, c)| {
-            Ok(Choice {
-                input: table.action_input(g.turn, c.action.clone())?,
-                number: c.value.clone(),
-                plan: *plan,
-                ..Default::default()
-            })
+            let input = table.action_input(g.turn, c.action.clone())?;
+            Ok(forms::choice(input, &view, number_base(&table), *plan))
         })
         .collect::<Result<Vec<_>>>()?;
     let program = vm::Program::new(table.bundle.bot_wasm.as_deref())?;

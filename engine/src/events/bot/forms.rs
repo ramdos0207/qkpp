@@ -1,18 +1,30 @@
 use super::*;
-use crate::{advice::repertoire::groups_and_runs, cards, Action};
+use crate::advice::repertoire::groups_and_runs;
 
-pub(super) fn choice(input: Input, view: &Value, plan: i32) -> Choice {
+fn input_number(input: &Input, view: &Value, base: u32) -> Option<String> {
     let hand = items(&view["hands"][view["turn"].as_u64().unwrap() as usize]);
-    let number = input
-        .cards
-        .values()
-        .flatten()
-        .filter_map(|&id| hand.iter().find(|c| c["id"] == id))
-        .map(|c| cards::rank(string(&c["card"])).to_string())
-        .collect();
+    let mut main = Vec::new();
+    let mut jokers = Vec::new();
+    for &id in input.cards.get("cards")? {
+        let card = hand.iter().find(|c| c["id"] == id)?;
+        let name = string(&card["card"]);
+        if name == "?" {
+            return None;
+        }
+        if let Some(&v) = input.declarations.get(&id) {
+            jokers.push(u8::try_from(v).ok()?);
+            main.push("X".to_owned());
+        } else {
+            main.push(name.to_owned());
+        }
+    }
+    Some(number(&main, &jokers, base))
+}
+
+pub(super) fn choice(input: Input, view: &Value, base: u32, plan: i32) -> Choice {
     Choice {
+        number: input_number(&input, view, base).unwrap_or_default(),
         input,
-        number,
         plan,
         ..Default::default()
     }
@@ -46,7 +58,7 @@ pub(super) fn choices(
     let mut seen = BTreeSet::new();
     let mut add = |input: Input| {
         if seen.insert(serde_json::to_string(&input).unwrap()) {
-            out.push(choice(input, view, 0));
+            out.push(choice(input, view, number_base(table), 0));
         }
     };
     let width = items(&view["field"])

@@ -88,7 +88,47 @@ fn each_policy_is_independent_of_the_real_hidden_cards() {
 }
 
 fn custom(wat: &str) -> Policy {
-    Policy::Custom(STANDARD.encode(wat::parse_str(wat).unwrap()))
+    let versioned = wat.replacen("(module", r#"(module (@custom "qk.bot.sdk" "\02")"#, 1);
+    Policy::Custom(STANDARD.encode(wat::parse_str(versioned).unwrap()))
+}
+
+#[test]
+fn obsolete_or_ambiguous_sdks_fail_before_play_but_do_not_block_replays() {
+    let mut t = edited("Ks", "Qd");
+    let mut saved = serde_json::to_value(&t).unwrap();
+    let mut finished = t.sandbox();
+    finished.leave(1).unwrap();
+    let expected = finished.replay(Some(0), 0).unwrap();
+    for marker in [
+        "",
+        r#"(@custom "qk.bot.sdk" "\01")"#,
+        r#"(@custom "qk.bot.sdk" "\02") (@custom "qk.bot.sdk" "\02")"#,
+    ] {
+        let wat = format!(
+            r#"(module {marker} (func (export "choose") (param i32 i32) (result i32) i32.const 0))"#
+        );
+        let wasm = STANDARD.encode(wat::parse_str(wat).unwrap());
+        let policy = Policy::Custom(wasm.clone());
+        assert!(policy.validate().unwrap_err().contains("SDK"));
+        assert!(t.bot_turn(0, 3, 57, &policy).is_err());
+        saved["bundle"]["botWasm"] = wasm.clone().into();
+        let mut restored: Table = serde_json::from_value(saved.clone()).unwrap();
+        restored.restore().unwrap();
+        assert!(restored.bot_turn(0, 3, 57, &Policy::Auto).is_err());
+
+        let mut record = serde_json::to_value(&finished).unwrap();
+        record["bundle"]["botWasm"] = wasm.into();
+        let mut restored: Table = serde_json::from_value(record).unwrap();
+        restored.restore().unwrap();
+        assert_eq!(restored.replay(Some(0), 0).unwrap(), expected);
+        assert!(restored.rematch(22, None).unwrap_err().contains("SDK"));
+        let mut branch = restored.branch(0).unwrap();
+        branch.use_builtin_bot("standard").unwrap();
+        branch.bot_turn(0, 3, 57, &Policy::Auto).unwrap();
+        restored.use_builtin_bot("standard").unwrap();
+        restored.rematch(22, Some(0)).unwrap();
+        restored.bot_turn(0, 3, 57, &Policy::Auto).unwrap();
+    }
 }
 
 #[test]
@@ -285,7 +325,9 @@ fn timed_custom_turn_can_resume_generation_choice_and_many_samples() {
           i32.const 24 i32.const 0 i32.const 0 call $query i32.eqz if unreachable end
           i32.const 8 i32.const 0 i32.const 0 call $query global.set $n
           (loop $sample
-            i32.const 23 i32.const 0 i32.const 0 call $query i32.eqz if unreachable end
+            ;; Start a successful sampleWith and leave its evaluation scope.
+            i32.const 23 i32.const 0 i32.const 0 call $query i32.const 1 i32.ne if unreachable end
+            i32.const 56 i32.const 0 i32.const 0 call $query drop
             global.get $n i32.const 1 i32.sub global.set $n
             global.get $n br_if $sample)
           i32.const 0))"#,
@@ -306,6 +348,33 @@ fn timed_custom_turn_can_resume_generation_choice_and_many_samples() {
         }
     }
     panic!("the suspended function did not make progress")
+}
+
+#[test]
+fn deadline_uses_the_saved_input_after_the_candidate_is_removed_or_replaced() {
+    use std::time::{Duration, Instant};
+    let mut table = checking();
+    for replacement in ["", "i32.const 27 i32.const 0 i32.const 0 call $query drop"] {
+        let policy = custom(&format!(
+            r#"(module
+            (import "bot" "query" (func $query (param i32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 0) "\1a\00\00\00{{\00\22\00i\00d\00\22\00:\00\22\00p\00a\00s\00s\00\22\00}}\00")
+            (func (export "generate") (param i32 i32)
+                i32.const 22 i32.const 4 i32.const 0 call $query drop
+                i32.const 25 i32.const 0 i32.const 0 call $query drop
+                i32.const 43 i32.const 0 i32.const 0 call $query drop
+                {replacement})
+            (func (export "choose") (param i32 i32) (result i32) (loop br 0) unreachable))"#
+        ));
+        let deadline = Instant::now() + Duration::from_millis(100);
+        let mut turn = table
+            .start_custom_bot(1, 12, &policy, false, deadline)
+            .unwrap();
+        assert!(turn.step().unwrap().is_none());
+        std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+        assert_eq!(turn.step().unwrap().unwrap().0.id, "pass");
+    }
 }
 
 #[test]
