@@ -5,6 +5,7 @@
 - Svelte 5 と TypeScript を使います。ハッシュルーティングは `src/App.svelte`、通信は `src/app.ts`、環境設定は `src/preferences.ts` を確認してください。
 - 色・文字サイズ・角丸には `src/base.css` の CSS 変数を使い、共通のボタンやフォーカス表示を再利用してください。札は `src/Card.svelte` を使い、画面上の用語は「札」「場」「卓」に揃えます。
 - 公式プリセットの生成元は `rules/presets/` と `src/rules/events/` です。生成物 `rules/events.json` の更新方法は [rules のガイド](../rules/AGENTS.md) を参照してください。
+- 素数大富豪に最適化した実装を入れても構いませんが、プレイ画面や設定画面は素数大富豪以外のゲームでも壊れないように実装してください。
 
 ## 確認
 
