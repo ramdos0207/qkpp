@@ -716,10 +716,6 @@ impl Room {
         let mut next = Room::new(uid, now);
         next.config = self.config.clone();
         next.players = self.players.clone();
-        // External credentials are scoped to a single game.
-        for p in &mut next.players {
-            p.remote = None;
-        }
         next.round = self.round + 1;
         next.previous_id = Some(self.id.clone());
         let g = self.event_game.as_ref().unwrap();
@@ -948,11 +944,14 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                         room.reset_audience();
                         room.reset_series();
                     }
+                    "play.bot" if data.get("remote").is_some() => {
+                        return Err("botの種類を自動選択か自作から選んでください。".into());
+                    }
                     "play.bot" if data.get("seat").is_some() => {
                         if data.get("count").is_some_and(|n| n != 1) {
                             return Err("強さを変更するbotを1人選んでください。".into());
                         }
-                        if data.get("policy").is_some() || data.get("remote").is_some() {
+                        if data.get("policy").is_some() {
                             return Err("種類を変えるにはbotを追加し直してください。".into());
                         }
                         room.change_bot(parse(&data["seat"])?, parse(&data["level"])?)?;
@@ -965,19 +964,6 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                             );
                         }
                         add_selected(db, uid, &mut room, data, parse(&data["level"])?, count)?;
-                        if data
-                            .get("remote")
-                            .map(parse::<bool>)
-                            .transpose()?
-                            .unwrap_or_default()
-                        {
-                            if count != 1 || data.get("policy").is_some() {
-                                return Err("外部botは1席ずつ追加してください。".into());
-                            }
-                            let token = id();
-                            room.players.last_mut().unwrap().remote = Some(token.clone());
-                            answer["botToken"] = json!(token);
-                        }
                         room.validate_players(db)?;
                         room.reset_series();
                     }
@@ -1023,59 +1009,6 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
     }
     db.play.rooms.insert(room.id.clone(), room.into());
     Ok(answer)
-}
-
-/// Pull-only API. An external bot cannot read another seat, change room
-/// settings, or choose a callback URL on the server's network.
-fn external_seat<'a>(db: &'a Db, data: &Value) -> Result<(&'a Room, usize, &'static str), String> {
-    let room = db
-        .play
-        .rooms
-        .get(string(data, "id"))
-        .ok_or("外部botの接続情報を確認してください。")?;
-    let token = string(data, "token");
-    let seat = room
-        .players
-        .iter()
-        .position(|p| p.remote.as_deref() == Some(token))
-        .ok_or("外部botの接続情報を確認してください。")?;
-    let at = now();
-    let status = match &room.event_game {
-        Some(game) if game.finished() => "finished",
-        Some(game)
-            if !room.paused
-                && game.turn() == seat
-                && !room.timer.expired(at)
-                && at - room.timer.since < 30_000 =>
-        {
-            "turn"
-        }
-        _ => "waiting",
-    };
-    Ok((room, seat, status))
-}
-
-pub(crate) fn remote_view(db: &Db, data: &Value) -> Reply {
-    let (room, seat, status) = external_seat(db, data)?;
-    if status != "turn" {
-        return Ok(json!({"status":status}));
-    }
-    let form = data.get("form").map(parse).transpose()?.unwrap_or_default();
-    let mut table = room.event_game.as_ref().unwrap().sandbox();
-    table.restore()?;
-    let mut view = table.view(Some(seat), form)?;
-    view["names"] = json!(room.names(db));
-    Ok(json!({"status":status,"view":view}))
-}
-
-pub(crate) fn remote_action(db: &mut Db, data: &Value) -> Reply {
-    let (room, seat, status) = external_seat(db, data)?;
-    if status != "turn" {
-        return Ok(json!({"status":status}));
-    }
-    let uid = room.players[seat].uid.clone();
-    write(db, &uid, "play.action", data)?;
-    Ok(json!({"status":"accepted"}))
 }
 
 pub(crate) fn bot_level(db: &Db, id: &str, uid: &str) -> Option<u8> {

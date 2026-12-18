@@ -71,8 +71,6 @@ pub struct Player {
     pub policy: Policy,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bot_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub remote: Option<String>,
     pub ready: bool,
     pub wins: usize,
 }
@@ -83,7 +81,6 @@ impl Player {
             level: 0,
             policy: Policy::Auto,
             bot_hash: None,
-            remote: None,
             ready,
             wins: 0,
         }
@@ -230,7 +227,7 @@ impl Room {
                 );
             }
             if p.level != 0 {
-                if cfg.ranked && (p.policy != Policy::Auto || p.remote.is_some()) {
+                if cfg.ranked && p.policy != Policy::Auto {
                     return Err("レート戦では自動選択の公式botを使ってください。".into());
                 }
                 continue;
@@ -310,7 +307,6 @@ impl Room {
                 level,
                 policy: Policy::Auto,
                 bot_hash: None,
-                remote: None,
                 ready: true,
                 wins: 0,
             });
@@ -328,13 +324,11 @@ impl Room {
         if bot.level != level {
             // Keep the designated opener, but this bot has a new identity.
             let policy = bot.policy.clone();
-            let remote = bot.remote.clone();
             let bot_hash = bot.bot_hash.clone();
             self.add_bots([level])?;
             let p = self.players.last_mut().unwrap();
             p.policy = policy;
             p.bot_hash = bot_hash;
-            p.remote = remote;
             self.players.swap_remove(seat);
             self.reset_series();
         }
@@ -534,9 +528,7 @@ impl Room {
             .map(|(p, name)| {
                 let mut value = p.public(db, name);
                 if p.level > 0 {
-                    value["botKind"] = if p.remote.is_some() {
-                        json!("http")
-                    } else if p.policy == Policy::Auto && has_bot {
+                    value["botKind"] = if p.policy == Policy::Auto && has_bot {
                         json!("preset")
                     } else {
                         match p.policy {
@@ -547,7 +539,6 @@ impl Room {
                     if self.standard()
                         && self.config.settings.official()
                         && p.policy == Policy::Auto
-                        && p.remote.is_none()
                     {
                         value["botRating"] = json!(crate::stats::bot_rating(p.level));
                     }

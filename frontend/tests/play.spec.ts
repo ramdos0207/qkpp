@@ -1262,11 +1262,7 @@ test('A host builds a custom bot and edits invalidate the previous build', async
   })
   await room(page)
   await button(page, '設定を保存').click()
-  await expect(page.getByLabel('botの種類').locator('option')).toHaveText([
-    '自動選択',
-    '自作',
-    '外部HTTP',
-  ])
+  await expect(page.getByLabel('botの種類').locator('option')).toHaveText(['自動選択', '自作'])
   await page.getByLabel('botの種類').selectOption('custom')
   const source = page.getByLabel('AssemblyScript', { exact: true })
   await expect(source).toHaveValue(/export function choose/)
@@ -1302,11 +1298,6 @@ export function choose(level: i32, seed: i32): i32 {
   await expect(add).toBeEnabled({ timeout: 20000 })
   await add.click()
   await expect(page.getByRole('listitem').filter({ hasText: '初級bot 1' })).toContainText('自作')
-  await page.getByLabel('botの種類').selectOption('http')
-  await add.click()
-  await expect(page.getByLabel('外部botの接続鍵')).toHaveValue(/.+/)
-  await button(page, '鍵を隠す').click()
-  await expect(page.getByLabel('外部botの接続鍵')).toHaveCount(0)
 })
 
 test('composite rooms require factorization while retaining the three specials', async ({

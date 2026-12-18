@@ -63,45 +63,6 @@ paths:
       security:
         - {}
         - sessionCookie: []
-  /api/bot:
-    post:
-      summary: 外部botの手番を問い合わせるか、局面番号と手を送る
-      description: 非レート専用。play.bot で発行された1卓1席の接続鍵を使用。手番は卓の時計と30秒の短い方まで。同じIPから毎分600回まで。
-      operationId: botTurn
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [id, token]
-              properties:
-                id: {type: string}
-                token: {type: string}
-                form: {$ref: '#/components/schemas/EventInput', description: 入力に応じた操作欄を再取得する}
-                index: {type: integer, minimum: 0}
-                action: {$ref: '#/components/schemas/EventInput'}
-              dependentRequired:
-                action: [index]
-      responses:
-        '200':
-          description: 手番中の問い合わせに限り、その席の表示を返す。
-          content:
-            application/json:
-              schema:
-                oneOf:
-                  - {$ref: '#/components/schemas/Failure'}
-                  - type: object
-                    required: [id, ok, data]
-                    properties:
-                      id: {const: 0}
-                      ok: {const: true}
-                      data:
-                        type: object
-                        required: [status]
-                        properties:
-                          status: {enum: [waiting, turn, accepted, finished]}
-                          view: {type: object}
   /api/math:
     post:
       summary: 数・札・式を調べる
@@ -513,7 +474,6 @@ paths:
                 key: {type: string}
                 policy: {$ref: '#/components/schemas/BotPolicy'}
                 level: {$ref: '#/components/schemas/Level'}
-                remote: {type: boolean, description: 非レート卓に外部HTTP botを1席追加。policyと併用不可}
                 count: {type: integer, minimum: 1, maximum: 15, default: 1}
                 seat: {type: integer, minimum: 0, description: 強さを変える既存botの席（0始まり）。省略時は全員が入れる場合だけ追加}
                 setupRevision: {type: integer, minimum: 0}
@@ -526,7 +486,6 @@ paths:
               required: [id]
               properties:
                 id: {type: string}
-                botToken: {type: string, description: 外部bot追加時にのみ返す接続鍵}
           play.invite:
             summary: フレンドに招待を送る
             access: 待合室のホスト
@@ -2387,7 +2346,7 @@ components:
         handle: {type: string}
         icon: {type: string}
         guest: {type: boolean}
-        botKind: {enum: [auto, custom, http, preset], description: 自動選択で同梱戦略を使う席はpreset、戦略を省略した卓の自動選択はauto}
+        botKind: {enum: [auto, custom, preset], description: 自動選択で同梱戦略を使う席はpreset、戦略を省略した卓の自動選択はauto}
         botRating: {type: integer}
         level: {type: integer, minimum: 0}
         ready: {type: boolean}

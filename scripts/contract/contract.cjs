@@ -385,26 +385,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert(!JSON.stringify(customSeat).includes('"custom":{'))
   assert(!JSON.stringify(customSeat).includes(bot))
   await first('play.config', { ...mine, config: { ranked: true } }, false)
-  const ext = await first('play.create')
-  const { botToken } = await first('play.bot', { ...ext, level: 1, remote: true })
-  const credentials = { ...ext, token: botToken }
-  await first('play.config', { ...ext, config: { first: 1 } })
-  await first('play.start', ext)
-  await post('/api/bot', { ...ext, token: 'wrong' }, '', false)
-  const externalTurn = (await post('/api/bot', credentials)).me
-  assert.equal(externalTurn.status, 'turn')
-  const pick = externalTurn.view.hands[1][0].id
-  const form = { id: 'play', cards: { cards: [pick] } }
-  const preview = (await post('/api/bot', { ...credentials, form })).me
-  assert.equal(preview.view.revision, externalTurn.view.revision)
-  assert(preview.view.hands[0].every(c => c.card === '?'))
-  assert(externalTurn.view.hands[0].every(c => c.card === '?' && c.id === null))
-  assert(externalTurn.view.deck.every(c => c === '?'))
-  assert(!JSON.stringify(await first('play.room', ext)).includes(botToken))
-  await post('/api/bot', { ...credentials, index: 9, action: { id: 'pass' } }, '', false)
-  assert.equal((await post('/api/bot', { ...credentials, index: 0, action: { id: 'pass' } })).me.status, 'accepted')
-  assert.equal((await post('/api/bot', credentials)).me.status, 'waiting')
-  await first('play.leave', ext)
+  assert.equal((await fetch(origin + '/api/bot', { method: 'POST' })).status, 404)
   await second('play.join', eventRoom)
   await second('play.ready', { ...eventRoom, ready: true })
   await first('play.start', eventRoom)

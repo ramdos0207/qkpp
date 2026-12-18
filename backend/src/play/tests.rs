@@ -1319,43 +1319,30 @@ fn bots_finish_every_preset_and_only_standard_tables_keep_a_score_sheet() {
 }
 
 #[test]
-fn external_seat_never_runs_a_local_job_and_cannot_become_ranked() {
+fn retired_remote_bot_requests_do_not_add_a_seat() {
     let (mut db, id) = setup();
-    let res = write(
-        &mut db,
-        "alice",
-        "play.bot",
-        &json!({"id":id,"level":2,"remote":true}),
-    )
-    .unwrap();
-    let data = json!({"id":id,"token":res["botToken"]});
-    let view = read(&db, "alice", "play.room", &json!({"id":id})).unwrap();
-    assert_eq!(view["players"][1]["botKind"], "http");
-    assert!(!view.to_string().contains(res["botToken"].as_str().unwrap()));
     assert!(
         write(
             &mut db,
             "alice",
-            "play.config",
-            &json!({"id":id,"config":{"ranked":true}})
+            "play.bot",
+            &json!({"id":id,"level":2,"remote":true})
         )
         .is_err()
     );
-    write(
-        &mut db,
-        "alice",
-        "play.config",
-        &json!({"id":id,"config":{"first":1}}),
-    )
+    assert_eq!(db.play.rooms[&id].players.len(), 1);
+}
+
+#[test]
+fn saved_remote_seats_use_auto_and_discard_credentials() {
+    let player: room::Player = serde_json::from_value(json!({
+        "uid":"bot", "level":2, "remote":"old-key", "ready":true, "wins":1
+    }))
     .unwrap();
-    write(&mut db, "alice", "play.start", &json!({"id":id})).unwrap();
-    let at = db.play.rooms[&id].timer.since;
-    assert_eq!(remote_view(&db, &data).unwrap()["status"], "turn");
-    assert!(!tick_at(&mut db, at + 29_999));
-    assert!(db.play.rooms[&id].bot.is_none());
-    assert!(tick_at(&mut db, at + 30_000));
-    assert_eq!(game(&db, &id).log[0].action, Action::Timeout);
-    assert_eq!(remote_view(&db, &data).unwrap()["status"], "waiting");
+    assert_eq!(player.level, 2);
+    let saved = serde_json::to_value(player).unwrap();
+    assert_eq!(saved["policy"], "auto");
+    assert!(saved.get("remote").is_none());
 }
 
 #[test]

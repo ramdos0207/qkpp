@@ -167,8 +167,7 @@ pub fn start(room: &Room, now: i64) -> Option<Job> {
             level: player.level,
             policy: player.policy.clone(),
             built_in_bots_only: room.players.iter().enumerate().all(|(seat, p)| {
-                !table.active(seat)
-                    || (p.level > 0 && p.remote.is_none() && !matches!(p.policy, Policy::Custom(_)))
+                !table.active(seat) || (p.level > 0 && !matches!(p.policy, Policy::Custom(_)))
             }),
             ready: Arc::downgrade(&job.ready),
             deadline,
