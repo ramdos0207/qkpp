@@ -30,6 +30,7 @@ pub(super) struct Book {
     extensions: Vec<(char, String, usize)>,
     preview: bool,
     sampled: Vec<i32>,
+    sampled_ranks: Vec<[usize; 15]>,
     sample_pool: Option<Vec<String>>,
     forms_added: bool,
     loaded: BTreeMap<String, i32>,
@@ -44,6 +45,28 @@ fn signature<'a>(cards: impl IntoIterator<Item = &'a String>) -> u128 {
 }
 const SYMBOLS: &str = "0A23456789TJQKX";
 const UNDERFLOW: u128 = 0x80808080808080808080808080808080;
+
+// Reserve every card, including factors and exponents.
+fn fits(mut count: [usize; 15], text: &str, wild: bool) -> bool {
+    let mut used = false;
+    for b in text.bytes() {
+        if matches!(b, b'=' | b'*' | b'^') {
+            continue;
+        }
+        let Some(mut r) = SYMBOLS.find(char::from(b)) else {
+            return false;
+        };
+        if count[r] == 0 && wild {
+            r = 14
+        }
+        if count[r] == 0 {
+            return false;
+        }
+        count[r] -= 1;
+        used = true;
+    }
+    used
+}
 
 impl Book {
     fn reset(&mut self, sim: &Simulation, draw: bool) -> Option<i32> {
@@ -85,25 +108,7 @@ impl Book {
         {
             return;
         }
-        let mut count = self.counts;
-        let mut missing = false;
-        for b in text.bytes() {
-            if matches!(b, b'=' | b'*' | b'^') {
-                continue;
-            }
-            let Some(mut r) = SYMBOLS.find(char::from(b)) else {
-                return;
-            };
-            if count[r] == 0 && wild {
-                r = 14
-            }
-            if count[r] == 0 {
-                missing = true;
-                break;
-            }
-            count[r] -= 1;
-        }
-        if missing {
+        if !fits(self.counts, text, wild) {
             for (face, pair, min_width) in &self.extensions {
                 let available = |c| self.counts[SYMBOLS.find(c).unwrap()] > 0;
                 if text.len() >= *min_width
@@ -177,11 +182,14 @@ impl Book {
     }
 
     // Each rank occupies one byte. Any high bit signals an unavailable card.
-    fn cover(&self, first: usize, second: i32, times: i32) -> Option<i32> {
+    fn cover(&self, first: i32, second: i32, times: i32) -> Option<i32> {
         if self.hand.len() > 127 {
             return Some(-1);
         }
-        let mut rest = self.ranks.wrapping_sub(self.matches.get(first)?.ranks);
+        let mut rest = self.ranks;
+        if first != -1 {
+            rest = rest.wrapping_sub(self.matches.get(first as usize)?.ranks);
+        }
         if second >= 0 {
             rest = rest.wrapping_sub(self.matches.get(second as usize)?.ranks);
         }
@@ -291,23 +299,27 @@ impl Book {
         let pool = self.sample_pool.get_or_insert_with(|| sim.pool.clone());
         pool.shuffle(&mut sim.rng);
         let mut hidden = pool.iter();
-        let mut matches = |card: &str| {
+        let mut rank = |card: &str| {
             let name = if card == "?" {
                 hidden.next().map_or("", String::as_str)
             } else {
                 card
             };
-            i32::from(mask & (1 << cards::rank(name)) != 0)
+            cards::rank(name) as usize
         };
-        self.sampled = items(&view["hands"])
-            .iter()
-            .map(|h| {
-                items(h)
-                    .iter()
-                    .map(|card| matches(string(&card["card"])))
-                    .sum()
-            })
-            .collect();
+        self.sampled.clear();
+        self.sampled_ranks.clear();
+        for hand in items(&view["hands"]) {
+            let mut counts = [0; 15];
+            let mut total = 0;
+            for card in items(hand) {
+                let r = rank(string(&card["card"]));
+                counts[r] += 1;
+                total += i32::from(mask & (1 << r) != 0);
+            }
+            self.sampled.push(total);
+            self.sampled_ranks.push(counts);
+        }
         if !draw {
             return;
         }
@@ -320,9 +332,10 @@ impl Book {
             sim.next_card()
         };
         if let Some(next) = next {
-            let extra = matches(next);
-            for count in &mut self.sampled {
-                *count += extra;
+            let r = rank(next);
+            for (count, ranks) in self.sampled.iter_mut().zip(&mut self.sampled_ranks) {
+                *count += i32::from(mask & (1 << r) != 0);
+                ranks[r] += 1;
             }
         }
     }
@@ -410,7 +423,7 @@ impl Search {
                 Some(0)
             }
             36 => book.publish(&sim.root, &mut self.choices, i),
-            37 => book.cover(i, b >> 8, b & 255),
+            37 => book.cover(a, b >> 8, b & 255),
             38 => {
                 let (from, to) = text.split_once('=')?;
                 if book.extensions.len() >= 8
@@ -439,6 +452,12 @@ impl Search {
                 Some(0)
             }
             41 => book.sampled.get(i).copied(),
+            57 => {
+                let ranks = *book.sampled_ranks.get(i)?;
+                Some(i32::from(
+                    !text.is_empty() && text.len() <= 128 && fits(ranks, text, true),
+                ))
+            }
             42 => book.shuffle(sim, i, &mut self.choices),
             43 => {
                 self.choices.pop()?;
@@ -491,5 +510,24 @@ impl Search {
             }
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_counter_needs_the_factors_and_exponents_in_the_same_deal() {
+        let mut counts = [0; 15];
+        for r in [13, 13, 10, 14] {
+            counts[r] += 1;
+        }
+        assert!(!fits(counts, "KK=TA*K", true));
+        counts[1] = 1;
+        assert!(fits(counts, "KK=TA*K", true));
+        assert!(!fits(counts, "KK=TA*K", false));
+        assert!(!fits(counts, "KQ=2^5*4A", true));
+        assert!(!fits(counts, "KK=TA*K^2", true));
     }
 }

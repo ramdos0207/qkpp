@@ -4,8 +4,8 @@ import {
   rank, cardId, display, size, value, enabled, param, hasPlayRule, deckCount, formOptions, addFormCandidates,
   startBook, loadBook, bookBound, shortlist, matchTotal, matchWidth, matchUsed, matchEquation, matchCount,
   matchValue, leftoverMask, prioritize, cover, substitute, repeatPattern, addBookCandidates,
-  sampleCounts, sampledCount, addRandomPlay, dropLast, setReplies, candidateValue,
-  candidateWidth, markGuess, addCandidate, compareTrials
+  sampleCounts, sampledCount, sampledCanMake, addRandomPlay, dropLast, setReplies, candidateValue,
+  candidateWidth, candidateHandIndex, markGuess, addCandidate, compareTrials
 } from "./sdk"
 
 let useTrials = false
@@ -58,7 +58,9 @@ function passes(i: i32, level: i32): bool {
 }
 
 function novice(i: i32): i32 {
-  return used(i) * 80 + random(110)
+  const n = candidateValue(i)
+  const familiar = !equation(i) && (n == "57" || n == "1213")
+  return used(i) * 45 + random(140) + (familiar ? 95 : 0) - (n == "1729" ? 100 : 0)
 }
 function learner(i: i32): i32 {
   return used(i) * 60 + plan(i) / 4 + random(50)
@@ -97,19 +99,25 @@ function selectNumber(level: i32, seed: i32): i32 {
     if (score > high) { high = score; best = i }
   }
   // 覚えている上がりや組み切りを優先。返せない場、または多枚数の全出しで挑戦する。
-  if (attempt >= 0 && high < 100000) {
+  if (attempt >= 0 && high < 100000 && !keepHand) {
     if (level < 3 && (random(32) == 0 || best < 0 && width() == 0 && hand() >= 3)) best = attempt
     if (level >= 3 && best < 0 && (width() > 0 || draw < 0 || hand() >= 5)) best = attempt
     if (level >= 4 && width() == 0 && hand() >= 7 && high < (level == 5 ? 950 : 650)
-        && random(4) < level - 2) best = attempt
+        && random(4) < (variablePenalty ? level - 2 : 1)) best = attempt
   }
-  if (level == 5 && refill >= 0 && high < 830) best = refill
+  // 暗記した上がりと組み切りを優先し、未知の全出しの前に1枚引いて組み直す。
+  if (prepared && level >= 4 && variablePenalty && high < 100000) {
+    if (draw >= 0 && !width() && opening && hand() == 11 &&
+        (best == attempt || (level == 5 && maxHand >= 20 && high < 1100))) best = draw
+    if (high < 830 && (drawForRefill || refill >= 0)) best = drawForRefill ? draw : refill
+  }
   // 公開済みの山札の先頭を使えば上がれるとき。
   if (level >= 3 && draw >= 0 && plan(draw) >= 100000 && high < 100000) best = draw
-  if (best < 0) best = draw >= 0 ? draw : pass
+  if (best < 0) best = pass >= 0 && keepHand ? pass : draw >= 0 ? draw : pass
   if (best >= 0) {
     const extra = guess(best) ? 850 : equation(best) ? 480 : 0
-    delay(550 + min(18, digits(best)) * 125 + extra + random(300))
+    const thinking = count() > 40 && level >= 3 ? 360 : 0
+    delay(550 + min(18, digits(best)) * 125 + extra + thinking + random(300))
   }
   return best
 }
@@ -121,6 +129,11 @@ let opponents = new Array<i32>()
 let maxHand = 0
 let danger = false
 let stock = false
+let variablePenalty = false
+let opening = true
+let keepHand = false
+let drawForRefill = false
+let preferredWidth = 0
 
 function shown(id: string): bool {
   for (let i = 0; i < size("/displays"); i++) {
@@ -132,6 +145,7 @@ function shown(id: string): bool {
 function inspect(): void {
   reversed = shown("revolution")
   before = display("number")
+  variablePenalty = param("penalty") == "-1"
   stock = size("/deck") > 0 || (param("refill") != "none" && size("/discard") > 0)
   const me = value("/turn")
   const seats = size("/players")
@@ -139,12 +153,25 @@ function inspect(): void {
     const id = i.toString()
     if (me == id) continue
     const n = size("/hands/" + id)
-    if (n > 0 && n <= 4) danger = true
     if (value("/players/" + id + "/active") == "true") {
+      if (n > 0 && n <= 4) danger = true
       opponents.push(i)
       maxHand = max(maxHand, n)
     }
   }
+  // 自分の最初の出し札の枚数を、その局で得意とする枚数にする。
+  const log = size("/log")
+  for (let i = 0; i < min(log, 48); i++) {
+    const row = "/log/" + i.toString()
+    if (value(row + "/seat") != me) continue
+    const text = value(row + "/text")
+    if (text.startsWith("D(")) continue
+    opening = false
+    if (text == "%") continue
+    while (preferredWidth < text.length && "A23456789TJQKX".includes(text.charAt(preferredWidth))) preferredWidth++
+    break
+  }
+  if (log > 48) opening = false
 }
 
 // 十進の桁列は整数に収まらないことがある。
@@ -195,6 +222,7 @@ function scoreBook(level: i32, draw: bool): i32 {
   const groups = new Array<Array<Trump>>()
   for (let g = 0; g <= 10; g++) groups.push(new Array<Trump>())
   const count = shortlist(1200, current)
+  if (!draw && current && level >= 3) keepHand = cover(-1, -1, cycles) == 1
   let faces = 0
   for (let j = 0; j < hand(); j++) if (rank(j) >= 10) faces++
   // 初心者向けでは T・Q が少なく、人数によってデッキの組数も変わる。
@@ -221,7 +249,7 @@ function scoreBook(level: i32, draw: bool): i32 {
     const w = matchWidth(i)
     if (current && w != current) continue
     const formula = matchEquation(i)
-    if (level == 1 && w > 2 && (w != 4 || formula)) continue
+    if (level == 1 && w > 2 && (formula || w > 4)) continue
     const n = matchValue(i)
     if (!beats(n)) continue
     const use = matchUsed(i)
@@ -236,6 +264,7 @@ function scoreBook(level: i32, draw: bool): i32 {
     const face = matchTotal(i, FACES)
     const even = matchTotal(i, EVEN)
     let score = use * 90 + even * 13 - face * 24 - matchCount(i,14) * 70
+    if (level >= 2 && w == preferredWidth && w >= 3) score += 36
     if (cut) score += 240
     if (strong) score += 45
     if (block) score += 180
@@ -251,7 +280,8 @@ function scoreBook(level: i32, draw: bool): i32 {
         if (strong && left <= 7) score += 205
       }
       if (guaranteed) score += 450
-      if ((!current || (total <= 10 && level >= 2)) && cover(i, -1, cycles) == 1) {
+      const finishes = (!current || (total <= 10 && level >= 2)) && cover(i, -1, cycles) == 1
+      if (finishes) {
         score += level == 1 ? 90 : 235
         if (cut || block || strong || guaranteed) score += 1200
         else if (level >= 2) score += strength * 50
@@ -265,8 +295,9 @@ function scoreBook(level: i32, draw: bool): i32 {
           const tail = cover(i, trump.index, cycles)
           if (tail == -1) continue
           const top = high(trump.number, w) || w > unknown
-          const dual = w >= 3 && n.length == w * 2
-          const gain = tail == 1 ? (top ? 1050 : 505) + (dual ? 160 : 0) : top ? 190 : 65
+          // 二刀流。返されたら切り札、流されたら残りをそのまま出せる。
+          const dual = w >= 3 && finishes && tail == 1
+          const gain = tail == 1 ? (top ? 1050 : 505) + (dual ? 920 : 0) : top ? 190 : 65
           bonus = max(bonus, gain)
         }
         score += bonus
@@ -279,6 +310,32 @@ function scoreBook(level: i32, draw: bool): i32 {
   return best < -500000 ? 0 : best
 }
 
+// 桁数だけでは区別できない切り札は、同じ仮配札で右辺まで確保できるかを調べる。
+// 強い順に並べ、各枚数の最大値だけを残す。
+function counter(seat: i32, w: i32): i32 {
+  if (w == 2) {
+    if (sampledCanMake(seat, "KK=TA*K") || sampledCanMake(seat, "KK=A3*TA")) return 1313
+    if (sampledCanMake(seat, "KQ=2^5*4A")) return 1312
+    if (sampledCanMake(seat, "KJ=3*A9*23")) return 1311
+    if (sampledCanMake(seat, "KT=2*5*KA")) return 1310
+  } else if (w == 3) {
+    if (sampledCanMake(seat, "KKK=3*7*K^2*37")) return 131313
+    if (sampledCanMake(seat, "KKQ=2^4*29*283")) return 131312
+    if (sampledCanMake(seat, "KKJ")) return 131311
+  } else {
+    if (sampledCanMake(seat, "KKKK=K*73*TA*K7")) return 13131313
+    if (sampledCanMake(seat, "KKKQ=2^4*3*273569")) return 13131312
+    if (sampledCanMake(seat, "KKQK=3*379*J549")) return 13131213
+    if (sampledCanMake(seat, "KKQT=2*3*5*A67*262A")) return 13131210
+    if (sampledCanMake(seat, "KKJK=29*452797")) return 13131113
+    if (sampledCanMake(seat, "KKJQ=2^3*A64K89") || sampledCanMake(seat, "KKJQ=2^3*A64A389")) return 13131112
+    if (sampledCanMake(seat, "KQJK=683*A92J")) return 13121113
+    if (sampledCanMake(seat, "KJKQ=2^4*8A9457")) return 13111312
+    if (sampledCanMake(seat, "KJQJ")) return 13111211
+  }
+  return 0
+}
+
 // 相手の手札と次の1枚に絵札・Xが何枚あるかを仮の配札から数える。
 function estimateReplies(level: i32): void {
   if (!prepared) inspect()
@@ -289,10 +346,27 @@ function estimateReplies(level: i32): void {
   for (let i = 0; i < n; i++) {
     lengths[i] = size("/hands/" + opponents[i].toString()) + i32(stock)
   }
+  // 多人数卓では全員分の桁数を優先し、照合する式の数を制限する。
+  let exact = 0
+  if (level == 5 && !reversed && n <= 3) {
+    for (let i = 0; i < count(); i++) {
+      const w = candidateWidth(i)
+      if (w >= 2 && w <= 4 && high(candidateValue(i), w)) exact |= 1 << w
+    }
+  }
+  const tops = new StaticArray<i32>(trials * 5)
   const sample = new StaticArray<i32>(trials*n)
   for (let t = 0; t < trials; t++) {
     sampleCounts(FACES, true)
-    for (let j = 0; j < n; j++) sample[t*n+j] = sampledCount(opponents[j])
+    for (let j = 0; j < n; j++) {
+      const faces = sampledCount(opponents[j])
+      sample[t*n+j] = faces
+      for (let w = 2; w <= min(4, faces); w++) {
+        if (!(exact & (1 << w))) continue
+        const k = t * 5 + w
+        tops[k] = max(tops[k], counter(opponents[j], w))
+      }
+    }
   }
   for (let i = 0; i < count(); i++) {
     if (kind(i) != 1) continue
@@ -301,7 +375,12 @@ function estimateReplies(level: i32): void {
     const w = candidateWidth(i)
     const reverse = reversed != (!equation(i) && number == "1729")
     let hits = 0
+    const target = w <= 4 && (exact & (1 << w)) && high(number, w) ? I32.parseInt(number) : 0
     for (let t = 0; t < trials; t++) {
+      if (target > 0) {
+        if (tops[t * 5 + w] > target) hits++
+        continue
+      }
       for (let j = 0; j < n; j++) {
         const length = lengths[j]
         if (length < w) continue
@@ -320,14 +399,10 @@ function estimateReplies(level: i32): void {
 // 序盤に弱い手札を補充するためのカマトト。通常の合成数出しとして判定させる。
 function replenish(): void {
   const w = width()
-  if (param("penalty") != "-1" || w < 3 || w > 4 || before.length >= 2*w ||
-      !shown("drawn") || hand() != 12 || reversed || opponents.length != 1 ||
-      maxHand < 6 || size("/deck") + size("/discard") < 12) return
-  const me = value("/turn")
-  for (let i = 0; i < size("/log"); i++) {
-    const row = "/log/" + i.toString()
-    if (value(row + "/seat") == me && !value(row + "/text").startsWith("D(")) return
-  }
+  if (!variablePenalty || !opening || w < 3 || w > 4 || reversed || opponents.length != 1 ||
+      maxHand < 6 || keepHand || size("/deck") + size("/discard") < 12) return
+  const drawn = shown("drawn")
+  if (hand() != (drawn ? 12 : 11)) return
   const main = new Array<string>(), rest = new Array<string>(), xs = new Array<string>()
   let faces = 0, digits = "", number = ""
   for (let r = 14; r >= 1; r--) {
@@ -344,6 +419,11 @@ function replenish(): void {
     }
   }
   if (!beats(number)) return
+  // 引く前から補充を検討する。引いた札で有力な返しができれば、そちらを優先する。
+  if (!drawn) {
+    drawForRefill = enabled("draw")
+    return
+  }
   const index = addCandidate('{"id":"play","cards":{"cards":[' + main.join(",") +
     '],"factors.0.base":[' + rest.join(",") + '],"factors.0.exponent":[]},"rows":{"factors":1},"declarations":{' +
     xs.join(",") + '}}', -1)
@@ -361,11 +441,29 @@ function prepareNumbers(level: i32): void {
   const best = scoreBook(level, false)
   estimateReplies(level)
   if (level == 5 && best < 830) replenish()
-  const w = width() || (level < 4 ? min(hand(), 3) : hand())
+  let w = width() || (level < 4 ? min(hand(), 3) : hand())
+  // 並べ替えても3の倍数なら、次に単独で出せる札を1枚残す。
+  let spare = false
+  if (level >= 4 && !width() && w >= 7 && w <= 18) {
+    let sum = 0, wild = false
+    for (let j = 0; j < w; j++) {
+      sum += rank(j)
+      if (rank(j) == 14) wild = true
+    }
+    if (!wild && sum % 3 == 0) {
+      spare = true
+      w--
+    }
+  }
   if (w < 3 || w > 18 || w > hand()) return
   // 未暗記の数をルールの正解判定にはかけない。
   for (let i = 0; i < 32; i++) {
     const j = addRandomPlay(w)
-    if (!beats(candidateValue(j))) dropLast()
+    if (!beats(candidateValue(j))) { dropLast(); continue }
+    if (spare) {
+      let unused = w * (w + 1) / 2
+      for (let k = 0; k < w; k++) unused -= candidateHandIndex(j, k)
+      if (!(SINGLE & (1 << rank(unused)))) dropLast()
+    }
   }
 }

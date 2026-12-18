@@ -140,13 +140,12 @@ fn alternatives(hand: &[String], limit: usize) -> Vec<Action> {
     moves
 }
 
-/// Include the two named exceptions and elementary factor declarations,
-/// but leave the extra three-card combinations for more advanced review.
+/// Include the introductory three-card plays, both specials and short equations.
 pub(super) fn introductory(action: &Action) -> bool {
     let Action::Play { cards, factors, .. } = action else {
         return false;
     };
-    cards.len() <= 2 || cards.len() == 4 && factors.is_empty()
+    cards.len() <= 2 || cards.len() <= 4 && factors.is_empty()
 }
 
 pub(super) fn recall(g: &Game, level: u8, field: Option<&crate::Field>) -> Vec<Action> {

@@ -327,8 +327,9 @@ fn submit(mut c: Caller<Host>, ptr: i32) -> Vm<i32> {
 fn query(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
     let cost = match key {
         16 => 100000,
+        58 => 1000,
         17 => 1000 + c.data().buffer.len() as u64,
-        18 | 19 | 53 | 54 => 5000,
+        18 | 19 | 53 | 54 | 57 => 5000,
         22 => 10000,
         27 | 31 => 250000,
         30 | 36 | 49 => 50000,
@@ -349,13 +350,13 @@ fn answer(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
             "候補の追加・削除とブックの照合は generate の中で行ってください。",
         ));
     }
-    if matches!(key, 27 | 29..=52) {
-        let text = if matches!(key, 30 | 31 | 38 | 39 | 51) {
+    if matches!(key, 27 | 29..=52 | 57) {
+        let text = if matches!(key, 30 | 31 | 38 | 39 | 51 | 57) {
             let mem = c
                 .get_export("memory")
                 .and_then(|m| m.into_memory())
                 .ok_or_else(bad)?;
-            host::read(mem.data(&c), a)?
+            host::read(mem.data(&c), if key == 57 { b } else { a })?
         } else {
             String::new()
         };
@@ -478,6 +479,13 @@ fn answer(mut c: Caller<Host>, key: i32, a: i32, b: i32) -> Vm<i32> {
             .simulation
             .sample(&option()?.input, b.clamp(0, 3) as usize),
         12 => option()?.replies,
+        58 => option()?
+            .input
+            .cards
+            .get("cards")
+            .and_then(|ids| ids.get(b as usize))
+            .and_then(|id| hand.iter().position(|card| card["id"] == *id))
+            .map_or(-1, |pos| pos as i32),
         13 => option()?.input.rows.contains_key("factors").into(),
         14 => {
             s.delay = a.clamp(500, 4500) as u64;

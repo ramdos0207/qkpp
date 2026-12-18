@@ -1303,9 +1303,24 @@ fn bots_finish_every_preset_and_only_standard_tables_keep_a_score_sheet() {
         assert_eq!(finished["view"].is_null(), custom, "{preset}");
         assert_eq!(finished["score"].is_null(), custom, "{preset}");
         if custom {
-            // The three bots share at most 39 cards after the human leaves.
+            // The three bots share 39 cards. After play 52 only a proven
+            // bluff can put cards back into circulation.
             let table = db.play.rooms[&id].event_game.as_ref().unwrap();
-            assert!(table.play_count() <= 52 + 39);
+            let view = table.view(None, Default::default()).unwrap();
+            let mut plays = 0;
+            let mut returned = 0;
+            for (i, row) in view["log"].as_array().unwrap().iter().enumerate() {
+                let text = row["text"].as_str().unwrap_or_default();
+                if text.starts_with("宣言(") {
+                    plays += 1;
+                } else if plays >= 52 && text.starts_with("ダウト") {
+                    assert_eq!(text, "ダウト成功");
+                    let before = table.replay(None, i).unwrap();
+                    returned += before["field"].as_array().unwrap().len();
+                }
+            }
+            assert_eq!(table.play_count(), plays);
+            assert!(plays <= 52 + 39 + returned);
             assert_eq!(table.ranks()[0], 4);
         } else {
             let sheet = game(&db, &id);

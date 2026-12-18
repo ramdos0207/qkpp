@@ -103,10 +103,17 @@ export function formOptions(groupsOnly: bool, preferWidth: bool): void {
 // 未知の札を配り直して、各席の指定ランクの枚数を数える。実際の配札にはアクセスしない。
 export function sampleCounts(mask: i32, draw: bool = false): void { query(40, mask, i32(draw)) }
 export function sampledCount(seat: i32): i32 { return query(41, seat, 0) }
+// 直近の仮配札で式の右辺を含む札が揃うか。Xを代用し、数の判定はしない。
+export function sampledCanMake(seat: i32, pattern: string): bool {
+  return query(57, seat, changetype<i32>(pattern)) != 0
+}
 export function setReplies(i: i32, percent: i32): void { query(44, i, percent) }
 // 式の左辺の値。Xの宣言を反映し、単独Xは "X"、札なしは空文字。
 export function candidateValue(i: i32): string { return read(query(45, i, 0)) }
 export function candidateWidth(i: i32): i32 { return query(46, i, 0) }
+
+// 主な出し札の pos 番目に対応する自分の手札の位置。該当なしは−1。
+export function candidateHandIndex(i: i32, pos: i32): i32 { return query(58, i, pos) }
 
 // 以下は generate 専用。
 // generate(level: i32, seed: i32): void を公開すると、空の候補一覧から始まる。
@@ -150,7 +157,8 @@ export function matchCardId(i: i32, pos: i32): i32 { return query(48, i, pos) }
 export function prioritize(i: i32, score: i32): void { query(35, i, score) }
 // 追加した件数を返す。
 export function addBookCandidates(limit: i32): i32 { return query(36, limit, 0) }
-// 1〜2手を使った後、残りが空か定型で出し切れれば1、残れば0、札が重複すれば−1。
+// 0〜2手を使った後、残りが空か定型で出し切れれば1、残れば0、札が重複すれば−1。
+// cover(-1) は場の制約を外して今の手札全体を調べる。
 export function cover(i: i32, second: i32 = -1, repeats: i32 = 0): i32 {
   return query(37, i, (second << 8) | clampRepeats(repeats))
 }

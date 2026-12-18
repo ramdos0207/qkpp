@@ -129,12 +129,23 @@ pub(super) fn choices(
             }
             groups.shuffle(rng);
             if options.groups_only || options.prefer_width && width != 0 {
-                groups.sort_by_key(|ids| {
+                // Leave room for natural groups even when X extends many runs.
+                // Keep a play that empties the hand ahead of either kind.
+                groups.sort_by_cached_key(|ids| {
+                    let wild = options.groups_only
+                        && ids
+                            .iter()
+                            .any(|id| hand.iter().any(|(i, c)| i == id && c == "X"));
                     (
                         width > 0 && ids.len() != width,
-                        std::cmp::Reverse(ids.len()),
+                        options.groups_only && ids.len() != hand.len(),
+                        std::cmp::Reverse(ids.len() + if wild { 0 } else { 2 }),
                     )
                 });
+                if options.groups_only {
+                    let mut distinct = BTreeSet::new();
+                    groups.retain(|ids| distinct.insert(ids.clone()));
+                }
             }
             groups.truncate(budget);
         } else {

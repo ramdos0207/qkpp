@@ -41,6 +41,41 @@ fn recall_is_finite_and_every_stored_sequence_is_prime() {
 }
 
 #[test]
+fn tactical_patterns_and_product_tables_check_out() {
+    for name in ["basic", "composite", "products"] {
+        for (_, pattern) in crate::events::bot::patterns(name).unwrap() {
+            if matches!(pattern.as_str(), "X" | "57" | "A729") {
+                continue;
+            }
+            let hand: Vec<_> = pattern
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .map(|r| if r == '0' { 'X' } else { r }.to_string())
+                .collect();
+            let Action::Play {
+                cards,
+                jokers,
+                factors,
+            } = crate::cards::assemble(&hand, pattern).unwrap()
+            else {
+                unreachable!()
+            };
+            let mut xs = jokers.as_slice();
+            let number = crate::cards::number(&cards, &mut xs, 10).unwrap();
+            if factors.is_empty() {
+                assert!(qk_math::is_prime(&number), "{pattern}");
+            } else {
+                assert!(
+                    crate::cards::expression(&number, &factors, &mut xs, 10).unwrap(),
+                    "{pattern}"
+                );
+            }
+            assert!(xs.is_empty());
+        }
+    }
+}
+
+#[test]
 fn public_recycling_only_predicts_the_next_card_after_unknown_draws() {
     let mut g = Game::position(
         Settings::default(),
@@ -148,6 +183,7 @@ fn a_deliberate_replenishment_is_judged_by_the_normal_rules() {
     )
     .unwrap();
     g.act(0, play("AA3")).unwrap();
+    assert_eq!(crate::events::bot::play(&g, 5, 57).unwrap().0, Action::Draw);
     g.act(1, Action::Draw).unwrap();
     let (guess, _) = crate::events::bot::play(&g, 5, 57).unwrap();
     assert_ne!(crate::events::bot::play(&g, 4, 57).unwrap().0, guess);
@@ -177,12 +213,84 @@ fn fixture(preset: &str, hand: &str, opponent: &str, field: &str, rev: bool) -> 
 }
 
 #[test]
+fn a_master_can_go_out_after_a_pass_or_retake_a_four_card_field() {
+    for (hand, field, pattern) in [
+        ("443KJQJ", "", "443KJQJ"),
+        ("443KJQJ", "2347", "KJQJ"),
+        ("KKTAK", "QK", "KK=TA*K"),
+        ("5QJ6A783", "4QK", "5QJ=6A7*83"),
+    ] {
+        let mut g = fixture("standard", hand, "A2345678", field, false);
+        let expected = crate::cards::assemble(&g.hands[0], pattern).unwrap();
+        let (response, _) = crate::events::bot::play(&g, 5, 57).unwrap();
+        assert_eq!(response, expected);
+        g.act(0, response).unwrap();
+        assert!(!g.log[0].penalty);
+        if pattern == "KJQJ" {
+            g.act(1, Action::Pass).unwrap();
+            g.act(0, play("443")).unwrap();
+        }
+        assert_eq!(g.rank, [0, 1]);
+    }
+}
+
+#[test]
 fn a_response_can_reserve_a_longer_finish_with_a_split_face_card() {
     // Q23 beats 757 and leaves 842AAA, the memorized 842AJ with J split into AA.
     let g = fixture("standard", "43A22QA8A", "KT4689", "757", false);
     let (response, _) = crate::events::bot::play(&g, 5, 57).unwrap();
     assert_eq!(response, play("Q23"));
     assert_eq!(g.review(0).candidates[0].action, response);
+}
+
+#[test]
+fn a_semiprime_response_can_mistake_the_quotient_for_a_prime() {
+    // 10106 = 2 × 31 × 163. The master only tests divisors up to 23.
+    let g = fixture("semiprime", "TJ7J6T", "347", "943", false);
+    let (response, _) = crate::events::bot::play(&g, 5, 2108).unwrap();
+    assert_eq!(response, play("TT6"));
+    assert!(g.evaluate(0, &response).unwrap().penalty);
+}
+
+#[test]
+fn classic_preserves_a_joker_but_stops_a_last_card() {
+    for (hand, opponent, field, expected) in [
+        ("44X6", "579", "", "44"),
+        ("4X6", "7", "3", "X"),
+        ("844X", "7", "3", "8"),
+        ("3X6", "7", "5", "X"),
+        ("3X6", "789", "5", "6"),
+    ] {
+        let game = fixture("classic", hand, opponent, field, false);
+        assert_eq!(
+            crate::events::bot::play(&game, 5, 57).unwrap().0,
+            play(expected),
+            "{hand}"
+        );
+    }
+}
+
+#[test]
+fn classic_can_hold_the_spade_three_or_cut_a_joker_with_it() {
+    for (field, expected) in [("5c", "3h"), ("X", "3s")] {
+        let game = Game::position(
+            Settings::preset("classic"),
+            vec![vec!["3s".into(), "3h".into(), "6s".into()], cards("79")],
+            vec![],
+            Some(crate::Field {
+                seat: 1,
+                cards: vec![field.into()],
+                jokers: vec![],
+                value: String::new(),
+                stair: false,
+            }),
+            0,
+            true,
+        )
+        .unwrap();
+        let (action, _) = crate::events::bot::play(&game, 5, 57).unwrap();
+        assert_eq!(action.used(), [&expected.to_string()]);
+    }
 }
 
 #[test]

@@ -283,7 +283,8 @@ fn strategic(
             *score += 450;
             item.reason = "自分の絵札とジョーカーの枚数から、相手は同じ桁数に届きません。".into();
         }
-        if let Some((finish, cuts)) = closing(&patterns, left, level) {
+        let on_pass = closing(&patterns, left, level);
+        if let Some((finish, cuts)) = on_pass {
             *score += if level == 1 { 90 } else { 235 };
             if clears || strong || count_win {
                 *score += 1200
@@ -314,9 +315,9 @@ fn strategic(
                 let tail = closing(&patterns, residue, level);
                 let top = high(*upper, width) || width > unknown_faces;
                 let complete = tail.is_some() || residue == 0;
-                let dual = width >= 3 && item.value.len() == 2 * width;
+                let dual = width >= 3 && on_pass.is_some();
                 let value = if complete {
-                    (if top { 1050 } else { 505 }) + if dual { 160 } else { 0 }
+                    (if top { 1050 } else { 505 }) + if dual { 920 } else { 0 }
                 } else if top {
                     190
                 } else {

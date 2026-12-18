@@ -199,3 +199,39 @@ fn doubt_bots_finish_after_the_human_leaves_without_timeouts() {
     let mut check = t.branch(t.revision() - 1).unwrap();
     assert_eq!(check.bot_input(check.turn(), 3, 0).unwrap().id, "doubt");
 }
+
+#[test]
+fn a_certain_bluff_still_gets_challenged_after_52_plays() {
+    let mut t = Table::new(Bundle::builtin("doubt").unwrap(), names(2), 4, Some(0)).unwrap();
+    for step in 0..114 {
+        let seat = t.turn();
+        let (input, _) = t
+            .bot_turn_in_room(seat, 3, 4 * 1051 + step, &Policy::Auto, true)
+            .unwrap();
+        t.act(seat, t.revision(), input, 0).unwrap();
+    }
+    let seat = t.turn();
+    assert!(t.play_count() >= 52);
+    let view = t.view(Some(seat), Input::default()).unwrap();
+    assert!(view["displays"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["id"] == "claim" && d["value"] == "4"));
+    assert!(view["hands"][1 - seat].as_array().unwrap().len() > 1);
+    assert_eq!(
+        own_cards(&t, seat, t.revision())
+            .iter()
+            .filter(|s| s.starts_with('4'))
+            .count(),
+        4
+    );
+    for bots_only in [true, false] {
+        for level in 1..=5 {
+            let (input, _) = t
+                .bot_turn_in_room(seat, level, 57, &Policy::Auto, bots_only)
+                .unwrap();
+            assert_eq!(input.id, "doubt");
+        }
+    }
+}

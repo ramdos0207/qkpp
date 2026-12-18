@@ -256,7 +256,15 @@ impl Simulation {
         self.advance(&mut t, depth, None);
         let p = &t.pos.seats[seat];
         if p.place > 0 {
-            return if p.place == 1 { 10000 } else { -10000 };
+            // Compare only with the players still competing before this trial.
+            let beaten = self
+                .root
+                .pos
+                .seats
+                .iter()
+                .zip(&t.pos.seats)
+                .any(|(before, after)| before.active() && after.place > 0 && after.place < p.place);
+            return if beaten { -10000 } else { 10000 };
         }
         let mut score = 0;
         for (i, next) in t.pos.seats.iter().enumerate() {
@@ -309,6 +317,34 @@ fn restore_public_state(p: &mut Position, v: &Value, preset: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn taking_second_place_after_the_first_player_is_out_scores_as_a_win() {
+        let g = Game::position(
+            crate::Settings::preset("classic"),
+            vec![vec!["3d".into()], vec!["6h".into()], vec!["7s".into()]],
+            vec![],
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        let mut table = Table::practice(&g, vec!["A".into(), "B".into(), "C".into()]).unwrap();
+        let single = |card: &str| Action::Play {
+            cards: vec![card.into()],
+            jokers: vec![],
+            factors: vec![],
+        };
+        table.play_action(0, single("3d")).unwrap();
+        let view = table.view(Some(1), Input::default()).unwrap();
+        let mut sim = Simulation::new(&table, &view, 2, StdRng::seed_from_u64(57)).unwrap();
+        let finish = table.action_input(1, single("6h")).unwrap();
+        assert_eq!(sim.sample(&finish, 0), 10000);
+        assert_eq!(
+            sim.sample(&table.action_input(1, Action::Pass).unwrap(), 0),
+            0
+        );
+    }
 
     #[test]
     fn resampling_preserves_the_exact_exposed_hand_and_randomizes_penalty_draws() {

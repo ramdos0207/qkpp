@@ -557,24 +557,32 @@ test('a custom game can rank book matches, plan a finish and count sampled ranks
       export function onResolve():void {}
       export function onGameEnd():void {}`,
     picker: `import { startBook, remember, rank, matchCardId, cardId, cover, prioritize, addBookCandidates,
-        matches, matchWidth, count, plan, sampleCounts, sampledCount, value, shortlist } from "./sdk"
+        matches, matchWidth, count, plan, sampleCounts, sampledCount, sampledCanMake,
+        candidateHandIndex, value, shortlist } from "./sdk"
       export function generate(level:i32, seed:i32):void {
         assert(startBook() == 3)
         const symbols = "0A23456789TJQKX"
         const pair = symbols.charAt(rank(0)) + symbols.charAt(rank(1))
         remember(pair + " " + symbols.charAt(rank(2)))
         assert(matches() == 2 && matchWidth(0) == 2 && matchCardId(0, 0) == cardId(0))
-        assert(cover(0) == 1 && cover(0, 0) == -1 && cover(0, 1) == 1)
+        assert(cover(-1) == 0 && cover(0) == 1 && cover(0, 0) == -1 && cover(0, 1) == 1)
         prioritize(0, level * 10)
         prioritize(1, 1)
         assert(addBookCandidates(2) == 2)
-        assert(shortlist(1, 2) == 1 && cover(0) == 1)
+        remember(pair + symbols.charAt(rank(2)))
+        assert(shortlist(1, 2) == 1 && cover(0) == 1 && cover(-1) == 1)
         assert(startBook(true) == 0 && matches() == 0)
       }
       export function choose(level:i32, seed:i32):i32 {
         assert(count() == 2 && plan(0) == level * 10 && plan(1) == 1)
         sampleCounts(0x7ffe)
         assert(sampledCount(0) == 3 && sampledCount(1) == 1)
+        assert(candidateHandIndex(0, 0) == 0 && candidateHandIndex(0, 1) == 1)
+        assert(candidateHandIndex(0, 2) == -1)
+        const symbols = "0A23456789TJQKX"
+        const pattern = symbols.charAt(rank(0)) + "=" + symbols.charAt(rank(1)) + "^" + symbols.charAt(rank(2))
+        assert(sampledCanMake(0, pattern) && !sampledCanMake(1, pattern))
+        assert(!sampledCanMake(0, pattern + "*2"))
         assert(value("/hands/1/0/card") == "?")
         return 0
       }`,

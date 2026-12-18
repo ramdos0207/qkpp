@@ -4,7 +4,7 @@ use qk_engine::{
     Game, Settings,
 };
 
-// Same opening, turn seed and timing as before the three strategies were unified.
+// Fix the deal and turn seed so changes to each strategy are reproducible.
 #[test]
 fn the_five_levels_keep_their_openings_and_delays() {
     let settings = Settings::preset("standard");
@@ -16,18 +16,52 @@ fn the_five_levels_keep_their_openings_and_delays() {
     )
     .unwrap();
     for (level, wait, main, rows) in [
-        (1, 1417, vec![42], 3),
+        (1, 1317, vec![42], 3),
         (2, 1964, vec![19, 39, 25], 0),
-        (3, 1288, vec![16, 39], 1),
-        (4, 3532, vec![25, 19, 21, 16, 10, 41, 40, 13, 37, 42, 39], 0),
-        (5, 3532, vec![37, 39, 40, 21, 13, 41, 10, 42, 19, 16, 25], 0),
+        (3, 1648, vec![16, 39], 1),
+        (4, 1167, vec![], 0),
+        (5, 1167, vec![], 0),
     ] {
         let (input, delay) = table.bot_turn(0, level, 11 * 1051, &Policy::Auto).unwrap();
-        assert_eq!(input.id, "play");
-        assert_eq!(input.cards["cards"], main);
+        if main.is_empty() {
+            assert_eq!(input.id, "draw");
+        } else {
+            assert_eq!(input.id, "play");
+            assert_eq!(input.cards["cards"], main);
+        }
         assert_eq!(input.rows.get("factors").copied().unwrap_or(0), rows);
         assert_eq!(delay, wait);
         table.sandbox().act(0, table.revision(), input, 0).unwrap();
+    }
+}
+
+#[test]
+fn bots_take_the_best_remaining_place_after_the_winner_is_out() {
+    for (id, first) in [("classic", "3d"), ("semiprime", "4d")] {
+        let game = Game::position(
+            Settings::preset(id),
+            vec![
+                vec![first.into()],
+                vec!["6s".into()],
+                vec!["7h".into(), "9h".into()],
+            ],
+            vec![],
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        let mut t = Table::practice(&game, vec!["a".into(), "b".into(), "c".into()]).unwrap();
+        let opening = t.bot_input(0, 5, 11).unwrap();
+        t.act(0, 0, opening, 0).unwrap();
+        assert!(!t.active(0));
+        for level in 1..=5 {
+            let input = t.bot_input(1, level, 57).unwrap();
+            assert_eq!(input.id, "play", "{id} level {level}");
+            let mut finished = t.sandbox();
+            finished.act(1, 1, input, 0).unwrap();
+            assert_eq!(finished.ranks(), &[1, 2, 3]);
+        }
     }
 }
 
