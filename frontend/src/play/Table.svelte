@@ -54,7 +54,11 @@
     )
       return
     try {
-      const n = new Notification('QK++', { body: 'あなたの手番です。', tag: 'turn-' + id })
+      const n = new Notification('QK++', {
+        body: 'あなたの手番です。',
+        icon: '/icon.svg',
+        tag: 'turn-' + id,
+      })
       n.onclick = () => window.focus()
     } catch {
       /* Some browsers require a notification worker. */

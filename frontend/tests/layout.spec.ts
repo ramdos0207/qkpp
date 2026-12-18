@@ -92,9 +92,25 @@ for (const [width, textSize, theme] of [
   })
 }
 
+test('header and footer home links use the favicon logo', async ({ page }) => {
+  await page.goto('/')
+  const icon = page.locator('link[rel="icon"][type="image/svg+xml"]')
+  await expect(icon).toHaveAttribute('href', '/icon.svg')
+  for (const region of ['banner', 'contentinfo'] as const) {
+    await page.goto('/#/math')
+    const home = page.getByRole(region).getByRole('link', { name: 'QK++ ホーム' })
+    const logo = home.locator('img')
+    await expect(logo).toHaveAttribute('src', '/icon.svg')
+    await expect(logo).toBeVisible()
+    await logo.evaluate((img: HTMLImageElement) => img.decode())
+    await home.press('Enter')
+    await expect(page).toHaveURL(/#\/$/)
+  }
+})
+
 test('the home tutorial link stays legible on hover', async ({ page }) => {
   await page.goto('/')
-  const link = page.getByRole('link', { name: '遊び方', exact: true })
+  const link = page.getByRole('main').getByRole('link', { name: '遊び方', exact: true })
   const color = await link.evaluate((el) => getComputedStyle(el).color)
   await link.hover()
   await expect(link).toHaveCSS('color', color)

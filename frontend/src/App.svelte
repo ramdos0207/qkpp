@@ -102,6 +102,12 @@
 
 <svelte:head><title>{section ? title + ' | QK++' : 'QK++ | 素数大富豪'}</title></svelte:head>
 <svelte:window on:hashchange={close} on:keydown={handleKey} />
+{#snippet logo(size: number)}
+  <a href="#/" class="logo">
+    <img src="/icon.svg" width={size} height={size} alt="QK++ ホーム" />
+  </a>
+{/snippet}
+
 {#if !overlay}
   {#if searching}<FindPage close={() => (searching = false)} />{/if}
   <a
@@ -113,7 +119,7 @@
   </a>
   <header>
     <div class="shell top">
-      <a href="#/" class="logo" aria-label="QK++ ホーム">QK<span>++</span></a>
+      {@render logo(44)}
       <nav class="wide" aria-label="メインメニュー">
         {#each navigation as item}
           <HeaderLink {...item} active={active === item.path} bind:expanded />
@@ -236,7 +242,7 @@
 {#if !overlay && !['room', 'watch', 'replay'].includes(section)}
   <footer>
     <div class="shell foot">
-      <a class="logo" href="#/">QK<span>++</span></a>
+      {@render logo(32)}
       <nav aria-label="関連ページ">
         {#each footerPages as item}
           <a href={'#/' + item.path}>{item.name}</a>
@@ -278,20 +284,8 @@
     padding-inline: clamp(8px, calc(16vw - 5.5rem), 32px);
   }
   .logo {
-    color: var(--accent);
-    text-decoration: none;
-    font-size: 2rem;
-    line-height: 1;
-    font-weight: 700;
-    letter-spacing: -0.075em;
-    display: inline-flex;
-    align-items: center;
+    display: flex;
     flex: none;
-  }
-  .logo span {
-    font-size: 0.78em;
-    letter-spacing: -0.08em;
-    margin-left: 4px;
   }
   .wide {
     display: flex;
@@ -352,10 +346,6 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 16px;
-  }
-  .foot .logo {
-    font-size: var(--lg);
-    color: var(--muted);
   }
   footer nav {
     display: flex;
@@ -431,9 +421,6 @@
     .top {
       min-height: 60px;
       gap: 4px;
-    }
-    .top .logo {
-      font-size: var(--xl);
     }
     .mobile {
       display: inline-flex;
