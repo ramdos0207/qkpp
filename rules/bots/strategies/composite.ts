@@ -12,41 +12,26 @@ let improves = false
 let completes = false
 let practice = 0
 let gentle = false
-let closing = false
-const products = new Array<string>()
+let longGame = false
+const regroupAfter = [0, 90, 84, 78, 60, 60]
 
-// 積の各行は「覚えるlevel 式…」。同点の候補の順を保ち、remember の上限までまとめる。
-function prepareProducts(): void {
-  const rows = productBook.split("\n")
-  const batch = new Array<string>()
-  let length = 0
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i]
-    if (I32.parseInt(row.charAt(0)) > practice) continue
-    const formulas = row.slice(2)
-    if (length + formulas.length > 2048) {
-      products.push(batch.join(" "))
-      batch.length = 0
-      length = 0
-    }
-    batch.push(formulas)
-    length += formulas.length + 1
-  }
-  if (length) products.push(batch.join(" "))
-}
-
+// 各行は先頭の1文字が暗記レベル。低いレベルから順に並んでいる。
 function recall(level: i32): i32 {
-  rememberEquations(level == 1 ? practice : level)
-  for (let i = 0; i < products.length; i++) remember(products[i], true)
+  rememberEquations(level)
+  for (let i = 0; i < productBook.length; i++) {
+    const row = productBook[i]
+    if (row.charCodeAt(0) - 48 > practice) break
+    remember(row.slice(1), true)
+  }
   return matches()
 }
 
 // 2組目と札が重複しないか、残りも1組で出せるかを確かめる。
 function continuation(i: i32, left: i32, n: i32, level: i32): i32 {
-  if (cover(i) == 1) return 4000
+  if ((level >= 2 || longGame) && cover(i) == 1) return 4000
   let best = 0
-  if (level >= 3 && left >= 3) {
-    const limit = min(n, level == 3 ? 12 : level == 4 ? 32 : 64)
+  if ((level >= 4 || longGame) && left >= 3) {
+    const limit = min(n, level == 5 ? 64 : 32)
     for (let j = 0; j < limit; j++) {
       const rest = left - matchUsed(j)
       if (rest < 0) continue
@@ -70,9 +55,11 @@ export function generate(level: i32, seed: i32): void {
   // 手が進まない局では、入門・初級も短い積を少しずつ計算して候補を広げる。
   const turns = size("/log")
   practice = max(level, turns > 40 ? 3 : turns > 16 ? 2 : 1)
-  gentle = gentlePlay(level, 16)
-  closing = level >= 3 || (level == 1 && !gentle)
-  if (prepared) prepareProducts()
+  // 山札を何周もしてなお上がれないときは、枚数の上限を保ったまま積の表を広げる。
+  if (turns > 200) practice = 5
+  gentle = gentlePlay(level)
+  longGame = turns > regroupAfter[level]
+  const closing = level >= 3 || longGame
   let preview = 0
   if (prepared && closing && enabled("draw") && startBook(true)) {
     preview = recall(level)
@@ -80,7 +67,7 @@ export function generate(level: i32, seed: i32): void {
   }
   startBook()
   const available = recall(level)
-  ready = (level == 1 || level >= 3) && cover(-1) == 1
+  ready = closing && cover(-1) == 1
   if (prepared && gentle) {
     offerGentlePlay(display("number"), shown("revolution"))
     return
@@ -89,6 +76,7 @@ export function generate(level: i32, seed: i32): void {
   const n = shortlist(128, level == 1 ? width() : 0)
   for (let i = 0; i < n; i++) {
     if (width() && matchWidth(i) != width()) continue
+    if (!allowedWidth(level, matchWidth(i)) || (level <= 2 && matchUsed(i) > 9)) continue
     const take = matchUsed(i)
     const left = hand() - take
     const next = left ? continuation(i, left, n, level) : 10000
@@ -105,6 +93,7 @@ export function generate(level: i32, seed: i32): void {
       if (left >= 3 && left <= 5) score -= 180
       if (matchCount(i, 14) && !matchEquation(i)) score -= 280
     }
+    score += familiarity(matchValue(i), matchEquation(i)) * 25
     prioritize(i, score)
   }
   addBookCandidates(32)
@@ -125,15 +114,20 @@ export function choose(level: i32, seed: i32): i32 {
   const score = best < 0 ? -1 : plan(best)
   const stock = size("/deck") > 0 || (size("/discard") > 0 && param("refill") != "none")
   // 小さな式を出すたびに端数が残り、山札を何周もする局がある。
-  // 長期戦で上がりまで組めないときだけ、1枚ずつ補って最大11枚で組み直す。
-  const regroup = level == 1 && size("/log") > 100 && hand() < 11 && stock
-  if (regroup && score < 2600 && (draw >= 0 || (pass >= 0 && shown("drawn"))))
+  // 中級・上級は返しの枚数が決まっているときに1枚多く補う。
+  // 長期戦では入門・初級も13枚まで補う。それでも組めなければさらに1枚増やす。
+  let target = 0
+  if (longGame) target = size("/log") > 300 ? 14 : 13
+  else if (level == 5) target = 14
+  else if (level >= 3) target = (level == 4 ? 11 : 8) + i32(width() > 0)
+  const regroup = stock && hand() < target
+  if (regroup && score < (level >= 4 || longGame ? 4000 : 2600) && (draw >= 0 || (pass >= 0 && shown("drawn"))))
     best = draw >= 0 ? draw : pass
   else if (score < 10000 && completes && draw >= 0) best = draw
   // 入門は序盤に出せる手を見送らない。
   else if (score < 2600 && (!gentle || best < 0)) {
     if (width() && ready && pass >= 0) best = pass
-    else if (draw >= 0 && (score < 0 || improves || (closing && hand() <= 8))) best = draw
+    else if (draw >= 0 && (score < 0 || improves || (level >= 3 && hand() <= 7))) best = draw
     else if (score < 0 && hand() < 11 && pass >= 0 && stock) best = pass
   }
   if (best < 0) best = draw >= 0 ? draw : pass

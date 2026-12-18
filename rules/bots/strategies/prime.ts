@@ -9,6 +9,8 @@ import {
 } from "./sdk"
 
 let useTrials = false
+let gentle = false
+let expanded = false
 
 export function generate(level: i32, seed: i32): void {
   prepared = true
@@ -22,7 +24,7 @@ export function generate(level: i32, seed: i32): void {
     addFormCandidates()
     return
   }
-  prepareNumbers(level)
+  prepareNumbers(level, seed)
 }
 
 export function choose(level: i32, seed: i32): i32 {
@@ -179,7 +181,8 @@ function high(n: string, w: i32): bool {
 }
 
 function recall(level: i32): void {
-  rememberBasics(level)
+  const depth = level == 4 && !expanded ? 3 : level
+  rememberBasics(depth)
   if (level >= 4) {
     repeatPattern("57")
   }
@@ -190,7 +193,10 @@ function recall(level: i32): void {
     substitute("J=AA", 5)
   }
   if (width()) bookBound(before, reversed)
-  rememberPrimes(level)
+  // 入門でも短い定番手を使い、初級と中級は中級の表まで思い出す頻度を変える。
+  if (level <= 3) rememberPrimes(expanded ? 3 : 2)
+  else if (depth < level) rememberPrimes(depth)
+  else rememberPrimes(level)
 }
 
 // 同じ枚数で返せる大きい組を残し、場を取った後の上がりまで探す。
@@ -202,7 +208,7 @@ function scoreBook(level: i32, draw: bool): i32 {
   if (!total) return 0
   recall(level)
   if (level == 1 && width()) keepHand = cover(-1) == 1
-  if (gentlePlay(level)) return offerGentlePlay(before, reversed)
+  if (gentle) return offerGentlePlay(before, reversed)
   const current = width()
   const cycles = level >= 4 ? 4 : 0
   const groups = new Array<Array<Trump>>()
@@ -235,7 +241,7 @@ function scoreBook(level: i32, draw: bool): i32 {
     const w = matchWidth(i)
     if (current && w != current) continue
     const formula = matchEquation(i)
-    if (level == 1 && w > 2 && (formula || w > 4)) continue
+    if (!allowedWidth(level, w)) continue
     const n = matchValue(i)
     if (!beats(n)) continue
     const use = matchUsed(i)
@@ -251,6 +257,7 @@ function scoreBook(level: i32, draw: bool): i32 {
     const even = matchTotal(i, EVEN)
     let score = use * 90 + even * 13 - face * 24 - matchCount(i,14) * 70
     if (level >= 2 && w == preferredWidth && w >= 3) score += 36
+    if (level <= 2) score += familiarity(n, formula) * 35
     if (cut) score += 240
     if (strong) score += 45
     if (block) score += 180
@@ -416,8 +423,13 @@ function replenish(): void {
   markGuess(index)
 }
 
-function prepareNumbers(level: i32): void {
+function prepareNumbers(level: i32, seed: i32): void {
   inspect()
+  // 引く前後で同じ暗記範囲を使う。罰札固定の初心者向けは配札も異なる。
+  const roll = seed & 255
+  const chance = variablePenalty ? [0, 0, 85, 140, 110, 256] : [0, 0, 40, 95, 45, 256]
+  expanded = roll < chance[level]
+  gentle = gentlePlay(level) && (variablePenalty ? 130 : 220) > roll
   if (enabled("draw")) {
     let after = 0
     if (level >= 3 && stock) after = scoreBook(level, true)
@@ -442,7 +454,7 @@ function prepareNumbers(level: i32): void {
       w--
     }
   }
-  if (w < 3 || w > 18 || w > hand()) return
+  if (w < 3 || w > 18 || w > hand() || !allowedWidth(level, w)) return
   // 未暗記の数をルールの正解判定にはかけない。
   for (let i = 0; i < 32; i++) {
     const j = addRandomPlay(w)

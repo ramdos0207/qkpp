@@ -3,13 +3,16 @@ import {
   startBook, remember, width, shortlist, matchUsed, prioritize, addBookCandidates,
   cover, addFormCandidates, formOptions, compareTrials, param, enabled, hasPlayRule,
   addCandidate, addRandomPlay, display, candidateValue, matchValue, matchEquation,
-  hand, used, count, kind, guess, plan, delay, digits
+  hand, used, count, kind, guess, plan, delay, digits, matchWidth, matchCount
 } from "./sdk"
 
 let prepared = false
 let reversed = false
 let before = ""
 let ready = false
+const primes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97]
+const productLimits = [0, 9, 10, 11, 13, 25]
+const trialLimits = [0, 4, 4, 5, 7, 11]
 
 function beats(n: string): bool {
   return !width() || stronger(n, before, reversed)
@@ -29,8 +32,7 @@ export function generate(level: i32, seed: i32): void {
   rememberEquations(level)
   if (param("base") == "10") {
     remember("4 6 9 T")
-    const primes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71]
-    const limit = min(primes.length, 5 + 3 * level)
+    const limit = productLimits[level]
     for (let i = 0; i < limit; i++) {
       const row = new Array<string>()
       for (let j = i; j < limit; j++) {
@@ -47,41 +49,48 @@ export function generate(level: i32, seed: i32): void {
       remember(row.join(" "), true)
     }
   }
-  if (prepared && gentlePlay(level) && offerGentlePlay(before, reversed)) return
+  if (prepared && gentlePlay(level) && (seed & 255) < 145 && offerGentlePlay(before, reversed)) return
   const n = shortlist(256, width())
   ready = (level >= 3 || level == 1) && cover(-1) == 1
   for (let i = 0; i < n; i++) {
     const number = matchValue(i)
+    if (!allowedWidth(level, matchWidth(i))) continue
     if (prepared && !beats(number)) continue
     const take = matchUsed(i)
-    const finish = level >= 2 && cover(i) == 1
+    const finish = cover(i) == 1
     const cut = !matchEquation(i) && (number == "57" || number == "X")
     const bonus = take == hand() ? 10000 : finish ? (cut ? 1500 : 300) : 0
-    prioritize(i, take * 90 + bonus + (cut ? 50 : 0))
+    let score = take * 90 + bonus + (cut ? 50 : 0) + familiarity(number, matchEquation(i)) * 30
+    if (level == 5 && !finish && take < hand()) {
+      if (hand() - take == 1) score -= 220
+      score -= matchCount(i, 14) * 90
+      score += number.length * 60
+    }
+    prioritize(i, score)
   }
-  if (addBookCandidates(24) && level == 1 && prepared) return
+  addBookCandidates(24)
   if (!prepared) {
     formOptions(false, true)
     addFormCandidates()
     return
   }
-  const w = width() || min(hand(), 2 + level)
-  if (w < 2 || w > 8 || w > hand()) return
-  for (let i = 0; i < 4 + 4 * level; i++) addRandomPlay(w)
+  const w = width() || min(hand(), level <= 3 ? 4 : 2 + level)
+  if (w < 2 || w > 8 || w > hand() || !allowedWidth(level, w)) return
+  for (let i = 0; i < (level == 5 ? 50 : 4 + 4 * level); i++) addRandomPlay(w)
 }
 
 // 小さな素因数を1つ見つけた後、商を同じ範囲で試し割りする。
 // 2なら積を説明できる。1は商の素数性が未確認。0なら見送る。
-const divisors = [2, 3, 5, 7, 11, 13, 17, 19, 23]
 function check(n: i32, level: i32): i32 {
-  const limit = level + 2 + (level >= 3 ? 2 : 0)
+  // 残り4枚なら入門でも7まで調べて上がりを探す。
+  const limit = level == 1 && hand() > 4 ? 3 : trialLimits[level]
   for (let i = 0; i < limit; i++) {
-    const p = divisors[i]
+    const p = primes[i]
     if (n % p) continue
     const q = n / p
     if (q <= 1) return 0
     for (let j = 0; j < limit; j++) {
-      const d = divisors[j]
+      const d = primes[j]
       if (d * d > q) return 2
       if (q % d == 0) return 0
     }

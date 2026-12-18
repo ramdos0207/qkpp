@@ -31,10 +31,10 @@ export function strategySource(name, read, books) {
   }
   if (name === 'composite' || name === 'semiprime') table('rememberEquations', books.composite)
   if (name === 'composite') {
-    // Products mix difficulties. Batch the selected rows at runtime to keep
-    // both the Wasm size and the number of host calls within budget.
-    const rows = groups(books.products).map(({ level, text }) => level + ' ' + text)
-    parts.push('const productBook = `' + rows.join('\n') + '`\n')
+    // Group short recipes at build time so a turn only reads the levels in use.
+    const rows = groups([...books.products].sort(([a], [b]) => a - b))
+    const chunks = rows.map(({ level, text }) => JSON.stringify(level + text))
+    parts.push('const productBook = [\n  ' + chunks.join(',\n  ') + '\n]\n')
   }
   return parts.join('\n')
 }

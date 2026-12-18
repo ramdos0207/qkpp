@@ -9,7 +9,7 @@ export function generate(level: i32, seed: i32): void {
   addFormCandidates()
   if (width() > 1 || !hasPlayRule("classic")) return
   // 親のフォーム候補が組や階段で埋まっても、弱い単札を出せるようにする。
-  if (level == 1 && !width() && hand() <= 128) {
+  if (level <= 2 && !width() && hand() <= 128) {
     inspect()
     let weakest = -1, low = 100
     for (let j = 0; j < hand(); j++) {
@@ -66,18 +66,23 @@ function strength(r: i32): i32 {
   return reversed ? 12 - v : v
 }
 
-function evaluate(i: i32, level: i32, cut: bool): i32 {
+function evaluate(i: i32, plan: bool, cut: bool): i32 {
   const n = used(i)
   let wild = false, spade = false, high = -1, low = 13
   for (let k = 0; k < n; k++) {
     const j = candidateHandIndex(i, k)
     if (j < 0) return -10000
-    taken[j] = true
+    if (plan) taken[j] = true
     const r = ranks[j]
     if (r == 14) { wild = true; continue }
     if (r == 3 && suits[j] == 1) spade = true
     high = max(high, strength(r))
     low = min(low, strength(r))
+  }
+  const flip = n >= (high > low ? 5 : 4)
+  // 先を読まない手番では8切りや革命を急がず、弱い札から返す。
+  if (!plan) {
+    return 1000 - (cut || flip ? 500 : 0) - n * 16 - low
   }
   let mask = 0, suit = 0, balance = 0, run = true, start = 13, end = -1
   const left = hand() - n
@@ -94,17 +99,14 @@ function evaluate(i: i32, level: i32, cut: bool): i32 {
     end = max(end, v)
   }
   const close = popcnt(mask) <= 1 || (run && left >= 3 && end - start < left)
-  const flip = n >= (high > low ? 5 : 4)
-  // 入門は返せる最小の単札・組を優先。8切りや革命も、それしかなければ出す。
-  if (level == 1) return 1000 - (cut || flip ? 500 : 0) - n * 16 - low
-  let score = 320 + n * 95 - low * 7
-  score -= popcnt(mask) * (12 + 10 * level)
-  if (wild) score -= 110 + 48 * level
-  if (spade && !cut) score -= 26 * level
-  if (flip) score += min(300, max(-300, balance * level * 2))
-  if (close) score += cut ? 2400 : 340
-  if (last) score += cut || n > 1 ? 1150 : low * 90
-  if (cut) score += 145
+  // 弱い組を崩さずに出して、強い札とXを終盤に残す。
+  let score = n * 100 - low * 35 - popcnt(mask) * 115
+  if (wild) score -= 450
+  if (spade && !cut) score -= 40
+  if (cut) score += width() ? 220 : 40
+  if (close) score += cut ? 3000 : 550 + low * 60
+  if (last) score += cut || n > 1 ? 3200 : low * 220
+  if (flip) score += min(300, max(-300, balance * 10))
   return score
 }
 
@@ -112,22 +114,21 @@ export function choose(level: i32, seed: i32): i32 {
   formOptions(true, true)
   if (hand() > 128 || !hasPlayRule("classic")) return compareTrials(level, seed, true)
   inspect()
+  // 残り札の形まで考える手番の割合。上がれる手は毎回調べる。
+  const skill = [0, 9, 30, 49, 73, 100]
+  const focus = (seed & 65535) % 100 < skill[level]
   let best = -1, high = -100000, pass = -1, second = -1, next = -100000
   for (let i = 0; i < count(); i++) {
     if (kind(i) == 3) { pass = i; continue }
+    if (level <= 2 && used(i) > 4) continue
     const outcome = sample(i, 0)
     if (outcome == exhausted) break
     if (outcome <= foul) continue
     // 手番が続くときは8切りやスペードの3が成立した。
-    const score = outcome == 10000 ? 10000 : evaluate(i, level, outcome > used(i) * 100)
+    const score = outcome == 10000 ? 10000 : evaluate(i, focus, outcome > used(i) * 100)
     if (score > high) { second = best; next = high; best = i; high = score }
     else if (score > next) { second = i; next = score }
     if (high == 10000) break
-  }
-  // 僅差なら仮配札で次の席から返されるか試す。
-  if (level >= 3 && second >= 0 && high - next < 180) {
-    const a = sample(best, 1), b = sample(second, 1)
-    if (a > foul && b > foul && next + b - 100 * used(second) > high + a - 100 * used(best)) best = second
   }
   if (best < 0) best = pass
   delay(510 + (seed & 255) + (best == pass ? 0 : 80 * used(best)) +

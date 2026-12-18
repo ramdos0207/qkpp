@@ -289,6 +289,40 @@ fn intro_plays_a_soft_legal_reply_in_both_directions_and_takes_a_finish() {
 }
 
 #[test]
+fn intro_stops_favoring_soft_plays_after_the_opening() {
+    // Keep each hand and seed fixed across the end of the first 24 actions.
+    for (id, hand, seed, soft) in [
+        ("standard", "2357QK", 110, "2"),
+        ("beginner", "2357QK", 200, "2"),
+        ("semiprime", "469T", 120, "4"),
+        ("composite", "4226833", 57, "4=2^2"),
+    ] {
+        let mut game = fixture(id, hand, "7", "", false);
+        let expected = crate::cards::assemble(&game.hands[0], soft).unwrap();
+        for _ in 0..24 {
+            game.act(game.turn, Action::Pass).unwrap();
+        }
+        let choose = |g: &Game| crate::events::bot::play(g, 1, seed).unwrap().0;
+        assert_eq!(choose(&game), expected, "{id}");
+        for _ in 0..2 {
+            game.act(game.turn, Action::Pass).unwrap();
+        }
+        let next = choose(&game);
+        assert!(matches!(next, Action::Play { .. }), "{id}");
+        assert_ne!(next, expected, "{id}");
+        assert!(!game.evaluate(0, &next).unwrap().penalty);
+    }
+}
+
+#[test]
+fn classic_intro_can_lead_a_single_where_easy_plays_a_pair() {
+    let game = fixture("classic", "4469K", "357", "", false);
+    let choose = |level| crate::events::bot::play(&game, level, 10).unwrap().0;
+    assert_eq!(choose(1), play("4"));
+    assert_eq!(choose(2), play("44"));
+}
+
+#[test]
 fn introductory_number_bots_play_before_drawing_and_only_pass_when_stuck() {
     for (preset, hand) in [
         ("standard", "357QK"),
@@ -340,12 +374,29 @@ fn a_response_can_reserve_a_longer_finish_with_a_split_face_card() {
 }
 
 #[test]
-fn a_semiprime_response_can_mistake_the_quotient_for_a_prime() {
-    // 10106 = 2 × 31 × 163. The master only tests divisors up to 23.
+fn a_semiprime_response_checks_the_quotient_up_to_31() {
+    // The master rules out TT6 = 2 × 31 × 163 and finds 11 × 97.
     let g = fixture("semiprime", "TJ7J6T", "347", "943", false);
     let (response, _) = crate::events::bot::play(&g, 5, 2108).unwrap();
-    assert_eq!(response, play("TT6"));
+    assert_eq!(response, play("T67"));
+    assert!(!g.evaluate(0, &response).unwrap().penalty);
+
+    // TKJ = 7 × 41 × 353. Both factors of the quotient are beyond the limit.
+    let g = fixture("semiprime", "JKTTKK", "347", "943", false);
+    let (response, _) = crate::events::bot::play(&g, 5, 0).unwrap();
+    assert_eq!(response, play("TKJ"));
     assert!(g.evaluate(0, &response).unwrap().penalty);
+}
+
+#[test]
+fn learners_pass_instead_of_guessing_a_five_card_response() {
+    for id in ["standard", "beginner", "semiprime", "composite"] {
+        let game = fixture(id, "KKQTJ3", "7", "22223", false);
+        for level in 1..=2 {
+            let (response, _) = crate::events::bot::play(&game, level, 57).unwrap();
+            assert_eq!(response, Action::Pass, "{id} level {level}");
+        }
+    }
 }
 
 #[test]

@@ -1,9 +1,14 @@
-// 素数・半素数・合成数大富豪の入門botで共用する。
+// 素数・半素数・合成数大富豪で共用する。
 import * as intro from "./sdk"
 
+// 式では場に出す左辺の枚数を数える。
+function allowedWidth(level: i32, width: i32): bool {
+  return level > 2 || width <= 4
+}
+
 // 長引いた局では各ゲームの通常の採点に戻して手札を減らす。
-function gentlePlay(level: i32, limit: i32 = 24): bool {
-  return level == 1 && intro.size("/log") <= limit
+function gentlePlay(level: i32): bool {
+  return level == 1 && intro.size("/log") <= 24
 }
 
 function shown(id: string): bool {
@@ -19,6 +24,8 @@ function offerGentlePlay(before: string, reverse: bool): i32 {
   const n = intro.shortlist(1200, width)
   let best = -1, priority = -1, number = ""
   for (let i = 0; i < n; i++) {
+    const w = intro.matchWidth(i)
+    if (!allowedWidth(1, w)) continue
     const value = intro.matchValue(i)
     if (width && !stronger(value, before, reverse)) continue
     if (intro.matchUsed(i) == intro.hand()) {
@@ -26,7 +33,6 @@ function offerGentlePlay(before: string, reverse: bool): i32 {
       return intro.addBookCandidates(1)
     }
     const special = !intro.matchEquation(i) && (value == "X" || value == "57" || value == "1729")
-    const w = intro.matchWidth(i)
     // 残り1〜2枚が出せなくなる形は避ける。場流しと革命は他に手がないときに使う。
     const stuck = intro.hand() - intro.matchUsed(i) <= 2 && intro.cover(i) != 1
     const p = special ? 0 : (stuck ? 1 : 2) * (intro.hand() + 1) - w
@@ -51,4 +57,21 @@ function stronger(a: string, b: string, reverse: bool): bool {
   if (a == "X" || b == "X") return a == "X"
   if (a == b) return false
   return greater(a, b) != reverse
+}
+
+// 人間の対局で頻出した宣言を優先する。出現回数の区切りは docs/bot.md を参照。
+// 札の区切り方が異なる場合も同じ十進数として扱い、式と式なしの数は分ける。
+function familiarity(n: string, equation: bool): i32 {
+  if (equation) {
+    if (n == "1313" || n == "1312") return 3
+    if (n == "131312" || n == "10" || n == "9" || n == "8") return 2
+    if (n == "64" || n == "6" || n == "13131312" || n == "125" || n == "13131112" ||
+        n == "4" || n == "121" || n == "49" || n == "128" || n == "611" || n == "1310" || n == "4489") return 1
+    return 0
+  }
+  if (n == "131311" || n == "13111211" || n == "13" || n == "1313121011" || n == "1313121311") return 3
+  if (n == "1213" || n == "11" || n == "131313121211" || n == "13101211" || n == "131312121011" ||
+      n == "5" || n == "2" || n == "89" || n == "811" || n == "911" || n == "8121011" ||
+      n == "1310101211" || n == "3" || n == "121013" || n == "7" || n == "131213") return 2
+  return 0
 }

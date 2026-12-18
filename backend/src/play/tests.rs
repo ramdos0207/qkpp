@@ -1478,12 +1478,14 @@ fn bots_finish_every_preset_and_only_standard_tables_keep_a_score_sheet() {
     for preset in ["classic", "doubt"] {
         let (mut db, id) = setup();
         let room = json!({"id":id});
-        let mut config = json!({"id":id,"config":{"first":0}});
+        // Advancing by five seconds per poll would give a worker only about
+        // 24 ms of real time. Both games should finish on the bots' own moves.
+        let mut config = json!({"id":id,"config":{
+            "first":0, "clock":{"mode":"none","seconds":0,"increment":0}
+        }});
         let custom = preset == "doubt";
         if custom {
             config["buildId"] = json!(test_build(&mut db, preset));
-            // The accelerated clock must not resolve checks on behalf of the bots.
-            config["config"]["clock"] = json!({"mode":"none","seconds":0,"increment":0});
         } else {
             config["config"]["settings"] = json!(Settings::preset(preset));
         }
@@ -1498,10 +1500,7 @@ fn bots_finish_every_preset_and_only_standard_tables_keep_a_score_sheet() {
         let mut at = now();
         while !db.play.rooms[&id].done() {
             assert!(std::time::Instant::now() < limit, "{preset} did not finish");
-            if db.play.rooms[&id].paused {
-                assert!(!custom, "doubt must finish without manual intervention");
-                write(&mut db, "alice", "play.resume", &room).unwrap();
-            }
+            assert!(!db.play.rooms[&id].paused, "{preset} stalled");
             at += 5_000;
             if !tick_at(&mut db, at) {
                 std::thread::sleep(std::time::Duration::from_millis(2));

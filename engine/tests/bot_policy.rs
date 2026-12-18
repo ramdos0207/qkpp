@@ -58,7 +58,7 @@ fn the_five_levels_keep_their_openings_and_delays() {
     .unwrap();
     for (level, wait, main, rows) in [
         (1, 683, vec![10], 0),
-        (2, 1513, vec![42], 3),
+        (2, 1165, vec![16, 10, 40, 39], 0),
         (3, 1648, vec![16, 39], 1),
         (4, 1167, vec![], 0),
         (5, 1167, vec![], 0),
@@ -105,10 +105,35 @@ fn introductory_bots_finish_seeded_games_of_each_preset() {
                 .0;
             if id == "minimal" {
                 assert_eq!(action.cards["cards"].len(), 1);
+            } else if id != "doubt" && action.id == "play" {
+                assert!(action.cards["cards"].len() <= 4, "{id} deal {deal}");
             }
             t.act(seat, t.revision(), action, 0).unwrap();
         }
         assert!(t.finished(), "{id} deal {deal}");
+    }
+}
+
+#[test]
+fn learners_split_a_five_card_straight_even_when_it_would_win() {
+    let game = Game::position(
+        Settings::preset("classic"),
+        vec![
+            ["3s", "4s", "5s", "6s", "7s"].map(String::from).to_vec(),
+            vec!["Ks".into()],
+        ],
+        vec![],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    let mut table = Table::practice(&game, vec!["A".into(), "B".into()]).unwrap();
+    for level in 1..=3 {
+        let input = table.bot_input(0, level, 57).unwrap();
+        assert_eq!(input.id, "play");
+        assert_eq!(input.cards["cards"].len() == 5, level == 3);
+        table.sandbox().act(0, 0, input, 0).unwrap();
     }
 }
 
