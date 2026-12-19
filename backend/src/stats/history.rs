@@ -264,7 +264,7 @@ pub(super) fn history(db: &Db, uid: &str, data: &Value) -> Reply {
             "team":g.team, "won":g.won(owner), "players":players, "label":g.label,
             "preset":g.preset, "ranked":g.ranked, "official":g.official,
             "delta":g.deltas.get(owner), "rating":g.points.get(owner),
-            "public":public, "hall":db.stats.hall.contains(&g.id),
+            "public":public,
             "bot":g.players.iter().any(|p|p.starts_with("bot:")), "search":found,
             "turns":summary.turns, "fields":summary.fields, "moreFields":summary.more_fields,
             "moves":g.plays.unwrap_or(g.hands.len()), "left":g.left.iter().any(|u|u==owner)

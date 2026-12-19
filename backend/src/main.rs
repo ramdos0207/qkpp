@@ -116,7 +116,6 @@ impl Db {
                 learning::write(self, uid, op, data)
             }
             x if x.starts_with("events.") => events::write(self, uid, op, data),
-            x if x.starts_with("stats.") => stats::write(self, uid, op, data),
             _ => social::write(self, uid, op, data),
         }
     }

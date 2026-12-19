@@ -53,7 +53,6 @@ export type Sheet = {
   fields: { cards: number; turns: number }[]
   moreFields: boolean
   left: boolean
-  hall: boolean
 }
 
 // Center at 1, moving to the right and then counterclockwise.

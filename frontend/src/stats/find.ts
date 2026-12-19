@@ -33,7 +33,6 @@ export const initialFilters = () => ({
   q: '',
   preset: '',
   ranked: false,
-  onlyHall: false,
   players: 0,
   against: '',
   outcome: '',
@@ -57,7 +56,6 @@ export function matching(game: Sheet, filters: Filters) {
     (!f.start || dayOf(game.at) >= f.start) &&
     (!f.end || dayOf(game.at) <= f.end) &&
     (!f.against || (f.against === 'bot' ? game.bot : !game.bot)) &&
-    (!f.onlyHall || game.hall) &&
     (!f.outcome ||
       (f.outcome === 'won'
         ? game.won

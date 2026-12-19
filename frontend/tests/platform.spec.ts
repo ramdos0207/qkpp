@@ -488,7 +488,7 @@ test('all games shows finished public tables and keeps filters after review', as
     await expect(game.getByRole('listitem').last()).toContainText('途中退出')
     await expect(game.getByRole('link')).toHaveAttribute('href', '#/replay/' + id)
     await expect(viewer.locator('main')).not.toContainText(
-      /推薦|しおり|取り込み|対局履歴を書き出す|数・札・戦術で探す|札出し/,
+      /殿堂|推薦|しおり|取り込み|対局履歴を書き出す|数・札・戦術で探す|札出し/,
     )
     await viewer.getByLabel('プレイヤー名・IDで検索').fill('@' + host.handle)
     const opening = viewer.getByLabel('最初の場の枚数')

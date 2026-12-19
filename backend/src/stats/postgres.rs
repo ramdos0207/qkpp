@@ -313,16 +313,6 @@ pub(crate) async fn profile(tx: &Transaction<'_>, db: &mut Db, uid: &str) -> Res
     Ok(())
 }
 
-async fn hall(tx: &Transaction<'_>, db: &mut Db, ids: &[String]) -> Result {
-    for row in tx
-        .query("SELECT room FROM qk_hall WHERE room=ANY($1)", &[&ids])
-        .await?
-    {
-        db.stats.hall.insert(row.get(0));
-    }
-    Ok(())
-}
-
 pub(crate) async fn load(
     tx: &Transaction<'_>,
     db: &mut Db,
@@ -330,7 +320,6 @@ pub(crate) async fn load(
     op: &str,
     data: &Value,
 ) -> Result<Option<Reply>> {
-    let id = field(data, "id");
     match op {
         "stats.profile" => {
             profile(tx, db, uid).await?;
@@ -351,11 +340,6 @@ pub(crate) async fn load(
                 )
                 .await?,
             );
-        }
-        "stats.hall" => {
-            let ids = [id.to_owned()];
-            games(tx, db, &ids, Hands::Summary).await?;
-            hall(tx, db, &ids).await?;
         }
         "stats.book" | "stats.detail" | "stats.history" => {
             let handle = field(data, "handle");

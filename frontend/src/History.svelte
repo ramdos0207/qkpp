@@ -2,7 +2,7 @@
   import { features } from './features'
   import { tick } from 'svelte'
   import { call, route, me, dateText, jstDay } from './app'
-  import { query, mutate } from './query'
+  import { query } from './query'
   import type { Sheet } from './stats/model'
   import { presets } from './rules/types'
   import { matches as toPractice, practice } from './revisit/schedule'
@@ -13,6 +13,7 @@
     order,
     strategyFilter,
     moveLabels,
+    type Filters,
     type MoveSearch,
   } from './stats/find'
   import MoveHits from './stats/MoveHits.svelte'
@@ -128,7 +129,7 @@
     !!search ||
     firstCards != null ||
     casual ||
-    JSON.stringify(filters) !== JSON.stringify(initialFilters())
+    Object.entries(initialFilters()).some(([key, value]) => filters[key as keyof Filters] !== value)
   function exportGames() {
     const games = sorted.map(
       ({
@@ -238,11 +239,6 @@
         on:change={() => (casual = false)}
       />レート戦
     </label>
-    {#if all}
-      <label class="check">
-        <input type="checkbox" bind:checked={filters.onlyHall} />殿堂入り
-      </label>
-    {/if}
   </div>
   {#if search}
     <div class="row">
@@ -351,7 +347,6 @@
               {#if !game.official}<span class="tag">
                   {game.preset === 'custom' ? '自作' : '改変あり'}
                 </span>{/if}
-              {#if game.hall}<span class="tag accent">殿堂入り</span>{/if}
             </div>
             <small class="row">
               <span>{game.ranked ? 'レート戦' : '非レート戦'}</span>
@@ -407,19 +402,9 @@
               </li>
             {/each}
           </ol>
-          <div class="actions">
-            {#if game.search || game.public || game.players.some((p) => p.id === $me.id)}
-              <a class="button" href={'#/replay/' + game.id}>局後検討</a>
-            {/if}
-            {#if game.public && $me.admin}
-              <button
-                class="link"
-                on:click={() => mutate('stats.hall', { id: game.id, active: !game.hall })}
-              >
-                {game.hall ? '殿堂から外す' : '殿堂入り'}
-              </button>
-            {/if}
-          </div>
+          {#if game.search || game.public || game.players.some((p) => p.id === $me.id)}
+            <a class="button" href={'#/replay/' + game.id}>局後検討</a>
+          {/if}
           {#if game.search}<MoveHits {game} />{/if}
         </article>
       {:else}
@@ -506,8 +491,7 @@
     border-bottom: 2px solid var(--line);
   }
   .summary,
-  .players,
-  .actions {
+  .players {
     display: grid;
     gap: 4px;
     min-width: 0;
@@ -537,10 +521,6 @@
   }
   .rating {
     margin-left: auto;
-  }
-  .actions {
-    gap: 8px;
-    justify-items: end;
   }
   @media (max-width: 767px) {
     .game {

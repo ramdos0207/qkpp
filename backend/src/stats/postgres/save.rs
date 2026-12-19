@@ -149,12 +149,8 @@ pub(crate) async fn save(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
                 .await?;
         }
     }
-    for room in next.hall.difference(&prior.hall) {
+    for room in next.legacy_hall.iter() {
         tx.execute("INSERT INTO qk_hall(room) VALUES($1)", &[room])
-            .await?;
-    }
-    for room in prior.hall.difference(&next.hall) {
-        tx.execute("DELETE FROM qk_hall WHERE room=$1", &[room])
             .await?;
     }
     Ok(())

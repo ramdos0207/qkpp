@@ -8,7 +8,7 @@ use rating::{INITIAL_RATING, Rating};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-pub use views::{read, write};
+pub use views::read;
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Encounter {
@@ -83,12 +83,13 @@ pub struct Stats {
     legacy_notes: Shared<HashMap<String, Vec<Value>>>,
     #[serde(rename = "stars")]
     legacy_stars: Shared<HashMap<String, HashSet<String>>>,
+    #[serde(rename = "hall", skip_serializing_if = "HashSet::is_empty")]
+    legacy_hall: Shared<HashSet<String>>,
     logs: Shared<HashMap<String, Shared<Vec<Encounter>>>>,
     first: Shared<HashMap<String, String>>,
     games: Shared<Vec<Shared<Match>>>,
     awards: Shared<HashMap<String, HashMap<String, i64>>>,
     ratings: Shared<HashMap<String, HashMap<String, Rating>>>,
-    hall: Shared<HashSet<String>>,
     #[serde(skip)]
     public: HashSet<String>,
     #[serde(skip)]

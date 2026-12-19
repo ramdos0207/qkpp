@@ -75,7 +75,6 @@ pub(super) async fn history(
         let hands = if search { Hands::All } else { Hands::Summary };
         games(tx, &mut page, &ids, hands).await?;
         participants(tx, &mut page).await?;
-        hall(tx, &mut page, &ids).await?;
         let reply = if search {
             play::postgres::rooms(tx, &mut page, &ids).await?;
             play::postgres::audience(tx, &mut page, &ids).await?;

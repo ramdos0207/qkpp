@@ -1137,17 +1137,6 @@ paths:
             result:
               type: array
               items: {$ref: '#/components/schemas/Award'}
-          stats.hall:
-            summary: 公開された終了対局の殿堂入りを更新する
-            access: 管理者
-            effect: write
-            request:
-              type: object
-              required: [id, active]
-              properties:
-                id: {type: string}
-                active: {type: boolean}
-            result: {$ref: '#/components/schemas/Empty'}
           math.mark:
             summary: 調べた数や学習で出した数を図鑑に記録する。factorsは異なる素因数を列挙
             access: 全員
@@ -1580,7 +1569,6 @@ components:
             - stats.numbers
             - stats.leaders
             - stats.awards
-            - stats.hall
             - math.mark
             - math.preview
             - math.import
@@ -3015,7 +3003,7 @@ components:
             delta: {type: [integer, 'null'], description: この対局でのレート増減}
     GameRecord:
       type: object
-      required: [id, at, rank, team, won, players, label, preset, ranked, official, delta, rating, public, hall, moves, turns, fields, moreFields, left, bot, search]
+      required: [id, at, rank, team, won, players, label, preset, ranked, official, delta, rating, public, moves, turns, fields, moreFields, left, bot, search]
       properties:
         id: {type: string}
         at: {type: integer, minimum: 0}
@@ -3041,7 +3029,6 @@ components:
             - {type: integer}
             - {type: 'null'}
         public: {type: boolean}
-        hall: {type: boolean}
         moves: {type: integer, minimum: 0, description: 札を出した回数。ドローやパスは含まない}
         turns: {type: integer, minimum: 0, description: 退出だけの手番を除いたターン数。ドローと同じ手番の操作はまとめて1ターン}
         fields:

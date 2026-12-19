@@ -71,6 +71,7 @@ fn fixture() -> (Db, Value, Value) {
         "id":room["id"],"index":0,"at":now(),"state":"later","memo":"legacy"
     }]);
     root["stats"]["stars"]["alice"] = json!([room["id"]]);
+    root["stats"]["hall"] = json!([room["id"]]);
     let summary = &mut root["stats"]["games"][0];
     summary["plays"] = Value::Null;
     summary["hands"] = json!([
@@ -101,6 +102,7 @@ async fn old_items(client: &Client, db: &Db) -> Result {
     rows.extend([
         ("stats.games", "0", &root["stats"]["games"][0]),
         ("stats.stars", "", &root["stats"]["stars"]),
+        ("stats.hall", "", &root["stats"]["hall"]),
         ("stats.ratings", "", &root["stats"]["ratings"]),
         ("stats.first", "", &root["stats"]["first"]),
         ("stats.awards", "", &root["stats"]["awards"]),
@@ -184,15 +186,22 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
         assert_eq!(json!(db)["play"]["rooms"].as_object().unwrap().len(), 1);
         let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
         assert!(Postgres::open(&url).await.is_err());
-        // Neither old field can publish a private room or be queried via the API.
+        // Legacy fields cannot publish a private room or be queried via the API.
         assert_eq!(
             read(&app, "stats.history", &json!({"scope":"all"})).await,
             json!([])
         );
-        assert_eq!(control.query_one(
-            "SELECT note->>'memo' FROM qk_notes JOIN qk_stars USING(uid,room) WHERE uid='alice'",
-            &[],
-        ).await?.get::<_, String>(0), "legacy");
+        assert_eq!(
+            control
+                .query_one(
+                    "SELECT note->>'memo' FROM qk_notes JOIN qk_stars USING(uid,room)
+                     JOIN qk_hall USING(room) WHERE uid='alice'",
+                    &[],
+                )
+                .await?
+                .get::<_, String>(0),
+            "legacy"
+        );
         for op in [
             "me",
             "stats.history",

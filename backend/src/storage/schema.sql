@@ -81,6 +81,7 @@ CREATE TABLE qk_ratings (
     PRIMARY KEY(uid,category)
 );
 CREATE TABLE qk_awards (uid text REFERENCES qk_users, badge text, at_ms bigint NOT NULL, PRIMARY KEY(uid,badge));
+-- Kept for legacy imports only.
 CREATE TABLE qk_hall (room text PRIMARY KEY REFERENCES qk_matches);
 -- Kept for legacy imports and deletion on account withdrawal only.
 CREATE TABLE qk_stars (uid text REFERENCES qk_users, room text REFERENCES qk_matches, PRIMARY KEY(uid,room));

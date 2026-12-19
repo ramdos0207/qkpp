@@ -369,19 +369,3 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
         _ => Err("unknown".into()),
     }
 }
-pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
-    if op != "stats.hall" || !db.users[uid].admin() {
-        return Err("この操作は使えません。管理者にご相談ください。".into());
-    }
-    let room = field(data, "id");
-    if !play::public(db, room) || !db.stats.games.iter().any(|g| g.id == room) {
-        return Err("公開対局の終了後に選択してください。".into());
-    }
-    let list = &mut db.stats.hall;
-    if data["active"] == true {
-        list.insert(room.into());
-    } else {
-        list.remove(room);
-    }
-    Ok(json!({}))
-}
