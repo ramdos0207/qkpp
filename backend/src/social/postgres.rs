@@ -164,6 +164,21 @@ pub(crate) async fn clubs(
     Ok(())
 }
 
+pub(crate) async fn feedback(tx: &Transaction<'_>, data: &Value) -> Result<Value> {
+    let rows = tx
+        .query(
+            "SELECT f.seq,u.handle,f.message,f.at_ms FROM qk_feedback f
+             LEFT JOIN qk_users u ON u.id=f.sender
+             WHERE f.seq<$1 ORDER BY f.seq DESC LIMIT $2",
+            &[&feedback_before(data), &(FEEDBACK_PAGE as i64 + 1)],
+        )
+        .await?;
+    Ok(feedback_page(
+        rows.iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3))),
+    ))
+}
+
 pub(crate) async fn load(
     tx: &Transaction<'_>,
     db: &mut Db,
@@ -479,6 +494,13 @@ async fn save_social(tx: &Transaction<'_>, before: &Social, next: &Social) -> Re
                 VALUES($1,$2,$3,$4,$5)
             ON CONFLICT(id) DO UPDATE SET report=$5",
             &[&r.id, &r.from, &r.uid, &r.at, &crate::storage::document(r)],
+        )
+        .await?;
+    }
+    for f in &next.feedback[before.feedback.len()..] {
+        tx.execute(
+            "INSERT INTO qk_feedback(sender,message,at_ms) VALUES($1,$2,$3)",
+            &[&f.sender, &f.message, &f.at],
         )
         .await?;
     }

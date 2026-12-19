@@ -280,6 +280,12 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const start = await auth({ action: 'start' })
   const guest = await connect(start.cookie)
   await guest('guest.name', { name: '例' })
+  await t.test('guest feedback is private and accepts multiple lines', async () => {
+    await guest('feedback.list', {}, false)
+    await guest('feedback.add', { message: '  \n  ' }, false)
+    await guest.invalid('feedback.add', { message: '数'.repeat(2001) })
+    await guest('feedback.add', { message: '  使い方\nここを改善してほしい  ' })
+  })
   // A trial belongs to one socket, even for guests and tabs with the same cookie.
   const trial = (client, slot, command, ok = true) =>
     client('trial.run', { slot, command }, ok)
@@ -439,6 +445,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   })
   const first = await connect(host.cookie),
     second = await connect(other.cookie)
+  await second('feedback.add', { message: '登録者からの感想' })
+  await second('feedback.list', {}, false)
   const source = (file) => require('node:fs').readFileSync(join(root, file), 'utf8')
   const project = {
     toml: source('rules/presets/doubt/preset.toml'),
@@ -671,6 +679,34 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   // Registration, friends, clubs and moderation.
   const owner = await connect(host.cookie),
     peer = await connect(other.cookie)
+  await t.test('only the admin can read persisted feedback after restart', async () => {
+    await peer('feedback.list', {}, false)
+    const { items, more } = await owner('feedback.list')
+    assert.equal(more, false)
+    assert.deepEqual(items.map(f => [f.handle, f.message]), [
+      [other.me.handle, '登録者からの感想'],
+      [null, '使い方\nここを改善してほしい'],
+    ])
+    const before = { before: items[0].id }
+    await peer('feedback.list', before, false)
+    assert.deepEqual((await owner('feedback.list', before)).items, items.slice(1))
+
+    // A full page, followed by a new arrival, must not skip or repeat older messages.
+    for (let i = 0; i < 7; i++) {
+      const sender = await connect((await auth({ action: 'start' })).cookie)
+      for (let j = 0; j < 3; j++) await sender('feedback.add', { message: String(i * 3 + j) })
+      if (i === 0) await sender('feedback.add', { message: 'rate limited' }, false)
+      await sender.close()
+    }
+    const latest = await owner('feedback.list')
+    assert(latest.more)
+    assert.equal(latest.items.length, 20)
+    await peer('feedback.add', { message: '追加の感想' })
+    const older = await owner('feedback.list', { before: latest.items.at(-1).id })
+    assert.equal(older.more, false)
+    assert.equal(older.items[0].message, '0')
+    assert.deepEqual(older.items.slice(1), items)
+  })
   await owner('rules.build', { project }, false)
   await owner('play.create', build, false)
   const [savedBots] = await peer('play.templates')

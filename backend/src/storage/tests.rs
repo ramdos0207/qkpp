@@ -304,7 +304,7 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
         drop(app);
         // Both versions predate traQ. Only version 1 lacks turn summaries.
         control
-            .batch_execute("ALTER TABLE qk_users DROP COLUMN traq_id")
+            .batch_execute("DROP TABLE qk_feedback; ALTER TABLE qk_users DROP COLUMN traq_id")
             .await?;
         if items {
             control
@@ -333,7 +333,7 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
                 .query_one("SELECT version FROM qk_schema", &[])
                 .await?
                 .get::<_, i32>(0),
-            3
+            4
         );
         let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
         assert_eq!(read(&app, "me", &json!({})).await["traq"], false);
@@ -368,6 +368,27 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
             assert_eq!(row["id"], history[i]["id"]);
         }
         drop(app);
+        // Version 3 already has traQ accounts. Preserve them when adding feedback.
+        control
+            .batch_execute(
+                "DROP TABLE qk_feedback; UPDATE qk_schema SET version=3;
+                 UPDATE qk_users SET traq_id='existing' WHERE id='alice'",
+            )
+            .await?;
+        let (pg, db) = Postgres::open(&url).await?;
+        let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
+        assert_eq!(read(&app, "me", &json!({})).await["traq"], true);
+        write(&app, "feedback.add", &json!({"message":"test"}))
+            .await
+            .unwrap();
+        drop(app);
+        let (pg, _) = Postgres::open(&url).await?;
+        let row = control
+            .query_one("SELECT sender,message FROM qk_feedback", &[])
+            .await?;
+        assert_eq!(row.get::<_, &str>(0), "alice");
+        assert_eq!(row.get::<_, &str>(1), "test");
+        drop(pg);
         control
             .batch_execute(&format!("DROP SCHEMA {schema} CASCADE"))
             .await?;

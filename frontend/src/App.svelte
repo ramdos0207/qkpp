@@ -33,6 +33,7 @@
     bots: () => import('./play/BotPage.svelte'),
     'guide/bot-sdk': () => import('./play/BotSdk.svelte'),
     user: () => import('./User.svelte'),
+    feedback: () => import('./Feedback.svelte'),
     clubs: () => import('./Clubs.svelte'),
     settings: () => import('./Settings.svelte'),
     notices: () => import('./Notices.svelte'),
@@ -48,7 +49,12 @@
         { path: 'user/search', name: 'つながり' },
         { path: 'user/privacy', name: '公開範囲' },
         { path: 'user/settings', name: 'アカウント' },
-        ...($me.admin ? [{ path: 'user/admin', name: '通報管理' }] : []),
+        ...($me.admin
+          ? [
+              { path: 'user/admin', name: '通報管理' },
+              { path: 'feedback/admin', name: 'フィードバック一覧' },
+            ]
+          : []),
       ]
   let expanded: string | undefined
   let menu = false

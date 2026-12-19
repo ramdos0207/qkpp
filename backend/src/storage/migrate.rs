@@ -27,19 +27,26 @@ pub(super) async fn initialize(tx: &Transaction<'_>) -> Result {
         return Err("Conflicting storage versions, refusing to overwrite existing data".into());
     }
     if initialized {
-        match tx
+        let version = tx
             .query_one("SELECT version FROM qk_schema", &[])
             .await?
-            .get::<_, i32>(0)
-        {
+            .get::<_, i32>(0);
+        match version {
             1 => add_turn_summaries(tx).await?,
-            2 => {}
-            3 => return Ok(()),
+            2 | 3 => {}
+            4 => return Ok(()),
             _ => return Err("Unsupported QK++ schema version".into()),
         }
+        if version < 3 {
+            tx.batch_execute("ALTER TABLE qk_users ADD COLUMN traq_id text UNIQUE")
+                .await?;
+        }
         tx.batch_execute(
-            "ALTER TABLE qk_users ADD COLUMN traq_id text UNIQUE;
-             UPDATE qk_schema SET version=3",
+            "CREATE TABLE qk_feedback (
+                seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, sender text REFERENCES qk_users,
+                message text NOT NULL, at_ms bigint NOT NULL
+             );
+             UPDATE qk_schema SET version=4",
         )
         .await?;
         return Ok(());

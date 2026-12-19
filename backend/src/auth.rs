@@ -19,6 +19,12 @@ use std::{collections::HashMap, net::SocketAddr};
 const SESSION_MS: i64 = 30 * 86_400_000;
 const BAD_LOGIN: &str = "メールアドレスまたはパスワードが違います。入力を確認してください。";
 
+pub(crate) fn admin_id() -> Option<String> {
+    std::env::var("QK_ADMIN_ID")
+        .ok()
+        .filter(|id| !id.is_empty())
+}
+
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct User {
@@ -46,8 +52,7 @@ impl User {
         self.registered() && crate::day(time) < crate::day(self.created)
     }
     pub fn admin(&self) -> bool {
-        self.registered()
-            && std::env::var("QK_ADMIN_ID").is_ok_and(|id| !id.is_empty() && id == self.id)
+        self.registered() && admin_id().is_some_and(|id| id == self.id)
     }
     pub fn identity(&self) -> Value {
         json!({"id":self.id,"name":self.name,"handle":self.handle,"icon":self.icon})

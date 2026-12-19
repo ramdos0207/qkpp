@@ -26,6 +26,12 @@ struct Report {
     at: i64,
     closed: bool,
 }
+#[derive(Clone, Serialize, Deserialize)]
+struct Feedback {
+    sender: Option<String>,
+    message: String,
+    at: i64,
+}
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Social {
@@ -34,6 +40,7 @@ pub struct Social {
     clubs: Vec<Club>,
     rules: Vec<crate::Shared<rules::Rule>>,
     reports: Vec<Report>,
+    feedback: crate::Shared<Vec<Feedback>>,
 }
 
 pub fn notify(db: &mut Db, uid: &str, kind: &str, message: &str, path: &str) {
@@ -218,6 +225,22 @@ fn contact(db: &Db, uid: &str, u: &User) -> Value {
     }
     row
 }
+
+const FEEDBACK_PAGE: usize = 20;
+
+fn feedback_before(data: &Value) -> i64 {
+    data["before"].as_i64().unwrap_or(i64::MAX)
+}
+
+fn feedback_page<'a>(
+    mut rows: impl Iterator<Item = (i64, Option<&'a str>, &'a str, i64)>,
+) -> Value {
+    let items = rows.by_ref().take(FEEDBACK_PAGE).map(|(id, handle, message, at)| {
+        json!({"id":id, "handle":handle, "message":message, "at":at})
+    }).collect::<Vec<_>>();
+    json!({"items":items, "more":rows.next().is_some()})
+}
+
 pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
     match op {
         "users.search" => {
@@ -292,6 +315,27 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
         }
         "rules.list" => Ok(rules::list(db, uid)),
         "rules.get" => rules::get(db, uid, field(data, "id")),
+        "feedback.list" if db.users[uid].admin() => {
+            // The file store is append-only, so positions are stable across new submissions.
+            let before = feedback_before(data);
+            let rows = db
+                .social
+                .feedback
+                .iter()
+                .enumerate()
+                .rev()
+                .skip_while(|(i, _)| *i as i64 + 1 >= before)
+                .map(|(i, f)| {
+                    let handle = f
+                        .sender
+                        .as_ref()
+                        .and_then(|id| db.users.get(id))
+                        .map(|u| u.handle.as_str());
+                    (i as i64 + 1, handle, f.message.as_str(), f.at)
+                });
+            Ok(feedback_page(rows))
+        }
+        "feedback.list" => Err("フィードバックの一覧は管理者だけが閲覧できます。".into()),
         "reports.list" if db.users[uid].admin() => Ok(json!(
             db.social
                 .reports
@@ -310,6 +354,23 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
 pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
     let key = field(data, "id");
     match op {
+        "feedback.add" => {
+            let message = field(data, "message");
+            if message.is_empty() || message.chars().count() > 2000 {
+                return Err("フィードバックは1〜2000文字で入力してください。".into());
+            }
+            if message
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+            {
+                return Err("使用できない文字があります。制御文字を取り除いてください。".into());
+            }
+            db.social.feedback.push(Feedback {
+                sender: db.users[uid].registered().then(|| uid.to_owned()),
+                message: message.into(),
+                at: now(),
+            });
+        }
         "notices.read" => {
             let kind = field(data, "kind");
             let read = data["read"].as_bool().unwrap_or(true);
@@ -440,4 +501,30 @@ pub fn valid_prime(value: &str) -> bool {
         && value
             .parse::<num_bigint::BigUint>()
             .is_ok_and(|n| qk_math::is_prime(&n))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn feedback_survives_an_upgrade_without_linking_guest_posts() {
+        let mut db: Db = serde_json::from_value(json!({"social":{"reports":[]}})).unwrap();
+        db.users.insert("guest".into(), User::default());
+        for message in [" \n ", "a\0b", &"あ".repeat(2001)] {
+            assert!(
+                db.write("guest", "feedback.add", &json!({"message":message}))
+                    .is_err()
+            );
+        }
+        let message = "🃏".repeat(2000);
+        db.write("guest", "feedback.add", &json!({"message":message}))
+            .unwrap();
+        db.users.get_mut("guest").unwrap().handle = "registered".into();
+        let db: Db = serde_json::from_value(json!(db)).unwrap();
+        assert_eq!(db.social.feedback.len(), 1);
+        assert_eq!(db.social.feedback[0].sender, None);
+        assert_eq!(db.social.feedback[0].message, message);
+        assert!(db.read("guest", "feedback.list", &json!({})).is_err());
+    }
 }

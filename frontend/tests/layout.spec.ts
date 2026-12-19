@@ -40,6 +40,7 @@ const paths = [
   'history/all',
   'events',
   'clubs',
+  'feedback',
   'user/login',
   'user/register',
   'user/search',

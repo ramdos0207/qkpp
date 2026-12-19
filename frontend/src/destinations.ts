@@ -76,6 +76,7 @@ const sections: Record<string, string[][]> = {
   '設定・ユーザー': [
     ['notices', '通知', 'お知らせ 未読 招待'],
     ['user', 'ユーザー', 'アカウント フレンド プロフィール アイコン フォロー'],
+    ['feedback', 'フィードバック', '意見 要望 改善 不具合 報告 感想'],
     ['settings/home', 'ホームの設定', 'よく使う機能 ショートカット bot 人数'],
     ['settings/controls', '操作の設定', 'キーボード 手札 パス 確認'],
     ['settings/display', '表示の設定', '並べ替え テーマ ダーク 卓 サイズ 配色 数字 表記'],
@@ -128,7 +129,7 @@ export const navigation = [
   },
   { path: 'learn', name: '学習', pages: learnCards },
 ]
-export const footerPages = links('guide', 'clubs', 'user')
+export const footerPages = links('guide', 'clubs', 'feedback')
 export const settingsPages = destinations.filter((item) => item.path.startsWith('settings/'))
 
 export function selectedLinks(value: string) {

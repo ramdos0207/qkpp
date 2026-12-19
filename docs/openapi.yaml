@@ -971,6 +971,37 @@ paths:
                 id: {type: string}
                 uid: {type: string}
             result: {$ref: '#/components/schemas/Empty'}
+          feedback.add:
+            summary: 管理者にフィードバックを送る
+            access: 全員
+            effect: write
+            description: |
+              前後の空白を取り除き、改行とタブを除く制御文字を拒否します。
+              投稿時に登録済みの場合のみアカウントと関連付けます。
+              1分間に同じ利用者から3件、同じIPから30件まで受け付けます。
+            request:
+              type: object
+              required: [message]
+              properties:
+                message: {type: string, minLength: 1, maxLength: 2000}
+            result: {$ref: '#/components/schemas/Empty'}
+          feedback.list:
+            summary: フィードバックを新しい順に20件ずつ取得する
+            access: 管理者
+            effect: read
+            request:
+              type: object
+              properties:
+                before: {type: integer, minimum: 1, description: 指定した投稿のIDより前の投稿を取得する}
+            result:
+              type: object
+              required: [items, more]
+              properties:
+                items:
+                  type: array
+                  maxItems: 20
+                  items: {$ref: '#/components/schemas/Feedback'}
+                more: {type: boolean, description: さらに古い投稿があるか}
           reports.add:
             summary: 対象者の内部IDを指定して通報する。同じ相手は1分に1回
             access: 登録者
@@ -1538,6 +1569,8 @@ components:
             - clubs.leave
             - clubs.transfer
             - clubs.decide
+            - feedback.add
+            - feedback.list
             - reports.add
             - reports.list
             - reports.resolve
@@ -2884,6 +2917,15 @@ components:
           description: 管理者だけに返す未処理の申請者
           type: array
           items: {$ref: '#/components/schemas/Identity'}
+    Feedback:
+      type: object
+      additionalProperties: false
+      required: [id, handle, message, at]
+      properties:
+        id: {type: integer, minimum: 1}
+        handle: {type: [string, 'null'], description: 投稿者のユーザーID。ゲストはnull、退会済みは空文字}
+        message: {type: string, minLength: 1, maxLength: 2000}
+        at: {type: integer, minimum: 0}
     Report:
       type: object
       required: [id, from, uid, room, reason, at, closed]

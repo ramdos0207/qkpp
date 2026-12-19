@@ -44,7 +44,7 @@ test('footer pages leave all main menu links unselected', async ({ page }) => {
   const current = menu.locator('[aria-current="page"]')
   await expect(current).toHaveText('ホーム')
   const footer = page.getByRole('navigation', { name: '関連ページ' })
-  const pages = { 使い方: 'guide', クラブ: 'clubs', ユーザー: 'user' }
+  const pages = { 使い方: 'guide', クラブ: 'clubs', フィードバック: 'feedback' }
   await expect(footer.getByRole('link')).toHaveText(Object.keys(pages))
   for (const [name, path] of Object.entries(pages)) {
     await footer.getByRole('link', { name }).click()

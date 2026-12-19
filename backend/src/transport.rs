@@ -241,6 +241,7 @@ async fn process(
             | "rules.list"
             | "rules.get"
             | "reports.list"
+            | "feedback.list"
     ) {
         let mut current = server.db.write().await;
         let mut writer = server.store.writer().await;
@@ -248,16 +249,29 @@ async fn process(
         change.load(token, uid, Some(&op), &data).await?;
         let mut db = change.before.clone();
         let result = db.write(uid, &op, &data)?;
-        let private = matches!(
-            op.as_str(),
+        let admin;
+        let private = match op.as_str() {
+            "feedback.add" => {
+                if !server.limiter.allow(uid, "feedback", 3)
+                    || !server.limiter.allow(ip, "feedback", 30)
+                {
+                    return Err(
+                        "フィードバックの送信回数が上限に達しました。1分待ってからお試しください。"
+                            .into(),
+                    );
+                }
+                // Refresh the inbox without broadcasting a private submission to every table.
+                admin = auth::admin_id();
+                Some(admin.as_deref().unwrap_or(uid))
+            }
             "math.mark"
-                | "math.import"
-                | "play.saveTemplate"
-                | "play.deleteTemplate"
-                | "notices.read"
-                | "prefs.save"
-        )
-        .then_some(uid);
+            | "math.import"
+            | "play.saveTemplate"
+            | "play.deleteTemplate"
+            | "notices.read"
+            | "prefs.save" => Some(uid),
+            _ => None,
+        };
         server.commit(&mut current, change, db, private).await?;
         return Ok(result);
     }

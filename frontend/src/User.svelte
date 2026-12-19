@@ -255,7 +255,10 @@
         <a href="#/user/search" class:active={section === 'search'}>つながり</a>
         <a href="#/user/privacy" class:active={section === 'privacy'}>公開範囲</a>
         <a href="#/user/settings" class:active={section === 'settings'}>アカウント</a>
-        {#if $me.admin}<a href="#/user/admin" class:active={section === 'admin'}>通報管理</a>{/if}
+        {#if $me.admin}
+          <a href="#/user/admin" class:active={section === 'admin'}>通報管理</a>
+          <a href="#/feedback/admin">フィードバック一覧</a>
+        {/if}
       </nav>
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}

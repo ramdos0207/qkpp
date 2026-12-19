@@ -203,6 +203,9 @@ async fn load(
             social::postgres::rules(tx, db, uid, op, data).await?
         }
         "me" | "guest.name" => social::postgres::summary(tx, db, uid).await?,
+        "feedback.list" if db.users[uid].admin() => {
+            return Ok(Some(Ok(social::postgres::feedback(tx, data).await?)));
+        }
         "users.profile" | "users.search" | "users.follow" | "notices.read" | "notices.list"
         | "reports.list" | "reports.add" | "reports.resolve" => {
             social::postgres::load(tx, db, uid, op, data).await?
