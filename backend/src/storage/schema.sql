@@ -1,7 +1,7 @@
--- Version 1. Milliseconds are UTC, as on the wire. JSON is used for engine
+-- Version 2. Milliseconds are UTC, as on the wire. JSON is used for engine
 -- state and variable-format documents. Unlike jsonb it preserves escaped NUL.
 CREATE TABLE qk_schema (version integer PRIMARY KEY);
-INSERT INTO qk_schema VALUES (1);
+INSERT INTO qk_schema VALUES (2);
 
 CREATE TABLE qk_users (
     id text PRIMARY KEY, handle text NOT NULL, name text NOT NULL,
@@ -21,7 +21,7 @@ CREATE INDEX ON qk_sessions(expires_ms);
 CREATE TABLE qk_rooms (
     id text PRIMARY KEY, host text NOT NULL REFERENCES qk_users,
     finished boolean NOT NULL, access text NOT NULL, modified_ms bigint NOT NULL,
-    state json NOT NULL
+    state json NOT NULL, turn_summary json
 );
 CREATE INDEX qk_live ON qk_rooms(id) WHERE NOT finished;
 CREATE TABLE qk_chat (
@@ -81,9 +81,10 @@ CREATE TABLE qk_ratings (
     PRIMARY KEY(uid,category)
 );
 CREATE TABLE qk_awards (uid text REFERENCES qk_users, badge text, at_ms bigint NOT NULL, PRIMARY KEY(uid,badge));
+CREATE TABLE qk_hall (room text PRIMARY KEY REFERENCES qk_matches);
+-- Kept for legacy imports and deletion on account withdrawal only.
 CREATE TABLE qk_stars (uid text REFERENCES qk_users, room text REFERENCES qk_matches, PRIMARY KEY(uid,room));
 CREATE INDEX ON qk_stars(room);
-CREATE TABLE qk_hall (room text PRIMARY KEY REFERENCES qk_matches);
 CREATE TABLE qk_notes (
     uid text REFERENCES qk_users, room text REFERENCES qk_rooms, step bigint,
     position integer NOT NULL, note json NOT NULL, PRIMARY KEY(uid,room,step)

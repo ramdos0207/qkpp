@@ -971,14 +971,16 @@ paths:
                 handle: {type: string}
             result: {$ref: '#/components/schemas/Book'}
           stats.history:
-            summary: 対局履歴を取得する。archive=true は名局の一覧
+            summary: 対局履歴を新しい順に取得する。scope=all は終局済みの公開対局
             access: 全員
             effect: read
             request:
               type: object
               properties:
                 handle: {type: string}
-                archive: {type: boolean}
+                scope: {const: all, description: handleとの併用不可。該当する公開対局を100局まで返す。非レート戦で履歴の閲覧権限がない登録者は匿名で表示する}
+                before: {type: string, description: scope=allで続きの取得に使用する。前回末尾の公開対局IDより古い局を返す}
+                firstCards: {type: integer, minimum: 1, maximum: 864, description: 最初に成立した場の枚数と完全一致。場が成立しなかった局は含まない}
                 search:
                   type: object
                   description: リプレイ閲覧権限のある局で同じ手にすべての条件を適用する。省略時は全局。
@@ -986,40 +988,13 @@ paths:
                   properties:
                     term: {type: string, maxLength: 512, description: 10進の値、主札の並び、または宣言式に完全一致}
                     kind: {enum: ['', play, prime, cut57, revolution, out, joker, factors, afterDraw, miss, pass, draw, timeout, transfer, clear, faces, long]}
-                    by: {enum: ['', self, other, winner, bot], description: selfは履歴の本人。名局では閲覧者}
+                    by: {enum: ['', self, other, winner, bot], description: selfは履歴の本人。scope=allでは閲覧者}
                     minCards: {type: integer, minimum: 0, maximum: 512}
                     cards: {type: integer, minimum: 0, maximum: 512, description: 主札の枚数。0は指定なし}
                     numericOnly: {type: boolean, description: 成績と戦術の集計対象になりうる手のみ}
             result:
               type: array
               items: {$ref: '#/components/schemas/GameRecord'}
-          stats.notes:
-            summary: 本人のしおりを更新順に取得する。ゲストは日本時間の当日分のみ
-            access: 全員
-            effect: read
-            request:
-              type: object
-              properties:
-                id: {type: string, description: 指定すると1局に限定}
-            result:
-              type: array
-              items: {$ref: '#/components/schemas/ReviewNote'}
-          stats.note:
-            summary: 終局後の局面に自分だけのしおりを付ける。登録者は500件、ゲストは当日24件まで
-            access: 全員
-            effect: write
-            request:
-              type: object
-              required: [id, index, state, previous]
-              properties:
-                id: {type: string}
-                index: {type: integer, minimum: 0, description: 0は配札直後、1は1手後}
-                state: {type: string, enum: [later, reviewed, keep, delete]}
-                memo: {type: string, maxLength: 400}
-                previous: {type: integer, minimum: 0, description: 編集前のat。新規は0}
-                line: {$ref: '#/components/schemas/Variation', minItems: 1, description: 検討手順を追加。1件8KiBまでで1局面に4件、利用者合計256KiBまで}
-                removeLine: {type: integer, minimum: 0, maximum: 3, description: 指定位置の検討手順を削除。lineと併用不可}
-            result: {$ref: '#/components/schemas/Empty'}
           stats.numbers:
             summary: 数の使用頻度と戦術別成績を取得する。scope=all は全体、people=0 は人数指定なし
             access: 全員
@@ -1057,17 +1032,6 @@ paths:
             result:
               type: array
               items: {$ref: '#/components/schemas/Award'}
-          stats.star:
-            summary: 公開された終了対局に対する名局の推薦を更新する
-            access: 登録者
-            effect: write
-            request:
-              type: object
-              required: [id, active]
-              properties:
-                id: {type: string}
-                active: {type: boolean}
-            result: {$ref: '#/components/schemas/Empty'}
           stats.hall:
             summary: 公開された終了対局の殿堂入りを更新する
             access: 管理者
@@ -1509,12 +1473,9 @@ components:
             - stats.detail
             - stats.book
             - stats.history
-            - stats.notes
-            - stats.note
             - stats.numbers
             - stats.leaders
             - stats.awards
-            - stats.star
             - stats.hall
             - math.mark
             - math.preview
@@ -2922,41 +2883,19 @@ components:
             - {type: 'null'}
         total: {type: integer, minimum: 0}
         count: {type: integer, minimum: 0}
-    ReviewNote:
-      type: object
-      required: [id, index, memo, at, state, game]
-      properties:
-        id: {type: string}
-        index: {type: integer, minimum: 0}
-        memo: {type: string, maxLength: 400}
-        at: {type: integer, minimum: 1}
-        state: {type: string, enum: [later, reviewed, keep]}
-        lineCount: {type: integer, minimum: 1, maximum: 4, description: 現在閲覧できる局面で本人が手順を保存している場合のみ}
-        lines:
-          type: array
-          description: id指定で閲覧できる対局に限り、検証済みの本人の手順だけを返す
-          maxItems: 4
-          items: {$ref: '#/components/schemas/Variation'}
-        game:
-          description: 招待鍵なしで閲覧できるときのみ対局の情報を返す。次の手の内容は含まない
-          anyOf:
-            - {type: 'null'}
-            - type: object
-              required: [label, round, total, names, count, player]
-              properties:
-                label: {type: string}
-                round: {type: integer, minimum: 1}
-                total: {type: integer, minimum: 0}
-                names: {type: array, maxItems: 8, items: {type: string}}
-                count: {type: integer, minimum: 2}
-                player:
-                  anyOf:
-                    - {type: string}
-                    - {type: 'null'}
+    GamePlayer:
+      allOf:
+        - $ref: '#/components/schemas/Identity'
+        - type: object
+          required: [rank, left, rating, delta]
+          properties:
+            rank: {type: integer, minimum: 0, description: 同順位を含む。チーム戦では先頭2人が勝利}
+            left: {type: boolean, description: 途中退出}
+            rating: {type: [integer, 'null'], description: 終局後のレート}
+            delta: {type: [integer, 'null'], description: この対局でのレート増減}
     GameRecord:
       type: object
-      required: [id, at, rank, team, won, players, label, preset, ranked, official, delta, rating, public, hall, votes, stars, moves,
-        left]
+      required: [id, at, rank, team, won, players, label, preset, ranked, official, delta, rating, public, hall, moves, turns, fields, moreFields, left, bot, search]
       properties:
         id: {type: string}
         at: {type: integer, minimum: 0}
@@ -2968,7 +2907,7 @@ components:
         won: {type: boolean}
         players:
           type: array
-          items: {$ref: '#/components/schemas/Identity'}
+          items: {$ref: '#/components/schemas/GamePlayer'}
         label: {type: string}
         preset: {type: string, enum: [standard, beginner, composite, semiprime, classic, custom]}
         ranked: {type: boolean}
@@ -2983,9 +2922,19 @@ components:
             - {type: 'null'}
         public: {type: boolean}
         hall: {type: boolean}
-        votes: {type: integer, minimum: 0}
-        stars: {type: boolean}
-        moves: {type: integer, minimum: 0}
+        moves: {type: integer, minimum: 0, description: 札を出した回数。ドローやパスは含まない}
+        turns: {type: integer, minimum: 0, description: 退出だけの手番を除いたターン数。ドローと同じ手番の操作はまとめて1ターン}
+        fields:
+          type: array
+          description: 最初の3つの場。出してすぐ流れた札や誤宣言は含まない
+          maxItems: 3
+          items:
+            type: object
+            required: [cards, turns]
+            properties:
+              cards: {type: integer, minimum: 1, description: 場を作った札の枚数。因数式の右辺を除く}
+              turns: {type: integer, minimum: 1, description: 場を作った手番と場を更新した手番の合計}
+        moreFields: {type: boolean, description: 4つ目の場が成立したか}
         left: {type: boolean}
         bot: {type: boolean, description: bot参加の有無}
         search:

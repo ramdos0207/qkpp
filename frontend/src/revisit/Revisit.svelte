@@ -3,8 +3,6 @@
   import { onDestroy, tick } from 'svelte'
   import { levels } from '../play/api'
   import { replayPath } from '../play/replay'
-  import type { Note } from '../play/notes'
-  import { query } from '../query'
   import { moveLabels } from '../stats/find'
   import type { Sheet } from '../stats/model'
   import {
@@ -12,19 +10,16 @@
     incoming,
     keyOf,
     labels,
-    marked,
     matches,
     pick,
     record,
     remove,
     schedule,
-    unique,
     type Target,
     type Grade,
   } from './schedule'
   import Question from './Question.svelte'
   const arrival = incoming()
-  const notes = query<Note[]>('stats.notes')
   const kinds = ['miss', 'pass', 'timeout', 'out', 'cut57', 'joker', 'factors', 'long', 'play']
   let rounds: Target[] = []
   let history: Target[] = []
@@ -43,21 +38,16 @@
   let top: HTMLElement
   type Status = { grade: Grade; assisted: boolean; tried: boolean; identical: boolean }
   let responses: (Status | undefined)[] = []
-  $: historyNotes = marked(($notes.data ?? []).filter((n) => n.state === 'later'))
-  $: bookmarks = marked($notes.data ?? [])
   $: stored = schedule($me.id)
   $: pending = due(stored, $jstDay)
-  $: fresh = historyNotes.filter((t) => !stored.some((r) => keyOf(t) === keyOf(r)))
   $: pool =
     source === 'current'
       ? (arrival?.questions ?? [])
-      : source === 'notes'
-        ? bookmarks
-        : source === 'history'
-          ? history
-          : source === 'all'
-            ? stored
-            : unique([...pending, ...fresh])
+      : source === 'history'
+        ? history
+        : source === 'all'
+          ? stored
+          : pending
   $: current = rounds[index]
   $: progress = responses.filter((r): r is Status => !!r)
   $: again = rounds.filter((_, i) => responses[i]?.grade === 'again')
@@ -78,8 +68,6 @@
     message = ''
     try {
       const result = await call<Sheet[]>('stats.history', {
-        archive: false,
-        handle: '',
         search: { kind, by: who },
       })
       if (token !== serial) return
@@ -139,7 +127,7 @@
   {#if index < 0}
     <div class="spread">
       <h2>実戦の復習</h2>
-      <a href="#/history/notes">局面のしおり</a>
+      <a href="#/history">対局履歴</a>
     </div>
     <p>終局した対局から、次の1手を考えます。手番で見えた情報を使い、本譜や候補と比べます。</p>
     <div class="panel stack">
@@ -149,8 +137,7 @@
           {#if arrival}<option value="current">
               {arrival.name}　{arrival.questions.length}手
             </option>{/if}
-          <option value="today">今日の復習　{pending.length + fresh.length}手</option>
-          <option value="notes">しおり全体　{bookmarks.length}手</option>
+          <option value="today">今日の復習　{pending.length}手</option>
           <option value="history">対局履歴から選ぶ</option>
           <option value="all">この端末の復習記録　{stored.length}手</option>
         </select>
@@ -195,10 +182,6 @@
             {history.length}手が対象です。各対局の最初の20件、全体で最近の500件までです。
           </small>{/if}
         {#if message}<small role="status">{message}</small>{/if}
-      {:else if source === 'today'}
-        <small>
-          予定が来た{pending.length}手と、しおりの「あとで解く」から初めて練習する{fresh.length}手です。
-        </small>
       {/if}
       {#if pool.length}
         <div class="row">
@@ -220,9 +203,7 @@
           <label class="check">
             <input type="checkbox" bind:checked={track} />自己評価から次の復習を予定する
           </label>
-          {#if track}<small>
-              局面の番号と復習の予定をこの端末だけに残します。しおりの分類は変わりません。
-            </small>{/if}
+          {#if track}<small> 局面の番号と復習の予定をこの端末だけに残します。 </small>{/if}
         </div>
         <div>
           <button disabled={!$online} class="primary" on:click={() => play(pool)}>
@@ -230,34 +211,28 @@
           </button>
         </div>
       {:else if source !== 'history'}
-        {#if !$notes.data && !$notes.error}<p>しおりを読み込んでいます。</p>
-        {:else}
-          <p>この範囲に復習する局面はありません。</p>
-          <div class="row">
-            <button
-              on:click={() => {
-                source = 'history'
-                kind = 'miss'
-                who = 'self'
-                void load()
-              }}
-              disabled={!$online}
-            >
-              自分の誤宣言を探す
-            </button>
-            <a href="#/history">履歴から探す</a>
-          </div>
-        {/if}
+        <p>この範囲に復習する局面はありません。</p>
+        <div class="row">
+          <button
+            on:click={() => {
+              source = 'history'
+              kind = 'miss'
+              who = 'self'
+              void load()
+            }}
+            disabled={!$online}
+          >
+            自分の誤宣言を探す
+          </button>
+          <a href="#/history">履歴から探す</a>
+        </div>
       {/if}
-      {#if $notes.error && (source === 'notes' || source === 'today')}<p role="alert" class="error">
-          {$notes.error}
-        </p>{/if}
     </div>
     {#if stored.length}
       <details>
         <summary>復習の予定　{stored.length}手</summary>
         <div class="stack tight">
-          <small>この端末に直近200件まで保存します。予定を外しても、しおりや対局は残ります。</small>
+          <small>この端末に直近200件まで保存します。予定を外しても対局履歴は残ります。</small>
           {#each [...stored].sort((a, b) => a.next - b.next).slice(0, 30) as row}
             <div class="spread">
               <div class="row">

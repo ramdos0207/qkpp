@@ -211,7 +211,6 @@ async fn process(
             | "play.hint"
             | "stats.profile"
             | "stats.history"
-            | "stats.notes"
             | "stats.numbers"
             | "stats.awards"
             | "stats.book"
@@ -251,7 +250,6 @@ async fn process(
             op.as_str(),
             "math.mark"
                 | "math.import"
-                | "stats.note"
                 | "play.saveTemplate"
                 | "play.deleteTemplate"
                 | "notices.read"
@@ -295,7 +293,6 @@ async fn process(
             | "play.hint"
             | "stats.book"
             | "stats.history"
-            | "stats.notes"
             | "stats.leaders"
             | "stats.numbers"
             | "math.preview"

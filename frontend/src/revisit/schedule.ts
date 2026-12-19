@@ -1,7 +1,6 @@
 import { get } from 'svelte/store'
 import { cached, go, me, remember } from '../app'
 import type { Sheet } from '../stats/model'
-import type { Note } from '../play/notes'
 
 export type Target = { id: string; index: number; key?: string }
 export type Grade = 'again' | 'soon' | 'good'
@@ -52,11 +51,6 @@ export function matches(games: Sheet[]) {
     games.flatMap(
       (game) => game.search?.hits.map((h) => ({ id: game.id, index: h.step - 1 })) ?? [],
     ),
-  )
-}
-export function marked(notes: Note[]) {
-  return unique(
-    notes.filter((n) => n.game && n.index < n.game.total).map(({ id, index }) => ({ id, index })),
   )
 }
 

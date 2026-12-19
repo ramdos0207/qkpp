@@ -316,6 +316,167 @@ async function operation(page: Page, op: string, data: object = {}) {
   )
 }
 
+test('all games shows finished public tables and keeps filters after review', async ({
+  page,
+  browser,
+}) => {
+  const other = await browser.newPage()
+  const viewer = await browser.newPage()
+  try {
+    const host = await register(page)
+    const guest = await register(other)
+    await operation(page, 'users.edit', { name: '素数の対局者', icon: '', bio: '', favorite: '' })
+    const { id } = await operation(page, 'play.create')
+    await operation(page, 'play.config', { id, config: { first: 0, ranked: true } })
+    await operation(other, 'play.join', { id })
+    const { setupRevision } = await operation(other, 'play.room', { id })
+    await operation(other, 'play.ready', { id, ready: true, setupRevision })
+    await operation(page, 'play.start', { id })
+    await operation(page, 'play.action', { id, index: 0, action: { type: 'pass' } })
+    await operation(other, 'play.leave', { id })
+    const solo = await operation(page, 'play.solo', { level: 1 })
+    await operation(page, 'play.leave', solo)
+    await page.goto('/#/history')
+    const personal = page.getByRole('article').filter({ hasText: '非公開' })
+    await expect(personal).toContainText('botあり')
+    await expect(personal).toContainText('自分')
+    await expect(personal.getByRole('link')).toHaveAttribute('href', '#/replay/' + solo.id)
+    await expect(page.getByRole('button', { name: /推薦/ })).toHaveCount(0)
+
+    await viewer.addInitScript(() => {
+      localStorage.setItem(
+        'qk.prefs',
+        JSON.stringify({ textSize: 140, cardSize: 140, theme: 'dark' }),
+      )
+    })
+    await viewer.goto('/#/history')
+    const tabs = viewer.getByRole('navigation', { name: '対局履歴' })
+    await expect(tabs.getByRole('link')).toHaveText(['自分の対局', 'すべての対局'])
+    await expect(viewer.getByText('該当する対局はありません。')).toBeVisible()
+    await tabs.getByRole('link', { name: 'すべての対局' }).press('Enter')
+    await expect(viewer).toHaveURL(/#\/history\/all$/)
+    const games = viewer.getByRole('article')
+    await expect(games.filter({ hasText: host.handle })).toHaveCount(1)
+    const game = games.filter({ hasText: host.handle })
+    await expect(game).toContainText('2人戦')
+    await expect(game).toContainText('対人')
+    await expect(game).toContainText('1ターン')
+    await expect(game).toContainText('場なし')
+    await expect(game.getByRole('listitem').first()).toContainText(
+      /1位.*素数の対局者.*@.*レート.*\d+（\+\d+）/,
+    )
+    await expect(game.getByRole('listitem').last()).toContainText(guest.handle)
+    await expect(game.getByRole('listitem').last()).toContainText('途中退出')
+    await expect(game.getByRole('link')).toHaveAttribute('href', '#/replay/' + id)
+    await expect(viewer.locator('main')).not.toContainText(
+      /推薦|しおり|取り込み|対局履歴を書き出す|数・札・戦術で探す|札出し/,
+    )
+    await viewer.getByLabel('プレイヤー名・IDで検索').fill('@' + host.handle)
+    const opening = viewer.getByLabel('最初の場の枚数')
+    await opening.fill('4')
+    await expect(viewer.getByText('該当する対局はありません。')).toBeVisible()
+    await opening.clear()
+    await expect(game).toBeVisible()
+    for (const width of [360, 767, 768, 1280]) {
+      await viewer.setViewportSize({ width, height: 820 })
+      await fits(viewer)
+    }
+    await game.getByRole('link', { name: '局後検討' }).press('Enter')
+    await expect(viewer.getByRole('heading', { name: '本譜の次の手' })).toBeVisible()
+    await expect(viewer.locator('main')).not.toContainText('しおり')
+    await viewer.goBack()
+    await expect(viewer.getByLabel('プレイヤー名・IDで検索')).toHaveValue('@' + host.handle)
+    await expect(game).toBeVisible()
+    await viewer.goto('/#/math')
+    await viewer.getByRole('navigation', { name: '素数判定' }).getByText('取り込む').press('Enter')
+    await expect(viewer).toHaveURL(/#\/math\/import$/)
+  } finally {
+    await viewer.close()
+    await other.close()
+  }
+})
+
+test('history pages show the opening fields and filter across public batches', async ({ page }) => {
+  const games = Array.from({ length: 103 }, (_, n) => ({
+    id: 'game' + n,
+    at: Date.now() - n * 1000,
+    label: '素数大富豪',
+    preset: 'standard',
+    official: true,
+    public: true,
+    turns: n + 12,
+    fields: [
+      { cards: n === 102 ? 7 : 4, turns: 3 },
+      { cards: 3, turns: 1 },
+      { cards: 5, turns: 3 },
+    ],
+    moreFields: n !== 102,
+    players: ['対局者A', '対局者B'].map((name, i) => ({
+      name,
+      handle: name,
+      id: name,
+      rank: i + 1,
+      rating: null,
+      delta: null,
+    })),
+  }))
+  await page.routeWebSocket('**/api/ws', (client) => {
+    const server = client.connectToServer()
+    client.onMessage((frame) => {
+      if (typeof frame !== 'string') return server.send(frame)
+      const { id, op, data } = JSON.parse(frame)
+      if (op !== 'stats.history') return server.send(frame)
+      const first = games.findIndex((g) => g.id === data.before) + 1
+      const rows = games
+        .slice(first)
+        .filter((g) => !data.firstCards || g.fields[0].cards === data.firstCards)
+      client.send(
+        JSON.stringify({ id, ok: true, data: data.scope === 'all' ? rows.slice(0, 100) : rows }),
+      )
+    })
+  })
+  await page.addInitScript(() =>
+    localStorage.setItem('qk.prefs', JSON.stringify({ textSize: 140, theme: 'dark' })),
+  )
+  await page.goto('/#/history/all')
+  const rows = page.getByRole('article')
+  const pages = page.getByRole('navigation', { name: '対局一覧のページ送り（上）' })
+  const next = pages.getByRole('button', { name: '次へ' })
+  const previous = pages.getByRole('button', { name: '前へ' })
+  await expect(rows).toHaveCount(30)
+  await expect(rows.first()).toContainText('12ターン')
+  await expect(rows.first()).toContainText('4枚×3→3枚×1→5枚×3…')
+  for (const width of [360, 767, 768, 1280]) {
+    await page.setViewportSize({ width, height: 820 })
+    await fits(page)
+  }
+  await expect(previous).toBeDisabled()
+  for (const n of [30, 60, 90]) {
+    await next.press('Enter')
+    await expect(rows.first().getByRole('link')).toHaveAttribute('href', '#/replay/game' + n)
+  }
+  await expect(rows).toHaveCount(13)
+  await expect(pages).toContainText('4 / 4')
+  await expect(next).toBeDisabled()
+  await previous.click()
+  await expect(rows.first()).toContainText('72ターン')
+  await page.getByLabel('最初の場の枚数').fill('7')
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('7枚×3→3枚×1→5枚×3')
+  await expect(rows.first()).not.toContainText('…')
+  await button(page, '条件をすべて解除').click()
+  await expect(pages).toContainText('1 ページ')
+  await page.getByLabel('並べ方').selectOption('turns')
+  await expect(rows.first()).toContainText('114ターン')
+  await link(page, '自分の対局').click()
+  await expect(pages).toContainText('1 / 4')
+  await next.click()
+  await expect(rows.first()).toContainText('42ターン')
+  await page.getByLabel('最初の場の枚数').fill('4')
+  await expect(pages).toContainText('1 / 4')
+  await expect(rows.first()).toContainText('12ターン')
+})
+
 test('ranked history keeps a progression, rank, and links after five games', async ({
   page,
   browser,

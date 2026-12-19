@@ -1,9 +1,8 @@
 mod history;
-mod notes;
 pub(crate) mod postgres;
 mod rating;
 mod views;
-use crate::{Db, Reply, Shared, User, day, events, field, now, play, registered, social};
+use crate::{Db, Reply, Shared, User, day, events, field, now, play, social};
 use qk_engine::{Action, Game};
 use rating::{INITIAL_RATING, Rating};
 use serde::{Deserialize, Serialize};
@@ -88,20 +87,23 @@ struct Hand {
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Stats {
-    notes: Shared<HashMap<String, Shared<Vec<notes::Note>>>>,
+    // Preserve retired fields when rewriting a local snapshot or importing a legacy store.
+    #[serde(rename = "notes")]
+    legacy_notes: Shared<HashMap<String, Vec<Value>>>,
+    #[serde(rename = "stars")]
+    legacy_stars: Shared<HashMap<String, HashSet<String>>>,
     logs: Shared<HashMap<String, Shared<Vec<Encounter>>>>,
     first: Shared<HashMap<String, String>>,
     games: Shared<Vec<Shared<Match>>>,
     awards: Shared<HashMap<String, HashMap<String, i64>>>,
     ratings: Shared<HashMap<String, HashMap<String, Rating>>>,
-    stars: Shared<HashMap<String, HashSet<String>>>,
     hall: Shared<HashSet<String>>,
     #[serde(skip)]
     public: HashSet<String>,
     #[serde(skip)]
-    totals: HashMap<String, [i64; 4]>,
+    summaries: HashMap<String, qk_engine::events::TurnSummary>,
     #[serde(skip)]
-    votes: HashMap<String, usize>,
+    totals: HashMap<String, [i64; 4]>,
     #[serde(skip)]
     completed: HashMap<String, i64>,
 }
@@ -148,7 +150,6 @@ pub fn encounter(db: &mut Db, uid: &str, kind: &str, value: &str, cards: &str, l
 pub fn transfer(db: &mut Db, uid: &str) {
     let today = day(now());
     let stats = &mut *db.stats;
-    notes::transfer(stats, uid, today);
     if let Some(logs) = stats.logs.get_mut(uid) {
         logs.retain(|e| day(e.at) == today);
         let mut seen = HashSet::new();
@@ -561,7 +562,8 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
 }
 
 pub fn withdraw(db: &mut Db, uid: &str) {
-    db.stats.notes.remove(uid);
+    db.stats.legacy_notes.remove(uid);
+    db.stats.legacy_stars.remove(uid);
 }
 
 #[cfg(test)]
@@ -580,6 +582,80 @@ mod tests {
             },
         );
     }
+    #[test]
+    fn public_history_pages_only_finished_public_matches_in_commit_order() {
+        let mut db = Db::default();
+        for uid in ["a", "b", "observer"] {
+            add(&mut db, uid);
+        }
+        let players = ["a".to_owned(), "b".to_owned()];
+        let mut game = Game::position(
+            Settings::default(),
+            vec![vec!["2".into()], vec!["3".into()]],
+            vec![],
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        game.act(0, single("2")).unwrap();
+        for i in 0..=history::PUBLIC_PAGE + 1 {
+            let id = i.to_string();
+            finish(&mut db, &id, &game, &players, false);
+            db.stats.summaries.insert(
+                id.clone(),
+                qk_engine::events::TurnSummary {
+                    turns: 1,
+                    fields: vec![qk_engine::events::FieldRun {
+                        cards: if i <= 1 { 4 } else { 1 },
+                        turns: 1,
+                    }],
+                    more_fields: false,
+                },
+            );
+            if i != 1 {
+                db.stats.public.insert(id);
+            }
+        }
+        let fetch = |db: &Db, before: &str| {
+            read(
+                db,
+                "observer",
+                "stats.history",
+                &json!({"scope":"all", "before":before}),
+            )
+            .unwrap()
+        };
+        let page = fetch(&db, "");
+        assert_eq!(page.as_array().unwrap().len(), history::PUBLIC_PAGE);
+        assert_eq!(page[0]["moves"], 1);
+        let fours = read(
+            &db,
+            "observer",
+            "stats.history",
+            &json!({"scope":"all","firstCards":4}),
+        )
+        .unwrap();
+        assert_eq!(fours.as_array().unwrap().len(), 1);
+        assert_eq!(fours[0]["id"], "0");
+        assert_eq!(fours[0]["fields"], json!([{"cards":4,"turns":1}]));
+        assert!(read(&db, "observer", "stats.history", &json!({"firstCards":0})).is_err());
+        let last = page.as_array().unwrap().last().unwrap()["id"]
+            .as_str()
+            .unwrap();
+        assert_eq!(last, "2");
+        finish(&mut db, "new", &game, &players, false);
+        db.stats.public.insert("new".into());
+        let older = fetch(&db, last);
+        assert_eq!(older.as_array().unwrap().len(), 1);
+        assert_eq!(older[0]["id"], "0");
+        assert_eq!(fetch(&db, "1"), json!([]));
+        assert_eq!(
+            read(&db, "observer", "stats.history", &json!({})).unwrap(),
+            json!([])
+        );
+    }
+
     #[test]
     fn registration_does_not_publish_a_previous_days_guest_identity() {
         use crate::play;

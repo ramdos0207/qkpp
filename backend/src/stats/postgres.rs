@@ -105,7 +105,7 @@ async fn games(tx: &Transaction<'_>, db: &mut Db, ids: &[String], hands: Hands<'
     let mut index = HashMap::new();
     for r in tx
         .query(
-            "SELECT m.*,r.access FROM qk_matches m JOIN qk_rooms r ON m.room=r.id
+            "SELECT m.*,r.access,r.turn_summary FROM qk_matches m JOIN qk_rooms r ON m.room=r.id
             WHERE m.room=ANY($1) ORDER BY seq",
             &[&ids],
         )
@@ -114,6 +114,9 @@ async fn games(tx: &Transaction<'_>, db: &mut Db, ids: &[String], hands: Hands<'
         let id: String = r.get("room");
         if r.get::<_, &str>("access") == "public" {
             db.stats.public.insert(id.clone());
+        }
+        if let Some(Json(summary)) = r.try_get("turn_summary")? {
+            db.stats.summaries.insert(id.clone(), summary);
         }
         index.insert(id.clone(), games.len());
         games.push(Match {
@@ -213,26 +216,8 @@ async fn games(tx: &Transaction<'_>, db: &mut Db, ids: &[String], hands: Hands<'
     Ok(())
 }
 
-async fn notes(tx: &Transaction<'_>, db: &mut Db, uid: &str) -> Result {
-    for r in tx
-        .query(
-            "SELECT note FROM qk_notes WHERE uid=$1 ORDER BY position",
-            &[&uid],
-        )
-        .await?
-    {
-        db.stats
-            .notes
-            .entry(uid.into())
-            .or_default()
-            .push(r.try_get::<_, Json<_>>(0)?.0);
-    }
-    Ok(())
-}
-
 pub(crate) async fn transfer(tx: &Transaction<'_>, db: &mut Db, uid: &str) -> Result {
     let today = start(day(now()));
-    notes(tx, db, uid).await?;
     logs(
         db,
         tx.query(
@@ -340,26 +325,7 @@ pub(crate) async fn profile(tx: &Transaction<'_>, db: &mut Db, uid: &str) -> Res
     Ok(())
 }
 
-async fn votes(tx: &Transaction<'_>, db: &mut Db, uid: &str, ids: &[String]) -> Result {
-    for row in tx
-        .query(
-            "SELECT room,count(*),bool_or(uid=$1) FROM qk_stars WHERE room=ANY($2) GROUP
-                BY room",
-            &[&uid, &ids],
-        )
-        .await?
-    {
-        db.stats
-            .votes
-            .insert(row.get(0), row.get::<_, i64>(1) as usize);
-        if row.get::<_, bool>(2) {
-            db.stats
-                .stars
-                .entry(uid.into())
-                .or_default()
-                .insert(row.get(0));
-        }
-    }
+async fn hall(tx: &Transaction<'_>, db: &mut Db, ids: &[String]) -> Result {
     for row in tx
         .query("SELECT room FROM qk_hall WHERE room=ANY($1)", &[&ids])
         .await?
@@ -398,19 +364,10 @@ pub(crate) async fn load(
                 .await?,
             );
         }
-        "stats.note" | "stats.notes" => {
-            notes(tx, db, uid).await?;
-            if op == "stats.notes" {
-                return Ok(Some(views::notes(tx, db, uid, data).await?));
-            }
-            let ids = [id.to_owned()];
-            play::postgres::rooms(tx, db, &ids).await?;
-            play::postgres::audience(tx, db, &ids).await?;
-        }
-        "stats.star" | "stats.hall" => {
+        "stats.hall" => {
             let ids = [id.to_owned()];
             games(tx, db, &ids, Hands::Summary).await?;
-            votes(tx, db, uid, &ids).await?;
+            hall(tx, db, &ids).await?;
         }
         "stats.book" | "stats.detail" | "stats.history" => {
             let handle = field(data, "handle");

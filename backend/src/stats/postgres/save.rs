@@ -71,8 +71,6 @@ pub(crate) async fn save(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
         // Only today's guest activity has been loaded for transfer.
         tx.execute("DELETE FROM qk_encounters WHERE uid=$1", &[uid])
             .await?;
-        tx.execute("DELETE FROM qk_notes WHERE uid=$1", &[uid])
-            .await?;
     }
     for (uid, rows) in next.logs.iter() {
         let offset = if transfer == Some(uid) {
@@ -135,38 +133,20 @@ pub(crate) async fn save(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
             }
         }
     }
-    for (uid, notes) in next.notes.iter() {
-        if transfer != Some(uid) && prior.notes.get(uid).is_some_and(|o| o.same(notes)) {
-            continue;
-        }
-        tx.execute("DELETE FROM qk_notes WHERE uid=$1", &[uid])
-            .await?;
-        if !notes.is_empty() {
-            tx.execute(
-                "INSERT INTO qk_notes(uid,room,step,position,note)
-                SELECT $1,n->>'id',(n->>'index')::bigint,ordinality,n FROM
-                    json_array_elements($2)
-                WITH ORDINALITY AS x(n,ordinality)",
-                &[uid, &crate::storage::document(notes)],
-            )
-            .await?;
-        }
+    // Only the one-time import of legacy snapshots contains these fields.
+    for (uid, notes) in next.legacy_notes.iter() {
+        tx.execute(
+            "INSERT INTO qk_notes(uid,room,step,position,note)
+            SELECT $1,n->>'id',(n->>'index')::bigint,ordinality,n FROM
+                json_array_elements($2) WITH ORDINALITY AS x(n,ordinality)",
+            &[uid, &crate::storage::document(notes)],
+        )
+        .await?;
     }
-    for (uid, stars) in next.stars.iter() {
-        let old = prior.stars.get(uid);
-        for room in stars
-            .iter()
-            .filter(|id| !old.is_some_and(|s| s.contains(*id)))
-        {
+    for (uid, stars) in next.legacy_stars.iter() {
+        for room in stars {
             tx.execute("INSERT INTO qk_stars(uid,room) VALUES($1,$2)", &[uid, room])
                 .await?;
-        }
-        for room in old.into_iter().flatten().filter(|id| !stars.contains(*id)) {
-            tx.execute(
-                "DELETE FROM qk_stars WHERE uid=$1 AND room=$2",
-                &[uid, room],
-            )
-            .await?;
         }
     }
     for room in next.hall.difference(&prior.hall) {

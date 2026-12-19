@@ -4,9 +4,7 @@
   import { call, online, toast, numberInfo } from '../app'
   import type { Action, Review } from '../rules/types'
   import { branch, levels, type Active, type Send } from './api'
-  import { query } from '../query'
-  import LineMarks from './LineMarks.svelte'
-  import { notePosition, type Note } from './notes'
+  import { positionLabel } from './replay'
   import { continuation, shift, variationLimit, type Line } from './variation'
   import { activeSeat, eventLabel } from './draft'
   import { saveFile } from './download'
@@ -27,8 +25,6 @@
   export let challenge: boolean
   export let close: () => void
 
-  const notes = query<Note[]>('stats.notes', { id: room.id })
-  $: saved = $notes.data?.find((n) => n.index === start)
   const classic = cardsOnly(room.config.settings)
   const base = room.config.settings.base
   const begin = position.view.turn
@@ -140,7 +136,12 @@
     )
     const header = [
       'QK++　検討手順',
-      room.label + ' 第' + room.round + '局　' + notePosition(start, room.view.log.length) + 'から',
+      room.label +
+        ' 第' +
+        room.round +
+        '局　' +
+        positionLabel(start, room.view.log.length) +
+        'から',
     ]
     saveFile(
       new Blob([[...header, ...rows].join('\n') + '\n'], { type: 'text/plain;charset=utf-8' }),
@@ -165,7 +166,7 @@
     <div>
       <h1 bind:this={headline} tabindex="-1">別の手を試す</h1>
       <small class="muted">
-        {room.label} ・ 本譜の{notePosition(start, room.view.log.length)}から ・ 候補は{levels[
+        {room.label} ・ 本譜の{positionLabel(start, room.view.log.length)}から ・ 候補は{levels[
           repertoire
         ]}
       </small>
@@ -291,18 +292,6 @@
               手順を保存
             </button>{/if}
         </div>
-        {#if $notes.data}
-          <LineMarks
-            id={room.id}
-            index={start}
-            note={saved}
-            line={current.actions}
-            disabled={frozen}
-            restore={(line) => step(line)}
-          />
-        {:else if $notes.error}
-          <small class="error">{$notes.error}</small>
-        {/if}
         {#if snapshots.length}
           <section class="stack lines">
             <h3>控えた手順</h3>

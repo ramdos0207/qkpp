@@ -32,10 +32,15 @@ export type Sheet = {
   bot: boolean
   id: string
   at: number
-  rank: number
+  rank: number | null
   team: boolean
   won: boolean
-  players: Identity[]
+  players: (Identity & {
+    rank: number
+    left: boolean
+    rating: number | null
+    delta: number | null
+  })[]
   label: string
   preset: string
   official: boolean
@@ -44,10 +49,11 @@ export type Sheet = {
   delta: number | null
   rating: number | null
   moves: number
+  turns: number
+  fields: { cards: number; turns: number }[]
+  moreFields: boolean
   left: boolean
   hall: boolean
-  stars: boolean
-  votes: number
 }
 
 // Center at 1, moving to the right and then counterclockwise.

@@ -383,6 +383,58 @@ fn exponent_towers_keep_card_order_declarations_and_replay() {
 }
 
 #[test]
+fn turn_summary_tracks_fields_through_draws_cuts_fouls_and_passes() {
+    use qk_engine::{Action, Game, Settings};
+    let cards = |names: &[&str]| names.iter().map(|c| c.to_string()).collect::<Vec<_>>();
+    let game = Game::position(
+        Settings::default(),
+        vec![
+            cards(&["5s", "7s", "X", "4s", "2s", "3s", "Jh", "Qh", "Kh", "6h"]),
+            cards(&["2c", "3c", "5c", "7c", "Jc", "9d"]),
+        ],
+        cards(&["9h", "8h", "Td"]),
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    let mut table = Table::practice(&game, vec!["A".into(), "B".into()]).unwrap();
+    let play = |names: &[&str]| Action::Play {
+        cards: cards(names),
+        factors: vec![],
+        jokers: vec![],
+    };
+    for (seat, action) in [
+        (0, play(&["5s", "7s"])),
+        (0, play(&["X"])),
+        (0, play(&["4s"])),
+        (1, Action::Draw),
+        (1, play(&["2c", "3c"])),
+        (0, play(&["3s", "Jh"])), // 311
+        (1, Action::Pass),
+        (0, play(&["2s"])),
+        (1, Action::Pass),
+        (0, play(&["Qh", "Kh"])),
+        (1, Action::Timeout),
+        (0, Action::Pass),
+        (1, play(&["5c"])),
+        (0, Action::Leave),
+    ] {
+        table.play_action(seat, action).unwrap();
+    }
+    let saved: Table = serde_json::from_value(json!(table)).unwrap();
+    assert_eq!(
+        json!(saved.turn_summary(3)),
+        json!({
+            "turns": 12,
+            "fields": [{"cards":2,"turns":2},{"cards":1,"turns":1},{"cards":2,"turns":1}],
+            "moreFields": true
+        })
+    );
+    assert!(!saved.turn_summary(4).more_fields);
+}
+
+#[test]
 fn a_bad_equation_is_logged_without_revealing_returned_cards_or_penalty_draws() {
     use qk_engine::{Action, Factor, Game, Settings};
     let cards = |names: &[&str]| names.iter().map(|c| c.to_string()).collect::<Vec<_>>();
@@ -450,6 +502,12 @@ fn a_bad_equation_is_logged_without_revealing_returned_cards_or_penalty_draws() 
     );
     t.play_action(1, Action::Pass).unwrap();
     t.play_action(0, equation("2d")).unwrap();
+    assert_eq!(
+        json!(t.turn_summary(3).fields),
+        json!([
+            {"cards":1,"turns":1}, {"cards":1,"turns":1}
+        ])
+    );
     assert_eq!(
         shown(&t.view(None, Input::default()).unwrap()),
         cards(&["?"; 4])

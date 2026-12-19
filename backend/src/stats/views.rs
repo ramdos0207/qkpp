@@ -354,7 +354,6 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
         "stats.detail" => details(db, uid, data),
         "stats.book" => book(db, uid, data),
         "stats.history" => history::history(db, uid, data),
-        "stats.notes" => notes::list(db, uid, data),
         "stats.numbers" => numbers(db, uid, data),
         "stats.leaders" => leaders(db, data),
         "stats.awards" => {
@@ -371,19 +370,14 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
     }
 }
 pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
-    if op == "stats.note" {
-        return notes::save(db, uid, data);
+    if op != "stats.hall" || !db.users[uid].admin() {
+        return Err("この操作は使えません。管理者にご相談ください。".into());
     }
-    registered(db, uid)?;
     let room = field(data, "id");
     if !play::public(db, room) || !db.stats.games.iter().any(|g| g.id == room) {
         return Err("公開対局の終了後に選択してください。".into());
     }
-    let list = match op {
-        "stats.star" => db.stats.stars.entry(uid.into()).or_default(),
-        "stats.hall" if db.users[uid].admin() => &mut db.stats.hall,
-        _ => return Err("この操作は使えません。管理者にご相談ください。".into()),
-    };
+    let list = &mut db.stats.hall;
     if data["active"] == true {
         list.insert(room.into());
     } else {

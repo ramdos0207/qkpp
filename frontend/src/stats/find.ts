@@ -1,5 +1,4 @@
 import type { Sheet } from './model'
-import { normalize } from '../numbers/notation'
 
 export const moveLabels: Record<string, string> = {
   play: '札を出す',
@@ -20,7 +19,7 @@ export const moveLabels: Record<string, string> = {
   transfer: '渡す・捨てる',
 }
 
-export const initialSearch = () => ({
+const initialSearch = () => ({
   term: '',
   kind: '',
   by: '',
@@ -35,7 +34,6 @@ export const initialFilters = () => ({
   preset: '',
   ranked: false,
   onlyHall: false,
-  mine: false,
   players: 0,
   against: '',
   outcome: '',
@@ -48,7 +46,7 @@ export type Filters = ReturnType<typeof initialFilters>
 const date = (day: number) => new Date(day * 86400000).toISOString().slice(0, 10)
 export const dayOf = (ms: number) => date(Math.floor((ms + 9 * 3600000) / 86400000))
 
-export function matching(game: Sheet, filters: Filters, archive: boolean) {
+export function matching(game: Sheet, filters: Filters) {
   const f = filters
   const q = f.q.trim().replace(/^@/, '').toLocaleLowerCase()
   return (
@@ -59,14 +57,13 @@ export function matching(game: Sheet, filters: Filters, archive: boolean) {
     (!f.start || dayOf(game.at) >= f.start) &&
     (!f.end || dayOf(game.at) <= f.end) &&
     (!f.against || (f.against === 'bot' ? game.bot : !game.bot)) &&
-    (archive
-      ? (!f.onlyHall || game.hall) && (!f.mine || game.stars)
-      : !f.outcome ||
-        (f.outcome === 'won'
-          ? game.won
-          : f.outcome === 'lost'
-            ? !game.won && !game.left
-            : game.left)) &&
+    (!f.onlyHall || game.hall) &&
+    (!f.outcome ||
+      (f.outcome === 'won'
+        ? game.won
+        : f.outcome === 'lost'
+          ? !game.won && !game.left
+          : game.left)) &&
     (!q ||
       game.players.some(
         (p) => p.name.toLocaleLowerCase().includes(q) || p.handle.toLowerCase().includes(q),
@@ -74,19 +71,12 @@ export function matching(game: Sheet, filters: Filters, archive: boolean) {
   )
 }
 
-export function order(games: Sheet[], key: string, archive: boolean) {
+export function order(games: Sheet[], key: string) {
   if (key === 'old') return games.slice().reverse()
-  if (key === 'moves') return games.slice().sort((a, b) => b.moves - a.moves)
+  if (key === 'turns') return games.slice().sort((a, b) => b.turns - a.turns)
   if (key === 'search')
     return games.slice().sort((a, b) => (b.search?.total ?? 0) - (a.search?.total ?? 0))
-  return key === 'votes' || (!key && archive)
-    ? games.slice().sort((a, b) => +b.hall - +a.hall || b.votes - a.votes)
-    : games
-}
-
-export function searchParams(input: MoveSearch) {
-  const term = normalize(input.term.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, '^$&'))
-  return { ...input, term, cards: input.cards || 0, minCards: input.minCards || 0 }
+  return games
 }
 
 export function strategyLink(

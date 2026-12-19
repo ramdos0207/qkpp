@@ -66,7 +66,6 @@
       <a href="#/learn/review">復習{marked ? '　' + marked + '手' : ''}</a>
       <a href="#/learn/plan">組み切り</a>
       <a href="#/learn/revisit">実戦の復習{dueCount ? '　今日 ' + dueCount + '手' : ''}</a>
-      <a href="#/math/import">数譜から検討</a>
     </div>
   </section>
   <PracticeToday />

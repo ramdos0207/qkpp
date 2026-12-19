@@ -27,15 +27,15 @@ pub(super) async fn initialize(tx: &Transaction<'_>) -> Result {
         return Err("Conflicting storage versions, refusing to overwrite existing data".into());
     }
     if initialized {
-        if tx
+        return match tx
             .query_one("SELECT version FROM qk_schema", &[])
             .await?
             .get::<_, i32>(0)
-            != 1
         {
-            return Err("Unsupported QK++ schema version".into());
-        }
-        return Ok(());
+            1 => add_turn_summaries(tx).await,
+            2 => Ok(()),
+            _ => Err("Unsupported QK++ schema version".into()),
+        };
     }
     tx.batch_execute(include_str!("schema.sql")).await?;
     let empty = Db::default();
@@ -80,6 +80,38 @@ pub(super) async fn initialize(tx: &Transaction<'_>) -> Result {
         tx.batch_execute("CLOSE legacy; DELETE FROM qk_items")
             .await?;
     }
+    Ok(())
+}
+
+// Process old tables once, without loading a user's entire replay history or
+// re-executing any rules. New rooms save the same summary at completion.
+async fn add_turn_summaries(tx: &Transaction<'_>) -> Result {
+    use qk_engine::events::Table;
+    use tokio_postgres::types::Json;
+    tx.batch_execute("ALTER TABLE qk_rooms ADD COLUMN turn_summary json")
+        .await?;
+    let rows = tx
+        .bind(
+            "SELECT id,state->'event_game' FROM qk_rooms WHERE finished",
+            &[],
+        )
+        .await?;
+    let update = tx
+        .prepare("UPDATE qk_rooms SET turn_summary=$2 WHERE id=$1")
+        .await?;
+    loop {
+        let chunk = tx.query_portal(&rows, 8).await?;
+        if chunk.is_empty() {
+            break;
+        }
+        for row in chunk {
+            let Json(table): Json<Table> = row.try_get(1)?;
+            let summary = table.turn_summary(play::HISTORY_FIELDS);
+            tx.execute(&update, &[&row.get::<_, &str>(0), &document(summary)])
+                .await?;
+        }
+    }
+    tx.batch_execute("UPDATE qk_schema SET version=2").await?;
     Ok(())
 }
 

@@ -24,7 +24,6 @@
   import Score from './Score.svelte'
   import Stage from './Stage.svelte'
   import Played from './Played.svelte'
-  import ReviewNotes from './ReviewNotes.svelte'
   import ReviewScan from './ReviewScan.svelte'
   import { decisionReader, knowledge, type Annotation, type Decision } from './scan'
   import ReviewSearch from './ReviewSearch.svelte'
@@ -33,8 +32,7 @@
   import { saveScore } from './download'
   import { activeSeat, eventLabel } from './draft'
   import { queueRefresh } from './refresh'
-  import { notePosition } from './notes'
-  import { replayPath } from './replay'
+  import { positionLabel, replayPath } from './replay'
   import WinGraph from './WinGraph.svelte'
 
   export let room: Active
@@ -539,16 +537,6 @@
               </details>
             {/if}
           </section>
-          <ReviewNotes
-            restore={(line) => tryLine(undefined, line)}
-            id={room.id}
-            index={cursor}
-            total={len}
-            {masked}
-            {pause}
-            {seek}
-            disabled={busy || index !== cursor}
-          />
         </div>
 
         <aside class="page" aria-busy={busy} bind:this={nextPanel} tabindex="-1">
@@ -666,7 +654,7 @@
           <div class="spread">
             <div class="row">
               <h2>対局の流れ</h2>
-              <small class="muted">{notePosition(cursor, len)}</small>
+              <small class="muted">{positionLabel(cursor, len)}</small>
             </div>
             <button class="link" on:click={() => jump(board)}>再生位置へ戻る</button>
           </div>

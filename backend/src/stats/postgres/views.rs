@@ -1,5 +1,5 @@
 use super::*;
-use crate::stats::{self, views::target};
+use crate::stats::{self, history::PUBLIC_PAGE, views::target};
 use serde_json::json;
 
 async fn participants(tx: &Transaction<'_>, db: &mut Db) -> Result {
@@ -28,24 +28,42 @@ pub(super) async fn history(
     } else {
         &db.users.values().find(|u| u.handle == handle).unwrap().id
     };
-    let portal = if data["archive"] == true {
+    let all = data["scope"] == "all";
+    let cards = data["firstCards"].as_i64();
+    let portal = if all {
         tx.bind(
-            "SELECT room FROM (SELECT room FROM qk_stars UNION SELECT room FROM qk_hall) a
-            JOIN qk_matches USING(room) JOIN qk_rooms ON id=room
-            WHERE access='public' ORDER BY seq DESC",
-            &[],
+            "SELECT room FROM qk_matches JOIN qk_rooms ON id=room
+            WHERE access='public' AND finished AND ($1::text='' OR seq < (
+                SELECT seq FROM qk_matches JOIN qk_rooms ON id=room
+                WHERE room=$1 AND access='public' AND finished
+            )) AND ($2::bigint IS NULL OR (turn_summary #>> '{fields,0,cards}')::bigint=$2)
+            ORDER BY seq DESC",
+            &[&field(data, "before"), &cards],
         )
         .await?
     } else {
         tx.bind(
-            "SELECT room FROM qk_results JOIN qk_matches USING(room)
-            WHERE actor=$1 AND finished_ms>=$2 ORDER BY match_seq DESC",
-            &[&owner, &cutoff(db, owner)],
+            "SELECT room FROM qk_results JOIN qk_matches USING(room) JOIN qk_rooms ON id=room
+            WHERE actor=$1 AND finished_ms>=$2
+            AND ($3::bigint IS NULL OR (turn_summary #>> '{fields,0,cards}')::bigint=$3)
+            ORDER BY match_seq DESC",
+            &[&owner, &cutoff(db, owner), &cards],
         )
         .await?
     };
-    let search = !data["search"].is_null();
-    let limit = if search { 8 } else { 256 };
+    // The portal has already positioned the cursor, including for move searches.
+    let mut query = data.clone();
+    if all {
+        query["before"] = Value::Null;
+    }
+    let search = !query["search"].is_null();
+    let limit = if search {
+        8
+    } else if all {
+        PUBLIC_PAGE as i32
+    } else {
+        256
+    };
     let mut result = vec![];
     loop {
         let chunk = tx.query_portal(&portal, limit).await?;
@@ -57,59 +75,31 @@ pub(super) async fn history(
         let hands = if search { Hands::All } else { Hands::Summary };
         games(tx, &mut page, &ids, hands).await?;
         participants(tx, &mut page).await?;
-        votes(tx, &mut page, uid, &ids).await?;
+        hall(tx, &mut page, &ids).await?;
         let reply = if search {
             play::postgres::rooms(tx, &mut page, &ids).await?;
             play::postgres::audience(tx, &mut page, &ids).await?;
             // Reconstructing and searching full games can be CPU intensive.
             let viewer = uid.to_owned();
-            let query = data.clone();
+            let query = query.clone();
             tokio::task::spawn_blocking(move || stats::history::history(&page, &viewer, &query))
                 .await?
         } else {
-            stats::history::history(&page, uid, data)
+            stats::history::history(&page, uid, &query)
         };
         match reply {
             Ok(Value::Array(rows)) => result.extend(rows),
             other => return Ok(other),
+        }
+        if all && result.len() >= PUBLIC_PAGE {
+            result.truncate(PUBLIC_PAGE);
+            break;
         }
         if chunk.len() < limit as usize {
             break;
         }
     }
     Ok(Ok(Value::Array(result)))
-}
-
-pub(super) async fn notes(tx: &Transaction<'_>, db: &Db, uid: &str, data: &Value) -> Result<Reply> {
-    let id = field(data, "id");
-    let list = db
-        .stats
-        .notes
-        .get(uid)
-        .into_iter()
-        .flat_map(|v| v.iter())
-        .filter(|n| id.is_empty() || n.id == id)
-        .collect::<Vec<_>>();
-    let mut rows = vec![];
-    for chunk in list.rchunks(8) {
-        let ids = chunk.iter().map(|n| n.id.clone()).collect::<Vec<_>>();
-        let mut page = db.clone();
-        page.stats.notes.insert(
-            uid.into(),
-            chunk
-                .iter()
-                .map(|n| (**n).clone())
-                .collect::<Vec<_>>()
-                .into(),
-        );
-        play::postgres::rooms(tx, &mut page, &ids).await?;
-        play::postgres::audience(tx, &mut page, &ids).await?;
-        match stats::notes::list(&page, uid, data) {
-            Ok(Value::Array(notes)) => rows.extend(notes),
-            other => return Ok(other),
-        }
-    }
-    Ok(Ok(Value::Array(rows)))
 }
 
 pub(super) async fn details(tx: &Transaction<'_>, db: &mut Db, uid: &str, data: &Value) -> Result {

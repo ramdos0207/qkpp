@@ -34,7 +34,7 @@ const paths = [
   'rules/named',
   'rules/compose/empty',
   'history',
-  'history/archive',
+  'history/all',
   'events',
   'clubs',
   'user/login',

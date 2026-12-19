@@ -134,7 +134,7 @@
       <button class="primary" type="submit"><Search size={16} />判定</button>
     </form>
     <div class="links">
-      <a href="#/math/live">対局支援</a><a href="#/math/import">数譜を取り込む</a>
+      <a href="#/math/live">対局支援</a>
     </div>
   </section>
   <div class="left">

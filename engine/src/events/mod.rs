@@ -1,10 +1,12 @@
 //! Transactional turn engine for TOML presets. Serialize Table only to trusted
 //! storage. All live views go through the same per-viewer projection.
 pub mod bot;
+mod history;
 mod host;
 mod standard;
 mod ui;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+pub use history::{FieldRun, TurnSummary};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

@@ -67,6 +67,10 @@ fn fixture() -> (Db, Value, Value) {
     // Legacy match summaries may have no play count. Keep their hand
     // details, relative order and statistics when importing them.
     let mut root = json!(db);
+    root["stats"]["notes"]["alice"] = json!([{
+        "id":room["id"],"index":0,"at":now(),"state":"later","memo":"legacy"
+    }]);
+    root["stats"]["stars"]["alice"] = json!([room["id"]]);
     let summary = &mut root["stats"]["games"][0];
     summary["plays"] = Value::Null;
     summary["hands"] = json!([
@@ -88,6 +92,7 @@ async fn old_items(client: &Client, db: &Db) -> Result {
         ("sessions", &root["sessions"]),
         ("play.rooms", &root["play"]["rooms"]),
         ("stats.logs", &root["stats"]["logs"]),
+        ("stats.notes", &root["stats"]["notes"]),
     ] {
         for (id, v) in items.as_object().unwrap() {
             rows.push((key, id.as_str(), v));
@@ -95,6 +100,7 @@ async fn old_items(client: &Client, db: &Db) -> Result {
     }
     rows.extend([
         ("stats.games", "0", &root["stats"]["games"][0]),
+        ("stats.stars", "", &root["stats"]["stars"]),
         ("stats.ratings", "", &root["stats"]["ratings"]),
         ("stats.first", "", &root["stats"]["first"]),
         ("stats.awards", "", &root["stats"]["awards"]),
@@ -178,6 +184,15 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
         assert_eq!(json!(db)["play"]["rooms"].as_object().unwrap().len(), 1);
         let app = Server::new(Store::Postgres(Box::new(pg)), db);
         assert!(Postgres::open(&url).await.is_err());
+        // Neither old field can publish a private room or be queried via the API.
+        assert_eq!(
+            read(&app, "stats.history", &json!({"scope":"all"})).await,
+            json!([])
+        );
+        assert_eq!(control.query_one(
+            "SELECT note->>'memo' FROM qk_notes JOIN qk_stars USING(uid,room) WHERE uid='alice'",
+            &[],
+        ).await?.get::<_, String>(0), "legacy");
         for op in [
             "me",
             "stats.history",
@@ -287,7 +302,23 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
             )
             .await?;
         drop(app);
+        // Simulate a v1 installation with existing results but no summaries.
+        control
+            .batch_execute(
+                "ALTER TABLE qk_rooms DROP COLUMN turn_summary; UPDATE qk_schema SET version=1",
+            )
+            .await?;
         let (pg, db) = Postgres::open(&url).await?;
+        assert_eq!(
+            control
+                .query_one(
+                    "SELECT count(*) FROM qk_rooms WHERE finished AND turn_summary IS NOT NULL",
+                    &[]
+                )
+                .await?
+                .get::<_, i64>(0),
+            2
+        );
         let app = Server::new(Store::Postgres(Box::new(pg)), db);
         assert_eq!(
             json!(&*app.db.read().await)["stats"],

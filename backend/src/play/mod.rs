@@ -96,53 +96,6 @@ fn find<'a>(db: &'a Db, uid: &str, data: &Value) -> Result<&'a Room, String> {
         .ok_or_else(|| "部屋が見つかりません。招待リンクかロビーをご確認ください。".into())
 }
 
-/// Minimal, spoiler-free context for a personal bookmark. The bookmark must
-/// work without retaining a bearer invitation in the user's account.
-pub(crate) fn replay_context(db: &Db, uid: &str, id: &str, index: usize) -> Option<Value> {
-    let room = db.play.rooms.get(id)?;
-    if !room.done() || !room.visible(db, uid, "") {
-        return None;
-    }
-    let table = room.event_game.as_ref()?;
-    if index > table.revision() {
-        return None;
-    }
-    let names = room.names(db);
-    Some(json!({
-        "label": room.label(),
-        "round": room.round,
-        "total": table.revision(),
-        "names": names.iter().take(8).collect::<Vec<_>>(),
-        "count": names.len(),
-        "player": table.actor(index).and_then(|seat| names.get(seat)),
-    }))
-}
-
-/// Persist only actions the author could have tried in this replay. In
-/// particular, a bookmark must still work without a private invitation key.
-pub(crate) fn checked_line(
-    db: &Db,
-    uid: &str,
-    id: &str,
-    index: usize,
-    data: &Value,
-) -> Result<Vec<Action>, String> {
-    let game = db
-        .play
-        .rooms
-        .get(id)
-        .filter(|r| r.done() && r.visible(db, uid, ""))
-        .and_then(|r| r.record())
-        .ok_or("この対局の手順は保存できません。")?;
-    let tested = variation(&game, index, data)?.ok_or("手順を1手以上選んでください。")?;
-    Ok(tested
-        .log
-        .into_iter()
-        .skip(index)
-        .map(|m| m.action)
-        .collect())
-}
-
 pub fn public(db: &Db, room: &str) -> bool {
     if db.stats.is_public(room) {
         return true;
@@ -151,6 +104,18 @@ pub fn public(db: &Db, room: &str) -> bool {
         .rooms
         .get(room)
         .is_some_and(|r| r.config.access == Access::Public)
+}
+
+pub(crate) const HISTORY_FIELDS: usize = 3;
+
+pub(crate) fn turn_summary(db: &Db, room: &str) -> Option<qk_engine::events::TurnSummary> {
+    db.play
+        .rooms
+        .get(room)?
+        .event_game
+        .as_ref()
+        .filter(|table| table.finished())
+        .map(|table| table.turn_summary(HISTORY_FIELDS))
 }
 
 /// Searches receive the original moves only if this viewer can open the

@@ -2,6 +2,8 @@ use super::views::at_match;
 use super::*;
 use crate::social::visible;
 
+pub(super) const PUBLIC_PAGE: usize = 100;
+
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 struct Search {
@@ -163,8 +165,20 @@ impl Search {
 }
 
 pub(super) fn history(db: &Db, uid: &str, data: &Value) -> Reply {
-    let archive = data["archive"] == true;
+    let all = data["scope"] == "all";
+    let first_cards = match &data["firstCards"] {
+        Value::Null => None,
+        value => Some(
+            value
+                .as_u64()
+                .filter(|n| (1..=864).contains(n))
+                .ok_or("最初の場の枚数を1〜864の整数で入力してください。")? as usize,
+        ),
+    };
     let handle = field(data, "handle");
+    if all && !handle.is_empty() {
+        return Err("すべての対局ではユーザーIDを指定できません。".into());
+    }
     let owner = if handle.is_empty() {
         uid
     } else {
@@ -175,39 +189,42 @@ pub(super) fn history(db: &Db, uid: &str, data: &Value) -> Reply {
             .id
     };
     let search = Search::parse(&data["search"])?;
-    let stars = db.stats.stars.get(uid);
-    let mut counts: HashMap<&String, usize> = HashMap::new();
-    for id in db.stats.stars.values().flatten() {
-        *counts.entry(id).or_default() += 1;
-    }
-    let limit = if db.users[owner].registered() {
+    let since = if db.users[owner].registered() {
         day(db.users[owner].created)
     } else {
         day(now())
     };
     let mut result = vec![];
+    let mut before = field(data, "before");
     for g in db.stats.games.iter().rev() {
         let public = play::public(db, &g.id);
-        let hall = db.stats.hall.contains(&g.id);
-        let votes = db
-            .stats
-            .votes
-            .get(&g.id)
-            .or_else(|| counts.get(&g.id))
-            .copied()
-            .unwrap_or(0);
-        let starred = stars.is_some_and(|s| s.contains(&g.id));
-        if archive {
-            if !public || (!hall && votes == 0) {
+        if all {
+            if !public {
+                continue;
+            }
+            if !before.is_empty() {
+                if g.id == before {
+                    before = "";
+                }
                 continue;
             }
         } else {
-            if !g.players.iter().any(|p| p == owner) || day(g.at) < limit {
+            if !g.players.iter().any(|p| p == owner) || day(g.at) < since {
                 continue;
             }
             if owner != uid && !g.ranked && (!public || !visible(db, uid, owner, "history")) {
                 continue;
             }
+        }
+        let summary = db
+            .stats
+            .summaries
+            .get(&g.id)
+            .cloned()
+            .or_else(|| play::turn_summary(db, &g.id))
+            .unwrap_or_default();
+        if first_cards.is_some_and(|n| summary.fields.first().is_none_or(|f| f.cards != n)) {
+            continue;
         }
         let found = if let Some(query) = &search {
             let Some(result) =
@@ -219,16 +236,42 @@ pub(super) fn history(db: &Db, uid: &str, data: &Value) -> Reply {
         } else {
             Value::Null
         };
-        let names = g
+        let place = |i: usize| g.places.get(i).copied().unwrap_or(i + 1);
+        let players = g
             .players
             .iter()
-            .map(|u| at_match(db, u, g.at))
+            .enumerate()
+            .map(|(i, u)| {
+                let mut player = at_match(db, u, g.at);
+                // A public replay should not turn a restricted personal history
+                // into a searchable list of that user's casual games.
+                if all
+                    && !g.ranked
+                    && db.users.get(u).is_some_and(User::registered)
+                    && !visible(db, uid, u, "history")
+                {
+                    player = json!({"name":"非公開","id":"","handle":"","icon":""});
+                }
+                player["rank"] = json!(place(i));
+                player["left"] = json!(g.left.contains(u));
+                player["rating"] = json!(g.points.get(u));
+                player["delta"] = json!(g.deltas.get(u));
+                player
+            })
             .collect::<Vec<_>>();
-        result.push(json!({"id":g.id,"at":g.at,"rank":g.players.iter().position(|u|u==owner).map(|v|g.places.get(v).copied().unwrap_or(v+1)),
-            "team":g.team,"won":g.won(owner),"players":names,"label":g.label,"preset":g.preset,"ranked":g.ranked,"official":g.official,
-            "delta":g.deltas.get(owner),"rating":g.points.get(owner),"public":public,"hall":hall,"votes":votes,
-            "bot":g.players.iter().any(|p|p.starts_with("bot:")),"search":found,
-            "stars":starred,"moves":g.plays.unwrap_or(g.hands.len()),"left":g.left.iter().any(|u|u==owner)}));
+        result.push(json!({
+            "id":g.id, "at":g.at, "rank":g.players.iter().position(|u|u==owner).map(place),
+            "team":g.team, "won":g.won(owner), "players":players, "label":g.label,
+            "preset":g.preset, "ranked":g.ranked, "official":g.official,
+            "delta":g.deltas.get(owner), "rating":g.points.get(owner),
+            "public":public, "hall":db.stats.hall.contains(&g.id),
+            "bot":g.players.iter().any(|p|p.starts_with("bot:")), "search":found,
+            "turns":summary.turns, "fields":summary.fields, "moreFields":summary.more_fields,
+            "moves":g.plays.unwrap_or(g.hands.len()), "left":g.left.iter().any(|u|u==owner)
+        }));
+        if all && result.len() == PUBLIC_PAGE {
+            break;
+        }
     }
-    Ok(json!(result))
+    Ok(Value::Array(result))
 }
