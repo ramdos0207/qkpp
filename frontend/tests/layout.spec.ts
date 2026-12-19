@@ -65,6 +65,9 @@ for (const [width, textSize, theme] of [
     page.on('pageerror', (error) => issues.add('Runtime error: ' + error.message))
     for (const path of paths) {
       await page.goto('/#/' + path)
+      if (path === 'feedback') {
+        await expect(page.getByRole('dialog', { name: 'フィードバック' })).toBeVisible()
+      }
       const heading = page.locator('main h1').first()
       await heading.waitFor()
       await page.evaluate(() => document.fonts.ready)

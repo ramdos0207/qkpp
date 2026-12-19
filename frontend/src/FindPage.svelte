@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   export let close: () => void
   import { Search, X, ArrowRight } from 'lucide-svelte'
-  import { prefs, route } from './app'
+  import { feedbackOpen, prefs, route } from './app'
   import { searchLinks, selectedLinks } from './destinations'
   import { normalize } from './numbers/notation'
   import { arrangeHand } from './numbers/arrange'
@@ -45,7 +45,7 @@
   function key(event: KeyboardEvent) {
     if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return
     if (event.key === 'Enter') {
-      const link = list.querySelector<HTMLAnchorElement>('#page-' + current)
+      const link = list.querySelector<HTMLElement>('#page-' + current)
       if (link) {
         event.preventDefault()
         link.click()
@@ -90,16 +90,34 @@
       {#if !filter.trim() && (!i || i === top.length || (i > top.length && matches[i - 1].group !== item.group))}
         <h3>{i < top.length ? 'よく使う機能' : item.group}</h3>
       {/if}
-      <a
-        class:chosen={current === i}
-        id={'page-' + i}
-        href={'#/' + item.path}
-        on:click={() => dialog.close()}
-      >
+      {#snippet label()}
         <span>{item.name}</span>
         {#if filter.trim()}<small class="muted">{item.group}</small>{/if}
         <ArrowRight size={16} />
-      </a>
+      {/snippet}
+      {#if item.path === 'feedback'}
+        <button
+          class="bare"
+          class:chosen={current === i}
+          id={'page-' + i}
+          aria-haspopup="dialog"
+          on:click={() => {
+            dialog.close()
+            feedbackOpen.set(true)
+          }}
+        >
+          {@render label()}
+        </button>
+      {:else}
+        <a
+          class:chosen={current === i}
+          id={'page-' + i}
+          href={'#/' + item.path}
+          on:click={() => dialog.close()}
+        >
+          {@render label()}
+        </a>
+      {/if}
     {:else}
       <p>見つかりませんでした。別の言葉でお試しください。</p>
     {/each}
@@ -135,7 +153,12 @@
     font-size: var(--sm);
     margin-block: 12px 4px;
   }
-  a {
+  nav button {
+    width: 100%;
+    font-weight: 400;
+    text-align: left;
+  }
+  nav :is(a, button) {
     padding: 8px 12px;
     min-height: 44px;
     display: flex;
@@ -146,9 +169,7 @@
     text-decoration: none;
     font-size: var(--sm);
   }
-  a.chosen,
-  a:hover,
-  a:focus-visible {
+  nav :is(a, button):is(.chosen, :hover, :focus-visible) {
     color: var(--accent);
     background: var(--surface);
   }
@@ -156,7 +177,7 @@
     flex: 1;
     overflow-wrap: anywhere;
   }
-  a :global(svg) {
+  nav :global(svg) {
     flex: none;
   }
 </style>

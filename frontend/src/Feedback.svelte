@@ -1,14 +1,12 @@
 <script lang="ts">
-  import { call, dateText, me, online, route } from './app'
-  import { query } from './query'
-
-  type Entry = { id: number; handle: string | null; message: string; at: number }
-  $: inbox = $route[1] === 'admin'
-  $: before = Number($route[2]) || undefined
-  $: canRead = inbox && $me.admin
-  $: entries = query<{ items: Entry[]; more: boolean }>('feedback.list', { before }, canRead)
+  import { onMount, tick } from 'svelte'
+  import { X } from 'lucide-svelte'
+  import { call, feedbackOpen, me, online, route } from './app'
 
   const limit = 2000
+  let dialog: HTMLDialogElement
+  let field: HTMLTextAreaElement
+  let done: HTMLButtonElement
   let message = ''
   let sending = false
   let sent = false
@@ -16,6 +14,17 @@
   $: content = message.trim()
   $: length = [...content].length
   $: canSend = $online && !sending && length > 0 && length <= limit
+
+  onMount(() => {
+    dialog.showModal()
+    field.focus()
+  })
+
+  async function another() {
+    sent = false
+    await tick()
+    field.focus()
+  }
 
   async function send() {
     if (!canSend) return
@@ -25,6 +34,8 @@
       await call('feedback.add', { message: content })
       message = ''
       sent = true
+      await tick()
+      done?.focus()
     } catch (e) {
       error = (e as Error).message
     } finally {
@@ -33,51 +44,26 @@
   }
 </script>
 
-<div class="page">
-  {#if inbox}
+<dialog
+  closedby="any"
+  bind:this={dialog}
+  aria-labelledby="feedback-title"
+  on:close={() => feedbackOpen.set(false)}
+>
+  <div class="stack">
     <div class="spread">
-      <h1>フィードバック一覧</h1>
-      <a href="#/feedback">送信フォームへ</a>
-    </div>
-    {#if !$me.admin}
-      <p>このページは管理者だけが閲覧できます。</p>
-    {:else if $entries.error}
-      <p class="error" role="alert">{$entries.error}</p>
-    {:else if !$entries.data}
-      <p class="empty" role="status">読み込み中…</p>
-    {:else}
-      {#if before}<a href="#/feedback/admin">最新の投稿に戻る</a>{/if}
-      {#each $entries.data.items as entry (entry.id)}
-        <article>
-          <div class="spread">
-            {#if entry.handle}
-              <a href={'#/user/' + entry.handle}>@{entry.handle}</a>
-            {:else}
-              <b>{entry.handle === null ? 'ゲスト' : '退会したユーザー'}</b>
-            {/if}
-            <small class="muted num">{dateText(entry.at)}</small>
-          </div>
-          <p>{entry.message}</p>
-        </article>
-      {:else}
-        <p class="empty panel">フィードバックはありません。</p>
-      {/each}
-      {#if $entries.data.more}
-        <a class="button" href={'#/feedback/admin/' + $entries.data.items.at(-1)?.id}>
-          以前の投稿を見る
-        </a>
+      <h2 id="feedback-title">フィードバック</h2>
+      {#if !sent}
+        <button class="bare" aria-label="閉じる" on:click={() => dialog.close()}>
+          <X size={24} />
+        </button>
       {/if}
-    {/if}
-  {:else}
-    <div class="spread">
-      <h1>フィードバック</h1>
-      {#if $me.admin}<a href="#/feedback/admin">フィードバック一覧</a>{/if}
     </div>
     {#if sent}
       <p role="status">フィードバックを送信しました。ありがとうございます。</p>
       <div class="row">
-        <a class="button" href="#/">ホームに戻る</a>
-        <button on:click={() => (sent = false)}>続けて送る</button>
+        <button class="primary" bind:this={done} on:click={() => dialog.close()}>閉じる</button>
+        <button on:click={another}>続けて送る</button>
       </div>
     {:else}
       <form class="stack" on:submit|preventDefault={send}>
@@ -85,21 +71,22 @@
         <div class="field">
           <div class="spread">
             <label for="feedback">内容</label>
-            <small class="muted num" class:error={length > limit} id="count">
+            <small class="muted num" class:error={length > limit} id="feedback-count">
               {length} / {limit}文字
             </small>
           </div>
           <textarea
             id="feedback"
-            rows="8"
+            bind:this={field}
+            rows="6"
             required
-            aria-describedby="count privacy"
+            aria-describedby="feedback-count feedback-privacy"
             aria-invalid={length > limit}
             disabled={sending}
             bind:value={message}
             on:input={() => (error = '')}></textarea>
         </div>
-        <small class="muted" id="privacy">
+        <small class="muted" id="feedback-privacy">
           {#if $me.guest}
             ゲストとして送信します。
           {:else}
@@ -114,28 +101,22 @@
         {:else if !$online}
           <p role="status">接続が戻ると送信できます。</p>
         {/if}
-        <div>
+        <div class="spread">
           <button class="primary" disabled={!canSend}>{sending ? '送信中…' : '送信する'}</button>
+          {#if $me.admin && $route[0] !== 'feedback'}
+            <a href="#/feedback/admin">フィードバック一覧</a>
+          {/if}
         </div>
       </form>
     {/if}
-  {/if}
-</div>
+  </div>
+</dialog>
 
 <style>
-  .page {
-    max-width: 640px;
-    margin-inline: auto;
+  dialog {
+    width: 560px;
   }
   small {
     font-weight: 400;
-  }
-  article {
-    border-bottom: 2px solid var(--line);
-    padding-bottom: 24px;
-  }
-  article p {
-    margin-top: 8px;
-    white-space: pre-wrap;
   }
 </style>

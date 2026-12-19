@@ -52,6 +52,13 @@ function checkDay() {
   dayTimer = window.setTimeout(checkDay, (day + 1) * dayMs - 9 * 3600000 - Date.now() + 1200)
 }
 export const ready = writable(false)
+// Bookmarked form URLs open over the current page, or home on a fresh load.
+function openFeedbackLink(previousUrl = '#/') {
+  if (location.hash !== '#/feedback') return false
+  history.replaceState(history.state, '', previousUrl)
+  return true
+}
+export const feedbackOpen = writable(openFeedbackLink())
 const parts = () =>
   location.hash
     .replace(/^#\/?/, '')
@@ -80,7 +87,10 @@ export function toast(message: string, error = false, path?: string) {
   banner.set({ message, error, path })
   toastTimer = window.setTimeout(() => banner.set(null), error || path ? 8000 : 3500)
 }
-window.addEventListener('hashchange', () => {
+window.addEventListener('hashchange', (event) => {
+  const feedback = openFeedbackLink(event.oldURL)
+  feedbackOpen.set(feedback)
+  if (feedback) return
   modalNumber.set('')
   banner.set(null)
   route.set(parts())
@@ -237,6 +247,7 @@ function updateMe(user: Me, initial = false) {
   const prev = get(me)
   const switched = prev.id && (user.id !== prev.id || user.guest !== prev.guest)
   if (switched) {
+    feedbackOpen.set(false)
     modalNumber.set('')
     modalOwner.set('')
     banner.set(null)

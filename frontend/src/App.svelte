@@ -7,6 +7,7 @@
     me,
     online,
     ready,
+    feedbackOpen,
     modalNumber,
     connect,
     go,
@@ -16,6 +17,7 @@
   import HeaderLink from './HeaderLink.svelte'
   import Avatar from './Avatar.svelte'
   import Home from './Home.svelte'
+  import Feedback from './Feedback.svelte'
   import NumberDialog from './NumberDialog.svelte'
   import FindPage from './FindPage.svelte'
 
@@ -33,7 +35,7 @@
     bots: () => import('./play/BotPage.svelte'),
     'guide/bot-sdk': () => import('./play/BotSdk.svelte'),
     user: () => import('./User.svelte'),
-    feedback: () => import('./Feedback.svelte'),
+    'feedback/admin': () => import('./FeedbackList.svelte'),
     clubs: () => import('./Clubs.svelte'),
     settings: () => import('./Settings.svelte'),
     notices: () => import('./Notices.svelte'),
@@ -57,19 +59,17 @@
   $: document.body.classList.toggle('overlay', overlay)
   // Numbers handles both routes. Re-importing it on a change between them
   // would mount it twice and consume a pending score sheet on the first mount.
-  $: pageId =
-    section === 'guide' && $route[1] === 'bot-sdk'
-      ? 'guide/bot-sdk'
-      : section === 'learn'
-        ? 'math'
-        : section
+  $: subpage = section + '/' + $route[1]
+  $: pageId = Object.hasOwn(routes, subpage) ? subpage : section === 'learn' ? 'math' : section
   $: page = Object.hasOwn(routes, pageId) ? routes[pageId]() : undefined
   $: title =
     section === 'settings'
       ? '設定'
-      : ([...navigation, ...destinations].find(
-          (item) => item.path === (section === 'guide' ? pageId : section),
-        )?.name ?? '素数大富豪')
+      : pageId === 'feedback/admin'
+        ? 'フィードバック一覧'
+        : ([...navigation, ...destinations].find(
+            (item) => item.path === (section === 'guide' ? pageId : section),
+          )?.name ?? '素数大富豪')
   function close() {
     expanded = undefined
     menu = false
@@ -244,9 +244,15 @@
         {#each footerPages as item}
           <a href={'#/' + item.path}>{item.name}</a>
         {/each}
+        <button class="link" aria-haspopup="dialog" on:click={() => feedbackOpen.set(true)}>
+          フィードバック
+        </button>
       </nav>
     </div>
   </footer>
+{/if}
+{#if $feedbackOpen}
+  <Feedback />
 {/if}
 {#if $modalNumber}
   {#key $modalNumber}<NumberDialog number={$modalNumber} />{/key}
@@ -349,7 +355,8 @@
     gap: 4px 24px;
     flex-wrap: wrap;
   }
-  footer nav a {
+  footer nav a,
+  footer nav button {
     font-size: var(--sm);
     color: var(--muted);
     font-weight: 400;

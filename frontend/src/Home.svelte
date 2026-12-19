@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ArrowRight, ChevronRight, Plus, Search } from 'lucide-svelte'
-  import { me, prefs, online, revision, go, toast, cached, remember } from './app'
+  import { me, prefs, online, revision, go, toast, cached, remember, feedbackOpen } from './app'
   import { linkDefaults, selectedLinks } from './destinations'
   import { preset, presets } from './rules/types'
   import {
@@ -209,7 +209,13 @@
       aria-label="よく使う機能"
     >
       {#each links as link}
-        <a href={'#/' + link.path}>{link.name}<ChevronRight size={16} /></a>
+        {#if link.path === 'feedback'}
+          <button class="bare" aria-haspopup="dialog" on:click={() => feedbackOpen.set(true)}>
+            {link.name}<ChevronRight size={16} />
+          </button>
+        {:else}
+          <a href={'#/' + link.path}>{link.name}<ChevronRight size={16} /></a>
+        {/if}
       {/each}
       <div><a class="edit" href="#/settings/home">ホームを編集</a></div>
     </nav>
@@ -351,7 +357,7 @@
   }
   .heading,
   .line,
-  .shortcuts a,
+  .shortcuts :is(a, button),
   .more {
     display: flex;
     justify-content: space-between;
@@ -368,7 +374,7 @@
   }
   .heading:hover,
   .line:hover,
-  .shortcuts a:hover,
+  .shortcuts :is(a, button):hover,
   .more:hover {
     color: var(--accent);
     text-decoration: underline;
@@ -452,16 +458,21 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     row-gap: 8px;
   }
-  .shortcuts a {
+  .shortcuts :is(a, button) {
     padding: 8px 16px;
     border-left: 2px solid var(--line);
     font-size: var(--sm);
   }
-  .shortcuts a:nth-child(3n + 1) {
+  .shortcuts button {
+    line-height: inherit;
+    text-align: left;
+    border-radius: 0;
+  }
+  .shortcuts :is(a, button):nth-child(3n + 1) {
     padding-left: 0;
     border: none;
   }
-  .shortcuts a:last-child {
+  .shortcuts :is(a, button):last-child {
     padding-right: 0;
   }
   .shortcuts div {
@@ -593,7 +604,7 @@
     .shortcuts {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
-    .shortcuts a {
+    .shortcuts :is(a, button) {
       padding-inline: 8px;
       gap: 4px;
     }

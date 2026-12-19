@@ -129,7 +129,7 @@ export const navigation = [
   },
   { path: 'learn', name: '学習', pages: learnCards },
 ]
-export const footerPages = links('guide', 'feedback')
+export const footerPages = links('guide')
 export const settingsPages = destinations.filter((item) => item.path.startsWith('settings/'))
 
 export function userTabs(admin: boolean): PageLink[] {

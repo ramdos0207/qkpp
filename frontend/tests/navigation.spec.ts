@@ -48,19 +48,55 @@ test('home shows the room count and the lobby shows the online count', async ({ 
   await expect(online).toBeVisible()
 })
 
-test('footer pages leave all main menu links unselected', async ({ page }) => {
+test('the guide link in the footer leaves all main menu links unselected', async ({ page }) => {
   await page.goto('/')
   const menu = page.getByRole('navigation', { name: 'メインメニュー' })
   const current = menu.locator('[aria-current="page"]')
   await expect(current).toHaveText('ホーム')
   const footer = page.getByRole('navigation', { name: '関連ページ' })
-  const pages = { 使い方: 'guide', フィードバック: 'feedback' }
-  await expect(footer.getByRole('link')).toHaveText(Object.keys(pages))
-  for (const [name, path] of Object.entries(pages)) {
-    await footer.getByRole('link', { name }).click()
-    await expect(page).toHaveURL('/#/' + path)
-    await expect(current).toHaveCount(0)
-  }
+  await expect(footer.getByRole('link')).toHaveText(['使い方'])
+  await expect(footer.getByRole('button', { name: 'フィードバック' })).toBeVisible()
+  await footer.getByRole('link', { name: '使い方' }).click()
+  await expect(page).toHaveURL('/#/guide')
+  await expect(current).toHaveCount(0)
+})
+
+test('home shortcuts and finder results open feedback over the current page', async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem('qk.prefs', JSON.stringify({ homeLinks: 'feedback,events' })),
+  )
+  await page.goto('/')
+  const input = page.getByRole('textbox', { name: '数字または札' })
+  await input.fill('QK')
+  const shortcut = page
+    .getByRole('navigation', { name: 'よく使う機能' })
+    .getByRole('button', { name: 'フィードバック' })
+  const dialog = page.getByRole('dialog', { name: 'フィードバック' })
+  await shortcut.click()
+  await expect(dialog.getByRole('textbox', { name: '内容' })).toBeFocused()
+  await page.mouse.click(4, 4)
+  await expect(dialog).toBeHidden()
+  await expect(shortcut).toBeFocused()
+  await page.keyboard.press('Control+k')
+  const finder = page.getByRole('dialog', { name: '機能を探す' })
+  const search = finder.getByRole('searchbox')
+  await search.fill('不具合')
+  await search.press('Enter')
+  await expect(finder).toBeHidden()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(page).toHaveURL('/')
+  await expect(input).toHaveValue('QK')
+})
+
+test('a bookmarked feedback URL opens the dialog over home', async ({ page }) => {
+  await page.goto('/#/feedback')
+  const dialog = page.getByRole('dialog', { name: 'フィードバック' })
+  await dialog.getByRole('button', { name: '閉じる' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page).toHaveURL('/#/')
+  await expect(page.getByRole('heading', { name: '素数大富豪', exact: true })).toBeVisible()
 })
 
 test('keyboard users can enter and dismiss a section list', async ({ page }) => {
