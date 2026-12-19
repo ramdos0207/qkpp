@@ -167,19 +167,6 @@ pub(super) async fn save(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
             if Some(u) == before.users.get(id) {
                 continue;
             }
-            // Moderation only changes the suspension bit of a profile.
-            if before
-                .users
-                .get(id)
-                .is_some_and(|old| old.suspended != u.suspended)
-            {
-                tx.execute(
-                    "UPDATE qk_users SET suspended=$2 WHERE id=$1",
-                    &[id, &u.suspended],
-                )
-                .await?;
-                continue;
-            }
             if *id != u.id {
                 return Err("User ID mismatch".into());
             }

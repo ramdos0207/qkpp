@@ -1035,37 +1035,6 @@ paths:
                   maxItems: 20
                   items: {$ref: '#/components/schemas/Feedback'}
                 more: {type: boolean, description: さらに古い投稿があるか}
-          reports.add:
-            summary: 対象者の内部IDを指定して通報する。同じ相手は1分に1回
-            access: 登録者
-            effect: write
-            request:
-              type: object
-              required: [id, reason]
-              properties:
-                id: {type: string}
-                room: {type: string, maxLength: 64}
-                reason: {type: string, maxLength: 500, minLength: 1}
-            result: {$ref: '#/components/schemas/Empty'}
-          reports.list:
-            summary: 通報一覧を取得する
-            access: 管理者
-            effect: read
-            request: {$ref: '#/components/schemas/Empty'}
-            result:
-              type: array
-              items: {$ref: '#/components/schemas/ReportRow'}
-          reports.resolve:
-            summary: 通報を処理し、任意で利用停止状態を更新する
-            access: 管理者
-            effect: write
-            request:
-              type: object
-              required: [id]
-              properties:
-                id: {type: string}
-                suspend: {type: boolean}
-            result: {$ref: '#/components/schemas/Empty'}
           stats.profile:
             summary: 自分の実績・レートと成績の概要を取得する
             access: 全員
@@ -1604,9 +1573,6 @@ components:
             - clubs.decide
             - feedback.add
             - feedback.list
-            - reports.add
-            - reports.list
-            - reports.resolve
             - stats.profile
             - stats.detail
             - stats.book
@@ -2967,25 +2933,6 @@ components:
         handle: {type: [string, 'null'], description: 投稿者のユーザーID。ゲストはnull、退会済みは空文字}
         message: {type: string, minLength: 1, maxLength: 2000}
         at: {type: integer, minimum: 0}
-    Report:
-      type: object
-      required: [id, from, uid, room, reason, at, closed]
-      properties:
-        id: {type: string}
-        from: {type: string}
-        uid: {type: string}
-        room: {type: string}
-        reason: {type: string}
-        at: {type: integer, minimum: 0}
-        closed: {type: boolean}
-    ReportRow:
-      type: object
-      required: [report, from, user, suspended]
-      properties:
-        report: {$ref: '#/components/schemas/Report'}
-        from: {$ref: '#/components/schemas/Identity'}
-        user: {$ref: '#/components/schemas/Identity'}
-        suspended: {type: boolean}
     Encounter:
       type: object
       required: [at, kind, number, prime, cards, link, hnp, discovery]

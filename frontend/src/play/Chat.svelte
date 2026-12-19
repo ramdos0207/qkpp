@@ -1,38 +1,18 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { SendHorizontal } from 'lucide-svelte'
-  import { call, cached, me, prefs, remember, toast } from '../app'
+  import { cached, me, prefs, remember } from '../app'
   import type { Message, Send, Room } from './api'
 
   export let room: Room
   export let send: Send
   export let overlay = false
+  export let messages: Message[]
+  export let busy: boolean
   const key = 'chat.' + room.id + '.' + $me.id
   let override = cached<boolean | null>(key, null)
   $: muted = override ?? $prefs.hideChat
   $: shared = room.config.ranked || room.tournament
-  let report = false
-  let reason = ''
-  let target = ''
-  let reporting = false
-  $: others = room.players.filter((p) => !p.level && p.uid !== $me.id)
-  async function submitReport() {
-    if (busy || !target || !reason.trim() || reporting) return
-    reporting = true
-    try {
-      await call('reports.add', { id: target, room: room.id, reason })
-      toast('運営に通報しました。')
-      reason = ''
-      target = ''
-      report = false
-    } catch (e) {
-      toast((e as Error).message, true)
-    } finally {
-      reporting = false
-    }
-  }
-  export let messages: Message[]
-  export let busy: boolean
   let body = ''
   type Outgoing = { text: string; uid: string; after: number }
   let outgoing: Outgoing | undefined
@@ -124,26 +104,6 @@
         </form>
       {/if}
     {/if}
-    {#if !overlay && !$me.guest && others.length}
-      <details bind:open={report}>
-        <summary>対局者を通報</summary>
-        <form class="report" on:submit|preventDefault={submitReport}>
-          <select bind:value={target} aria-label="通報する人" required>
-            <option value="" disabled>プレイヤーを選択</option>
-            {#each others as p}<option value={p.uid}>{p.name}</option>{/each}
-          </select>
-          <textarea
-            aria-label="通報理由"
-            bind:value={reason}
-            maxlength="500"
-            required
-            placeholder="状況を説明してください"></textarea>
-          <button class="danger" disabled={busy || !target || !reason.trim() || reporting}>
-            運営に通報
-          </button>
-        </form>
-      </details>
-    {/if}
   </div>
 {/if}
 
@@ -172,16 +132,5 @@
   form {
     display: flex;
     gap: 8px;
-  }
-  .report {
-    flex-direction: column;
-    padding-block: 8px;
-  }
-  summary {
-    padding-block: 4px;
-  }
-  details button {
-    min-height: 32px;
-    padding: 4px 8px;
   }
 </style>

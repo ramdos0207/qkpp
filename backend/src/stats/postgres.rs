@@ -159,8 +159,7 @@ async fn games(tx: &Transaction<'_>, db: &mut Db, ids: &[String], hands: Hands<'
         }
         g.players.push(p);
     }
-    // Older summaries have no play count. Only those need to fall back to
-    // counting hands for history and early-exit detection.
+    // History falls back to counting hands for older summaries without a play count.
     let legacy;
     let (rooms, number) = match hands {
         Hands::All => (ids, None),
@@ -281,18 +280,7 @@ pub(crate) async fn prepare(
         )
         .await?,
     );
-    let rooms = tx
-        .query(
-            "SELECT DISTINCT q.room FROM unnest($1::text[]) AS p(id)
-            CROSS JOIN LATERAL (SELECT room FROM qk_results
-                WHERE actor=p.id ORDER BY match_seq DESC LIMIT 5) q",
-            &[&players],
-        )
-        .await?
-        .iter()
-        .map(|r| r.get(0))
-        .collect::<Vec<_>>();
-    games(tx, db, &rooms, Hands::Summary).await
+    Ok(())
 }
 
 pub(crate) async fn profile(tx: &Transaction<'_>, db: &mut Db, uid: &str) -> Result {

@@ -56,6 +56,9 @@ test('a new guest joins a waiting host in one click from the home screen', async
     await row.getByRole('button', { name: '参加', exact: true }).click()
     await expect(other).toHaveURL(page.url())
     await expect(button(other, '準備完了')).toBeVisible()
+    await expect(button(page, 'ゲストを外す')).toBeEnabled()
+    await expect(page.getByRole('log', { name: 'チャットの履歴' })).toBeVisible()
+    await expect(page.getByText('対局者を通報')).toHaveCount(0)
     await button(other, '退室').click()
     await button(page, '退室').click()
   } finally {
@@ -869,6 +872,7 @@ test('turn alerts follow a player outside the table and expire on the next turn'
     await page.goto('/#/notices')
     await peer.goto('/#/user/' + host.handle)
     await button(peer, 'フォロー').click()
+    await expect(button(peer, '通報')).toHaveCount(0)
     await expect(page.locator('main')).toContainText('フォローされました')
     const room = await operation(page, 'play.create')
     await operation(page, 'play.config', { ...room, config: { title: '練習卓', first: 0 } })

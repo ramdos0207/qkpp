@@ -43,8 +43,6 @@
   let filter = 'all'
   let search = ''
   let q = ''
-  let reporting = false
-  let reason = ''
   let privacy: Record<string, string> = {
     profile: 'public',
     book: 'public',
@@ -57,7 +55,7 @@
     ['history', '対局履歴'],
     ['online', 'オンライン状態'],
   ].filter(([key]) => key !== 'book' || features.stats)
-  const pages = ['login', 'register', 'edit', 'privacy', 'settings', 'search', 'friends', 'admin']
+  const pages = ['login', 'register', 'edit', 'privacy', 'settings', 'search', 'friends']
   $: section = $route[1] || ''
   $: registering = section === 'register'
   $: emailLogin = section === 'login' && $route[2] === 'email'
@@ -80,7 +78,7 @@
           ? '退会できませんでした。登録時と同じtraQアカウントで認証してください。'
           : 'traQでのログインが完了しませんでした。もう一度お試しください。'
     }
-    reporting = terms = false
+    terms = false
     privacy = {
       profile: 'public',
       book: 'public',
@@ -92,7 +90,6 @@
   $: browsing = !pages.includes(section) || ['login', 'register'].includes(section)
   $: person = query('users.profile', { handle: publicHandle }, browsing)
   $: contacts = query<any[]>('users.search', { filter, q }, section === 'search')
-  $: reports = query<any[]>('reports.list', {}, section === 'admin' && $me.admin)
   $: current = $person.data
   $: profile = current?.profile
   $: history = query<Sheet[]>(
@@ -183,12 +180,6 @@
       await create({ invite: uid })
     } catch (e) {
       toast((e as Error).message, true)
-    }
-  }
-  async function report() {
-    if (await mutate('reports.add', { id: current.id, reason }, '通報を受け付けました。')) {
-      reporting = false
-      reason = ''
     }
   }
   async function follow(p: any) {
@@ -479,27 +470,6 @@
           </div>
         </div>
       {:else}<p class="empty">該当するユーザーはいません。</p>{/each}
-    {:else if section === 'admin' && $me.admin}
-      {#each $reports.data || [] as r}
-        <div class="panel stack">
-          <b>{r.user.name} ・ {r.report.closed ? '確認済み' : '未確認'}</b>
-          <p>{r.report.reason}</p>
-          <div class="row">
-            {#if r.report.room}<a href={'#/replay/' + r.report.room}>対象局</a>{/if}
-            <button on:click={() => mutate('reports.resolve', { id: r.report.id })}>
-              確認済みにする
-            </button>
-            <button
-              class="danger"
-              on:click={() =>
-                confirm('アカウントの利用状態を変更しますか？') &&
-                mutate('reports.resolve', { id: r.report.id, suspend: !r.suspended })}
-            >
-              {r.suspended ? '停止を解除' : '利用停止'}
-            </button>
-          </div>
-        </div>
-      {:else}<p>通報はありません。</p>{/each}
     {:else if current}
       <div class="spread">
         <div class="row">
@@ -526,18 +496,9 @@
             <button class:primary={!current.following} on:click={() => follow(current)}>
               {current.following ? 'フォロー解除' : 'フォロー'}
             </button>
-            <button on:click={() => (reporting = !reporting)}>通報</button>
           </div>
         {/if}
       </div>
-      {#if reporting}
-        <form class="panel stack" on:submit|preventDefault={report}>
-          <label class="field">
-            通報理由<textarea rows="3" required maxlength="500" bind:value={reason}></textarea>
-          </label>
-          <div><button class="danger">通報する</button></div>
-        </form>
-      {/if}
       {#if profile}
         {#if current.bio}<p class="bio">{current.bio}</p>{/if}
         {#if current.favorite}<div class="row">

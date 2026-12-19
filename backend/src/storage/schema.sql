@@ -1,7 +1,7 @@
--- Version 5. Milliseconds are UTC, as on the wire. JSON is used for engine
+-- Version 6. Milliseconds are UTC, as on the wire. JSON is used for engine
 -- state and variable-format documents. Unlike jsonb it preserves escaped NUL.
 CREATE TABLE qk_schema (version integer PRIMARY KEY);
-INSERT INTO qk_schema VALUES (5);
+INSERT INTO qk_schema VALUES (6);
 
 CREATE TABLE qk_users (
     id text PRIMARY KEY, handle text NOT NULL, name text NOT NULL,
@@ -110,11 +110,6 @@ CREATE TABLE qk_members (
     pending boolean NOT NULL, position integer NOT NULL, PRIMARY KEY(club,uid)
 );
 CREATE INDEX ON qk_members(uid,club);
-CREATE TABLE qk_reports (
-    id text PRIMARY KEY, seq bigint GENERATED ALWAYS AS IDENTITY, reporter text NOT NULL,
-    subject text NOT NULL REFERENCES qk_users, at_ms bigint NOT NULL, report json NOT NULL
-);
-CREATE INDEX ON qk_reports(reporter,subject,at_ms);
 CREATE TABLE qk_feedback (
     seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, sender text REFERENCES qk_users,
     message text NOT NULL, at_ms bigint NOT NULL

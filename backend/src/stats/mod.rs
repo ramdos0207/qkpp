@@ -43,15 +43,6 @@ struct Match {
     left: Vec<String>,
 }
 impl Match {
-    fn early_exit(&self, uid: &str) -> bool {
-        // A legacy classic summary has no numeric hands, so the duration
-        // of those games cannot be inferred from the summary alone.
-        let short = self.plays.map_or_else(
-            || self.preset != "classic" && self.hands.len() < 2,
-            |plays| plays < 2,
-        );
-        self.ranked && self.players.len() == 2 && short && self.left.iter().any(|u| u == uid)
-    }
     fn won(&self, uid: &str) -> bool {
         if !self.places.is_empty() {
             return self
@@ -505,25 +496,6 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
                 continue;
             };
             encounter(db, user, kind, &m.value, &recipe, &link)
-        }
-    }
-    if ranked && players.len() == 2 && plays < 2 && !game.left.is_empty() {
-        for &seat in &game.left {
-            let uid = &players[seat];
-            let recent = games(db, uid)
-                .rev()
-                .take(5)
-                .filter(|g| g.early_exit(uid))
-                .count();
-            if recent >= 2 {
-                social::report(
-                    db,
-                    "system",
-                    uid,
-                    room,
-                    "直近の対局で開始直後の退出が繰り返されています。",
-                )
-            }
         }
     }
     db.stats.games.push(Shared::from(Match {
@@ -1088,18 +1060,13 @@ mod tests {
         assert_eq!(history[0]["ranked"], true);
     }
     #[test]
-    fn review_signals_count_recent_matches_and_include_classic_plays() {
+    fn classic_history_counts_plays_and_repeated_immediate_exits() {
         let mut db = Db::default();
         add(&mut db, "a");
         add(&mut db, "b");
         let players = ["a".to_owned(), "b".to_owned()];
-        let reports = |db: &Db| {
-            serde_json::to_value(&db.social).unwrap()["reports"]
-                .as_array()
-                .unwrap()
-                .len()
-        };
-        for i in 0..9 {
+        let social = db.social.clone();
+        for i in 0..4 {
             let mut game = Game::position(
                 Settings::preset("classic"),
                 vec![
@@ -1112,14 +1079,14 @@ mod tests {
                 false,
             )
             .unwrap();
-            if i < 6 {
+            if i == 0 {
                 game.act(0, single("3d")).unwrap();
                 game.act(1, single("5s")).unwrap();
             }
             game.act(0, Action::Leave).unwrap();
             finish(&mut db, &i.to_string(), &game, &players, true);
-            assert_eq!(reports(&db), usize::from(i == 8));
         }
+        assert!(db.social.same(&social));
         let history = read(&db, "a", "stats.history", &json!({})).unwrap();
         assert_eq!(history[0]["moves"], 0);
         assert_eq!(history[3]["moves"], 2);

@@ -229,8 +229,7 @@ async fn load(
         "feedback.list" if db.users[uid].admin() => {
             return Ok(Some(Ok(social::postgres::feedback(tx, data).await?)));
         }
-        "users.profile" | "users.search" | "users.follow" | "notices.read" | "notices.list"
-        | "reports.list" | "reports.add" | "reports.resolve" => {
+        "users.profile" | "users.search" | "users.follow" | "notices.read" | "notices.list" => {
             social::postgres::load(tx, db, uid, op, data).await?
         }
         _ if op.starts_with("clubs.") => social::postgres::clubs(tx, db, uid, op, data).await?,

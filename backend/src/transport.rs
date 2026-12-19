@@ -279,7 +279,6 @@ async fn process(
             | "notices.list"
             | "rules.list"
             | "rules.get"
-            | "reports.list"
             | "feedback.list"
     ) {
         let mut current = server.db.write().await;

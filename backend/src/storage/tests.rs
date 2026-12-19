@@ -336,7 +336,7 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
                 .query_one("SELECT version FROM qk_schema", &[])
                 .await?
                 .get::<_, i32>(0),
-            5
+            6
         );
         let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
         assert_eq!(read(&app, "me", &json!({})).await["traq"], false);
@@ -408,7 +408,25 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
         .unwrap();
         let url_before = read(&app, "me", &json!({})).await["iconUrl"].clone();
         drop(app);
+        // Version 5 has icons and a separate table that new installations omit.
+        control
+            .batch_execute(
+                "CREATE TABLE qk_reports (id text PRIMARY KEY);
+                 INSERT INTO qk_reports VALUES ('old');
+                 UPDATE qk_schema SET version=5",
+            )
+            .await?;
         let (pg, db) = Postgres::open(&url).await?;
+        assert!(
+            control
+                .query_one(
+                    "SELECT version=6 AND to_regclass('qk_reports') IS NULL
+                     AND EXISTS (SELECT 1 FROM qk_legacy_reports WHERE id='old') FROM qk_schema",
+                    &[],
+                )
+                .await?
+                .get::<_, bool>(0)
+        );
         let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
         assert_eq!(read(&app, "me", &json!({})).await["iconUrl"], url_before);
         let version = url_before

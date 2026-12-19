@@ -48,6 +48,7 @@ test('a guest sends feedback from the footer and only the admin can read it', as
         await tabs.getByRole('link', { name: 'フィードバック一覧' }).click()
         await expect(page.getByText('フィードバックはありません。')).toBeVisible()
         await expect(current).toHaveText('フィードバック一覧')
+        await expect(tabs.getByRole('link', { name: '通報管理' })).toHaveCount(0)
         await page.getByRole('button', { name: '送信フォームを開く' }).click()
         const adminDialog = page.getByRole('dialog', { name: 'フィードバック' })
         await expect(adminDialog).toContainText('@staff')

@@ -238,34 +238,6 @@ pub(crate) async fn load(
                 storage::users(tx, db, &rows.iter().map(|r| r.get(0)).collect::<Vec<_>>()).await?;
             }
         }
-        "reports.list" | "reports.add" | "reports.resolve" => {
-            let rows = match op {
-                "reports.list" if db.users[uid].admin() => {
-                    tx.query("SELECT report FROM qk_reports ORDER BY seq", &[])
-                        .await?
-                }
-                "reports.resolve" if db.users[uid].admin() => {
-                    tx.query("SELECT report FROM qk_reports WHERE id=$1", &[&id])
-                        .await?
-                }
-                "reports.add" => {
-                    tx.query(
-                        "SELECT report FROM qk_reports WHERE reporter=$1 AND subject=$2
-                            AND at_ms>$3",
-                        &[&uid, &id, &(now() - 60_000)],
-                    )
-                    .await?
-                }
-                _ => vec![],
-            };
-            let mut people = vec![id.into()];
-            for r in rows {
-                let report: Report = r.try_get::<_, Json<_>>(0)?.0;
-                people.extend([report.from.clone(), report.uid.clone()]);
-                db.social.reports.push(report);
-            }
-            storage::users(tx, db, &people).await?;
-        }
         _ => {}
     }
     Ok(())
@@ -484,18 +456,6 @@ async fn save_social(tx: &Transaction<'_>, before: &Social, next: &Social) -> Re
             )
             .await?;
         }
-    }
-    for r in &next.reports {
-        if before.reports.iter().any(|old| old == r) {
-            continue;
-        }
-        tx.execute(
-            "INSERT INTO qk_reports(id,reporter,subject,at_ms,report)
-                VALUES($1,$2,$3,$4,$5)
-            ON CONFLICT(id) DO UPDATE SET report=$5",
-            &[&r.id, &r.from, &r.uid, &r.at, &crate::storage::document(r)],
-        )
-        .await?;
     }
     for f in &next.feedback[before.feedback.len()..] {
         tx.execute(

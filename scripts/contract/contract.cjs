@@ -653,19 +653,31 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await first('play.estimates', eventRoom, false)
   await first.close()
   await second.close()
+  // Seed a previously suspended account in the isolated store while the server is down.
+  const memberSubject = traq.claims.sub
+  traq.claims.sub = randomUUID()
+  const visitor = await auth({ action: 'start' })
+  const suspended = await callback(visitor.cookie, await authorize(visitor.cookie), '/#/user')
   await stopServer()
   // Verify the actual output of the isolated compiler against the offline catalog.
   let stored
   if (postgres) {
     stored = JSON.parse(execFileSync('docker', [
-      'exec', '-i', postgres, 'psql', '-U', 'postgres', '-At',
-      '-v', 'ON_ERROR_STOP=1', '-v', 'id=' + pinned.id,
+      'exec', '-i', postgres, 'psql', '-U', 'postgres', '-qAt',
+      '-v', 'ON_ERROR_STOP=1', '-v', 'id=' + pinned.id, '-v', 'uid=' + suspended.me.id,
     ], {
-      input: "SELECT source FROM qk_versions WHERE id=:'id';",
+      input: "UPDATE qk_users SET suspended=true WHERE id=:'uid'; SELECT source FROM qk_versions WHERE id=:'id';",
       encoding: 'utf8',
     }))
   } else {
-    const snapshot = JSON.parse(require('node:fs').readFileSync(storage.QK_DATA, 'utf8'))
+    // Preserve 64-bit game seeds when editing the test account.
+    const snapshot = JSON.parse(
+      require('node:fs').readFileSync(storage.QK_DATA, 'utf8'),
+      (_, value, context) =>
+        Number.isInteger(value) && !Number.isSafeInteger(value) ? JSON.rawJSON(context.source) : value,
+    )
+    snapshot.users[suspended.me.id].suspended = true
+    writeFileSync(storage.QK_DATA, JSON.stringify(snapshot))
     stored = snapshot.social.rules.find((r) => r.id === pinned.id)
     assert(!('builds' in snapshot))
   }
@@ -673,6 +685,12 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.deepEqual(stored.artifact.rules, JSON.parse(source('rules/events.json')).doubt)
   await new Promise((resolve) => compiler.close(resolve))
   await startServer(host.me.id)
+  await t.test('a suspended traQ account cannot resume its session or sign in again', async () => {
+    const blocked = await auth({ action: 'start' }, suspended.cookie)
+    assert.equal(blocked.me.guest, true)
+    await callback(blocked.cookie, await authorize(blocked.cookie))
+  })
+  traq.claims.sub = memberSubject
   await t.test('traQ login after restart and deletion require the correct subject', async () => {
     const client = await connect(member.cookie)
     assert.equal((await client('me')).traq, true)
@@ -696,15 +714,9 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     const admin = await connect(host.cookie)
     const profile = await admin('users.profile', { handle: fresh.me.handle })
     assert(!('traq' in profile) && !JSON.stringify(profile).includes(sub))
-    await admin('reports.add', { id: fresh.me.id, reason: 'Test' })
-    const report = (await admin('reports.list')).find((r) => r.user.id === fresh.me.id)
-    await admin('reports.resolve', { id: report.report.id, suspend: true })
     await admin.close()
-    const blocked = await auth({ action: 'start' }, fresh.cookie)
-    assert.equal(blocked.me.guest, true)
-    await callback(blocked.cookie, await authorize(blocked.cookie))
   })
-  // Registration, friends, clubs and moderation.
+  // Registration, friends and clubs.
   const owner = await connect(host.cookie),
     peer = await connect(other.cookie)
   await t.test('icons persist across restart and obsolete URLs stop serving images', async () => {
@@ -877,9 +889,6 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await owner('clubs.get', club)
   await owner('clubs.transfer', { ...club, uid: other.me.id })
   await owner('clubs.leave', club)
-  await owner('reports.add', { id: other.me.id, reason: 'Test' })
-  const [report] = await owner('reports.list')
-  await owner('reports.resolve', { id: report.report.id })
   // Room templates and a human match, including a rejected stale action.
   const original = await owner('rules.build', { project })
   const created = await owner('rules.save', { name: 'bluff', ...original, previous: '' })

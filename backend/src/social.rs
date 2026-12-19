@@ -17,16 +17,6 @@ struct Notice {
     at: i64,
     read: bool,
 }
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
-struct Report {
-    id: String,
-    from: String,
-    uid: String,
-    room: String,
-    reason: String,
-    at: i64,
-    closed: bool,
-}
 #[derive(Clone, Serialize, Deserialize)]
 struct Feedback {
     sender: Option<String>,
@@ -40,7 +30,6 @@ pub struct Social {
     notices: HashMap<String, Vec<Notice>>,
     clubs: Vec<Club>,
     rules: Vec<crate::Shared<rules::Rule>>,
-    reports: Vec<Report>,
     feedback: crate::Shared<Vec<Feedback>>,
 }
 
@@ -96,17 +85,6 @@ pub fn clear_turn(db: &mut Db, uid: &str, room: &str) {
                 || n.path.strip_prefix("/room/") != Some(room)
         });
     }
-}
-pub fn report(db: &mut Db, from: &str, uid: &str, room: &str, reason: &str) {
-    db.social.reports.push(Report {
-        id: id(),
-        from: from.into(),
-        uid: uid.into(),
-        room: room.into(),
-        reason: reason.into(),
-        at: now(),
-        closed: false,
-    })
 }
 pub fn remove(db: &mut Db, uid: &str) {
     db.social.notices.remove(uid);
@@ -337,17 +315,6 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             Ok(feedback_page(rows))
         }
         "feedback.list" => Err("フィードバックの一覧は管理者だけが閲覧できます。".into()),
-        "reports.list" if db.users[uid].admin() => Ok(json!(
-            db.social
-                .reports
-                .iter()
-                .rev()
-                .map(|r| json!({
-                    "report":r,"from":identity(db,&r.from),"user":identity(db,&r.uid),
-                    "suspended":db.users.get(&r.uid).is_some_and(|u|u.suspended)
-                }))
-                .collect::<Vec<_>>()
-        )),
         _ => Err("unknown".into()),
     }
 }
@@ -486,44 +453,6 @@ fn write_member(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
         "clubs.join" | "clubs.leave" | "clubs.transfer" | "clubs.decide" => {
             return clubs::manage(db, uid, key, op, data);
         }
-        "reports.add" => {
-            let reason = text(data, "reason", 500)?;
-            if key == uid || !db.users.contains_key(key) {
-                return Err("通報する相手を確認してください。".into());
-            }
-            if db
-                .social
-                .reports
-                .iter()
-                .any(|r| r.from == uid && r.uid == key && r.at > now() - 60000)
-            {
-                return Err("通報を受け付けました。同じ相手の通報は1分待ってください。".into());
-            }
-            let room = field(data, "room");
-            if room.len() > 64 {
-                return Err("部屋IDを確認してください。".into());
-            }
-            report(db, uid, key, room, &reason)
-        }
-        "reports.resolve" if db.users[uid].admin() => {
-            let r = db
-                .social
-                .reports
-                .iter_mut()
-                .find(|r| r.id == key)
-                .ok_or("通報が見つかりません。再読み込みしてください。")?;
-            r.closed = true;
-            if let Some(suspended) = data["suspend"].as_bool()
-                && r.uid != uid
-                && let Some(u) = db.users.get_mut(&r.uid)
-            {
-                u.suspended = suspended;
-                if suspended {
-                    let target = r.uid.clone();
-                    db.revoke(&target)
-                }
-            }
-        }
         _ => return Err("この操作は使えません。画面を更新してください。".into()),
     }
     Ok(json!({}))
@@ -589,7 +518,10 @@ mod tests {
 
     #[test]
     fn feedback_survives_an_upgrade_without_linking_guest_posts() {
-        let mut db: Db = serde_json::from_value(json!({"social":{"reports":[]}})).unwrap();
+        let mut db: Db = serde_json::from_value(json!({"social":{"reports":[{
+            "id":"old","from":"a","uid":"b","room":"","reason":"test","at":0,"closed":false
+        }]}}))
+        .unwrap();
         db.users.insert("guest".into(), User::default());
         for message in [" \n ", "a\0b", &"あ".repeat(2001)] {
             assert!(
@@ -601,7 +533,9 @@ mod tests {
         db.write("guest", "feedback.add", &json!({"message":message}))
             .unwrap();
         db.users.get_mut("guest").unwrap().handle = "registered".into();
-        let db: Db = serde_json::from_value(json!(db)).unwrap();
+        let saved = json!(db);
+        assert!(saved["social"].get("reports").is_none());
+        let db: Db = serde_json::from_value(saved).unwrap();
         assert_eq!(db.social.feedback.len(), 1);
         assert_eq!(db.social.feedback[0].sender, None);
         assert_eq!(db.social.feedback[0].message, message);

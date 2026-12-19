@@ -33,8 +33,8 @@ pub(super) async fn initialize(tx: &Transaction<'_>) -> Result {
             .get::<_, i32>(0);
         match version {
             1 => add_turn_summaries(tx).await?,
-            2..=4 => {}
-            5 => return Ok(()),
+            2..=5 => {}
+            6 => return Ok(()),
             _ => return Err("Unsupported QK++ schema version".into()),
         }
         if version < 3 {
@@ -50,9 +50,16 @@ pub(super) async fn initialize(tx: &Transaction<'_>) -> Result {
             )
             .await?;
         }
+        if version < 5 {
+            tx.batch_execute(
+                "ALTER TABLE qk_users ADD COLUMN icon_id text, ADD COLUMN icon_png bytea",
+            )
+            .await?;
+        }
+        // Keep historical data out of the active schema without deleting it on upgrade.
         tx.batch_execute(
-            "ALTER TABLE qk_users ADD COLUMN icon_id text, ADD COLUMN icon_png bytea;
-             UPDATE qk_schema SET version=5",
+            "ALTER TABLE IF EXISTS qk_reports RENAME TO qk_legacy_reports;
+             UPDATE qk_schema SET version=6",
         )
         .await?;
         return Ok(());
