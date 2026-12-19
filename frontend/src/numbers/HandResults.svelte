@@ -80,7 +80,7 @@
 </script>
 
 <h2>
-  出せる数 <span class="muted">{shown.length}件{soloX ? ' ＋ X単独' : ''}</span>
+  出せる数 <span class="muted">{shown.length}件{soloX ? ' ＋ Xの1枚出し' : ''}</span>
   {#if soloX}<span class="tag">場流し</span>{/if}
 </h2>
 <div class="row">

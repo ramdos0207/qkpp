@@ -479,7 +479,7 @@ paths:
                 setupRevision: {type: integer, minimum: 0, description: 部屋設定が送信時から変わった場合は投稿を拒否します。}
             result: {$ref: '#/components/schemas/Id'}
           play.ready:
-            summary: 準備完了状態を更新する。大会卓は全員の準備完了で開始。手札公開の部屋の準備完了には最新の setupRevision が必須
+            summary: 準備完了状態を更新する。大会卓は全員の準備完了で開始。手札公開（オープン戦）の部屋の準備完了には最新の setupRevision が必須
             access: 参加者
             effect: write
             request:
@@ -1970,7 +1970,7 @@ components:
               items: {$ref: '#/components/schemas/JokerValue'}
         - {type: object, required: [prime], properties: {prime: {type: boolean}}, maxProperties: 1}
         - type: object
-          description: 並び替えて作れる素数を大きい順に最大10件返します。number、cards、probableは先頭の結果です。見つからないときはnumberがnull、探索上限に達したときはpartialが真です。
+          description: 並べ替えて作れる素数を大きい順に最大10件返します。number、cards、probableは先頭の結果です。見つからないときはnumberがnull、探索上限に達したときはpartialが真です。
           required: [number, cards, probable, primes, reason, partial]
           properties:
             number:
@@ -2396,7 +2396,7 @@ components:
             type: {type: string, enum: [timeout, leave]}
     Field:
       type: object
-      description: value は10進文字列または単独のX。局面エディタでは送信値にかかわらず札から再計算します。
+      description: value は10進文字列で、Xの1枚出しの場合は「X」です。局面エディタでは送信値にかかわらず札から再計算します。
       required: [seat, cards, value]
       properties:
         seat: {type: integer, minimum: 0}
@@ -2491,7 +2491,7 @@ components:
         singleJokers:
           type: integer
           minimum: 0
-          description: 手番の人がジョーカーを1枚で出した連続回数。ドローを挟んでも継続します。
+          description: 手番の人がXの1枚出しを続けた回数。ドローを挟んでも継続します。
     Candidate:
       type: object
       required: [action, value, text, reason]
@@ -2596,7 +2596,7 @@ components:
         clock: {$ref: '#/components/schemas/Clock'}
         label: {type: string}
         official: {type: boolean}
-        openHands: {type: boolean, description: 対局者にも手札を公開するオープン戦}
+        openHands: {type: boolean, description: 手札公開（オープン戦）。対局者にも全員の手札を公開する}
         spectatorHands: {type: boolean, description: 部屋の観戦者向け手札公開設定}
         phase: {type: string}
         joined: {type: boolean}
@@ -2799,7 +2799,7 @@ components:
         version: {type: string}
     TeamStanding:
       type: object
-      description: クラブの勝敗と、各卓の勝敗の合計です。組み合わせによる不戦勝は卓勝から除きます。
+      description: クラブの勝敗と、個人の合計勝数・敗数です。組み合わせによる不戦勝は個人の合計勝数から除きます。
       required: [club, wins, losses, tie, boardWins, boardLosses]
       properties:
         club: {type: string}
@@ -2810,7 +2810,7 @@ components:
         boardLosses: {type: integer, minimum: 0}
     EventFixture:
       type: object
-      description: 1対戦。sidesとwinnerは個人戦なら選手ID、団体戦ならクラブIDです。tablesは卓ID、winsは各側の卓勝数。過半数でwinnerが決まり、全卓が終了するとcompleteがtrueになります。
+      description: 1対戦。sidesとwinnerは個人戦なら選手ID、団体戦ならクラブIDです。tablesは卓ID、winsは各クラブの選手がこの対戦で挙げた勝数の合計です。過半数でwinnerが決まり、全卓が終了するとcompleteがtrueになります。
       required: [id, round, sides, tables, wins, winner, complete]
       properties:
         id: {type: string}
@@ -3105,7 +3105,7 @@ components:
             type: object
             required: [cards, turns]
             properties:
-              cards: {type: integer, minimum: 1, description: 場を作った札の枚数。因数式の右辺を除く}
+              cards: {type: integer, minimum: 1, description: 場を作った札の枚数。素因数分解の式の右辺を除く}
               turns: {type: integer, minimum: 1, description: 場を作った手番と場を更新した手番の合計}
         moreFields: {type: boolean, description: 4つ目の場が成立したか}
         left: {type: boolean}
@@ -3332,7 +3332,7 @@ components:
         solved: {type: boolean}
     Solution:
       type: object
-      description: winner は勝者の席です。引き分けなら null。winning は見つかった勝ち初手、line は最善手順です。
+      description: winner は勝者の席です。引き分けなら null。winning は勝てる初手の一覧、line は最善手順です。
       required: [winner, best, winning, line]
       properties:
         winner:

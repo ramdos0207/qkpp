@@ -107,7 +107,7 @@
       12,
     )
     if (!remember(key(owner), records))
-      toast('記録を保存できませんでした。ブラウザーの空き容量を確認してください。', true)
+      toast('記録を保存できませんでした。ブラウザの空き容量を確認してください。', true)
   }
   async function act(action: Action) {
     if (action.type !== 'play' || busy || done) return

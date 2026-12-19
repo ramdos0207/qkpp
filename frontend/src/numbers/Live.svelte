@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { featureDescriptions } from '../rules/types'
   import LiveSetup from './LiveSetup.svelte'
   import { TrialSession } from '../rules/trial-session'
   import { audiences, analyze, publicMoves, readingFor, type LiveOptions } from './live-screen'
@@ -530,7 +531,7 @@
           {
             number: 'X',
             verdict: 'ジョーカー',
-            detail: '1枚出しで場流し',
+            detail: 'Xの1枚出しで場を流す',
             prime: false,
             mistake: false,
           },
@@ -560,9 +561,9 @@
         const invalid = !data.prime && !special
         let detail =
           data.number === '57'
-            ? 'グロタンディーク素数切り'
+            ? featureDescriptions.cut57.name
             : data.number === '1729'
-              ? 'ラマヌジャン革命'
+              ? featureDescriptions.revolution1729.name
               : ''
         if (data.factors?.length && !data.prime)
           detail += (detail ? '　' : '') + factors(data.factors)
@@ -904,7 +905,11 @@
                 </small>
               {:else}
                 <strong>場は空です。</strong>
-                {#if trick.cleared}<small>{trick.cleared}で場流し</small>{/if}
+                {#if trick.cleared}
+                  {@const reason =
+                    trick.cleared === 'X' ? featureDescriptions.jokerCut.name : trick.cleared}
+                  <small>{reason}で場が流れました。</small>
+                {/if}
               {/if}
             </div>
           {/if}

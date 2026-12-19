@@ -217,7 +217,7 @@ test('account settings sync, privacy works, follows become friends and clubs can
     await page.goto('/#/user/' + b.handle)
     await button(page, 'フォロー').click()
     await expect(button(other, '通信対局')).toBeVisible()
-    await expect(other.getByRole('heading', { name: 'レーティング' })).toBeVisible()
+    await expect(other.getByRole('heading', { name: 'レート' })).toBeVisible()
     await fits(other)
     await page.goto('/#/clubs')
     await button(page, 'クラブを作る').click()

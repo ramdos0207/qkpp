@@ -1,7 +1,7 @@
 <script lang="ts">
   import { call, online } from '../app'
   import { query } from '../query'
-  import { presetLabel } from '../rules/types'
+  import { openHandsLabel, presetLabel } from '../rules/types'
   import {
     accessLabels,
     clockLabel,
@@ -87,7 +87,7 @@
                 .bots.length}人 ・ {accessLabels[t.config.access]}{t.config.ranked
                 ? ' ・ レート戦'
                 : ''}{t.config.settings.openHands
-                ? ' ・ 手札公開'
+                ? ' ・ ' + openHandsLabel
                 : t.config.spectatorHands
                   ? ' ・ 観戦者に手札を公開'
                   : ''}

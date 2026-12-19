@@ -1,4 +1,4 @@
-// 同じ数字の組と同じマークの階段。出した後の手数と切り札の価値を比べる。
+// 同じ数字の組と同じスートの階段。出した後の手数と切り札の価値を比べる。
 import {
   formOptions, addFormCandidates, count, kind, used, hand, rank, candidateHandIndex,
   value, size, sample, foul, exhausted, delay, compareTrials, hasPlayRule, width, cardId, addCandidate

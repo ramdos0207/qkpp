@@ -276,7 +276,7 @@ test('numeric cards and custom special numbers survive export and play', async (
   await page.goto('/#/rules/compose/standard')
   await change(field(page, '配札枚数'), '17')
   await change(field(page, 'グロタンカットの数'), '123')
-  await change(field(page, '革命の数'), '593')
+  await change(field(page, 'ラマヌジャン革命の数'), '593')
   const input = field(page, '札に書く数')
   await input.fill('0593')
   await expect(button(page, '数字札を追加')).toBeDisabled()

@@ -22,8 +22,11 @@ test('venue clocks skip finished seats, distinguish 57 from its expression and a
   await button(page, '時計を開始').click()
   await declare(page, '57')
   await expect(page.getByText('先手 の手番')).toBeVisible()
+  const field = page.getByLabel('標準ルールでの場')
+  await expect(field).toContainText('57で場が流れました。')
   await declare(page, '57=3*19')
   await expect(page.getByText('後手 の手番')).toBeVisible()
+  await expect(field).toContainText('場　57（2枚）')
   await declare(page, 'QK', true)
   await expect(page.getByText('第3席 の手番')).toBeVisible()
   await button(page, 'パスを記録').click()
@@ -194,14 +197,14 @@ for (const audience of ['players', 'spectators', 'analysis']) {
       await page.getByLabel('引いた札').fill('T')
       await declare(page, '57')
       await expect(mirror.getByText('57', { exact: true })).toBeVisible()
-      await expect(page.locator('main')).not.toContainText('グロタンディーク')
+      await expect(page.locator('main')).not.toContainText('グロタンカット')
       await expect.poll(() => frames.at(-1)?.reading.number).toBe('57')
       await expect.poll(() => frames.at(-1)?.score?.value).toBe('')
       if (audience === 'players') {
-        await expect(mirror.locator('main')).not.toContainText(/グロタンディーク|直近の手/)
+        await expect(mirror.locator('main')).not.toContainText(/グロタンカット|直近の手/)
         expect(frames.every((f) => !f.reading.detail && !f.recent)).toBeTruthy()
       } else {
-        await expect(mirror.locator('main')).toContainText('グロタンディーク')
+        await expect(mirror.locator('main')).toContainText('グロタンカット')
         await expect(mirror.locator('main')).toContainText('1席　57')
       }
       if (audience === 'analysis') {

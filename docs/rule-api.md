@@ -121,10 +121,10 @@ export function Draw(n: i32): i32 {
 | --- | --- |
 | `viewer.player` | 画面を見ている人の `Player`。観戦者なら `null` |
 | `viewer.spectator` | 観戦者なら真 |
-| `card.sameAs(other)` | 同じ局の同じ実物の札を指すか。同じ数字・マークでも別の札なら偽。入力と手札の照合に使う |
+| `card.sameAs(other)` | 同じ局の同じ実物の札を指すか。同じ数字・スートでも別の札なら偽。入力と手札の照合に使う |
 | `card.visible` | 今回の表示で、その閲覧者に札の表が見えるか。直前までの表示指定を反映する |
 | `card.show()` | この閲覧者に札の表を見せる |
-| `card.hide()` | この閲覧者に札を裏向きに見せる。実物の数字・マークは伏せ、公開の宣言値と枚数は残す |
+| `card.hide()` | この閲覧者に札を裏向きに見せる。実物の数字・スートは伏せ、公開の宣言値と枚数は残す |
 
 `viewer` は [テキスト表示](rule-preset.md#テキスト表示)の `visible` や `value` など、画面の評価時にも参照できる。席ごとの表示関数は対象の `Player` を引数に取り、それ以外の位置では引数を取らない。条件は `bool`、表示する文字列は `string` で返す。
 
@@ -191,7 +191,7 @@ export function onPlay(): void {
 | `isSemiprime(n)` | 重複を含め素数2個の積なら真。計算量の上限に達して判定できなければ実行エラー |
 | `gcd(a, b)` | 最大公約数 |
 
-入力桁数、計算量、中間結果の大きさに上限を設ける。札の列を十進数で読む [Digits](../rules/presets/prime/numbers.ts) や[因数式の検算](../rules/presets/prime/factors.ts)は AssemblyScript の実装例を参照。
+入力桁数、計算量、中間結果の大きさに上限を設ける。札の列を十進数で読む [Digits](../rules/presets/prime/numbers.ts) や[素因数分解の式の検算](../rules/presets/prime/factors.ts)は AssemblyScript の実装例を参照。
 
 ### 乱数
 
@@ -256,7 +256,7 @@ export function onPlay(): void {
 | 場流し | `while (field.length > 0) field[0][0].move(discard)` |
 | 選んだ札を渡す | `action.cards[0].move(players[action.int("target")])`。相手の条件もルールで検査 |
 | 逆回り・パス休み | 方向と各席の休みを連想配列で保持し、次の席を計算して `nextTurn(players[i])` |
-| 素数大富豪 | 進数、Xの宣言、因数式、57の判定、誤宣言の扱い。[共通の計算機能](#多倍長整数と計算)を利用できる |
+| 素数大富豪 | 進数、Xの宣言、素因数分解の式、57の判定、誤宣言の扱い。[共通の計算機能](#多倍長整数と計算)を利用できる |
 | 普通の大富豪 | 組、階段、札の強さ、革命、8切り。必要な値を `fieldState` や `gameState` に記録する |
 | 勝敗 | 残り手札や得点から順位を計算し、`finish` に渡す |
 

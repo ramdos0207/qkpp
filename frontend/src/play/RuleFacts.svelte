@@ -1,5 +1,11 @@
 <script lang="ts">
-  import { hasRule, isClassic, type Settings } from '../rules/types'
+  import {
+    featureDescriptions,
+    hasRule,
+    isClassic,
+    openHandsLabel,
+    type Settings,
+  } from '../rules/types'
   import { composition } from './ruleSheet'
   import { replyRule } from './guide'
   import { allowedKinds, cardsOnly, penaltyText, ruleLabel } from './mode'
@@ -14,7 +20,9 @@
     <h3>配札と進行</h3>
     <dl>
       <dt>配札</dt>
-      <dd>{ruleLabel(settings, 'dealAll', '全札配り', settings.handSize + '枚')}</dd>
+      <dd>
+        {ruleLabel(settings, 'dealAll', featureDescriptions.dealAll.name, settings.handSize + '枚')}
+      </dd>
       <dt>ドロー</dt>
       <dd>{ruleLabel(settings, 'draw', '1枚引ける')}</dd>
       <dt>パス後</dt>
@@ -33,7 +41,7 @@
                 : 'なし'}
         </dd>
       {/if}
-      <dt>オープン戦</dt>
+      <dt>{openHandsLabel}</dt>
       <dd>{settings.openHands ? 'あり' : 'なし'}</dd>
       {#if hasRule(settings, 'exchange')}
         <dt>再戦時の交換</dt>
@@ -60,7 +68,7 @@
       <dd>{replyRule(settings)}</dd>
       {#if isClassic(settings)}
         <dt>特殊役</dt>
-        <dd>8切り・3スペ返し・階段革命</dd>
+        <dd>8切り・{featureDescriptions.spade3.name}・階段革命</dd>
       {:else if !cardsOnly(settings)}
         <dt>進数</dt>
         <dd>{settings.base}進数</dd>
@@ -68,12 +76,12 @@
         <dd>{allowedKinds(settings)}</dd>
         <dt>合成数出し</dt>
         <dd>{settings.allow.length ? ruleLabel(settings, 'factors') : '特殊役以外は必須'}</dd>
-        <dt>57切り</dt>
-        <dd>{hasRule(settings, 'cut57') ? 'あり' : 'なし'}</dd>
-        <dt>1729革命</dt>
-        <dd>{hasRule(settings, 'revolution1729') ? 'あり' : 'なし'}</dd>
+        <dt>{featureDescriptions.cut57.name}</dt>
+        <dd>{hasRule(settings, 'cut57') ? '57で場を流す' : 'なし'}</dd>
+        <dt>{featureDescriptions.revolution1729.name}</dt>
+        <dd>{hasRule(settings, 'revolution1729') ? '1729で数の強さが逆転' : 'なし'}</dd>
       {/if}
-      {#if included.includes('jokerCut')}<dt>Xの1枚出し</dt>
+      {#if included.includes('jokerCut')}<dt>{featureDescriptions.jokerCut.name}</dt>
         <dd>すぐに場が流れる。同じ人が3回連続で出すと失格</dd>{/if}
     </dl>
   </section>

@@ -7,7 +7,7 @@ test('header links reveal one list at a time and still open the section on click
   const header = page.locator('header')
   const list = header.getByRole('list')
   const link = (name: string) => header.getByRole('link', { name, exact: true })
-  const playLinks = ['大会', '対戦履歴', 'ルールとプリセット', 'bot編集']
+  const playLinks = ['大会', '対局履歴', 'ルールとプリセット', 'bot編集']
   for (const [name, children] of Object.entries({
     プレイ: playLinks,
     素数判定: ['素数判定', '手札から探す', '対局支援', '取り込む'],
@@ -33,9 +33,9 @@ test('header links reveal one list at a time and still open the section on click
   const box = (await cards.boundingBox())!
   expect(box.y + box.height).toBeLessThan((await lobby.boundingBox())!.y)
   await expect(list).toHaveCount(0)
-  await cards.getByRole('link', { name: '対戦履歴' }).click()
+  await cards.getByRole('link', { name: '対局履歴' }).click()
   await expect(page).toHaveURL(/#\/history$/)
-  await expect(page.getByRole('heading', { name: '対戦履歴', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '対局履歴', exact: true })).toBeVisible()
 })
 
 test('home shows the room count and the lobby shows the online count', async ({ page }) => {

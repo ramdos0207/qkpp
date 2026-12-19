@@ -14,6 +14,7 @@ import { preset, type MoveRecord, type View } from '../src/rules/types'
 import { handFlow } from '../src/play/flow'
 import { arrivals } from '../src/play/arrivals'
 import { RuleHistory, settingsKey } from '../src/play/ruleHistory'
+import { ruleSheet } from '../src/play/ruleSheet'
 import { decisionReader, type Decision } from '../src/play/scan'
 import { queueRefresh } from '../src/play/refresh'
 import { timeToWarn } from '../src/play/alerts'
@@ -21,6 +22,15 @@ import { timeToWarn } from '../src/play/alerts'
 function button(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true })
 }
+
+test('short rule sheets use the same names as the table and the preset editor', () => {
+  const standard = ruleSheet(preset('standard'), true).text
+  for (const name of ['グロタンカット', 'ラマヌジャン革命', 'Xの1枚出し'])
+    expect(standard).toContain(name)
+  const classic = ruleSheet(preset('classic'), true).text
+  expect(classic).toContain('スペ3返し')
+  expect(classic).toContain('すべての札を配る')
+})
 
 test('Extra draws keep the original move, credit seat zero and count only dealt cards', () => {
   const play: MoveRecord = {
@@ -734,14 +744,14 @@ test('the third solo joker disqualifies its player even when it empties the hand
   await button(page, 'botを追加').click()
   await button(page, '対局開始').click()
   const cards = page.getByRole('button', { name: 'ジョーカー', pressed: false })
-  const warning = page.getByText('次もX単独で出すと失格')
+  const warning = page.getByText('次もXの1枚出しで失格')
   for (const count of [3, 2]) {
     await expect(page.getByRole('heading', { name: '手札 ' + count + '枚' })).toBeVisible()
     await expect(cards).toHaveCount(count)
     await expect(warning).toHaveCount(0)
     await cards.first().click()
     await button(page, '出す').click()
-    await expect(page.getByText('X単独の連続回数 ' + (4 - count))).toBeVisible()
+    await expect(page.getByText('Xの1枚出しの連続回数 ' + (4 - count))).toBeVisible()
   }
   for (const width of [360, 767, 768, 769, 1280]) {
     await page.setViewportSize({ width, height: 820 })
@@ -753,7 +763,7 @@ test('the third solo joker disqualifies its player even when it empties the hand
   await expect(page.getByRole('heading', { name: '対局結果' })).toBeVisible()
   await expect(page.getByRole('row').filter({ hasText: '自分' })).toContainText('2位')
   await expect(page.getByRole('row').filter({ hasText: '自分' })).toContainText(
-    'X単独3回連続で失格',
+    'Xの1枚出しが3回続いたため失格',
   )
   await expect(page.getByRole('heading', { name: '勝者の上がり' })).toHaveCount(0)
 })
@@ -1144,7 +1154,7 @@ test('An explicitly open table can hide both hands and names on a prepared strea
   const config = await room(page)
   await config.getByLabel('公開範囲').selectOption('private')
   await button(page, 'ルールを調整').click()
-  await config.getByLabel(/オープン戦/).check()
+  await config.getByLabel('手札公開（オープン戦）').check()
   await button(page, '設定を保存').click()
   await expect(config).toBeHidden()
   await expect(page.getByText(/対局中は全員の手札/)).toBeVisible()
@@ -1162,7 +1172,9 @@ test('An explicitly open table can hide both hands and names on a prepared strea
     await overlay.goto(masked)
     await expect(overlay.getByText('開始待ち')).toBeVisible()
     await button(page, '対局開始').click()
-    await expect(page.locator('span.tag').filter({ hasText: '手札公開' })).toBeVisible()
+    await expect(
+      page.locator('span.tag').filter({ hasText: '手札公開（オープン戦）' }),
+    ).toBeVisible()
     await expect(page.getByRole('group', { name: /の公開手札/ })).toHaveCount(1)
     await page.getByText('観戦・配信リンク').click()
     await expect(page.getByLabel('名前とアイコンを伏せる')).toBeChecked()
@@ -1791,7 +1803,8 @@ test('composite rooms require factorization while retaining the three specials',
   const guide = page.getByRole('dialog', { name: 'ルールを確認' })
   await expect(guide.getByRole('heading', { name: '合成数大富豪' })).toBeVisible()
   await expect(guide.getByText('合成数（素因数分解の式が必要）')).toBeVisible()
-  await expect(guide.getByText('Xの1枚出し')).toBeVisible()
+  for (const name of ['Xの1枚出し', 'グロタンカット', 'ラマヌジャン革命'])
+    await expect(guide.getByText(name, { exact: true })).toBeVisible()
 })
 
 test('room rule options can be reset and reviewed against the official preset', async ({

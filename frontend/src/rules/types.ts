@@ -7,9 +7,10 @@ export const presets = {
   classic: '普通の大富豪',
 }
 export type Preset = keyof typeof presets
+export const openHandsLabel = '手札公開（オープン戦）'
 export const featureDescriptions = {
   dealAll: {
-    name: '全札配り',
+    name: 'すべての札を配る',
     description: '配札枚数の指定を使わず、全員に山札を配り切ります。',
     group: '配札',
   },
@@ -50,7 +51,7 @@ export const featureDescriptions = {
     group: '出し方',
   },
   jokerCut: {
-    name: '1枚のXで場流し',
+    name: 'Xの1枚出し',
     description: 'Xを1枚だけ出すと直ちに場が流れます。同じ人が3回連続で出すと失格です。',
     group: '出し方',
   },
@@ -70,12 +71,12 @@ export const featureDescriptions = {
     group: '数の判定',
   },
   cut57: {
-    name: '57で場流し',
+    name: 'グロタンカット',
     description: '式を付けずに57を出すと場が流れます。',
     group: '数の判定',
   },
   revolution1729: {
-    name: '1729で革命',
+    name: 'ラマヌジャン革命',
     description: '式を付けずに1729を出すと数の強さが逆転します。',
     group: '数の判定',
   },
@@ -95,7 +96,7 @@ export const featureDescriptions = {
     group: '普通の大富豪',
   },
   spade3: {
-    name: 'スペードの3でXを返す',
+    name: 'スペ3返し',
     description: 'Xの1枚出しにスペードの3で返すと場が流れます。',
     group: '普通の大富豪',
   },

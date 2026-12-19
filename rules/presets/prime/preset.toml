@@ -47,7 +47,7 @@ version = "v2"
 
 [[rules]]
 id = "joker"
-rule = "X単独で場流し・3回連続で失格"
+rule = "Xの1枚出しで場を流す・3回連続で失格"
 version = "v2"
 
 [[rules]]
@@ -57,7 +57,7 @@ version = "v2"
 
 [[rules]]
 id = "revolution"
-rule = "革命"
+rule = "ラマヌジャン革命"
 version = "v2"
 
 [[rules]]
@@ -164,7 +164,7 @@ notation = "PassNotation"
 id = "singleJokers"
 type = "text"
 position = "player"
-label = "X単独の連続回数"
+label = "Xの1枚出しの連続回数"
 visible = { fn = "ShowJokers" }
 value = { state = "playerState", key = "singleJokers" }
 
@@ -172,14 +172,14 @@ value = { state = "playerState", key = "singleJokers" }
 id = "jokerWarning"
 type = "text"
 position = "game"
-label = "次もX単独で出すと失格"
+label = "次もXの1枚出しで失格"
 visible = { fn = "JokerWarning" }
 
 [[displays]]
 id = "jokerOut"
 type = "text"
 position = "player"
-label = "X単独3回連続で失格"
+label = "Xの1枚出しが3回続いたため失格"
 visible = { fn = "JokerOut" }
 
 [[displays]]

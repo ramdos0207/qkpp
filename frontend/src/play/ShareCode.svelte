@@ -73,7 +73,7 @@
       </button>
     </div>
     {#if secret}
-      <p class="warning">招待鍵を含みます。招待する人だけに見せてください。</p>
+      <p class="warning">招待キーを含みます。招待する人だけに見せてください。</p>
     {/if}
     {#if failed}
       <p class="error" role="alert">

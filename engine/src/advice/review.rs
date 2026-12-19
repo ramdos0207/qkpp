@@ -204,7 +204,8 @@ pub(super) fn feedback(g: &Game, m: &MoveRecord, candidates: &[Candidate]) -> (b
     if m.disqualified {
         return (
             true,
-            "ジョーカーの1枚出しを3回続けたため失格です。パスやほかの出し方で連続回数をリセットできます。".into(),
+            "Xの1枚出しを3回続けたため失格です。パスやほかの出し方で連続回数をリセットできます。"
+                .into(),
         );
     }
     let (mistake, advice) = tactics(g, m, candidates);
@@ -274,7 +275,7 @@ fn tactics(g: &Game, m: &MoveRecord, candidates: &[Candidate]) -> (bool, String)
                 return (
                     true,
                     if c.value == "X" {
-                        "ジョーカー1枚でただちに場を流せました。".into()
+                        "Xの1枚出しですぐに場を流せました。".into()
                     } else {
                         "57で場を流し、もう一度自分の手番にできました。".into()
                     },

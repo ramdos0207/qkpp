@@ -26,7 +26,7 @@ export function generate(level: i32, seed: i32): void {
   }
   if (hasAction("play")) {
     claim = numberOf(display("nextRank"))
-    // マークだけが異なる札は同じ手。候補には数字を添える。
+    // スートだけが異なる札は同じ手。候補には数字を添える。
     for (let i = 0; i < hand(); i++) {
       const r = rank(i)
       if (copies[r]++ == 0) {

@@ -53,7 +53,7 @@ function greater(a: string, b: string): bool {
 }
 
 function stronger(a: string, b: string, reverse: bool): bool {
-  // 単独Xは場の数字との比較を受けない。局面編集で場がXでも出せる。
+  // Xの1枚出しは場の数字との比較を受けない。局面編集で場がXでも出せる。
   if (a == "X" || b == "X") return a == "X"
   if (a == b) return false
   return greater(a, b) != reverse

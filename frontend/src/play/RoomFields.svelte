@@ -1,6 +1,6 @@
 <script lang="ts">
   import { me } from '../app'
-  import { hasRule } from '../rules/types'
+  import { hasRule, openHandsLabel } from '../rules/types'
   import { accessLabels, type Config, type Player } from './api'
   import ClockPicker from './ClockPicker.svelte'
 
@@ -55,7 +55,9 @@
         <input type="checkbox" bind:checked={draft.spectatorHands} />観戦者に手札を公開
       </label>
       {#if !custom && draft.settings.openHands}
-        <small class="warning">オープン戦では、この設定にかかわらず全員に手札を公開します。</small>
+        <small class="warning">
+          {openHandsLabel}では、この設定にかかわらず全員に手札を公開します。
+        </small>
       {:else if draft.spectatorHands}
         {#if draft.access === 'public'}
           <small class="warning">

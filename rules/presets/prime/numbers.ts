@@ -58,7 +58,7 @@ export function onPlay(): void {
     return reject("場と同じ枚数で出してください")
   }
   if (IsSoloJoker()) {
-    if (cards[0].declared) return reject("X単独では宣言できません")
+    if (cards[0].declared) return reject("Xの1枚出しでは値を宣言できません")
     return
   }
   if (!valid(cards)) return reject("出す札の宣言と先頭の数字を確認してください")

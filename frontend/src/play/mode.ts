@@ -29,7 +29,7 @@ export function response(settings: Settings, field: Field, revolution: boolean, 
   const count = hasRule(settings, 'sameCount')
   const prefix = count ? (smart ? field.cards.length + '枚で' : '同じ枚数で') : ''
   if (isClassic(settings)) {
-    if (field.value === 'X' && hasRule(settings, 'spade3')) return 'スペードの3で場流し'
+    if (field.value === 'X' && hasRule(settings, 'spade3')) return 'スペードの3で場を流す'
     const kind = field.stair ? '階段' : '同じ数字の組'
     return (
       prefix + (prefix ? '、' : '') + (hasRule(settings, 'classicOrder') ? 'より強い' : '') + kind
@@ -38,7 +38,7 @@ export function response(settings: Settings, field: Field, revolution: boolean, 
   if (hasRule(settings, 'numberOrder')) {
     if (field.value === 'X')
       return hasRule(settings, 'jokerCut')
-        ? 'もう1枚のXで場流し'
+        ? 'もう1枚のXで場を流す'
         : 'Xには返せません。パスしてください。'
     return prefix + (prefix ? '、' : '') + 'これより' + (revolution ? '小さい' : '大きい') + '数'
   }

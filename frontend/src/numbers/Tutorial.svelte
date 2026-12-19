@@ -2,7 +2,7 @@
   import { factorText } from '../rules/expression'
   import { cached, remember, sound, me } from '../app'
   import { soloRoom } from './lesson'
-  import type { Action } from '../rules/types'
+  import { featureDescriptions, type Action } from '../rules/types'
   import { compute } from './compute'
   import { digits, notation, sequence } from './notation'
   import { mark } from './api'
@@ -74,7 +74,7 @@
       body: '57は合成数ですが、例外として出せます。5と7を使って場を流してみましょう。',
       hint: '5、7の順に選びます。',
       goal: '57',
-      after: 'グロタンディーク素数切りです。続けて3を出せば上がれます。',
+      after: featureDescriptions.cut57.name + 'です。続けて3を出せば上がれます。',
     },
     {
       name: '革命を起こす',
@@ -83,7 +83,9 @@
       body: '1729を並べてください。この数も合成数ですが、数の大小を逆転させる革命を起こせます。',
       hint: 'A、7、2、9の順です。',
       goal: '1729',
-      after: '次の1729まで、小さい数ほど強くなります。枚数をそろえる決まりは変わりません。',
+      after:
+        featureDescriptions.revolution1729.name +
+        'です。次の1729まで、小さい数ほど強くなります。枚数をそろえる決まりは変わりません。',
     },
     {
       name: '合成数出し',

@@ -8,7 +8,7 @@
   import PageCards from '../PageCards.svelte'
   import Templates from './Templates.svelte'
   import { openRuleEditor } from '../rules/launch'
-  import { presetLabel, type Settings } from '../rules/types'
+  import { openHandsLabel, presetLabel, type Settings } from '../rules/types'
   import { soloMode } from './bots'
   import { seating } from './setup'
   import ImportPlay from './ImportPlay.svelte'
@@ -301,7 +301,7 @@
                 >
                   {row.label}{row.official ? '' : '（改変あり）'}
                 </button>
-                {#if row.openHands}<span class="tag">手札公開</span>
+                {#if row.openHands}<span class="tag">{openHandsLabel}</span>
                 {:else if row.spectatorHands}<span class="tag">観戦者に手札を公開</span>{/if}
                 <div class="muted"><small>{clockLabel(row.clock)}</small></div>
               </div>

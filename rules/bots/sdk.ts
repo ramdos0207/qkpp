@@ -13,7 +13,7 @@ export function width(): i32 { return query(2, 0, 0) }
 export function rank(i: i32): i32 { return query(3, i, 0) }
 export function cardId(i: i32): i32 { return query(4, i, 0) }
 export function used(i: i32): i32 { return query(5, i, 0) }
-// 主な札の値を十進数で表した桁数。単独Xなど数でないものは0。
+// 主な札の値を十進数で表した桁数。Xの1枚出しなど数でないものは0。
 export function digits(i: i32): i32 { return query(6, i, 0) }
 // 0 その他、1 出す、2 引く、3 パス
 export function kind(i: i32): i32 { return query(7, i, 0) }
@@ -108,7 +108,7 @@ export function sampledCanMake(seat: i32, pattern: string): bool {
   return query(57, seat, changetype<i32>(pattern)) != 0
 }
 export function setReplies(i: i32, percent: i32): void { query(44, i, percent) }
-// 式の左辺の値。Xの宣言を反映し、単独Xは "X"、札なしは空文字。
+// 式の左辺の値。Xの宣言を反映し、Xの1枚出しは "X"、札なしは空文字。
 export function candidateValue(i: i32): string { return read(query(45, i, 0)) }
 export function candidateWidth(i: i32): i32 { return query(46, i, 0) }
 

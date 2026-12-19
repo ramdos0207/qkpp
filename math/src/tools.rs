@@ -201,7 +201,7 @@ fn tags(n: &BigUint, decimal: &str, prime: bool) -> Vec<&'static str> {
         }
     }
     match decimal {
-        "57" => tags.push("グロタンディーク素数切り"),
+        "57" => tags.push("グロタンカット"),
         "1729" => tags.push("ラマヌジャン革命"),
         _ => (),
     }
@@ -351,6 +351,17 @@ pub fn evaluate(data: &Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn special_numbers_are_composites_with_rule_names() {
+        for (input, name) in [("57", "グロタンカット"), ("1729", "ラマヌジャン革命")]
+        {
+            for op in ["number", "info"] {
+                let result = evaluate(&json!({"op": op, "input": input})).unwrap();
+                assert_eq!(result["prime"], false);
+                assert_eq!(result["tags"], json!([name]));
+            }
+        }
+    }
     #[test]
     fn ranking() {
         for (n, count) in [

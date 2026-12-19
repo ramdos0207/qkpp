@@ -30,7 +30,7 @@
   let rankedGroup = '2'
   let board = 'ratings'
   const boards = [
-    ['ratings', 'レーティング'],
+    ['ratings', 'レート'],
     ['largest', '最大素数'],
     ['counts', '出会った種類数'],
     ['puzzles', '詰め問題'],

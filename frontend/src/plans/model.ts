@@ -42,7 +42,7 @@ export const courses = [
   {
     title: 'Xを残すか使うか',
     hand: '2456889TQKX',
-    hint: 'X単独の場流しと、ほかの札をまとめるためにXを使う手の両方を比べましょう。',
+    hint: 'Xの1枚出しで場を流す手と、ほかの札をまとめるためにXを使う手の両方を比べましょう。',
   },
 ]
 export function handInput(s: string) {

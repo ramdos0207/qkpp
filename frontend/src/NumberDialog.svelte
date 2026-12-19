@@ -69,7 +69,7 @@
       {#if info}<strong>
           {info.prime
             ? info.probable
-              ? '確率的素数'
+              ? '素数（確率的判定）'
               : '素数'
             : number === '0' || number === '1'
               ? '素数でも合成数でもありません'

@@ -16,7 +16,7 @@
   import SwapSeats from './SwapSeats.svelte'
   import FirstSeat from './FirstSeat.svelte'
   import { openRuleEditor } from '../rules/launch'
-  import { hasRule } from '../rules/types'
+  import { featureDescriptions, hasRule, openHandsLabel } from '../rules/types'
   import { closing, exchangeLabel, openHandsNotice, seating, usesDeck } from './setup'
   import { penaltyText } from './mode'
   import { clearPlay, receivedPlay } from './launch'
@@ -145,7 +145,7 @@
   {/if}
   {#if settings.openHands && !room.eventPreset}
     <p class="warning" role="status">
-      <b> オープン戦 </b>　{openHandsNotice(settings)}
+      <b>{openHandsLabel}</b>　{openHandsNotice(settings)}
     </p>
   {:else if cfg.spectatorHands}
     <p class="warning" role="status">
@@ -460,7 +460,7 @@
           {:else}
             <dt>配札</dt>
             {#if hasRule(settings, 'dealAll')}
-              <dd>全札配り</dd>
+              <dd>{featureDescriptions.dealAll.name}</dd>
             {:else}
               <dd>{settings.handSize}枚{plan.uncertain || plan.extra.size ? '（基本）' : ''}</dd>
             {/if}

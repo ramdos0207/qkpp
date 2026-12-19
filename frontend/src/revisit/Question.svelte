@@ -222,7 +222,7 @@
             </button>
           {/each}
         </div>
-        {#if target.key}<small>招待鍵で開いた局面はこの回だけの復習です。</small>{/if}
+        {#if target.key}<small>招待キーで開いた局面はこの回だけの復習です。</small>{/if}
       </div>
       <div class="row">
         <a href={path} target="_blank" rel="noopener">局後検討で続きを試す</a>

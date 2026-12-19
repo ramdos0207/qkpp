@@ -5,6 +5,7 @@ import {
   presetLabel,
   presets,
   featureDescriptions,
+  openHandsLabel,
   type Preset,
   type Settings,
 } from '../rules/types'
@@ -54,7 +55,7 @@ export function ruleSheet(
     ...(specials.length ? ['特殊役　' + specials.join('・')] : []),
     '誤宣言　' +
       (penalty.endsWith('枚') || penalty === '出した枚数' ? penalty + 'を引く' : penalty),
-    '手札公開　' + (cfg.openHands ? openHandsNotice(cfg) : 'なし'),
+    openHandsLabel + '　' + (cfg.openHands ? openHandsNotice(cfg) : 'なし'),
     '',
     '【公式「' + presets[against] + '」との違い】',
     ...(changes.length

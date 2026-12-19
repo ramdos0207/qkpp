@@ -751,7 +751,7 @@
           <strong>4 つの不変の設計原則</strong>
           <ul>
             <li><strong>単一の正本（Single Source of Truth）</strong>：部屋が永続化するのは <code>events::Table</code> のみ。<code>Game</code> は公式卓の数譜・検討・図鑑・レート用に <code>Table::record</code> で保存済みフレームから射影します。ルール更新後も過去の終局結果を書き換えないよう、<code>Table::record</code> は Wasm コールバックを一切再実行しません。</li>
-            <li><strong>完全な情報隔離</strong>：対局中は <code>Table::view</code> で現在の局面を表示します。手札公開を選んだ卓では、未着席の観戦者に限って <code>Table::spectator_with_hands</code> で手札の表を追加します。Bot や局後検討にも対象席から見えない札・山札順・元の乱数シード・非公開 State を渡しません。</li>
+            <li><strong>完全な情報隔離</strong>：対局中は <code>Table::view</code> で現在の局面を表示します。「観戦者に手札を公開」を選んだ卓では、未着席の観戦者に限って <code>Table::spectator_with_hands</code> で手札の表を追加します。Bot や局後検討にも対象席から見えない札・山札順・元の乱数シード・非公開 State を渡しません。</li>
             <li><strong>公式判定の厳格性</strong>：公式プリセットはサーバー同梱の <code>rules/events.json</code> から <code>Bundle::builtin</code> / <code>Bundle::configured</code> で生成します。表示名やクライアントから受け取った Wasm バイナリを公式として扱うことはありません。</li>
             <li><strong>決定的実行と原子性</strong>：すべての操作は <code>Position</code> の複製上で評価され、拒否・見送り・エラー時は札移動・State・乱数消費を含めて完全にロールバックされます。</li>
           </ul>
@@ -804,7 +804,7 @@
               </tr>
               <tr>
                 <td><code>src/cards.rs</code> &amp; <code>src/rules.rs</code></td>
-                <td>カード表記（<code>As</code>〜<code>Kc</code>, <code>X</code>）、多倍長数値変換・素因数分解式の構文/検算・数譜フォーマット（<code>cards.rs</code>）、Bot 候補検索・局後検討用の高速事前フィルタ（<code>rules.rs</code>）。</td>
+                <td>カード表記（<code>As</code>〜<code>Kc</code>, <code>X</code>）、多倍長数値変換・素因数分解の式の構文/検算・数譜フォーマット（<code>cards.rs</code>）、Bot 候補検索・局後検討用の高速事前フィルタ（<code>rules.rs</code>）。</td>
               </tr>
               <tr>
                 <td><code>src/settings.rs</code></td>
@@ -1123,7 +1123,7 @@
                 <td>A〜K 各 4 枚（52 枚 + X2）</td>
                 <td class="num">2</td>
                 <td>出した枚数（<code>-1</code>）</td>
-                <td>素数・合成数出し・57 場流し・1729 革命・X 単独即場流し</td>
+                <td>素数・合成数出し・グロタンカット（57）・ラマヌジャン革命（1729）・Xの1枚出しで場を流す</td>
               </tr>
               <tr>
                 <td><code>beginner</code></td>
@@ -1131,7 +1131,7 @@
                 <td>奇数は各 4 枚、偶数は各 2 枚（40 枚 + X2）</td>
                 <td class="num">2</td>
                 <td>固定 1 枚（<code>1</code>）</td>
-                <td>素数・合成数出し・57 場流し・1729 革命・X 単独即場流し</td>
+                <td>素数・合成数出し・グロタンカット（57）・ラマヌジャン革命（1729）・Xの1枚出しで場を流す</td>
               </tr>
               <tr>
                 <td><code>composite</code></td>
@@ -1139,7 +1139,7 @@
                 <td>標準と同じ（52 枚 + X2）</td>
                 <td class="num">2</td>
                 <td>出した枚数（<code>-1</code>）</td>
-                <td>合成数出し（素因数分解の式が必須）・57 場流し・1729 革命・X 単独即場流し</td>
+                <td>合成数出し（素因数分解の式が必須）・グロタンカット（57）・ラマヌジャン革命（1729）・Xの1枚出しで場を流す</td>
               </tr>
               <tr>
                 <td><code>semiprime</code></td>
@@ -1147,15 +1147,15 @@
                 <td>標準と同じ（52 枚 + X2）</td>
                 <td class="num">2</td>
                 <td>出した枚数（<code>-1</code>）</td>
-                <td>半素数（素数 2 個の積）・合成数出し・57 / 1729・X 単独場流し</td>
+                <td>半素数（素数 2 個の積）・合成数出し・グロタンカット（57）・ラマヌジャン革命（1729）・Xの1枚出しで場を流す</td>
               </tr>
               <tr>
                 <td><code>classic</code></td>
                 <td>普通の大富豪</td>
-                <td>52 枚 + X1（全札配り切り・ドローなし）</td>
+                <td>52 枚 + X1（すべての札を配る。ドローなし）</td>
                 <td class="num">1</td>
                 <td>—</td>
-                <td>3→2 強さ順・同スート階段 3 枚以上・4 枚/階段 5 枚革命・8 切り・スペ 3 返し・連戦自動交換</td>
+                <td>3が最弱で2が最強（Xを除く）。同じスートの3枚以上で階段。同じ数字の4枚以上または階段の5枚以上で革命。8切り・スペ3返し・連戦時の自動交換あり</td>
               </tr>
             </tbody>
           </table>
@@ -1181,8 +1181,8 @@
             <ul>
               <li><strong>卓 → 数譜・検討（<code>Table::record</code>）</strong>：<code>frame_at(0..=n)</code> を順に <code>project_move</code> で <code>Game</code> に写します。フレームが 8 MiB 上限で欠損した卓ではエラーを返し、不完全な <code>Game</code> を作りません。</li>
               <li><strong>終局卓からの分岐（<code>Table::branch(index)</code>）</strong>：保存済みフレーム <code>index</code> から Wasm モジュールを再ロードし、元の序盤履歴を保ったまま新しい卓として指し直せます。</li>
-              <li><strong>編集局面からの卓化（<code>Table::practice(&amp;Game, names)</code>）</strong>：局面エディタや詰め問題で組んだ <code>Game</code> を、パス済み・革命・ドロー済み・場の X 宣言まで含めて <code>Table</code> に復元します。</li>
-              <li><strong>公開情報のみの再構築（<code>Game::from_public</code>）</strong>：オープン戦を除いて他席の手札を伏せ、山札も <code>"?"</code> にマスクした読み取り専用局面を構築します。</li>
+              <li><strong>編集した局面を卓として復元（<code>Table::practice(&amp;Game, names)</code>）</strong>：局面エディタや詰め問題で組んだ <code>Game</code> を、パス済み・革命・ドロー済み・場の X 宣言まで含めて <code>Table</code> に復元します。</li>
+              <li><strong>公開情報のみの再構築（<code>Game::from_public</code>）</strong>：手札公開（オープン戦）を除いて他席の手札を伏せ、山札も <code>"?"</code> にマスクした読み取り専用局面を構築します。</li>
             </ul>
           </div>
         </div>
@@ -1224,7 +1224,7 @@
                 <th>呼称</th>
                 <th class="num">標準の固定レート</th>
                 <th class="num">基本暗記表（累計）</th>
-                <th>未知並びのチェック・戦術特徴</th>
+                <th>覚えていない並びの判定と戦術の特徴</th>
               </tr>
             </thead>
             <tbody>
@@ -1246,7 +1246,7 @@
               </tr>
               <tr>
                 <td class="num">5</td><td>達人</td><td class="num">1725</td><td class="num">4,637 通り</td>
-                <td>5〜21 枚の定型 1,190 通りを含む。23（2001 チェック）まで試し割り（未知並びは最大 32 回試行）。24 通りの見積り、再利用山札の先頭読み、後手弱手時の「カマトト」（意図的誤宣言補充）も採用。</td>
+                <td>5〜21枚の定型1,190通りを含む。覚えていない並びは最大32回試し、2001チェックで23まで調べる。24通りの仮配札で相手の手を見積もり、再利用した山札の先頭も読む。後手で手札が弱いときは、意図的に誤宣言して手札を増やす「カマトト」も使う。</td>
               </tr>
             </tbody>
           </table>

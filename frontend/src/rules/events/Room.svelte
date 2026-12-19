@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import { call, go, toast, route, me as user } from '../../app'
   import { clockLabel, type Room, type Send } from '../../play/api'
+  import { openHandsLabel } from '../types'
   import type { Form, EventView, WinEstimates } from './types'
   import WinGraph from '../../play/WinGraph.svelte'
   import { prefs } from '../../app'
@@ -179,7 +180,9 @@
         {#if room.tournament}<span class="tag">大会</span>{/if}
         {#if room.config.ranked}<span class="tag">レート戦</span>{/if}
         {#if !room.official && !room.custom}<span class="tag">改変あり</span>{/if}
-        {#if room.config.settings.openHands && !room.custom}<span class="tag">手札公開</span>
+        {#if room.config.settings.openHands && !room.custom}<span class="tag">
+            {openHandsLabel}
+          </span>
         {:else if room.config.spectatorHands}<span class="tag">観戦者に手札を公開</span>{/if}
         <small class="muted">
           第{room.round}局 ・ {room.config.ranked ? 'レート戦' : '非レート'} ・ {clockLabel(

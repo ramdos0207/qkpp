@@ -106,7 +106,7 @@ fn notation(a: &Action) -> String {
 fn number(g: &Game, m: &MoveRecord, cards: &[String], jokers: &[u8]) -> String {
     let v = m.value.as_str();
     match v {
-        "X" => return "ジョーカー1枚で、場の数や革命に関係なく場を流しました。".into(),
+        "X" => return "Xの1枚出しで、場の数や革命に関係なく場を流しました。".into(),
         "57" => return "57は3×19ですが、式を付けずに出すと場が流れます。".into(),
         "1729" => {
             return if g.revolution {

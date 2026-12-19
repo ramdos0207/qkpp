@@ -162,7 +162,7 @@ test('five short turns, feedback, replaying missed hands and learning-only disco
   await play(page, '45')
   await expect(page.getByText(/45は合成数/)).toBeVisible()
   await play(page, '57')
-  await expect(page.getByText('57で場流し')).toBeVisible()
+  await expect(page.getByText('57で場を流す')).toBeVisible()
   await button(page, '47').click()
   const choices = page.getByRole('region', { name: '出せる手' })
   await expect(choices.getByRole('img', { name: '4' })).toBeVisible()

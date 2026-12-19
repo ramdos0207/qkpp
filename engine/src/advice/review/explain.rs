@@ -27,7 +27,7 @@ pub(super) fn candidate(g: &Game, level: u8, c: &mut Candidate) {
         format!("{prefix}場は{width}枚出しで、右辺の{extra}枚も使えます。")
     } else {
         match c.value.as_str() {
-            "X" => "ジョーカー1枚で、パスを待たずに場を流せます。".to_string(),
+            "X" => "Xの1枚出しで、パスを待たずに場を流せます。".to_string(),
             "57" => "57は3×19ですが、式を付けずに出すと場を流せます。".to_string(),
             "1729" => {
                 if g.revolution {
@@ -72,7 +72,7 @@ pub(super) fn classic_reason(g: &Game, action: &Action) -> String {
         return String::new();
     };
     let mut text = if v.field.stair {
-        "同じマークで数が続く階段です。".to_string()
+        "同じスートで数が続く階段です。".to_string()
     } else if v.field.value == "X" {
         "ジョーカーは革命中も最強ですが、スペードの3で返されます。".to_string()
     } else if v.field.cards.len() > 1 {

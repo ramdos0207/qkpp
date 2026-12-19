@@ -1,6 +1,8 @@
 import {
+  featureDescriptions,
   hasRule,
   isClassic,
+  openHandsLabel,
   preset,
   type Preset,
   type Settings,
@@ -27,7 +29,11 @@ export function notable(settings: Settings) {
   function flag(id: PresetFeature, on: string, off: string) {
     if (used.includes(id) !== hasRule(usual, id)) changes.push(used.includes(id) ? on : off)
   }
-  if (settings.openHands) changes.push('手札公開')
+  function special(id: PresetFeature) {
+    const name = featureDescriptions[id].name
+    flag(id, name, name + 'なし')
+  }
+  if (settings.openHands) changes.push(openHandsLabel)
   flag('sameCount', '同じ枚数', '枚数自由')
   if (isClassic(settings)) {
     flag('classicOrder', '強い組で返す', '強さ自由')
@@ -41,18 +47,18 @@ export function notable(settings: Settings) {
     flag('factors', '合成数出し', '合成数出しなし')
   }
   flag('draw', 'ドローあり', 'ドローなし')
-  flag('dealAll', '全札配り', settings.handSize + '枚配り')
+  flag('dealAll', featureDescriptions.dealAll.name, settings.handSize + '枚配り')
   if (!hasRule(settings, 'dealAll') && settings.handSize !== usual.handSize)
     changes.push(settings.handSize + '枚配り')
   flag('passLock', 'パス後は休み', 'パス後も再参加')
-  flag('jokerCut', 'Xで場流し', 'Xで流れない')
+  flag('jokerCut', 'Xの1枚出しで場を流す', 'Xの1枚出しで場が流れない')
   if (!cardsOnly(settings)) {
-    flag('cut57', '57切り', '57切りなし')
-    flag('revolution1729', '1729革命', '1729革命なし')
+    special('cut57')
+    special('revolution1729')
   }
   if (isClassic(settings)) {
-    flag('cut8', '8切り', '8切りなし')
-    flag('spade3', '3スペ返し', '3スペ返しなし')
+    special('cut8')
+    special('spade3')
   }
   if (penaltyText(settings) !== penaltyText(usual)) changes.push('誤宣言で' + penaltyText(settings))
   const pack = deck(settings)
@@ -78,7 +84,7 @@ export function overview(settings: Settings) {
     ? effect('classicGroups', effect('stairs', '組・階段', '同じ数字の組'), '')
     : settings.base + '進数・' + effect('numberKind', allowedKinds(settings), '種類の制限なし')
   return [
-    ['配札', effect('dealAll', '全札配り', settings.handSize + '枚ずつ')],
+    ['配札', effect('dealAll', featureDescriptions.dealAll.name, settings.handSize + '枚ずつ')],
     ['出す札', kind],
     ['場への返し', replyRule(settings)],
     [

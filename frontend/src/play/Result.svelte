@@ -121,7 +121,7 @@
                   {#if player.level && room.config.ranked}<span class="tag">bot</span>{/if}
                   {#if view.left.includes(seat)}<span class="tag">退出</span>{/if}
                   {#if disqualified(view, seat)}
-                    <span class="tag">X単独3回連続で失格</span>
+                    <span class="tag">Xの1枚出しが3回続いたため失格</span>
                   {/if}
                 </td>
                 <td class="num">{view.hands[seat].length}枚</td>

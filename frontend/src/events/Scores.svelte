@@ -40,13 +40,9 @@
       <table>
         <thead>
           <tr>
-            <th>順位</th><th>クラブ</th><th class="desktop">勝</th><th class="desktop">敗</th><th
-              class="desktop"
-            >
-              卓勝
-            </th><th class="desktop">卓敗</th><th class="desktop"> 相手の勝数 </th>{#if ended}<th>
-                賞状
-              </th>{/if}
+            <th>順位</th><th>クラブ</th><th class="desktop">勝</th><th class="desktop">敗</th>
+            <th class="desktop">個人の合計勝数</th><th class="desktop">個人の合計敗数</th>
+            <th class="desktop">相手の勝数</th>{#if ended}<th> 賞状 </th>{/if}
           </tr>
         </thead>
         <tbody>
@@ -58,7 +54,7 @@
                 <td>
                   <strong>{club.name}</strong>
                   <small class="mobile muted">
-                    {row.wins}勝{row.losses}敗　卓勝{row.boardWins}・卓敗{row.boardLosses}
+                    {row.wins}勝{row.losses}敗　個人の合計 {row.boardWins}勝{row.boardLosses}敗
                   </small>
                   <small class="mobile muted">相手の勝数 {row.tie}</small>
                   {#if i < 3 && ended}
@@ -105,9 +101,9 @@
       </table>
     </div>
     <small class="muted">
-      卓勝・卓敗は各選手の勝敗の合計です。{event.mode === 'knockout'
+      {event.mode === 'knockout'
         ? '勝ち進んだ回戦が同じ場合は、'
-        : ''}クラブの勝数、卓勝、対戦相手の合計勝数、初期抽選順で順位を決めます。組み合わせによる不戦勝は卓勝に含めません。
+        : ''}クラブの勝数、個人の合計勝数、対戦相手の合計勝数、初期抽選順で順位を決めます。組み合わせによる不戦勝は個人の合計勝数に含めません。
     </small>
     <h3>選手ごとの成績</h3>
   {/if}

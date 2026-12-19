@@ -65,7 +65,7 @@
       <strong class="num value">{formula(digits(selected))}</strong>
       <div class="row">
         {#if selected === result.submitted}<span class="tag">あなたの手</span>{/if}
-        {#if selected === '57'}<b>57で場流し</b>
+        {#if selected === '57'}<b>57で場を流す</b>
         {:else if selected === 'A729'}<b>1729で革命</b>
         {:else if selected.includes('=')}<b>合成数出し</b>
         {:else}<b class="accent">素数</b>{/if}

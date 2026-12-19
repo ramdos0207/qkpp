@@ -56,7 +56,7 @@
       </div>
     </div>
     <small role="status" class="muted">
-      {feedback || '部屋の情報・招待鍵・参加者・ソースコードは含みません。'}
+      {feedback || '部屋の情報・招待キー・参加者・ソースコードは含みません。'}
     </small>
     <details bind:open>
       <summary>ルール説明のプレビュー</summary>

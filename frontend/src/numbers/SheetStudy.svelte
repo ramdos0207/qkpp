@@ -146,7 +146,7 @@
               誤宣言　{step.drawn.length ? step.drawn.join('') + 'を引く' : '引く札なし'}
             </span>{/if}
           {#if step.out}<strong>上がり</strong>{/if}
-          {#if step.value === 'X'}<span>ジョーカーの1枚出し</span>
+          {#if step.value === 'X'}<span>Xの1枚出し</span>
           {:else}
             {#if step.value.length <= 64}
               <a href={'#/math/lookup/' + step.value} target="_blank" rel="noopener">

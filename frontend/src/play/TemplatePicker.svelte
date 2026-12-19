@@ -2,7 +2,7 @@
   import { ChevronDown, ChevronUp } from 'lucide-svelte'
   import { me } from '../app'
   import { query } from '../query'
-  import { hasRule, modified, presetLabel } from '../rules/types'
+  import { hasRule, modified, openHandsLabel, presetLabel } from '../rules/types'
   import { accessLabels, clockLabel, matchesTemplate, templateBot, type Template } from './api'
   import RuleGuide from './RuleGuide.svelte'
 
@@ -84,10 +84,10 @@
               <dd>{first(t)}</dd>
               <dt>レート戦</dt>
               <dd>{cfg.ranked ? 'あり' : 'なし'}</dd>
-              <dt>手札公開</dt>
+              <dt>手札の公開範囲</dt>
               <dd>
                 {!t.eventBundle && cfg.settings.openHands
-                  ? '全員に公開'
+                  ? openHandsLabel
                   : cfg.spectatorHands
                     ? '観戦者に公開'
                     : 'なし'}

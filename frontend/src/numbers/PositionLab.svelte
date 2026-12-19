@@ -434,7 +434,7 @@
         {:else if panel === '手順'}
           {#if !cursor && winning.length > 1}
             <details>
-              <summary>勝ち初手を試す（{winning.length}手）</summary>
+              <summary>勝てる初手を試す（{winning.length}手）</summary>
               <p class="muted">選んだ1手だけを指します。元の検証手順は「比較」に残ります。</p>
               <div class="row inset">
                 {#each winning as [text, action]}

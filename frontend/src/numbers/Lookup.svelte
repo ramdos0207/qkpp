@@ -273,7 +273,7 @@
       </div>
       {#if permutations}
         <section class="stack permutation">
-          <h3>並び替えで作れる素数</h3>
+          <h3>並べ替えで作れる素数</h3>
           {#await permutations}
             <small>大きい数から調べています…</small>
           {:then result}
@@ -304,7 +304,7 @@
               {/if}
             {/if}
           {:catch}
-            <small class="error">並び替えを調べられませんでした。もう一度判定してください。</small>
+            <small class="error">並べ替えを調べられませんでした。もう一度判定してください。</small>
           {/await}
         </section>
       {/if}

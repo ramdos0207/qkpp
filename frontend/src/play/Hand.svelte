@@ -501,7 +501,7 @@
                   : '場より大きく'}
             {:else if hasRule(settings, 'jokerCut') && made.text === 'X'}
               {#if view.singleJokers === 2}<span class="error">
-                  X単独が3回連続になるため失格です。
+                  この手でXの1枚出しが3回続くため、失格になります。
                 </span>
               {:else if $prefs.smartHints}出すとすぐ場が流れます。{/if}
             {/if}

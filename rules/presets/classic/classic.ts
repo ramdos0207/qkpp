@@ -58,7 +58,7 @@ export function onPlay(): void {
   }
   const stair = high > low
   if (stair) {
-    if (!suited || n < 3 || n > 13 || high - low >= n) return reject("同じ数字の組か同じマークの階段を出してください。")
+    if (!suited || n < 3 || n > 13 || high - low >= n) return reject("同じ数字の組か同じスートの階段を出してください。")
     low = Revolution() ? max(0, high - n + 1) : min(low, 13 - n)
   }
   let cut = low <= 5 && low + (stair ? n : 1) > 5

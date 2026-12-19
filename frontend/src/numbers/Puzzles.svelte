@@ -119,7 +119,7 @@
         aria-controls="puzzle-filters"
         on:click={() => (expanded = !expanded)}
       >
-        検索・並び替え
+        検索・並べ替え
       </button>
       {#if term || category || preset || order !== 'rating'}
         <button

@@ -302,7 +302,7 @@
   {/if}
   {#if clearsOnJoker(value)}
     <div class="stack panel">
-      <p>ジョーカーを1枚で出すと、相手の手番を挟まずに場が流れます。</p>
+      <p>Xの1枚出しでは、相手の手番を挟まずに場が流れます。</p>
       <div>
         <button
           on:click={() =>

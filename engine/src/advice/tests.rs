@@ -569,7 +569,7 @@ fn candidate_advice_tracks_actual_effects_and_available_draws() {
 
     let mut g = fixture("standard", "X4", "K", "X", true);
     g.act(0, Action::Pass).unwrap();
-    assert!(g.review(0).comment.contains("ジョーカー"));
+    assert!(g.review(0).comment.contains("Xの1枚出し"));
 }
 
 #[test]

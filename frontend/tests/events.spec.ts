@@ -139,6 +139,7 @@ test('club tournament accepts a changed lineup and issues team and individual aw
     }
     await expect(other.getByRole('heading', { name: '最終順位' })).toBeVisible()
     await expect(other.locator('tbody tr').first()).toContainText(names[0])
+    await expect(other.locator('tbody tr').first()).toContainText('個人の合計 2勝1敗')
     await fits(other)
     for (const team of [true, false]) {
       if (!team) await other.getByText('選手別の賞状', { exact: true }).first().click()
@@ -192,6 +193,8 @@ test('online team boards feed standings, support spectating and resolve unstarte
       await table.getByRole('button', { name: '結果を確定' }).click()
     }
     await expect(page.getByRole('heading', { name: '最終順位' })).toBeVisible()
+    for (const name of ['個人の合計勝数', '個人の合計敗数'])
+      await expect(page.getByRole('columnheader', { name })).toBeVisible()
     await expect(page.locator('tbody tr').first()).toContainText(names[0])
     await button(page, 'トーナメント表').click()
     await expect(page.getByText('不戦勝', { exact: false })).toHaveCount(2)

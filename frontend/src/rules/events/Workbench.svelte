@@ -11,6 +11,7 @@
   import RuleOrder from './RuleOrder.svelte'
   import FunctionPicker from './FunctionPicker.svelte'
   import PresetDeck from './PresetDeck.svelte'
+  import { featureDescriptions, openHandsLabel } from '../types'
   import Penalty from '../Penalty.svelte'
   import NumberKinds, { knownKinds } from '../NumberKinds.svelte'
   import EntryButtons from './EntryButtons.svelte'
@@ -40,10 +41,10 @@
     penalty: '誤宣言で引く枚数',
     kind: '出せる数',
     base: '進数',
-    cutNumber: 'グロタンカットの数',
-    revolutionNumber: '革命の数',
+    cutNumber: featureDescriptions.cut57.name + 'の数',
+    revolutionNumber: featureDescriptions.revolution1729.name + 'の数',
     refill: '山札の補充',
-    openHands: '手札を全員に公開',
+    openHands: openHandsLabel,
   }
   const play = ['handSize', 'refill', 'penalty', 'openHands']
   const judging = ['base', 'kind', 'cutNumber', 'revolutionNumber']
@@ -317,7 +318,7 @@
     }
     p.rules.push({
       id,
-      rule: kind === 'cut' ? '57で場流し' : kind === 'draw' ? '1枚引く' : id,
+      rule: kind === 'cut' ? '57で場を流す' : kind === 'draw' ? '1枚引く' : id,
       version: 'v1',
     })
     if (kind === 'cut') (p.events.onPlay ??= []).unshift(id)

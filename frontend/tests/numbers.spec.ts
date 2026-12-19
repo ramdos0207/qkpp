@@ -142,7 +142,7 @@ test('number lookup works locally, on the server, with wildcards and formulas', 
   await expect(page.getByText('履歴', { exact: true })).toBeVisible()
   await hand.fill('X')
   await hand.press('Enter')
-  await expect(page.getByRole('heading', { name: /X単独.*場流し/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Xの1枚出し.*場流し/ })).toBeVisible()
   await expect(page.locator('main .output')).not.toContainText('ジョーカー1枚でも出せます')
 })
 
@@ -195,7 +195,7 @@ test('long book entries keep exact counts, quick navigation and the encounter ta
   const close = () => modal.getByRole('button', { name: '閉じる', exact: true }).click()
   const lookup = modal.getByRole('link', { name: '素数判定で詳しく調べる' })
   await open('57896044618658097711785492504343953926634992332820282019728792003956564819949')
-  await expect(modal.getByText('確率的素数', { exact: true })).toBeVisible()
+  await expect(modal.getByText('素数（確率的判定）', { exact: true })).toBeVisible()
   await expect(modal.getByText(/ジョーカーを使わずに作れる並びはありません/)).toBeVisible()
   await expect(lookup).toHaveCount(0)
   await close()
@@ -242,7 +242,20 @@ test('play a lesson, solve the alternate factorization and inspect the solution'
   await button(page, '出す').click()
   await expect(page.getByText('正解です。')).toBeVisible()
   await expect(page.getByText('作者の想定手順')).toBeVisible()
-  await expect(page.getByText('見つかった勝ち初手')).toBeVisible()
+  await expect(page.getByText('勝てる初手')).toBeVisible()
+})
+
+test('tutorial names the special plays for 57 and 1729', async ({ page }) => {
+  await page.goto('/#/learn/tutorial')
+  await button(page, '7. 57で場を流す').click()
+  await select(page, '5')
+  await select(page, '7')
+  await button(page, '出す').click()
+  await expect(page.getByText(/グロタンカットです/)).toBeVisible()
+  await button(page, '次へ').click()
+  for (const card of ['A', '7', '2', '9']) await select(page, card)
+  await button(page, '出す').click()
+  await expect(page.getByText(/ラマヌジャン革命です/)).toBeVisible()
 })
 
 test('daily deal is playable and identical in isolated sessions', async ({ browser, page }) => {
@@ -377,7 +390,7 @@ test('filter the official lessons by book or rule and see a hint on a phone', as
   await expect(page.locator('main tbody tr')).toHaveCount(50)
   await expect(page.getByText('今日の問題', { exact: true })).toHaveCount(1)
   await mobileSize(page)
-  await button(page, '検索・並び替え').click()
+  await button(page, '検索・並べ替え').click()
   const books = page.getByRole('combobox', { name: '作品集' })
   await books.selectOption('official/6　1001チェック')
   await expect(page.locator('main tbody tr')).toHaveCount(4)
@@ -765,11 +778,12 @@ test('four calculator tabs and tournament-only verdicts', async ({ page }) => {
   await input.fill('57')
   await input.press('Enter')
   await expect(permutations).toContainText('3の倍数です')
+  await expect(page.getByText('グロタンカット', { exact: true })).toBeVisible()
   const details = page.getByLabel('詳細を表示')
   await details.uncheck()
   await expect(page.getByRole('heading', { name: '合成数', exact: true })).toBeVisible()
   await expect(page.locator('main')).not.toContainText(
-    /並び替え|履歴|次の素数|グロタンディーク|札での作り方/,
+    /並べ替え|履歴|次の素数|グロタンカット|札での作り方/,
   )
   await input.fill('6X7')
   await input.press('Enter')

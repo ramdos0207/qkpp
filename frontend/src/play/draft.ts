@@ -220,7 +220,7 @@ function actionLabel(m: MoveRecord, players?: Names) {
     case 'discard':
       return '捨てる'
     case 'play': {
-      if (m.disqualified) return 'X単独3回連続で失格'
+      if (m.disqualified) return 'Xの1枚出しが3回続いたため失格'
       if (m.penalty) return m.drawn.length ? '誤宣言・' + m.drawn.length + '枚引く' : '誤宣言'
       const parts = []
       if (m.clear) parts.push('場流し')

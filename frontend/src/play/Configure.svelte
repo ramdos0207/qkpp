@@ -6,6 +6,7 @@
   import Trial, { type TrialDeal } from '../rules/Trial.svelte'
   import { keepSource } from '../rules/events/projects'
   import {
+    featureDescriptions,
     modified,
     hasRule,
     preset,
@@ -311,7 +312,7 @@
       <span class="num">{plan.seats}人で開始</span>
       <span class="num">{plan.perDeck}枚 × {plan.copies}組</span>
       {#if hasRule(draft.settings, 'dealAll')}
-        <span>全札配り</span>
+        <span>{featureDescriptions.dealAll.name}</span>
       {:else}
         <span class="num">配札 {draft.settings.handSize}枚</span>
         <span class="num">

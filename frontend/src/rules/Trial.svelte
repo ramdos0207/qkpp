@@ -21,6 +21,7 @@
   import {
     presetLabel,
     hasRule,
+    openHandsLabel,
     type View,
     type Settings,
     type Candidate,
@@ -475,7 +476,7 @@
           <TrialPosition {settings} bind:players bind:layout {seed} {busy} />
         {/if}
         <label class="check">
-          <input type="checkbox" disabled={busy} bind:checked={openHands} />オープン戦として試す
+          <input type="checkbox" disabled={busy} bind:checked={openHands} />{openHandsLabel}で試す
         </label>
         {#if manual}
           <small class="muted">

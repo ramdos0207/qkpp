@@ -2,7 +2,7 @@
   import { ArrowRight, ChevronRight, Plus, Search } from 'lucide-svelte'
   import { me, prefs, online, revision, go, toast, cached, remember, feedbackOpen } from './app'
   import { linkDefaults, selectedLinks } from './destinations'
-  import { preset, presets } from './rules/types'
+  import { openHandsLabel, preset, presets } from './rules/types'
   import {
     type Summary,
     type Lobby,
@@ -152,7 +152,7 @@
                   )}{room.ranked ? ' ・ レート戦' : ''}
                 </small>
                 {#if entry.reason}<small class="muted">{entry.reason}</small>{/if}
-                {#if room.openHands}<span class="tag">手札公開</span>
+                {#if room.openHands}<span class="tag">{openHandsLabel}</span>
                 {:else if room.spectatorHands}<span class="tag">観戦者に手札を公開</span>{/if}
               </div>
               <div class="status">

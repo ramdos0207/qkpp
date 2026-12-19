@@ -37,10 +37,12 @@
   <div class="links stack">
     {#if accessKey}
       <small class="warning">
-        どちらのリンクにも招待鍵が含まれます。配信にURLを映さないでください。
+        どちらのリンクにも招待キーが含まれます。配信にURLを映さないでください。
       </small>
     {:else if access === 'private'}
-      <small class="muted">招待鍵のないリンクです。招待を受けたアカウントで開いてください。</small>
+      <small class="muted">
+        招待キーのないリンクです。招待を受けたアカウントで開いてください。
+      </small>
     {:else if access === 'club'}
       <small class="muted">
         クラブ限定の卓です。配信側でも所属メンバーとしてログインしてください。

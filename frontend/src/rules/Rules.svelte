@@ -2,6 +2,7 @@
   import {
     modified,
     numbers,
+    openHandsLabel,
     preset,
     presets,
     switches,
@@ -72,7 +73,7 @@
       {/if}
       <label class="check">
         <input type="checkbox" bind:checked={config.openHands} />
-        オープン戦（全員の手札を公開）
+        {openHandsLabel}
       </label>
     </section>
     {#if !classic}

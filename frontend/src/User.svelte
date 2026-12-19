@@ -544,7 +544,7 @@
           {/each}
         </div>
         <div class="stack">
-          <h2>レーティング</h2>
+          <h2>レート</h2>
           {#if profile.ratings}
             <div class="scroll">
               <table>

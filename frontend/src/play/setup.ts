@@ -5,6 +5,7 @@ import {
   isClassic,
   presetLabel,
   featureDescriptions,
+  openHandsLabel,
   type Settings,
 } from '../rules/types'
 import { allowedKinds, cardsOnly, penaltyText, ruleLabel } from './mode'
@@ -85,7 +86,7 @@ export function ruleChanges(before: Settings, after: Settings) {
   if (added.length)
     changed.push('加えたルール　' + added.map((id) => featureDescriptions[id].name).join('・'))
   const describe = (cfg: Settings) => ({
-    配札: ruleLabel(cfg, 'dealAll', '全札配り', cfg.handSize + '枚'),
+    配札: ruleLabel(cfg, 'dealAll', featureDescriptions.dealAll.name, cfg.handSize + '枚'),
     誤宣言: penaltyText(cfg),
     進数: cardsOnly(cfg) ? '使用しない' : cfg.base + '進数',
     出せる数: cardsOnly(cfg) ? '札で判定' : allowedKinds(cfg),
@@ -97,7 +98,7 @@ export function ruleChanges(before: Settings, after: Settings) {
   const next = describe(after)
   for (const key of Object.keys(next) as (keyof typeof next)[])
     compare(key, initial[key], next[key])
-  compare('手札公開', before.openHands ? 'あり' : 'なし', after.openHands ? 'あり' : 'なし')
+  compare(openHandsLabel, before.openHands ? 'あり' : 'なし', after.openHands ? 'あり' : 'なし')
   compare(
     'デッキ数',
     before.decks ? before.decks + '組' : '自動',

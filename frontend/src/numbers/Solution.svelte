@@ -19,7 +19,7 @@
     {/each}
   </div>
   {#if choices.length > 1}
-    <h3>見つかった勝ち初手</h3>
+    <h3>勝てる初手</h3>
     <div class="row">
       {#each choices.slice(0, 8) as item}<span class="number">{item}</span>{/each}
     </div>
