@@ -43,8 +43,11 @@ test('a guest sends feedback from the footer and only the admin can read it', as
     await withPreview(
       async (origin: string) => {
         await page.goto(origin + '/#/user')
-        await page.getByRole('main').getByRole('link', { name: 'フィードバック一覧' }).click()
+        const tabs = page.getByRole('navigation', { name: 'ユーザー' })
+        const current = tabs.locator('[aria-current="page"]')
+        await tabs.getByRole('link', { name: 'フィードバック一覧' }).click()
         await expect(page.getByText('フィードバックはありません。')).toBeVisible()
+        await expect(current).toHaveText('フィードバック一覧')
         await page.getByRole('button', { name: '送信フォームを開く' }).click()
         const adminDialog = page.getByRole('dialog', { name: 'フィードバック' })
         await expect(adminDialog).toContainText('@staff')
@@ -107,8 +110,11 @@ test('a guest sends feedback from the footer and only the admin can read it', as
         expect(await guest.evaluate(() => scrollY)).toBe(scroll)
         await expect(input).toHaveValue('6=')
         await expect(post.locator('p')).toHaveText(['追記2', '追記1', message])
+        await tabs.getByRole('link', { name: 'プロフィール' }).press('Enter')
+        await expect(current).toHaveText('プロフィール')
         await guest.goto(origin + '/#/feedback/admin')
         await expect(guest.getByRole('main')).toContainText('管理者だけが閲覧できます')
+        await expect(guest.getByRole('link', { name: 'フィードバック一覧' })).toHaveCount(0)
         await expect(guest.getByRole('article')).toHaveCount(0)
       },
       { ...store, QK_ADMIN_ID: admin },

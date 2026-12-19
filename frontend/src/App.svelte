@@ -33,7 +33,6 @@
     math: numbers,
     rules: () => import('./rules/events/Editor.svelte'),
     bots: () => import('./play/BotPage.svelte'),
-    'guide/bot-sdk': () => import('./play/BotSdk.svelte'),
     user: () => import('./User.svelte'),
     'feedback/admin': () => import('./FeedbackList.svelte'),
     clubs: () => import('./Clubs.svelte'),
@@ -68,7 +67,7 @@
       : pageId === 'feedback/admin'
         ? 'フィードバック一覧'
         : ([...navigation, ...destinations].find(
-            (item) => item.path === (section === 'guide' ? pageId : section),
+            (item) => item.path === (subpage === 'guide/bot-sdk' ? subpage : section),
           )?.name ?? '素数大富豪')
   function close() {
     expanded = undefined

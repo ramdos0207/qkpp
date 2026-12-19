@@ -61,6 +61,19 @@ test('the guide link in the footer leaves all main menu links unselected', async
   await expect(current).toHaveCount(0)
 })
 
+test('bot SDK keeps the guide tabs available', async ({ page }) => {
+  await page.goto('/#/guide')
+  const tabs = page.getByRole('navigation', { name: '使い方を選ぶ' })
+  const current = tabs.locator('[aria-current="page"]')
+  await tabs.getByRole('link', { name: 'bot SDK' }).press('Enter')
+  await expect(page).toHaveTitle('bot SDK | QK++')
+  await expect(page.getByRole('heading', { name: 'bot SDK' })).toBeVisible()
+  await expect(current).toHaveText('bot SDK')
+  await tabs.getByRole('link', { name: '対局を始める' }).press('Enter')
+  await expect(current).toHaveText('対局を始める')
+  await expect(page.getByRole('heading', { name: '最初の1局' })).toBeVisible()
+})
+
 test('home shortcuts and finder results open feedback over the current page', async ({ page }) => {
   await page.addInitScript(() =>
     localStorage.setItem('qk.prefs', JSON.stringify({ homeLinks: 'feedback,events' })),

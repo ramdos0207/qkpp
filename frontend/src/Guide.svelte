@@ -1,5 +1,6 @@
 <script lang="ts">
   import { route } from './app'
+  import BotSdk from './play/BotSdk.svelte'
   import AssemblyScriptGuide from './rules/events/AssemblyScriptGuide.svelte'
   import Card from './Card.svelte'
   const topics = [
@@ -263,6 +264,8 @@
     </section>
   {:else if topic === 'assemblyscript'}
     <AssemblyScriptGuide />
+  {:else if topic === 'bot-sdk'}
+    <BotSdk />
   {:else}
     <section class="stack">
       <h2>どの数がHNPになる？</h2>

@@ -148,13 +148,13 @@
     .filter((group) => group.rows.length)
 </script>
 
-<div class="page guide">
+<div class="page">
   <div class="spread">
-    <h1>bot SDK</h1>
+    <h2>bot SDK</h2>
     <a href="#/bots">bot編集へ</a>
   </div>
   <section class="stack">
-    <h2>最初の1手を選ぶ</h2>
+    <h3>最初の1手を選ぶ</h3>
     <p>
       AssemblyScript で <code>./sdk</code> から関数を読み込みます。この例は、表示中の操作から作られた候補を試して1手を選びます。
     </p>
@@ -173,7 +173,7 @@
     </p>
   </section>
   <section class="stack">
-    <h2>関数と定数</h2>
+    <h3>関数と定数</h3>
     <input
       type="search"
       aria-label="関数と定数を検索"
@@ -182,7 +182,7 @@
     />
     {#each groups as group}
       <section class="stack">
-        <h3>{group.title}</h3>
+        <h4>{group.title}</h4>
         {#if group.note}<p>{group.note}</p>{/if}
         <dl>
           {#each group.rows as [name, description]}
@@ -202,10 +202,6 @@
 </div>
 
 <style>
-  .guide {
-    max-width: 800px;
-    margin-inline: auto;
-  }
   section {
     gap: 12px;
   }
