@@ -3,7 +3,14 @@
   import { me } from '../app'
   import { query } from '../query'
   import { hasRule, modified, openHandsLabel, presetLabel } from '../rules/types'
-  import { accessLabels, clockLabel, matchesTemplate, templateBot, type Template } from './api'
+  import {
+    accessLabels,
+    clockLabel,
+    matchesTemplate,
+    templateBot,
+    templateEnabled,
+    type Template,
+  } from './api'
   import RuleGuide from './RuleGuide.svelte'
 
   export let alone: boolean
@@ -15,7 +22,8 @@
   let selected: string | undefined
   let preview: Template | undefined
   let search = ''
-  $: items = ($request.data ?? []).filter((t) => matchesTemplate(t, search)).reverse()
+  $: templates = ($request.data ?? []).filter(templateEnabled)
+  $: items = templates.filter((t) => matchesTemplate(t, search)).reverse()
 
   function first(t: Template) {
     const seat = t.config.first
@@ -35,13 +43,13 @@
   </div>
 {:else if !$request.data}
   <p class="empty" role="status">テンプレートを読み込んでいます。</p>
-{:else if !$request.data.length}
+{:else if !templates.length}
   <p class="panel empty">
     保存したテンプレートはありません。待合室や対局結果の「部屋テンプレートに保存」から登録できます。
   </p>
 {:else}
   <div class="stack">
-    {#if $request.data.length > 4 || search}
+    {#if templates.length > 4 || search}
       <input
         type="search"
         aria-label="テンプレートを絞り込み"

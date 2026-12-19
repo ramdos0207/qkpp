@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import { me, go } from '../app'
   import { mutate } from '../query'
   import { modes, type TeamSize } from './model'
@@ -54,21 +55,21 @@
       </label>{/if}
   </div>
   <div class="form-grid">
-    <label class="field">
-      参加単位<select bind:value={teamSize}>
-        <option value={1}>個人戦</option>
-        <option value={3}>クラブ団体戦（3人制）</option>
-        <option value={5}>クラブ団体戦（5人制）</option>
-      </select>
-    </label>
-    {#if teamSize === 1}
-      <label class="field">
-        参加条件<select bind:value={club}>
-          <option value="">すべての登録者</option>
-          {#each $me.clubs as c}<option value={c.id}>{c.name}のメンバーのみ</option>{/each}
+    {#if features.clubs}<label class="field">
+        参加単位<select bind:value={teamSize}>
+          <option value={1}>個人戦</option>
+          <option value={3}>クラブ団体戦（3人制）</option>
+          <option value={5}>クラブ団体戦（5人制）</option>
         </select>
       </label>
-    {/if}
+      {#if teamSize === 1}
+        <label class="field">
+          参加条件<select bind:value={club}>
+            <option value="">すべての登録者</option>
+            {#each $me.clubs as c}<option value={c.id}>{c.name}のメンバーのみ</option>{/each}
+          </select>
+        </label>
+      {/if}{/if}
     <label class="field">
       ルール<select bind:value={preset}>
         {#each Object.entries(presets) as [k, v]}<option value={k}>{v}</option>{/each}

@@ -1,3 +1,4 @@
+import { requireFeatures } from './features'
 import { test, expect } from '@playwright/test'
 import { exactPosition, position, skyWindow } from '../src/stats/model'
 
@@ -24,6 +25,7 @@ test('spiral positions remain exact through 512 digits and across a ring boundar
 test('personal stars light up on home and zoom to large numbers without losing precision', async ({
   page,
 }) => {
+  requireFeatures('stats')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/math/lookup/47')
   await expect(page.getByText('No.15', { exact: true })).toBeVisible()

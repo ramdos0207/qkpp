@@ -1,3 +1,4 @@
+import { requireFeatures } from './features'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { readFile } from 'node:fs/promises'
@@ -154,6 +155,7 @@ async function mobile(page: Page) {
 test('five short turns, feedback, replaying missed hands and learning-only discoveries', async ({
   page,
 }) => {
+  requireFeatures('learn', 'stats')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/learn')
   await page.getByRole('link', { name: '手札から出す練習', exact: true }).click()
@@ -218,6 +220,7 @@ test('five short turns, feedback, replaying missed hands and learning-only disco
 })
 
 test('equivalent products and reversed comparisons use the actual cards', async ({ page }) => {
+  requireFeatures('learn')
   await page.setViewportSize({ width: 360, height: 780 })
   await page.goto('/#/learn/recall/factors')
   await play(page, '6=3^2')
@@ -245,6 +248,7 @@ test('the drill leads into the chosen course and can run after an offline reload
   page,
   context,
 }) => {
+  requireFeatures('learn', 'stats')
   test.skip(process.env.QK_PWA !== '1', 'Service worker requires the production preview')
   await page.goto('/#/learn/drill')
   await page.getByLabel('出題範囲').selectOption({ label: '3枚で偶数を使う' })
@@ -272,6 +276,7 @@ test('the drill leads into the chosen course and can run after an offline reload
 test('large cards and numeric notation fit a narrow screen throughout the exercise', async ({
   page,
 }) => {
+  requireFeatures('learn')
   await page.addInitScript(() => {
     localStorage.setItem(
       'qk.prefs',
@@ -312,6 +317,7 @@ test('large cards and numeric notation fit a narrow screen throughout the exerci
 })
 
 test('recall question and answer are accessible by keyboard', async ({ page }) => {
+  requireFeatures('learn')
   await page.goto('/#/learn/recall')
   await expect(button(page, '出す')).toBeVisible()
   const check = async () => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from './features'
   import { ArrowRight, ChevronRight, Plus, Search } from 'lucide-svelte'
   import { me, prefs, online, revision, go, toast, cached, remember, feedbackOpen } from './app'
   import { linkDefaults, selectedLinks } from './destinations'
@@ -8,6 +9,7 @@
     type Lobby,
     create,
     roomEntry,
+    roomEnabled,
     enterRoom,
     solo,
     roomName,
@@ -30,7 +32,9 @@
   let daily = ''
   let puzzle: { title: string; solved: boolean } | undefined
   let collected = 0
-  const stars = new Map(ulam(11).map(({ x, y, n }) => [x + 11 * y, Number(n)]))
+  const stars = new Map(
+    (features.stats ? ulam(11) : []).map(({ x, y, n }) => [x + 11 * y, Number(n)]),
+  )
   let illuminated = new Set<number>()
   const queue = queueRefresh(refresh)
   onDestroy(queue.stop)
@@ -44,16 +48,24 @@
       if (!queue.active) return
       lobby = state
       loaded = true
+      if (!features.stats && !features.learn) return
       if (date === $jstDay && lastUser === $me.id && Date.now() - lastRead < 5000) return
-      const [profile, catalog] = await Promise.all([call('stats.profile'), call('learn.catalog')])
+      const [profile, catalog] = await Promise.all([
+        features.stats ? call('stats.profile') : undefined,
+        features.learn ? call('learn.catalog') : undefined,
+      ])
       if (!queue.active) return
       date = $jstDay
       lastRead = Date.now()
       lastUser = $me.id
-      collected = profile.count
-      illuminated = new Set<number>(profile.sky ?? [])
-      daily = catalog.today
-      puzzle = catalog.items.find((item: { id: string }) => item.id === daily)
+      if (profile) {
+        collected = profile.count
+        illuminated = new Set<number>(profile.sky ?? [])
+      }
+      if (catalog) {
+        daily = catalog.today
+        puzzle = catalog.items.find((item: { id: string }) => item.id === daily)
+      }
     } catch (e) {
       if (queue.active) toast((e as Error).message, true)
     }
@@ -75,7 +87,7 @@
     void run(() => solo(preset($prefs.botPreset), opponent, $prefs.botSeats))
   }
   $: links = selectedLinks($prefs.homeLinks)
-  $: rooms = [...lobby.rooms].sort((a, b) => priority(b) - priority(a))
+  $: rooms = lobby.rooms.filter(roomEnabled).sort((a, b) => priority(b) - priority(a))
   function priority(r: Summary) {
     return r.myTurn ? 5 : r.joined ? 4 : r.invited ? 3 : roomEntry(r).action === 'join' ? 2 : 1
   }
@@ -95,7 +107,7 @@
         <button class="create" disabled={!$online || busy} on:click={() => run(() => create())}>
           <Plus size={20} />部屋を作る
         </button>
-        <a href="#/learn/tutorial" class="button how">遊び方</a>
+        {#if features.learn}<a href="#/learn/tutorial" class="button how">遊び方</a>{/if}
       </div>
     </div>
     <div class="art" aria-hidden="true">
@@ -135,7 +147,7 @@
       <div class="spread">
         <div class="row">
           <h2>対局ロビー</h2>
-          {#if loaded}<span class="tag num">{lobby.rooms.length}室</span>{/if}
+          {#if loaded}<span class="tag num">{rooms.length}室</span>{/if}
         </div>
         <a class="more" href="#/play">ロビーを開く<ArrowRight size={16} /></a>
       </div>
@@ -206,6 +218,7 @@
     <nav
       class="shortcuts"
       class:custom={$prefs.homeLinks !== linkDefaults}
+      style:--columns={Math.min(links.length, 3) || 1}
       aria-label="よく使う機能"
     >
       {#each links as link}
@@ -220,59 +233,59 @@
       <div><a class="edit" href="#/settings/home">ホームを編集</a></div>
     </nav>
   </div>
-  <aside>
-    <section>
-      <a class="heading" href="#/learn">
-        <h2>今日の学習</h2>
-        <ArrowRight size={20} />
-      </a>
-      <a class="line" href={'#/learn/puzzles' + (daily ? '/' + daily : '')}>
-        <span>
-          詰め素数大富豪{#if puzzle}<small class="muted">
-              {puzzle.title}{puzzle.solved ? ' ・ 解答済み' : ''}
-            </small>{/if}
-        </span><ChevronRight size={16} />
-      </a>
-      <a class="line" href="#/learn/daily">
-        <span>
-          デイリーチャレンジ<small class="muted">全員同じ手札でタイムを競う</small>
-        </span><ChevronRight size={16} />
-      </a>
-    </section>
-    <section class="book">
-      <a class="heading" href="#/stats">
-        <h2>素数図鑑</h2>
-        <ArrowRight size={20} />
-      </a>
-      <div class="spread">
-        <div>
-          {#if $me.guest}
-            <p>対局で出会った素数を記録します。</p>
-            <a class="more" href="#/user/register">登録して集める<ChevronRight size={16} /></a>
-          {:else}
-            <p>対局で集めた素数</p>
-            <strong class="num">{collected}</strong> 種類
-          {/if}
-        </div>
-        <a class="stars" href="#/stats/sky" aria-label="夜空ビューを開く">
-          <svg width="96" height="96" viewBox="0 0 96 96">
-            {#each Array.from({ length: 121 }, (_, i) => i) as i}
-              {@const n = stars.get(i)}
-              {@const star = n !== undefined && illuminated.has(n)}
-              <circle
-                cx={8 + (i % 11) * 8}
-                cy={8 + Math.floor(i / 11) * 8}
-                r={star ? 3.5 : n ? 2 : 1}
-                class:prime={n !== undefined}
-                data-prime={n}
-                class:star
-              />
-            {/each}
-          </svg>
-        </a>
-      </div>
-    </section>
-  </aside>
+  {#if features.learn || features.stats}<aside>
+      {#if features.learn}<section>
+          <a class="heading" href="#/learn">
+            <h2>今日の学習</h2>
+            <ArrowRight size={20} />
+          </a>
+          <a class="line" href={'#/learn/puzzles' + (daily ? '/' + daily : '')}>
+            <span>
+              詰め素数大富豪{#if puzzle}<small class="muted">
+                  {puzzle.title}{puzzle.solved ? ' ・ 解答済み' : ''}
+                </small>{/if}
+            </span><ChevronRight size={16} />
+          </a>
+          <a class="line" href="#/learn/daily">
+            <span>
+              デイリーチャレンジ<small class="muted">全員同じ手札でタイムを競う</small>
+            </span><ChevronRight size={16} />
+          </a>
+        </section>{/if}
+      {#if features.stats}<section class="book">
+          <a class="heading" href="#/stats">
+            <h2>素数図鑑</h2>
+            <ArrowRight size={20} />
+          </a>
+          <div class="spread">
+            <div>
+              {#if $me.guest}
+                <p>対局で出会った素数を記録します。</p>
+                <a class="more" href="#/user/register">登録して集める<ChevronRight size={16} /></a>
+              {:else}
+                <p>対局で集めた素数</p>
+                <strong class="num">{collected}</strong> 種類
+              {/if}
+            </div>
+            <a class="stars" href="#/stats/sky" aria-label="夜空ビューを開く">
+              <svg width="96" height="96" viewBox="0 0 96 96">
+                {#each Array.from({ length: 121 }, (_, i) => i) as i}
+                  {@const n = stars.get(i)}
+                  {@const star = n !== undefined && illuminated.has(n)}
+                  <circle
+                    cx={8 + (i % 11) * 8}
+                    cy={8 + Math.floor(i / 11) * 8}
+                    r={star ? 3.5 : n ? 2 : 1}
+                    class:prime={n !== undefined}
+                    data-prime={n}
+                    class:star
+                  />
+                {/each}
+              </svg>
+            </a>
+          </div>
+        </section>{/if}
+    </aside>{/if}
 </div>
 
 <style>
@@ -280,6 +293,9 @@
     display: grid;
     grid-template-columns: minmax(0, 1.8fr) minmax(296px, 1fr);
     gap: 32px;
+  }
+  .left:last-child {
+    grid-column: 1 / -1;
   }
   .hero {
     container-type: inline-size;
@@ -455,7 +471,7 @@
   }
   .shortcuts {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
     row-gap: 8px;
   }
   .shortcuts :is(a, button) {
@@ -600,9 +616,6 @@
     }
     .shortcuts.custom {
       order: 3;
-    }
-    .shortcuts {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
     .shortcuts :is(a, button) {
       padding-inline: 8px;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import { digits, formula, normalize } from './notation'
   import { arrangeHand, arrangeLink } from './arrange'
   import { practiceToken } from './practice'
@@ -45,7 +46,7 @@
   $: if (shown) expanded = 32
   $: soloX = hand.joker && !saveX && !bad && filter !== 'prime' && (!empty || current.length === 1)
   $: choice = shown.find((m) => m.number === selected)
-  $: plan = planLink([...current], reverse)
+  $: plan = features.learn && planLink([...current], reverse)
   $: tokens = shown
     .slice(0, expanded)
     .map((m) => {
@@ -133,7 +134,7 @@
 {#if hand.partial}<p class="warning">
     探索の上限に達しました。大きい札から見つかった候補を表示しています。
   </p>{/if}
-{#if soloX}
+{#if features.learn && soloX}
   {@const left = remaining(current, 'X')}
   {@const continuation = planLink([...left], reverse)}
   {#if continuation}<a href={continuation}>Xを出した後の{left.length}枚を組み切る</a>{/if}
@@ -169,7 +170,7 @@
         </tr>
         {#if choice === move}
           {@const next = move.number === '1729' && move.special ? !reverse : reverse}
-          {@const path = planLink([...move.rest], next)}
+          {@const path = features.learn && planLink([...move.rest], next)}
           {@const left = move.text.split('=')[0]}
           <tr>
             <td colspan="3">
@@ -188,7 +189,7 @@
                     </button>
                   </div>
                 {:else}<strong>手札をすべて使って上がれます。</strong>{/if}
-                {#if arrangeHand(left)}<a href={arrangeLink(left)}>
+                {#if features.learn && arrangeHand(left)}<a href={arrangeLink(left)}>
                     出した{count}枚の並べ替えを練習
                   </a>{/if}
               </div>

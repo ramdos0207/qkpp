@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import { me, toast } from '../app'
   import { digits } from '../numbers/notation'
   import { goals, latest, saveGoal, drill } from './goals'
@@ -29,10 +30,10 @@
   }
 </script>
 
-{#if tokens.length}
+{#if features.stats && tokens.length}
   <details bind:open>
     <summary>
-      {choices ? '覚えたい数に追加' : 'この範囲で練習・リストに追加'}{choices
+      {choices || !features.learn ? '覚えたい数に追加' : 'この範囲で練習・リストに追加'}{choices
         ? ''
         : '　' + tokens.length + '件'}
     </summary>
@@ -49,7 +50,7 @@
           {:else}<b class="num">
               {tokens[0]}{digits(tokens[0]) === tokens[0] ? '' : '　' + digits(tokens[0])}
             </b>{/if}
-        {:else}
+        {:else if features.learn}
           <div class="row">
             <button on:click={() => drill(name, tokens, mix)}>暗記練習を始める</button>
             <label class="check">

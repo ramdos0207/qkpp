@@ -1,3 +1,4 @@
+import { requireFeatures } from './features'
 import { test, expect, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { withPreview } from '../scripts/test-server.mjs'
@@ -64,6 +65,7 @@ test('a new guest joins a waiting host in one click from the home screen', async
 test('numbers entered on home go to the book without HNP and survive registration', async ({
   page,
 }) => {
+  requireFeatures('stats')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/')
   await page.getByLabel('数字または札', { exact: true }).fill('QK')
@@ -182,6 +184,7 @@ test('account settings sync, privacy works, follows become friends and clubs can
   page,
   browser,
 }) => {
+  requireFeatures('stats', 'clubs')
   const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
   const device = await browser.newPage()
   try {
@@ -272,6 +275,8 @@ test('rated spectators see live clocks, read-only chat and optional hands', asyn
     await expect(watch.getByLabel('メッセージ', { exact: true })).toHaveCount(0)
     await button(page, '対局開始').click()
     await expect(watch.getByRole('timer')).toBeVisible()
+    // The spectator can enter the game while the player still sees the waiting-room chat.
+    await expect(button(page, '1枚引く')).toBeEnabled()
     const hands = watch.getByRole('group', { name: /の公開手札/ })
     const portrait = watch.getByRole('region', { name: '対局者' }).locator('.avatar img')
     await expect(portrait).toHaveJSProperty('naturalWidth', 128)
@@ -317,6 +322,7 @@ test('online tournament publishes the organizer’s hand setting and live chat',
   page,
   browser,
 }) => {
+  requireFeatures('events')
   const other = await browser.newPage()
   const watch = await browser.newPage()
   try {
@@ -354,6 +360,7 @@ test('online tournament publishes the organizer’s hand setting and live chat',
 })
 
 test('in-person event runs from enrollment to a PDF award', async ({ page, browser }) => {
+  requireFeatures('events')
   const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
   try {
     const host = await register(page)
@@ -580,6 +587,7 @@ test('ranked history keeps a progression, rank, and links after five games', asy
   page,
   browser,
 }) => {
+  requireFeatures('stats')
   const second = await browser.newPage()
   try {
     await page.setViewportSize({ width: 360, height: 800 })
@@ -633,6 +641,7 @@ test('three- and four-player games share one rating, trend and leaderboard', asy
   page,
   browser,
 }) => {
+  requireFeatures('stats')
   const opponents = await Promise.all([browser.newPage(), browser.newPage(), browser.newPage()])
   try {
     const { handle } = await register(page)
@@ -677,6 +686,7 @@ test('three- and four-player games share one rating, trend and leaderboard', asy
 test('verified and self-reported scores can supplement frequencies without granting HNP', async ({
   page,
 }) => {
+  requireFeatures('stats')
   await page.setViewportSize({ width: 360, height: 800 })
   const account = await register(page)
   const text = 'east:QK\nwest:6=2*3'
@@ -701,6 +711,7 @@ test('withdrawing book access removes the previous encounter from an open dialog
   page,
   browser,
 }) => {
+  requireFeatures('stats')
   const visitor = await browser.newPage()
   try {
     const owner = await register(page)
@@ -731,6 +742,7 @@ test('credential changes invalidate open devices and withdrawal requires separat
   page,
   browser,
 }) => {
+  requireFeatures('stats')
   const device = await browser.newPage()
   try {
     const original = await register(page)
@@ -769,6 +781,7 @@ test('credential changes invalidate open devices and withdrawal requires separat
 test('a custom AA deck against a bot stays self-reported after guest registration', async ({
   page,
 }) => {
+  requireFeatures('stats')
   await page.setViewportSize({ width: 360, height: 760 })
   await page.goto('/#/stats')
   await link(page, '2枚素数表').click()
@@ -864,6 +877,7 @@ test('turn alerts follow a player outside the table and expire on the next turn'
 })
 
 test('clubs is the sixth user tab and profile menu link', async ({ page }) => {
+  requireFeatures('clubs')
   const { handle } = await register(page)
   const tabs = page.getByRole('navigation', { name: 'ユーザー' })
   const names = ['プロフィール', '編集', 'つながり', '公開範囲', 'アカウント', 'クラブ']
@@ -884,6 +898,7 @@ test('club managers can review applications without showing applicants in the pu
   page,
   browser,
 }) => {
+  requireFeatures('clubs')
   const applicant = await browser.newPage({ viewport: { width: 360, height: 780 } })
   try {
     const owner = await register(page)

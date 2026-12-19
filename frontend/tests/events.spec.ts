@@ -1,3 +1,4 @@
+import { requireFeatures } from './features'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -98,6 +99,7 @@ test('club tournament accepts a changed lineup and issues team and individual aw
   page,
   browser,
 }) => {
+  requireFeatures('events', 'clubs')
   test.setTimeout(120_000)
   await clubs(browser, page, async (players, users, names) => {
     await enter(players, users, true)
@@ -164,6 +166,7 @@ test('online team boards feed standings, support spectating and resolve unstarte
   page,
   browser,
 }) => {
+  requireFeatures('events', 'clubs')
   test.setTimeout(120_000)
   await clubs(browser, page, async (players, users, names) => {
     const url = await enter(players, users, false)
@@ -232,6 +235,7 @@ test('calendar text folds by UTF-8 bytes and escapes arbitrary venue and descrip
 })
 
 test('an open tournament can be saved to a calendar from a narrow screen', async ({ page }) => {
+  requireFeatures('events')
   await page.setViewportSize({ width: 360, height: 800 })
   await register(page)
   await page.goto('/#/events/new')

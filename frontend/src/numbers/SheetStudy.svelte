@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import { ArrowLeft, ArrowRight } from 'lucide-svelte'
   import { numberInfo } from '../app'
   import Played from '../play/Played.svelte'
@@ -153,7 +154,9 @@
                 素数判定を別タブで開く
               </a>
             {/if}
-            <button class="link" on:click={() => numberInfo(step.value)}>図鑑で見る</button>
+            {#if features.stats}<button class="link" on:click={() => numberInfo(step.value)}>
+                図鑑で見る
+              </button>{/if}
           {/if}
         </div>
         {#key index}<PracticeMove move={step} newTab />{/key}

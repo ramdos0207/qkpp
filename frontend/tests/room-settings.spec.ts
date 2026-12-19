@@ -3,6 +3,9 @@ import AxeBuilder from '@axe-core/playwright'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const settings = (page: Page) => page.getByRole('dialog', { name: '部屋の設定', exact: true })
+// The closed rule guide also contains the preset name.
+const doubtLabel = (viewer: Page) =>
+  viewer.getByText('ダウト（1枚出し・順番に確認）', { exact: true }).filter({ visible: true })
 
 async function openRoom(page: Page) {
   await page.goto('/#/play')
@@ -38,9 +41,6 @@ test('choosing a local preset, reusing its rules with a guest and switching back
   page,
   browser,
 }) => {
-  // The closed rule guide also contains the preset name.
-  const doubtLabel = (viewer: Page) =>
-    viewer.getByText('ダウト（1枚出し・順番に確認）', { exact: true }).filter({ visible: true })
   const writes: { op: string; data: { ruleTemplate?: string } }[] = []
   page.on('websocket', (socket) =>
     socket.on('framesent', ({ payload }) => {
@@ -198,12 +198,12 @@ test('published revisions are searchable and the chosen revision is kept for clo
   await item.getByRole('button', { name: '使う' }).click()
   await expect(settings(page)).toContainText(name + ' v1')
   await button(page, '設定を保存').click()
-  await expect(page.getByText('ダウト（1枚出し・順番に確認）', { exact: true })).toBeVisible()
+  await expect(doubtLabel(page)).toBeVisible()
   await button(page, '設定を変更').click()
   await button(page, '30秒').click()
   await button(page, '設定を保存').click()
   await expect(page.getByText('1手30秒', { exact: true })).toBeVisible()
-  await expect(page.getByText('ダウト（1枚出し・順番に確認）', { exact: true })).toBeVisible()
+  await expect(doubtLabel(page)).toBeVisible()
   expect(changes[0].buildId).toBe(first)
   expect(changes[1].keepPreset).toBe(true)
 })

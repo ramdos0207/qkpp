@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import { numberInfo, prefs } from '../app'
   import Card from '../Card.svelte'
   import { compare, rememberOrder, type Arrangement, type Play } from './arrange'
@@ -37,7 +38,7 @@
           {#if item.values.length}<small class="num">X = {item.values.join('、')}</small>{/if}
           <button
             class="num link number"
-            aria-label={item.number + 'の図鑑を開く'}
+            aria-label={item.number + (features.stats ? 'の図鑑を開く' : 'の詳細を開く')}
             on:click={() => numberInfo(item.number)}
           >
             {item.number}

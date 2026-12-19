@@ -1,3 +1,4 @@
+import { requireFeatures, flags } from './features'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { randomUUID } from 'node:crypto'
@@ -621,6 +622,7 @@ test('V assigns the selected X before the preview returns and keeps later input 
 test('Exponent towers can be entered by key or by selecting each level and played out', async ({
   page,
 }) => {
+  requireFeatures('learn')
   await page.addInitScript(() =>
     localStorage.setItem(
       'qk.prefs',
@@ -779,7 +781,10 @@ test('Jokers can form a complete factorization, replay and share the result', as
   await button(page, '対局開始').click()
   const cards = page.getByRole('button', { name: 'ジョーカー', pressed: false })
   await expect(cards).toHaveCount(3)
+  // The hand can render before the start request unlocks the board.
+  await expect(button(page, '因数を追加')).toBeEnabled()
   await cards.first().click()
+  await expect(cards).toHaveCount(2)
   await button(page, '因数を追加').click()
   await button(page, '因数を追加').click()
   const bases = page.getByRole('button', { name: /^底/ })
@@ -860,6 +865,10 @@ test('Jokers can form a complete factorization, replay and share the result', as
   await button(page, '1手戻る').click()
   await expect(button(page, '1手進む')).toBeEnabled()
   const practice = page.locator('details').filter({ hasText: '本譜の手で練習' })
+  if (!flags.learn) {
+    await expect(practice).toHaveCount(0)
+    return
+  }
   await practice.locator('summary').press('Enter')
   await expect(practice).toHaveJSProperty('open', true)
   await expect(practice).toHaveText('本譜の手で練習')
@@ -994,7 +1003,7 @@ test('Signed-in players start rated official bot games from home, lobby and lear
   page,
 }) => {
   await registerPlayer(page)
-  for (const path of ['', 'play', 'learn/solo']) {
+  for (const path of ['', 'play', ...(flags.learn ? ['learn/solo'] : [])]) {
     await page.goto('/#/' + path)
     const start = button(page, path === 'play' ? '入門botと対局' : '対局開始')
     await expect(start).toBeEnabled()
@@ -1353,6 +1362,7 @@ test('Review shares batches for visible moves and retries incomplete responses',
 test('Review shows the same explanations on the next move and unvisited score rows', async ({
   page,
 }) => {
+  requireFeatures('learn')
   await reviewCut(page)
   const comment = page.locator('.actual > p')
   await expect(comment).toContainText('57は3×19')
@@ -1374,6 +1384,7 @@ test('Review shows the same explanations on the next move and unvisited score ro
 test('A practice position plays a 57 cut that keeps the turn and opens review', async ({
   page,
 }) => {
+  requireFeatures('learn')
   await reviewCut(page)
   const choices = page.getByRole('group', { name: '候補手を選択' })
   const preview = page.getByRole('region', { name: '選んだ候補' })
@@ -1410,6 +1421,7 @@ test('A practice position plays a 57 cut that keeps the turn and opens review', 
 test('Review keeps the board, comparisons and record tools accessible at different sizes', async ({
   page,
 }) => {
+  requireFeatures('learn')
   await page.addInitScript(() => {
     localStorage.setItem(
       'qk.prefs',

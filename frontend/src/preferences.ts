@@ -1,4 +1,4 @@
-import { linkDefaults, selectedLinks } from './destinations'
+import { linkDefaults, storedLinks } from './destinations'
 import { presets, type Preset } from './rules/types'
 export type Preferences = {
   homeLinks: string
@@ -124,10 +124,7 @@ export function normalize(data: Partial<Preferences>) {
   if (!['study', 'table', 'evening'].includes(p.musicTheme)) p.musicTheme = defaults.musicTheme
   if (!['letters', 'numbers'].includes(p.notation)) p.notation = defaults.notation
   if (!['asc', 'desc', 'suit', 'manual'].includes(p.sort)) p.sort = defaults.sort
-  p.homeLinks =
-    selectedLinks(p.homeLinks)
-      .map((entry) => entry.path)
-      .join(',') || linkDefaults
+  p.homeLinks = storedLinks(p.homeLinks).join(',') || linkDefaults
   if (![3, 5, 10, 15, 20].includes(p.homeRooms)) p.homeRooms = defaults.homeRooms
   if (!Object.hasOwn(presets, p.botPreset)) p.botPreset = defaults.botPreset
   if (!Number.isInteger(p.botSeats) || p.botSeats < 2 || p.botSeats > 16)

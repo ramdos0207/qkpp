@@ -1,14 +1,8 @@
 <script lang="ts">
-  import { query, mutate } from './query'
+  import { noticeEnabled } from './features'
+  import { mutate } from './query'
+  import { notices, type Notice } from './notices'
   import { dateText, go, online } from './app'
-  type Notice = {
-    id: string
-    kind: string
-    message: string
-    path: string
-    at: number
-    read: boolean
-  }
   const kinds: Record<string, string> = {
     async: '通信対局',
     turn: '通常の手番',
@@ -18,7 +12,7 @@
     club: 'クラブ',
     other: 'その他',
   }
-  const notices = query<Notice[]>('notices.list')
+  const options = Object.entries(kinds).filter(([key]) => noticeEnabled(key))
   let unreadOnly = false
   let kind = ''
   let busy = false
@@ -50,7 +44,7 @@
     <div class="row">
       <select bind:value={kind} aria-label="通知の種類">
         <option value="">すべての通知</option>
-        {#each Object.entries(kinds) as [key, label]}<option value={key}>{label}</option>{/each}
+        {#each options as [key, label]}<option value={key}>{label}</option>{/each}
       </select>
       <label class="check">
         <input type="checkbox" bind:checked={unreadOnly} />未読のみ（{unread.length}件）

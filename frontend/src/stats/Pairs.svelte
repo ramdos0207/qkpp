@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import { numberInfo, prefs } from '../app'
   import { digits, label, ranks } from '../numbers/notation'
   import { ulam, type Book } from './model'
@@ -120,7 +121,7 @@
     <small class="muted">
       登録者がオンライン対局でジョーカーを使わずに出した2枚素数を集計します。表の並びは10進数です。
     </small>
-    <div><a href="#/learn/drill">素数の暗記練習へ</a></div>
+    {#if features.learn}<div><a href="#/learn/drill">素数の暗記練習へ</a></div>{/if}
   </div>
 </div>
 

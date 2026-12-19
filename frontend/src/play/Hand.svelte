@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import { BookmarkPlus, CornerUpLeft, CornerUpRight, Keyboard, X } from 'lucide-svelte'
   import { onMount, tick } from 'svelte'
   import { handleJokerKey, jokerTarget, rankKey } from './keys'
@@ -887,7 +888,9 @@
               <b class="num">6 = 2 × 3</b>。場に残るのは6の1枚で、手札からは3枚減ります。
             </p>
           {/if}
-          <a href="#/learn/tutorial" target="_blank" rel="noopener">標準ルールの遊び方を試す</a>
+          {#if features.learn}<a href="#/learn/tutorial" target="_blank" rel="noopener">
+              標準ルールの遊び方を試す
+            </a>{/if}
         </div>
       </details>
     {/if}

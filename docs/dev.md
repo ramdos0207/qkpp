@@ -121,13 +121,49 @@ QK_PORT=8081 docker compose -p qkpp-restore up -d --build
 
 旧方式の実行環境は廃止しました。旧ルール・公開作品・部屋テンプレートの自動変換はありません。旧データのある環境では切り替え前にバックアップを確保し、複製で起動を確認してください。公式設定に付いていた未使用の拡張欄は保存データの読込時に除外します。旧方式の独自設定や作品が含まれるデータでは起動時に読込エラーになる場合があります。
 
+## フロントエンドの機能フラグ
+
+`VITE_FEATURES` に、表示する機能の名前をカンマ区切りで指定します。`mise run dev`、`npm --prefix frontend run build`、Docker の初期設定では4機能とも無効です。未指定・空文字・一覧にない名前では有効になりません。
+
+| 名前 | 表示する機能 |
+| --- | --- |
+| `stats` | 統計、素数図鑑、覚えたい数、プロフィールの成績 |
+| `learn` | 学習、遊び方の体験、組み切りの練習、局面エディタ |
+| `events` | プレイの大会、対局支援からの大会結果の登録 |
+| `clubs` | ユーザーのクラブ、クラブ限定の部屋 |
+
+クラブ限定の大会と団体戦には `events` と `clubs` の両方が必要です。通常の対局支援や対局履歴、局後検討は4機能が無効でも使えます。
+
+```sh
+# 学習だけを使って開発する
+VITE_FEATURES=learn mise run --skip-tools dev
+
+# 統計と学習を有効にした配布用ファイルを作る
+VITE_FEATURES=stats,learn npm --prefix frontend run build
+
+# Docker Compose で大会とクラブを有効にする
+docker compose build --build-arg VITE_FEATURES=events,clubs frontend
+docker compose up -d --wait
+```
+
+変更後は開発サーバーを再起動するか、フロントエンドを再ビルドします。起動済みのコンテナの環境変数やブラウザ設定では切り替えられません。無効な機能はメニュー、検索、ホームのショートカット、通知、他の画面からのリンクに表示されず、URL を直接開くと「ページが見つかりません」と表示されます。フロントエンドの表示だけを制御するため、サーバーの API や記録の保存、アクセス権は変わりません。
+
+機能を追加するときは [`features.ts`](../frontend/src/features.ts) にルート名を登録します。メニューと検索には [`destinations.ts`](../frontend/src/destinations.ts) を使います。画面に直接置くリンクやボタンは `{#if features.learn}` などで囲み、データから取得するリンクは `pageEnabled(path)` で判定します。
+
 ## テスト
 
 - `mise run --skip-tools check` はルールの再現性、一時サーバーでの試し対局、Rust のテスト、Svelte の型、フロントのビルドを確認します。
-- `mise run --skip-tools verify` は `check` に加え、書式、Clippy、JSON ファイルを使った API 契約、Chromium を使ったブラウザ操作を確認します。API 契約とブラウザの各テストが専用のサーバーを起動します。
+- `mise run --skip-tools verify` は `check` に加え、書式、Clippy、JSON ファイルを使った API 契約、Chromium を使ったブラウザ操作を確認します。API 契約とブラウザの各テストが専用のサーバーを起動します。通常ビルドで機能フラグを検査した後、全機能を有効にしたテスト用ビルドを `frontend/.vite/test` に作成し、ブラウザテストを一通り実行します。
 - `QK_CONTRACT_POSTGRES=1 mise run --skip-tools contract` は専用の PostgreSQL 16 を Docker で起動し、[移行・ロールバックと API 契約](../scripts/contract/README.md) を確認します。
 - ビルド済みの画面だけ再検査する場合は `npm --prefix frontend run test:browser -- platform.spec.ts` のようにファイル名を指定できます。Service Worker は本番ビルドで生成します。`test:browser` では、登録やログインの回数制限がほかのテストに影響しないよう、`platform.spec.ts` の各テストで個別の一時サーバーを起動します。
 - `mise run --skip-tools e2e` は起動中の開発用インスタンスにデータを書き込みます。初期の接続先は `http://127.0.0.1:5173` です。
+
+ブラウザテストを個別に実行するときは、ビルドまたは開発サーバーと同じ `VITE_FEATURES` をテストにも設定します。無効な機能が必要なテストはスキップします。
+
+```sh
+VITE_FEATURES=stats,learn npm --prefix frontend run build
+VITE_FEATURES=stats,learn npm --prefix frontend run test:browser -- features.spec.ts navigation.spec.ts
+```
 
 ### GitHub Actions
 
@@ -142,6 +178,7 @@ QK_PORT=8081 docker compose -p qkpp-restore up -d --build
 
 ```sh
 # 専用のデバッグサーバーとブラウザだけを午前0時直前に合わせて日付変更を確認
+VITE_FEATURES=learn npm --prefix frontend run build
 npm --prefix frontend run test:browser -- --midnight-fast
 # 本番ビルドと一時サーバーで日本時間の午前0時まで待つ。15秒以上前に開始
 npm --prefix frontend run test:browser -- --midnight

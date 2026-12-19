@@ -1,3 +1,5 @@
+import { pageEnabled } from '../src/features'
+import { requireFeatures, flags } from './features'
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 
@@ -45,7 +47,7 @@ const paths = [
   'user/register',
   'user/search',
   'notices',
-]
+].filter((path) => pageEnabled(path, flags))
 
 for (const [width, textSize, theme] of [
   [360, 100, 'light'],
@@ -118,6 +120,7 @@ test('header and footer home links use the favicon logo', async ({ page }) => {
 })
 
 test('the home tutorial link stays legible on hover', async ({ page }) => {
+  requireFeatures('learn')
   await page.goto('/')
   const link = page.getByRole('main').getByRole('link', { name: '遊び方', exact: true })
   const color = await link.evaluate((el) => getComputedStyle(el).color)

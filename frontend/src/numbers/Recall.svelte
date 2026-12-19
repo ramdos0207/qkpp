@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import { tick } from 'svelte'
   import { cached, go, me, online, prefs, remember, route, sound } from '../app'
   import { soloRoom } from './lesson'
@@ -221,11 +222,11 @@
             {#if storageFull}<p class="error" role="alert">
                 端末に保存できません。保存領域を確認してください。
               </p>{/if}
-            <small class="muted">
-              {$online
-                ? '正解した数だけ図鑑に「学習」で記録します。'
-                : 'オフラインのため図鑑には記録されません。'}
-            </small>
+            {#if features.stats}<small class="muted">
+                {$online
+                  ? '正解した数だけ図鑑に「学習」で記録します。'
+                  : 'オフラインのため図鑑には記録されません。'}
+              </small>{/if}
             <hr />
             <div class="row">
               <a href="#/learn/drill">暗記練習</a><a href="#/learn/puzzles">詰め問題</a>

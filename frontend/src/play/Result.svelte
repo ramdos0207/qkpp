@@ -1,5 +1,6 @@
 <script lang="ts">
   import { cardsOnly } from './mode'
+  import { features } from '../features'
   import { Download, FileImage } from 'lucide-svelte'
   import { me, numberInfo, toast } from '../app'
   import { previousResult, rematch, type Active, type Send } from './api'
@@ -45,8 +46,9 @@
     .filter((m) => m.seat === room.me && !m.penalty && m.value && m.value !== 'X')
   $: values = Array.from(new Set(mine.map((m) => m.value)))
   $: classic = cardsOnly(room.config.settings)
-  $: replayable =
-    room.me !== null && room.players[room.me].uid === $me.id && !room.tournament && !room.practice
+  $: rematchEnabled =
+    !room.tournament && !room.practice && (features.clubs || room.config.access !== 'club')
+  $: replayable = rematchEnabled && room.me !== null && room.players[room.me].uid === $me.id
   $: quick =
     replayable &&
     !room.rematch &&
@@ -90,7 +92,7 @@
         </button>
       {:else if room.me === null && room.players.some((p) => p.uid === $me.id)}
         <a class="button" href={'#/room/' + room.id}>自分の結果を見る</a>
-      {:else if room.me === null && room.rematch}
+      {:else if rematchEnabled && room.me === null && room.rematch}
         <a class="button" href={'#/watch/' + room.rematch}>再戦を観戦</a>
       {/if}
     </div>
@@ -149,7 +151,7 @@
               <button class="number" on:click={() => numberInfo(value)}>{value}</button>
             {:else}<small class="muted">この対局で出した数はありません。</small>{/each}
           </div>
-          {#if own?.hnp?.length}
+          {#if features.stats && own?.hnp?.length}
             <div class="row">
               <b>初めて出した素数（HNP）</b>
               {#each own.hnp as value}<button
@@ -160,7 +162,7 @@
                 </button>{/each}
             </div>
           {/if}
-          {#if own?.discoveries?.length}
+          {#if features.stats && own?.discoveries?.length}
             <div class="row">
               <b class="status-dot">新種発見</b>
               {#each own.discoveries as value}<button
@@ -171,7 +173,7 @@
                 </button>{/each}
             </div>
           {/if}
-          {#if own?.achievements?.length}
+          {#if features.stats && own?.achievements?.length}
             <h3>獲得した実績</h3>
             <div class="row">
               {#each own.achievements as name}<strong class="accent">{name}</strong>{/each}

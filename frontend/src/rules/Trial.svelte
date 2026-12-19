@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+  import { features } from '../features'
   import { onMount, tick } from 'svelte'
   import { ArrowLeft, CornerUpLeft, CornerUpRight } from 'lucide-svelte'
   import { levels, type Active, type Send } from '../play/api'
@@ -482,15 +483,15 @@
           <small class="muted">
             配札番号は自動入力とbotの手の選択に使います。指定した手番から始めます。
           </small>
-          <details>
-            <summary>学習の局面エディタへ</summary>
-            <p class="muted">
-              札の配置・手番・革命・ルール設定をコピーして移動します。ドロー状態、試す手、未保存のソースは引き継ぎません。
-            </p>
-            <button type="button" disabled={busy} on:click={copyToLearning}>
-              局面をコピーして開く
-            </button>
-          </details>
+          {#if features.learn}<details>
+              <summary>学習の局面エディタへ</summary>
+              <p class="muted">
+                札の配置・手番・革命・ルール設定をコピーして移動します。ドロー状態、試す手、未保存のソースは引き継ぎません。
+              </p>
+              <button type="button" disabled={busy} on:click={copyToLearning}>
+                局面をコピーして開く
+              </button>
+            </details>{/if}
         {:else}
           <p class="muted">
             同じ条件なら配札番号で手札を再現できます。配り方や先手は今回のルールが優先されます。

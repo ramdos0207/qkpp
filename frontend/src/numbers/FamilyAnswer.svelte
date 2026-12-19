@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import Card from '../Card.svelte'
   import { prefs, numberInfo } from '../app'
   import { spelling, teachingText, withHole, tip, type Family } from './families'
@@ -89,7 +90,9 @@
     {#key selected}
       {#if !selected.prime}<p><FamilyCause member={selected} /></p>{/if}
       <div class="row">
-        <button class="link" on:click={() => numberInfo(selected.number)}>図鑑で見る</button>
+        {#if features.stats}<button class="link" on:click={() => numberInfo(selected.number)}>
+            図鑑で見る
+          </button>{/if}
         <PracticeAdd input={selected.cards} />
         {#if arrangeHand(selected.cards)}<a href={arrangeLink(selected.cards)}>
             同じ札を並べ替える

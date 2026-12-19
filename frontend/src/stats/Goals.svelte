@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import { me, numberInfo, toast } from '../app'
   import { query } from '../query'
   import { digits } from '../numbers/notation'
@@ -123,26 +124,26 @@
     <h2>覚えたい数</h2>
     <a href="#/stats/book">図鑑へ</a>
   </div>
-  <div class="stack short">
-    <h3>図鑑から練習</h3>
-    <label class="check">
-      <input type="checkbox" bind:checked={mix} />1か所だけ変えた数を混ぜる
-    </label>
-    {#if book}
-      <div class="row">
-        {#each sets as group}
-          {#if group.list.length}
-            <button on:click={() => drill(group.name, group.list, mix)}>
-              {group.name}　{group.list.length}件
-            </button>
-          {/if}
-        {/each}
-      </div>
-      <small>
-        各範囲で2以上16桁以内の数を最大200件ずつ使います。すれ違った素数や暗記練習で出した数は、実戦で出すと範囲から外れます。
-      </small>
-    {:else if $request.error}<small role="alert" class="error">{$request.error}</small>{/if}
-  </div>
+  {#if features.learn}<div class="stack short">
+      <h3>図鑑から練習</h3>
+      <label class="check">
+        <input type="checkbox" bind:checked={mix} />1か所だけ変えた数を混ぜる
+      </label>
+      {#if book}
+        <div class="row">
+          {#each sets as group}
+            {#if group.list.length}
+              <button on:click={() => drill(group.name, group.list, mix)}>
+                {group.name}　{group.list.length}件
+              </button>
+            {/if}
+          {/each}
+        </div>
+        <small>
+          各範囲で2以上16桁以内の数を最大200件ずつ使います。すれ違った素数や暗記練習で出した数は、実戦で出すと範囲から外れます。
+        </small>
+      {:else if $request.error}<small role="alert" class="error">{$request.error}</small>{/if}
+    </div>{/if}
   <section class="stack">
     <div class="spread">
       <h3>自分のリスト　{$goals.length} / 16件</h3>
@@ -201,18 +202,18 @@
           {/if}
         </div>
         <div class="row">
-          <button
-            disabled={!visible.length}
-            class="primary"
-            on:click={() =>
-              drill(
-                saved.name,
-                visible.map((r) => r.t),
-                mix,
-              )}
-          >
-            表示中の{visible.length}件で暗記練習
-          </button>
+          {#if features.learn}<button
+              disabled={!visible.length}
+              class="primary"
+              on:click={() =>
+                drill(
+                  saved.name,
+                  visible.map((r) => r.t),
+                  mix,
+                )}
+            >
+              表示中の{visible.length}件で暗記練習
+            </button>{/if}
           <button disabled={!visible.length} on:click={exportList}>並びを保存</button>
         </div>
         <small>
@@ -304,7 +305,7 @@
             <button class="link" on:click={() => save('remove', item.t)}>外す</button>
           </div>
           {#if note}<p>{note}</p>{/if}
-          {#if arrange || shape}<div class="row">
+          {#if features.learn && (arrange || shape)}<div class="row">
               {#if arrange}<a href={arrangeLink(arrange)}>並べ替え</a>{/if}
               {#if shape}<a href={familyLink(shape)}>1枚ずつ変える</a>{/if}
             </div>{/if}

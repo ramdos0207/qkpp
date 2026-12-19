@@ -4,6 +4,7 @@
   import { Search, X, ArrowRight } from 'lucide-svelte'
   import { feedbackOpen, prefs, route } from './app'
   import { searchLinks, selectedLinks } from './destinations'
+  import { pageEnabled } from './features'
   import { normalize } from './numbers/notation'
   import { arrangeHand } from './numbers/arrange'
   let dialog: HTMLDialogElement
@@ -32,7 +33,7 @@
   $: top = filter.trim() ? [] : links
   $: matches = [
     ...top,
-    ...shortcuts(filter),
+    ...shortcuts(filter).filter((item) => pageEnabled(item.path)),
     ...searchLinks(filter).filter((d) => !top.includes(d)),
   ]
   $: active = matches[current]

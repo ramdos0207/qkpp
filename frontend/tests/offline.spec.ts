@@ -1,3 +1,4 @@
+import { flags } from './features'
 import { test, expect } from '@playwright/test'
 
 test('after one visit, a cold offline reload can judge a number and run the clock', async ({
@@ -23,6 +24,7 @@ test('after one visit, a cold offline reload can judge a number and run the cloc
     await page.goto('/#/math/lookup/1001')
     await expect(page.getByRole('heading', { name: '合成数', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '13', exact: true }).first()).toBeVisible()
+    if (!flags.learn) return
     await page.goto('/#/learn/editor')
     await page.getByRole('button', { name: 'ここから手を試す' }).click()
     await expect(page.getByText('接続していません。通信が戻ってからお試しください。')).toBeVisible()

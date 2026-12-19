@@ -1,7 +1,7 @@
 <script lang="ts">
   import { me } from '../app'
   import { hasRule, openHandsLabel } from '../rules/types'
-  import { accessLabels, type Config, type Player } from './api'
+  import { accessOptions, type Config, type Player } from './api'
   import ClockPicker from './ClockPicker.svelte'
 
   export let draft: Config
@@ -26,7 +26,7 @@
       <label class="field">
         公開範囲
         <select bind:value={draft.access}>
-          {#each Object.entries(accessLabels) as [id, name]}
+          {#each accessOptions as [id, name]}
             <option value={id} disabled={id === 'club' && !$me.clubs.length}>{name}</option>
           {/each}
         </select>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from './features'
   import { tick } from 'svelte'
   import { call, route, me, dateText, jstDay } from './app'
   import { query, mutate } from './query'
@@ -248,7 +249,7 @@
       <strong>
         {search.cards ? search.cards + '枚出し' : moveLabels[search.kind]}を使った対局
       </strong>
-      <a href="#/stats/numbers">成績・戦術に戻る</a>
+      {#if features.stats}<a href="#/stats/numbers">成績・戦術に戻る</a>{/if}
     </div>
   {/if}
   <details>
@@ -319,7 +320,7 @@
           {#if search}<span class="num">{hits}手{more ? '以上' : ''}</span>{/if}
         </strong>
       {/if}
-      {#if hits && search && !loading}
+      {#if features.learn && hits && search && !loading}
         <button
           on:click={() => {
             remember()
@@ -344,7 +345,7 @@
   {:else if !$request.data || (loading && filters.sort)}
     <p class="muted" role="status">対局を読み込んでいます。</p>
   {:else if $request.data}
-    {#if !all && filters.ranked && list.length}
+    {#if features.stats && !all && filters.ranked && list.length}
       <Trend history={list} />
     {/if}
     <div class="results" bind:this={results} tabindex="-1">

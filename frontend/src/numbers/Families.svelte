@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import { tick } from 'svelte'
   import { cached, jstDay, me, online, prefs, remember, route, sound } from '../app'
   import type { Action } from '../rules/types'
@@ -378,11 +379,11 @@
             苦手な並びを復習　{review.length}件
           </button>
         {/if}
-        <small>
-          {$online
-            ? '自分で出した素数だけ図鑑の「学習」に記録します。'
-            : 'オフラインのため図鑑には記録されません。'}
-        </small>
+        {#if features.stats}<small>
+            {$online
+              ? '自分で出した素数だけ図鑑の「学習」に記録します。'
+              : 'オフラインのため図鑑には記録されません。'}
+          </small>{/if}
         <a href={'#/learn/recall/' + (section?.recall || 'mix')}>手札から出す練習へ</a>
       </div>
     </LearningTable>

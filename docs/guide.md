@@ -2,7 +2,7 @@
 
 [ルールとプリセット](http://localhost:8080/#/rules)で、既存のプリセットをもとにゲームを作れます。[TOML と AssemblyScript の手順](rule-preset.md#tomlプリセットを試す)も参照してください。
 
-本文のアプリ内リンクは [Compose の初期設定](../README.md)（`localhost:8080`）用です。
+本文のアプリ内リンクは [Compose の初期設定](../README.md)（`localhost:8080`）用です。「統計」「学習」「大会」「クラブ」の操作には、対応する[機能フラグ](dev.md#フロントエンドの機能フラグ)を有効にしてください。
 
 ## 公式卓と自作卓の違い
 

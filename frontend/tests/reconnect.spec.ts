@@ -1,3 +1,4 @@
+import { requireFeatures } from './features'
 import { test, expect } from '@playwright/test'
 
 test('an unresponsive open socket is replaced without repeating a submitted room creation', async ({
@@ -42,6 +43,7 @@ test('a disconnected book explains why it is waiting and refreshes when back onl
   page,
   context,
 }) => {
+  requireFeatures('stats')
   test.skip(process.env.QK_PWA !== '1', 'Requires an offline preview')
   await page.goto('/')
   await page.evaluate(async () => {

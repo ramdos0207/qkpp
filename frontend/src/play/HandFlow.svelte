@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import { ChevronLeft, ChevronRight } from 'lucide-svelte'
   import Card from '../Card.svelte'
   import type { Active } from './api'
@@ -193,7 +194,7 @@
               </div>
             {/if}
           {/if}
-          {#if local}
+          {#if features.learn && local}
             <div class="row">
               <button disabled={busy} on:click={() => local?.jump(Math.max(position - 1, start))}>
                 {move ? 'この手の直前から検討' : '開始時の局面を検討'}

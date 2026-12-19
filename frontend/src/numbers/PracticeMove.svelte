@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import { prefs } from '../app'
   import { cardsOnly } from '../play/mode'
   import type { Settings } from '../rules/types'
@@ -13,7 +14,7 @@
   export let newTab = false
   export let add = true
   let index = 0
-  $: enabled = !settings || (settings.base === 10 && !cardsOnly(settings))
+  $: enabled = features.learn && (!settings || (settings.base === 10 && !cardsOnly(settings)))
   $: choices = enabled ? practiceParts(move).filter((p) => add || p.arrange || p.shape) : []
   $: item = choices[index] ?? choices[0]
   $: numeric = $prefs.notation === 'numbers'

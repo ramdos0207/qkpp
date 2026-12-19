@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features, pageEnabled } from './features'
   import { onMount } from 'svelte'
   import { X } from 'lucide-svelte'
   import { compute, longInfo, type Info, type LongInfo } from './numbers/compute'
@@ -17,7 +18,7 @@
   const owner = $modalOwner
   const handle = owner === '*' ? '' : owner
   let showSite = owner === '*'
-  $: request = query('stats.detail', { number, handle })
+  $: request = query('stats.detail', { number, handle }, features.stats)
   $: detail = $request.data
   $: first = detail?.personal.at(-1)
   $: achieved = new Set<string>(
@@ -59,7 +60,10 @@
 >
   <div class="stack">
     <div class="spread">
-      <b class="muted">素数図鑑 {info?.index ? 'No.' + info.index : ''}</b>
+      <b class="muted">
+        {features.stats ? '素数図鑑' : '数の詳細'}
+        {info?.index ? 'No.' + info.index : ''}
+      </b>
       <button class="bare" aria-label="閉じる" on:click={() => dialog.close()}>
         <X size={24} />
       </button>
@@ -156,7 +160,12 @@
               {entry.opponents?.join('・') || ''}
             </small>
           </div>
-          {#if entry.link}<a href={'#' + entry.link} on:click={() => dialog.close()}>開く</a>{/if}
+          {#if entry.link && pageEnabled(entry.link)}<a
+              href={'#' + entry.link}
+              on:click={() => dialog.close()}
+            >
+              開く
+            </a>{/if}
         </div>
       {:else}<p class="muted">まだ記録がありません。</p>{/each}
     {/if}

@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { features } from './features'
   import { me, route } from './app'
   import { readable } from 'svelte/store'
   import { query, type Result } from './query'
-  import { status, type EventInfo } from './events/model'
+  import { eventEnabled, status, type EventInfo } from './events/model'
   import Create from './events/Create.svelte'
   import Detail from './events/Detail.svelte'
   import Overview from './events/Overview.svelte'
@@ -16,6 +17,7 @@
   $: list = slug ? readable<Result<EventInfo[]>>({}) : query<EventInfo[]>('events.list')
   $: filtered = ($list.data || []).filter(
     (e) =>
+      eventEnabled(e) &&
       (!filter || e.status === filter) &&
       (!kind || (kind === 'team' ? e.teamSize > 1 : e.teamSize === 1)) &&
       (!mine || e.owner.id === $me.id || e.joined) &&
@@ -51,10 +53,10 @@
         <option value="">すべての大会</option>
         {#each Object.entries(status) as [key, value]}<option value={key}>{value}</option>{/each}
       </select>
-      <select bind:value={kind} aria-label="参加単位">
-        <option value="">個人戦・団体戦</option>
-        <option value="individual">個人戦</option><option value="team">クラブ団体戦</option>
-      </select>
+      {#if features.clubs}<select bind:value={kind} aria-label="参加単位">
+          <option value="">個人戦・団体戦</option>
+          <option value="individual">個人戦</option><option value="team">クラブ団体戦</option>
+        </select>{/if}
       {#if !$me.guest}<label class="check">
           <input type="checkbox" bind:checked={mine} />参加・主催した大会
         </label>{/if}

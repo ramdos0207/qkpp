@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import { tick } from 'svelte'
   import { cached, me, online, prefs, remember, route, sound } from '../app'
   import { type Action } from '../rules/types'
@@ -368,11 +369,11 @@
             苦手な手札を復習　{missed.length}件
           </button>
         {/if}
-        <small>
-          {$online
-            ? '自分で出した素数だけ図鑑の「学習」に記録します。'
-            : 'オフラインのため図鑑には記録されません。'}
-        </small>
+        {#if features.stats}<small>
+            {$online
+              ? '自分で出した素数だけ図鑑の「学習」に記録します。'
+              : 'オフラインのため図鑑には記録されません。'}
+          </small>{/if}
         <a href="#/learn/drill/personal">自分の暗記リスト</a>
         <small>暗記リストで2〜6枚の札として表せる数は、同じ手札を1問にまとめて練習できます。</small>
       </div>

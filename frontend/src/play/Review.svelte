@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import { cardsOnly } from './mode'
   import {
     ChevronLeft,
@@ -509,7 +510,7 @@
                 <small class="muted num scroll">数譜　{next.text}</small>
               {/if}
               {#if pos.comment}<p>{pos.comment}</p>{/if}
-              {#if !classic && room.config.settings.base === 10 && practiceParts(next).length}
+              {#if features.learn && !classic && room.config.settings.base === 10 && practiceParts(next).length}
                 {#key cursor}
                   <details class="practice" on:toggle={pause}>
                     <summary>本譜の手で練習</summary>
@@ -636,7 +637,7 @@
                 ? '手札の公開範囲は元のルールと同じです。'
                 : '相手の手札と山札は伏せます。'}
             </small>
-            {#if !masked}
+            {#if features.learn && !masked}
               <div>
                 <button
                   class="link"

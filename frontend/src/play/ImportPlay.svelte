@@ -3,7 +3,7 @@
   import { me, online } from '../app'
   import { presetLabel, validateDraft } from '../rules/types'
   import {
-    accessLabels,
+    accessOptions,
     clockLabel,
     create,
     roomName,
@@ -78,7 +78,7 @@
         <label class="field">
           公開範囲
           <select bind:value={access}>
-            {#each Object.entries(accessLabels) as [id, label]}
+            {#each accessOptions as [id, label]}
               <option value={id} disabled={id === 'club' && !$me.clubs.length}>{label}</option>
             {/each}
           </select>

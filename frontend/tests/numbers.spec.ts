@@ -1,3 +1,4 @@
+import { requireFeatures } from './features'
 import { test, expect, type Page, type Route } from '@playwright/test'
 
 function button(page: Page, name: string) {
@@ -183,6 +184,7 @@ test('live judging and score entry at 360px', async ({ page }) => {
 test('long book entries keep exact counts, quick navigation and the encounter tabs at 360px', async ({
   page,
 }) => {
+  requireFeatures('stats')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/stats/book')
   const modal = page.getByRole('dialog')
@@ -224,6 +226,7 @@ test('long book entries keep exact counts, quick navigation and the encounter ta
 test('play a lesson, solve the alternate factorization and inspect the solution', async ({
   page,
 }) => {
+  requireFeatures('learn')
   await page.goto('/#/learn/tutorial')
   await select(page, '7')
   await button(page, '出す').click()
@@ -259,6 +262,7 @@ test('tutorial names the special plays for 57 and 1729', async ({ page }) => {
 })
 
 test('daily deal is playable and identical in isolated sessions', async ({ browser, page }) => {
+  requireFeatures('learn')
   const other = await browser.newPage()
   try {
     await page.goto('/#/learn/daily')
@@ -282,6 +286,7 @@ test('daily deal is playable and identical in isolated sessions', async ({ brows
 test('the daily challenge turns over at JST midnight without interrupting time trials', async ({
   page,
 }) => {
+  requireFeatures('learn')
   // Only the browser clock changes here. The real server-side rollover is
   // checked separately by the midnight browser suite.
   await page.clock.install({ time: new Date('2026-06-01T23:59:00+09:00') })
@@ -303,6 +308,7 @@ test('the daily challenge turns over at JST midnight without interrupting time t
 test('a score with a draw and penalty can be checked and reopened on a server table', async ({
   page,
 }) => {
+  requireFeatures('learn')
   await page.goto('/#/math/import')
   await page.getByText('数譜の書き方と検討例').click()
   await page.getByText('例の手順を振り返る').click()
@@ -319,6 +325,7 @@ test('a score with a draw and penalty can be checked and reopened on a server ta
 test('the position editor uses independent server trials for analysis and candidate checks', async ({
   page,
 }) => {
+  requireFeatures('learn')
   const commands: string[] = []
   page.on('websocket', (socket) => {
     socket.on('framesent', ({ payload }) => {
@@ -363,6 +370,7 @@ test('the position editor uses independent server trials for analysis and candid
 })
 
 test('verifies the editor, solves as a human and saves unverified drafts', async ({ page }) => {
+  requireFeatures('learn')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/learn/editor')
   await button(page, '必勝手順を検証').click()
@@ -384,6 +392,7 @@ test('verifies the editor, solves as a human and saves unverified drafts', async
 })
 
 test('filter the official lessons by book or rule and see a hint on a phone', async ({ page }) => {
+  requireFeatures('learn')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/learn/puzzles')
   await button(page, '公式').click()
@@ -412,6 +421,7 @@ test('filter the official lessons by book or rule and see a hint on a phone', as
 test('classic puzzles preserve suits in losing alternatives and keep strengths out of the book', async ({
   page,
 }) => {
+  requireFeatures('learn', 'stats')
   const user = 'suit' + crypto.randomUUID().slice(0, 8)
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/user/register')
@@ -448,6 +458,7 @@ test('classic puzzles preserve suits in losing alternatives and keep strengths o
 test('compare a losing move with the winning line and retry a bookmarked decision', async ({
   page,
 }) => {
+  requireFeatures('learn')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/learn/puzzles/cut')
   await page.getByLabel('この手を復習').check()
@@ -499,6 +510,7 @@ test('compare a losing move with the winning line and retry a bookmarked decisio
 test('retry after a draw and recognize a deliberate incorrect declaration as a winning play', async ({
   page,
 }) => {
+  requireFeatures('learn')
   await page.goto('/#/learn/puzzles/detour')
   await button(page, '引く').click()
   await select(page, '2')
@@ -518,6 +530,7 @@ test('retry after a draw and recognize a deliberate incorrect declaration as a w
 })
 
 test('reviews a memory card and runs an interactive 1001 check', async ({ page }) => {
+  requireFeatures('learn')
   await page.goto('/#/learn/drill')
   await button(page, '素数').click()
   await button(page, '次の問題').click()
@@ -533,6 +546,7 @@ test('reviews a memory card and runs an interactive 1001 check', async ({ page }
 test('add cards to a personal deck, reject duplicate numbers and rehearse mistakes', async ({
   page,
 }) => {
+  requireFeatures('learn')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/learn/drill/personal')
   const token = page.getByLabel('数または札', { exact: true })
@@ -566,6 +580,7 @@ test('add cards to a personal deck, reject duplicate numbers and rehearse mistak
 test('a joker can declare zero inside a number and a thirteen-card solution fits a phone', async ({
   page,
 }) => {
+  requireFeatures('learn')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/learn/puzzles/wild-zero')
   await expect(button(page, '出す')).toBeVisible()
@@ -618,6 +633,7 @@ test('registered participants approve the record themselves and can publish veri
   page,
   browser,
 }) => {
+  requireFeatures('learn')
   const other = await browser.newPage()
   const session = Math.random().toString(36).slice(-8)
   try {
@@ -699,6 +715,7 @@ test('local judging and score entry work without connectivity', async ({ context
 test('position editor shows rules next to the deck and preserves the cards when closing', async ({
   page,
 }) => {
+  requireFeatures('learn')
   await page.setViewportSize({ width: 1280, height: 820 })
   await page.goto('/#/learn/editor')
   const hand = page.getByLabel('自分の手札（第1席）')

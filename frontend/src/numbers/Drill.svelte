@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import { cached, remember, me, numberInfo, prefs, route, sound } from '../app'
   import Surface from '../play/Surface.svelte'
   import { soloRoom } from './lesson'
@@ -25,7 +26,7 @@
     list: [],
     about: 'すべての範囲から間違えた数を出題します。3回連続で正解すると復習から外れます。',
   })
-  const incoming = $route[2] === 'book' ? takeGoal() : undefined
+  const incoming = features.stats && $route[2] === 'book' ? takeGoal() : undefined
   const fromBook = sets.length
   if (incoming) sets.push({ name: incoming.name, list: incoming.list, about: incoming.about })
   let mode = incoming
@@ -176,7 +177,7 @@
       {/if}
     </div>
     <p>{sets[mode].about}</p>
-    {#if mode === fromBook || ($route[2] === 'book' && !incoming)}
+    {#if features.stats && (mode === fromBook || ($route[2] === 'book' && !incoming))}
       <small>
         {incoming
           ? 'この出題範囲は画面を離れると解除されます。'
@@ -268,7 +269,7 @@
           {/if}
           <div class="row">
             <button class="primary" on:click={pick}>次の問題</button>
-            <button on:click={() => numberInfo(number)}>図鑑で見る</button>
+            {#if features.stats}<button on:click={() => numberInfo(number)}>図鑑で見る</button>{/if}
             {#if withHole(card)}
               <a href={familyLink(withHole(card))}>最後の札を変えて練習</a>
             {/if}

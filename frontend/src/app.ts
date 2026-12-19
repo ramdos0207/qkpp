@@ -1,3 +1,4 @@
+import { noticeEnabled } from './features'
 import { defaults, ink, normalize, quietNow, readable, type Preferences } from './preferences'
 export * from './preferences'
 import { get, writable } from 'svelte/store'
@@ -278,6 +279,7 @@ function updateMe(user: Me, initial = false) {
     const atTable = turn && here[0] === 'room' && n.path === '/room/' + here[1]
     if (
       !initial &&
+      noticeEnabled(n.kind, n.path) &&
       here[0] !== 'overlay' &&
       !atTable &&
       n.id !== lastNotice &&

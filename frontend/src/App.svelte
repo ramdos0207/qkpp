@@ -14,6 +14,8 @@
     identityVersion,
   } from './app'
   import { destinations, navigation, footerPages, settingsPages, userTabs } from './destinations'
+  import { routeEnabled } from './features'
+  import { unread } from './notices'
   import HeaderLink from './HeaderLink.svelte'
   import Avatar from './Avatar.svelte'
   import Home from './Home.svelte'
@@ -59,7 +61,13 @@
   // Numbers handles both routes. Re-importing it on a change between them
   // would mount it twice and consume a pending score sheet on the first mount.
   $: subpage = section + '/' + $route[1]
-  $: pageId = Object.hasOwn(routes, subpage) ? subpage : section === 'learn' ? 'math' : section
+  $: pageId = !routeEnabled($route)
+    ? ''
+    : Object.hasOwn(routes, subpage)
+      ? subpage
+      : section === 'learn'
+        ? 'math'
+        : section
   $: page = Object.hasOwn(routes, pageId) ? routes[pageId]() : undefined
   $: title =
     section === 'settings'
@@ -130,13 +138,8 @@
         >
           <Search size={20} />
         </button>
-        <HeaderLink
-          path="notices"
-          kind="action"
-          name={'通知 未読' + $me.unread + '件'}
-          bind:expanded
-        >
-          <Bell size={20} />{#if $me.unread}<span class="dot"></span>{/if}
+        <HeaderLink path="notices" kind="action" name={'通知 未読' + $unread + '件'} bind:expanded>
+          <Bell size={20} />{#if $unread}<span class="dot"></span>{/if}
         </HeaderLink>
         <HeaderLink path="settings" kind="action" name="設定" pages={settingsPages} bind:expanded>
           <Settings size={20} />

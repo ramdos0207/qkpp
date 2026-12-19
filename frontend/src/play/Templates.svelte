@@ -6,6 +6,7 @@
     accessLabels,
     clockLabel,
     matchesTemplate,
+    templateEnabled,
     create,
     startTemplate,
     type Template,
@@ -20,7 +21,7 @@
   function refresh() {
     request = query<Template[]>('play.templates')
   }
-  $: templates = $request.data ?? []
+  $: templates = ($request.data ?? []).filter(templateEnabled)
   let templateSearch = ''
   $: matchingTemplates = templates.filter((t) => matchesTemplate(t, templateSearch))
   function quickTemplate(t: Template) {

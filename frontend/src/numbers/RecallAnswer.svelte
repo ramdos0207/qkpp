@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { features } from '../features'
   import { numberInfo, prefs } from '../app'
   import Card from '../Card.svelte'
   import PracticeAdd from './PracticeAdd.svelte'
@@ -90,7 +91,9 @@
       {/if}
     </div>
     <div class="row">
-      <button class="link" on:click={() => numberInfo(value)}>図鑑で見る</button>
+      {#if features.stats}<button class="link" on:click={() => numberInfo(value)}>
+          図鑑で見る
+        </button>{/if}
       {#key left}<PracticeAdd input={left} />{/key}
       {#if withHole(left)}<a href={familyLink(withHole(left))}>最後の札を変えて練習</a>{/if}
       {#if arrangeHand(left)}<a href={arrangeLink(left)}>同じ札を並べ替える</a>{/if}

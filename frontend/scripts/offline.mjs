@@ -4,7 +4,9 @@ import { createHash } from 'node:crypto'
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
-const dir = fileURLToPath(new URL('../dist/', import.meta.url))
+const dir = fileURLToPath(
+  new URL(process.env.QK_TEST_BUILD ? '../.vite/test/' : '../dist/', import.meta.url),
+)
 // Vite may have copied the obsolete generated binary from an older checkout.
 await rm(join(dir, 'qk_engine.wasm'), { force: true })
 const assets = (await readdir(dir, { recursive: true, withFileTypes: true }))

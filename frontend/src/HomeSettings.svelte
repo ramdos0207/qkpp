@@ -13,7 +13,7 @@
     ],
     ['素数を覚える', 'stats/goals,stats/pairs,learn/drill,learn/arrange,learn/families,learn/plan'],
     ['対面で遊ぶ', 'math,math/live,events,clubs,stats/book'],
-  ]
+  ].filter(([, paths]) => selectedLinks(paths).length)
   let filter = ''
   $: links = selectedLinks(form.homeLinks)
   $: addable = searchLinks(filter).filter((d) => !links.includes(d))
@@ -113,7 +113,7 @@
             <button
               class="link"
               on:click={() => {
-                form.homeLinks += ',' + dest.path
+                form.homeLinks = [...links, dest].map((d) => d.path).join(',')
                 filter = ''
               }}
             >

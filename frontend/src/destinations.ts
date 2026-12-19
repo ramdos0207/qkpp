@@ -1,3 +1,5 @@
+import { pageEnabled } from './features'
+
 // These are internal, stable destinations. Never turn a stored preference
 // into a free-form URL or include invitation keys in synced settings.
 export type Destination = { path: string; name: string; group: string; keywords: string }
@@ -90,15 +92,16 @@ const sections: Record<string, string[][]> = {
     ['settings/backup', '設定を書き出す', '読み込み 保存 バックアップ'],
   ],
 }
-export const destinations: Destination[] = Object.entries(sections).flatMap(([group, data]) =>
+const allDestinations: Destination[] = Object.entries(sections).flatMap(([group, data]) =>
   data.map(([path, name, keywords]) => ({ group, path, name, keywords })),
 )
+export const destinations = allDestinations.filter((item) => pageEnabled(item.path))
 export const linkDefaults = 'events,history,rules'
-const byPath = new Map(destinations.map((d) => [d.path, d]))
+const byPath = new Map(allDestinations.map((d) => [d.path, d]))
 export type PageLink = Pick<Destination, 'path' | 'name'>
 
-function links(...paths: string[]): PageLink[] {
-  return paths.map((path) => byPath.get(path)!)
+function links(...paths: string[]): Destination[] {
+  return paths.filter((path) => pageEnabled(path)).flatMap((path) => byPath.get(path) ?? [])
 }
 
 export const playCards = links('events', 'history', 'rules', 'bots')
@@ -132,7 +135,7 @@ export const navigation = [
     pages: statsTabs.map(([slug, name]) => ({ path: 'stats/' + slug, name })),
   },
   { path: 'learn', name: '学習', pages: learnCards },
-]
+].filter((item) => pageEnabled(item.path))
 export const footerPages = links('guide')
 export const settingsPages = destinations.filter((item) => item.path.startsWith('settings/'))
 
@@ -154,9 +157,13 @@ export function userTabs(admin: boolean): PageLink[] {
   return tabs
 }
 
-export function selectedLinks(value: string) {
+// Keep valid shortcuts in synced preferences across builds with different flags.
+export function storedLinks(value: string) {
   const list = typeof value === 'string' ? value : linkDefaults
-  return [...new Set(list.split(','))].flatMap((path) => byPath.get(path) ?? []).slice(0, 6)
+  return [...new Set(list.split(','))].filter((path) => byPath.has(path)).slice(0, 6)
+}
+export function selectedLinks(value: string) {
+  return links(...storedLinks(value))
 }
 export function searchLinks(input: string) {
   const normalize = (s: string) =>

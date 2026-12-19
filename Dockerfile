@@ -50,9 +50,10 @@ COPY frontend/ ./
 COPY rules/presets/ /app/rules/presets/
 COPY rules/bots/ /app/rules/bots/
 COPY --from=wasm /app/target/wasm32-unknown-unknown/release/qk_math.wasm public/qk_math.wasm
+ARG VITE_FEATURES=""
 # Vite preserves the source mode of public assets. nginx workers must be
 # able to serve them even from a checkout made with a restrictive umask.
-RUN npm run build && chmod -R a+rX dist
+RUN VITE_FEATURES="$VITE_FEATURES" npm run build && chmod -R a+rX dist
 
 FROM nginx:stable-alpine AS frontend
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
