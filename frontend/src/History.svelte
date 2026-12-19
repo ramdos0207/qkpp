@@ -252,9 +252,9 @@
       {#if features.stats}<a href="#/stats/numbers">成績・戦術に戻る</a>{/if}
     </div>
   {/if}
-  <details>
-    <summary>期間・対戦相手{all ? '' : '・結果'}</summary>
-    <div class="form-grid panel">
+  <fieldset>
+    <legend>期間・対戦相手{all ? '' : '・結果'}</legend>
+    <div class="form-grid">
       <label class="field">
         開始日（日本時間）<input
           type="date"
@@ -310,7 +310,7 @@
         />非レート戦のみ
       </label>
     </div>
-  </details>
+  </fieldset>
   <div class="spread">
     <div class="row">
       {#if $request.data && (list.length || !more)}
@@ -355,6 +355,7 @@
           <div class="summary">
             <div class="row">
               <strong>{game.label}</strong>
+              {#if !all}<small class="muted">{game.public ? '公開' : '非公開'}</small>{/if}
               {#if !game.official}<span class="tag">
                   {game.preset === 'custom' ? '自作' : '改変あり'}
                 </span>{/if}
@@ -363,9 +364,11 @@
             <small class="row">
               <span>{game.ranked ? 'レート戦' : '非レート戦'}</span>
               <span>{game.players.length}人{game.team ? 'チーム戦' : '戦'}</span>
-              <span>{game.bot ? 'botあり' : '対人'}</span>
               <span class="num">{game.turns}ターン</span>
             </small>
+            <time class="number muted" datetime={new Date(game.at).toISOString()}>
+              {dateText(game.at)}
+            </time>
             <small
               class="fields num"
               title="最初の3つの場の枚数と、場を作った手と返した手の合計です。"
@@ -384,12 +387,6 @@
                 <span class="muted">場なし</span>
               {/if}
             </small>
-            <small class="row muted">
-              <time class="number" datetime={new Date(game.at).toISOString()}>
-                {dateText(game.at)}
-              </time>
-              {#if !all}<span>{game.public ? '公開' : '非公開'}</span>{/if}
-            </small>
           </div>
           <ol class="players">
             {#each game.players as player, i}
@@ -405,16 +402,16 @@
                     <small class="muted">@{player.handle}</small>
                   {/if}
                   {#if player.left}<small class="muted">途中退出</small>{/if}
+                  {#if player.rating !== null}
+                    <small class="num rating">
+                      <span class="sr-only">
+                        レート
+                      </span>{player.rating}{#if player.delta !== null}（{player.delta > 0
+                          ? '+'
+                          : ''}{player.delta}）{/if}
+                    </small>
+                  {/if}
                 </div>
-                {#if player.rating !== null}
-                  <small class="num">
-                    <span class="sr-only">
-                      レート
-                    </span>{player.rating}{#if player.delta !== null}（{player.delta > 0
-                        ? '+'
-                        : ''}{player.delta}）{/if}
-                  </small>
-                {/if}
               </li>
             {/each}
           </ol>
@@ -473,6 +470,11 @@
   select {
     width: auto;
   }
+  .form-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr));
+    gap: 12px;
+    align-items: end;
+  }
   .field input,
   .field select {
     min-width: 0;
@@ -505,7 +507,7 @@
   }
   .game {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+    grid-template-columns: min(25rem, 50%) minmax(0, 1fr) auto;
     gap: 16px 24px;
     align-items: center;
     padding-block: 16px;
@@ -518,6 +520,11 @@
     gap: 4px;
     min-width: 0;
   }
+  .summary {
+    grid-template-columns: 42% minmax(0, 1fr);
+    column-gap: 12px;
+    align-items: baseline;
+  }
   .summary .row,
   .players .row {
     row-gap: 0;
@@ -528,12 +535,16 @@
   }
   .players li {
     display: grid;
-    grid-template-columns: 2.5em minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 4px 8px;
+    grid-template-columns: 2.5em minmax(0, 1fr);
+    align-items: baseline;
+    gap: 8px;
   }
+  time,
   .players b {
     font-size: var(--sm);
+  }
+  .rating {
+    margin-left: auto;
   }
   .actions {
     gap: 8px;
@@ -544,12 +555,11 @@
       grid-template-columns: minmax(0, 1fr) auto;
       gap: 12px;
     }
-    .players {
+    .summary {
       grid-column: 1 / -1;
     }
-    .actions {
-      grid-column: 2;
-      grid-row: 1;
+    .summary .row {
+      column-gap: 4px;
     }
   }
 </style>

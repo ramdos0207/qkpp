@@ -443,8 +443,15 @@ test('all games shows finished public tables and keeps filters after review', as
     const solo = await operation(page, 'play.solo', { level: 1 })
     await operation(page, 'play.leave', solo)
     await page.goto('/#/history')
+    const filters = page.getByRole('group', { name: '期間・対戦相手・結果' })
+    await expect(filters.getByLabel('開始日（日本時間）')).toBeVisible()
+    await expect(filters.getByLabel('終了日（日本時間）')).toBeVisible()
+    await expect(filters.getByRole('combobox', { name: '結果' })).toBeVisible()
+    await filters.getByRole('combobox', { name: '対戦相手' }).selectOption('bot')
+    await expect(page.getByRole('article')).toHaveCount(1)
     const personal = page.getByRole('article').filter({ hasText: '非公開' })
-    await expect(personal).toContainText('botあり')
+    await expect(personal).toContainText('2人戦')
+    await expect(personal).not.toContainText('botあり')
     await expect(personal).toContainText('自分')
     await expect(personal.getByRole('link')).toHaveAttribute('href', '#/replay/' + solo.id)
     await expect(page.getByRole('button', { name: /推薦/ })).toHaveCount(0)
@@ -461,11 +468,13 @@ test('all games shows finished public tables and keeps filters after review', as
     await expect(viewer.getByText('該当する対局はありません。')).toBeVisible()
     await tabs.getByRole('link', { name: 'すべての対局' }).press('Enter')
     await expect(viewer).toHaveURL(/#\/history\/all$/)
+    await expect(viewer.getByRole('combobox', { name: '対戦相手' })).toBeVisible()
+    await expect(viewer.getByRole('combobox', { name: '結果' })).toHaveCount(0)
     const games = viewer.getByRole('article')
     await expect(games.filter({ hasText: host.handle })).toHaveCount(1)
     const game = games.filter({ hasText: host.handle })
     await expect(game).toContainText('2人戦')
-    await expect(game).toContainText('対人')
+    await expect(game).not.toContainText('対人')
     await expect(game).toContainText('1ターン')
     await expect(game).toContainText('場なし')
     await expect(game.getByRole('listitem').first()).toContainText(
@@ -556,6 +565,17 @@ test('history pages show the opening fields and filter across public batches', a
     await page.setViewportSize({ width, height: 820 })
     await fits(page)
   }
+  const first = rows.first()
+  const label = (await first.getByText('素数大富豪').boundingBox())!
+  const format = (await first.getByText('非レート戦').boundingBox())!
+  const date = (await first.locator('time').boundingBox())!
+  const fields = (await first.locator('.fields').boundingBox())!
+  expect(format.x).toBeGreaterThan(label.x + label.width)
+  expect(format.y).toBeLessThan(label.y + label.height)
+  expect(date.x).toBe(label.x)
+  expect(date.y).toBeGreaterThan(label.y)
+  expect(fields.x).toBe(format.x)
+  expect(fields.y).toBe(date.y)
   await expect(previous).toBeDisabled()
   for (const n of [30, 60, 90]) {
     await next.press('Enter')
@@ -612,7 +632,7 @@ test('ranked history keeps a progression, rank, and links after five games', asy
     expect(profile.rank).toBe('初段')
     expect((await operation(second, 'stats.profile')).rank).toBe('1級')
     await page.goto('/#/history')
-    await page.getByRole('checkbox', { name: 'レート戦' }).check()
+    await page.getByRole('checkbox', { name: 'レート戦', exact: true }).check()
     const trend = page.getByRole('region', { name: 'レートの推移' })
     await expect(trend).toContainText('通算5局')
     await expect(trend).toContainText('第5局')
