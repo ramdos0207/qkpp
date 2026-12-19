@@ -1,20 +1,15 @@
 <script lang="ts">
-  import type { MoveRecord } from '../rules/types'
-  import { swing } from './replay'
-
   export let players: { name: string }[]
   export let followed: number
   export let history: number[][]
   export let estimate: string | undefined
   export let index: number
   export let seek: (index: number) => void
-  export let log: MoveRecord[] | undefined = undefined
   export let from = 0
   export let disabled = false
 
   $: offset = index - from
   $: points = history.map((rates, i) => x(i) + ',' + y(rates[followed])).join(' ')
-  $: change = log && swing(log, history, followed)
 
   function x(i: number) {
     return 52 + (340 * i) / Math.max(1, history.length - 1)
@@ -70,14 +65,6 @@
       }}
     />
   </div>
-  {#if change}
-    <small>
-      上がりを除く出し手で最大の変化
-      <button class="link" on:click={() => change && seek(change.index)}>
-        {change.index + 1}手目（{change.delta > 0 ? '+' : ''}{change.delta.toFixed(1)}ポイント）
-      </button>
-    </small>
-  {/if}
   <small class="muted">
     {estimate || '残り枚数と手番から算出した目安です。'}
   </small>

@@ -8,32 +8,27 @@
     Pause,
     Play,
   } from 'lucide-svelte'
-  import { onDestroy, tick } from 'svelte'
+  import { onDestroy } from 'svelte'
   import { call, numberInfo, online, route, toast, prefs } from '../app'
   import Card from '../Card.svelte'
   import { planLink } from '../plans/model'
-  import PracticeMove from '../numbers/PracticeMove.svelte'
+  import { practiceParts } from '../numbers/practice-parts'
   import { editPosition } from '../numbers/api'
   import type { Review, Action } from '../rules/types'
   import { branch, levels, type Active } from './api'
   import Variation from './Variation.svelte'
   import Share from './Share.svelte'
-  import { fromGame } from '../rules/from-game'
-  import { openRuleEditor } from '../rules/launch'
   import RuleLink from './RuleLink.svelte'
   import Score from './Score.svelte'
   import Stage from './Stage.svelte'
   import Played from './Played.svelte'
-  import ReviewScan from './ReviewScan.svelte'
   import { decisionReader, knowledge, type Annotation, type Decision } from './scan'
-  import ReviewSearch from './ReviewSearch.svelte'
   import ReviewCandidates from './ReviewCandidates.svelte'
   import Knowledge from './Knowledge.svelte'
   import { saveScore } from './download'
   import { activeSeat, eventLabel } from './draft'
   import { queueRefresh } from './refresh'
   import { positionLabel, replayPath } from './replay'
-  import WinGraph from './WinGraph.svelte'
 
   export let room: Active
   export let secret: string
@@ -53,28 +48,22 @@
   let cursor = -1
   let busy = false
   let error = ''
-  let followed = room.me ?? 0
   let auto = false
   let predict = $route[3] === 'hand'
   let level = 3
   let seat = -1
   let starting = false
-  let moving = false
   let revealed = false
   let timer = 0
   let interval = $prefs.replayMs
   let board: HTMLDivElement
   let nextPanel: HTMLElement
-  let recordPanel: HTMLElement
-  let restart: HTMLElement
   const cache = new Map<number, Review>()
 
   const len = room.view.log.length
   let repertoire = $prefs.reviewLevel
   let loadedLevel = repertoire
-  let scanSeat = room.me ?? -1
-  let decisions = new Map<number, Decision>()
-  let annotations = new Map<number, Annotation>()
+  let notes = new Map<number, Annotation>()
   let visibleRows: number[] = []
   let commentError = false
   $: read = readerFor(repertoire)
@@ -86,14 +75,14 @@
   const comments = queueRefresh(async () => {
     const current = read
     commentError = false
-    const rows = visibleRows.filter((i) => !annotations.has(i) && !decisions.has(i))
+    const rows = visibleRows.filter((i) => !notes.has(i))
     for (let first = 0; first < rows.length; first += 8) {
       if (!$online || challenge || variation || current !== read || !comments.active) return
       try {
         const result = await current(rows.slice(first, first + 8))
         if (current !== read || !comments.active) return
-        for (const row of result) annotations.set(row.index, row)
-        annotations = new Map(annotations)
+        for (const row of result) notes.set(row.index, row)
+        notes = new Map(notes)
       } catch {
         if (current === read && comments.active) commentError = true
         return
@@ -102,7 +91,6 @@
   })
   onDestroy(comments.stop)
   $: if ($online && !challenge && !variation && visibleRows.length) void comments.load(repertoire)
-  $: notes = new Map<number, Annotation>([...annotations, ...decisions])
   const marked = new Set(
     room.view.log.flatMap((record, i) =>
       record.penalty || record.disqualified || record.action.type === 'timeout' ? [i] : [],
@@ -116,21 +104,9 @@
     if (busy || n === repertoire || !$online) return
     pause()
     cache.clear()
-    decisions = new Map()
-    annotations = new Map()
+    notes = new Map()
     repertoire = n
     void queue.load()
-  }
-  async function inspectDecision(i: number, hide: boolean) {
-    if (!$online && !cache.has(i)) {
-      toast('この局面は未取得です。再接続後にご確認ください。', true)
-      return
-    }
-    predict = hide
-    revealed = false
-    seek(i)
-    await tick()
-    jump(board)
   }
   const classic = cardsOnly(room.config.settings)
   $: key = room.config.access === 'private' ? room.key || secret : ''
@@ -139,15 +115,6 @@
   $: path = replayPath(room.id, index, challenge, key)
   $: if (cursor === index && !error) syncAddress(index, challenge)
   $: next = room.view.log[cursor]
-  $: cases =
-    pos && !masked && cursor === index
-      ? fromGame(
-          pos.view,
-          room.view.log,
-          cursor,
-          pos.candidates.map((c) => c.action),
-        )
-      : []
   $: masked = challenge && !revealed
   $: visibleSeats =
     masked && pos
@@ -232,7 +199,7 @@
         data = result
         cache.set(i, data)
         if (i < len)
-          annotations = new Map(annotations).set(i, {
+          notes = new Map(notes).set(i, {
             comment: data.comment ?? '',
             mistake: data.mistake,
           })
@@ -258,36 +225,6 @@
   function pause() {
     auto = false
     clearTimeout(timer)
-  }
-  async function useRecord() {
-    if (moving || busy || masked || room.players.length > 16 || cursor !== index) return
-    moving = true
-    pause()
-    try {
-      const pos =
-        cache.get(0) ??
-        (await call<Review>('play.review', { id: room.id, key, index: 0, level: 1 }))
-      if (!queue.active || masked) return
-      const { hands, field, turn, revolution, drew } = pos.view
-      if (
-        drew ||
-        pos.deck.length > 1024 ||
-        hands.some((h) => !h.length || h.length > 128 || h.includes('?')) ||
-        pos.deck.includes('?')
-      )
-        throw new Error('この配札は試し対局で再現できません。単独の手の判定をご利用ください。')
-      openRuleEditor(room.config.settings, 'edit', '本譜と同じ配札', hands.length, undefined, {
-        initial: { hands, field, turn, revolution, deck: pos.deck },
-        steps: room.view.log.slice(0, 512),
-        rank: room.view.rank,
-        cursor: Math.min(512, index),
-        complete: room.view.log.length <= 512,
-      })
-    } catch (e) {
-      if (queue.active) toast((e as Error).message, true)
-    } finally {
-      moving = false
-    }
   }
   function inspect(value: string) {
     pause()
@@ -386,7 +323,7 @@
     {:else if !pos}
       <p class="empty">局面を確認しています。</p>
     {:else}
-      <div class="layout position">
+      <div class="layout">
         <div class="stack board" tabindex="-1" bind:this={board}>
           <Stage {inspect} view={pos.view} players={room.players} config={room.config} />
           <div class="stack playback">
@@ -482,17 +419,9 @@
                 次の手を隠して考える
               </label>
 
-              <nav class="row" aria-label="局後検討の移動">
-                <button class="link mobile" on:click={() => jump(nextPanel)}>
-                  {next ? '次の手へ' : '終局へ'}
-                </button>
-                {#if !challenge}
-                  <button class="link" on:click={() => jump(recordPanel)}>数譜・勝率へ</button>
-                {/if}
-                {#if !pos.view.finished}
-                  <button class="link" on:click={() => jump(restart)}>指し直しへ</button>
-                {/if}
-              </nav>
+              <button class="link mobile" on:click={() => jump(nextPanel)}>
+                {next ? '次の手へ' : '終局へ'}
+              </button>
             </div>
           </div>
 
@@ -580,15 +509,13 @@
                 <small class="muted num scroll">数譜　{next.text}</small>
               {/if}
               {#if pos.comment}<p>{pos.comment}</p>{/if}
-              <div class="practice" on:toggle|capture={pause}>
-                <PracticeMove
-                  move={next}
-                  settings={room.config.settings}
-                  reverse={pos.view.revolution}
-                  title="本譜の手で練習"
-                  newTab
-                />
-              </div>
+              {#if !classic && room.config.settings.base === 10 && practiceParts(next).length}
+                {#key cursor}
+                  <details class="practice" on:toggle={pause}>
+                    <summary>本譜の手で練習</summary>
+                  </details>
+                {/key}
+              {/if}
             {:else}
               <strong>
                 {room.view.team
@@ -650,57 +577,26 @@
       </div>
 
       {#if !challenge}
-        <section class="page block" bind:this={recordPanel} tabindex="-1" aria-label="数譜と勝率">
+        <section class="page block" aria-labelledby="flow-heading">
           <div class="spread">
             <div class="row">
-              <h2>対局の流れ</h2>
+              <h2 id="flow-heading">対局の流れ</h2>
               <small class="muted">{positionLabel(cursor, len)}</small>
             </div>
             <button class="link" on:click={() => jump(board)}>再生位置へ戻る</button>
           </div>
-          <div class="layout">
-            <div class="stack">
-              <Score {room} {seek} {index} {flagged} {notes} bind:visibleRows />
-              {#if commentError}
-                <button class="link" on:click={() => comments.load()} disabled={!$online}>
-                  手の解説を再読み込み
-                </button>
-              {/if}
-            </div>
-            {#if history[index]}
-              <WinGraph
-                players={room.players}
-                bind:followed
-                {history}
-                log={room.view.log}
-                estimate={pos.estimate}
-                {index}
-                {seek}
-              />
-            {/if}
-            <ReviewSearch {room} {index} {flagged} {seek} {pause} />
-            {#key repertoire}
-              <ReviewScan
-                {room}
-                {history}
-                secret={key}
-                {repertoire}
-                {pause}
-                {chooseKnowledge}
-                {busy}
-                {read}
-                bind:decisions
-                bind:seat={scanSeat}
-                go={inspectDecision}
-              />
-            {/key}
-          </div>
+          <Score {room} {seek} {index} {flagged} {notes} bind:visibleRows />
+          {#if commentError}
+            <button class="link" on:click={() => comments.load()} disabled={!$online}>
+              手の解説を再読み込み
+            </button>
+          {/if}
         </section>
       {/if}
 
-      <div class="layout block">
-        {#if !pos.view.finished}
-          <section class="panel stack" tabindex="-1" bind:this={restart}>
+      {#if !pos.view.finished}
+        <div class="block">
+          <section class="panel stack">
             <h2>この局面から指し直す</h2>
             <div class="row restart">
               {#if !masked}
@@ -766,51 +662,8 @@
               </div>
             {/if}
           </section>
-        {/if}
-
-        {#if !masked && room.view.finished && len && room.players.length <= 16}
-          <section class="stack rules">
-            <h2>ルールを変えて試す</h2>
-            {#if cases.length}
-              <div class="stack">
-                <h3>この局面の手を判定する</h3>
-                <small class="muted">
-                  本譜と候補の{cases.length}通りを、直近8手までの履歴と一緒に移します。手札の内訳、山札の順番、ほかの席の手札枚数や上がり・パスの状況は引き継ぎません。
-                </small>
-                <div>
-                  <button
-                    disabled={busy}
-                    on:click={() =>
-                      openRuleEditor(
-                        room.config.settings,
-                        'edit',
-                        '局後検討',
-                        room.players.length,
-                        cases,
-                      )}
-                  >
-                    ルール作成へ
-                  </button>
-                </div>
-              </div>
-            {/if}
-            <div class="stack">
-              <h3>この対局の配札でルールを試す</h3>
-              <small class="muted">
-                全員の初期手札と山札の順番を引き継ぎ、本譜の先頭512手までをたどります。判定や手番が変わった局面から別の手を試せます。ルールを保存・共有しても配札や本譜は含まれません。
-              </small>
-              <div>
-                <button
-                  disabled={moving || busy || cursor !== index || (!$online && !cache.has(0))}
-                  on:click={useRecord}
-                >
-                  {moving ? '配札を準備中…' : '本譜を持ってルール作成へ'}
-                </button>
-              </div>
-            </div>
-          </section>
-        {/if}
-      </div>
+        </div>
+      {/if}
     {/if}
   </div>
 {/if}
@@ -830,29 +683,20 @@
   }
   .layout {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr) minmax(304px, 40%);
     gap: 32px;
     align-items: start;
-  }
-  .position {
-    grid-template-columns: minmax(0, 1fr) minmax(304px, 40%);
   }
   .block {
     border-top: 2px solid var(--line);
     padding-top: 24px;
   }
-  .layout.block > :only-child {
-    grid-column: 1 / -1;
-  }
   .board,
-  .block,
-  aside,
-  .panel {
+  aside {
     scroll-margin-top: 16px;
   }
   .playback,
-  .actual,
-  .rules > div {
+  .actual {
     gap: 8px;
   }
   .options,
@@ -866,9 +710,6 @@
   .practice,
   .hands details {
     font-size: var(--sm);
-  }
-  .options nav {
-    gap: 16px;
   }
   .options button {
     min-height: 32px;
@@ -911,9 +752,6 @@
   .played {
     gap: 4px 16px;
     font-size: var(--lg);
-  }
-  .practice:empty {
-    display: none;
   }
   .restart {
     align-items: end;
