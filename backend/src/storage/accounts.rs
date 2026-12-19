@@ -24,6 +24,7 @@ fn user(row: Row) -> Result<User> {
     Ok(User {
         email: String::from_utf8(row.get("email"))?,
         password: row.get("password_hash"),
+        traq_id: row.get("traq_id"),
         prefs: row.try_get::<_, Json<_>>("prefs")?.0,
         ..profile(&row)?
     })
@@ -125,9 +126,22 @@ pub(super) async fn prepare(
         }
     }
     if let Some(uid) = target {
-        // Existing targets were loaded by session or the email lookup.
-        // A changed login target fails credential revalidation in auth.rs.
-        if action == "register" {
+        // Only the verified callback can start a traQ write. Resolve the
+        // subject under the write lock before upgrading a guest.
+        if action == "traq" {
+            if let Some(row) = tx
+                .query_opt(
+                    "SELECT * FROM qk_users WHERE traq_id=$1",
+                    &[&field(data, "sub")],
+                )
+                .await?
+            {
+                db.users.insert(row.get("id"), user(row)?);
+                return Ok(());
+            }
+            handles(tx, db, &[field(data, "handle").to_owned()]).await?;
+        }
+        if matches!(action, "register" | "traq") {
             stats::postgres::transfer(tx, db, uid).await?;
             learning::postgres::load(tx, db, uid, "register", data).await?;
         }
@@ -168,11 +182,11 @@ pub(super) async fn save(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
             }
             tx.execute(
                 "INSERT INTO qk_users(id,handle,name,email,password_hash,created_ms,
-                        deleted,suspended,icon,prefs,privacy,favorite,bio)
-                    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+                        deleted,suspended,icon,prefs,privacy,favorite,bio,traq_id)
+                    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
                     ON CONFLICT(id) DO UPDATE SET
                         handle=$2,name=$3,email=$4,password_hash=$5,created_ms=$6,deleted=$7,
-                        suspended=$8,icon=$9,prefs=$10,privacy=$11,favorite=$12,bio=$13",
+                        suspended=$8,icon=$9,prefs=$10,privacy=$11,favorite=$12,bio=$13,traq_id=$14",
                 &[
                     id,
                     &u.handle,
@@ -187,6 +201,7 @@ pub(super) async fn save(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
                     &Json(&u.privacy),
                     &u.favorite,
                     &Json(&u.bio),
+                    &u.traq_id,
                 ],
             )
             .await?;

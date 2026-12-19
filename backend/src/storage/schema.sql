@@ -1,11 +1,11 @@
--- Version 2. Milliseconds are UTC, as on the wire. JSON is used for engine
+-- Version 3. Milliseconds are UTC, as on the wire. JSON is used for engine
 -- state and variable-format documents. Unlike jsonb it preserves escaped NUL.
 CREATE TABLE qk_schema (version integer PRIMARY KEY);
-INSERT INTO qk_schema VALUES (2);
+INSERT INTO qk_schema VALUES (3);
 
 CREATE TABLE qk_users (
     id text PRIMARY KEY, handle text NOT NULL, name text NOT NULL,
-    email bytea NOT NULL, password_hash text NOT NULL,
+    email bytea NOT NULL, password_hash text NOT NULL, traq_id text UNIQUE,
     created_ms bigint NOT NULL, deleted boolean NOT NULL, suspended boolean NOT NULL,
     icon json NOT NULL, prefs json NOT NULL, privacy json NOT NULL,
     favorite text NOT NULL, bio json NOT NULL

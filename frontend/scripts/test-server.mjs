@@ -8,16 +8,18 @@ import { fileURLToPath } from 'node:url'
 
 const ui = fileURLToPath(new URL('../', import.meta.url))
 
-export async function withPreview(use, clock = {}) {
+export async function withPreview(use, settings = {}) {
   const { preview } = await import('vite')
-  const api = await startServer(clock)
+  const api = await startServer(settings)
   let server
   try {
     server = await preview({
       root: ui,
       preview: {
         host: '127.0.0.1',
-        port: 0,
+        port: settings.QK_TRAQ_REDIRECT_URI
+          ? Number(new URL(settings.QK_TRAQ_REDIRECT_URI).port)
+          : 0,
         strictPort: true,
         proxy: { '/api': { target: api.origin, ws: true } },
       },
@@ -30,7 +32,7 @@ export async function withPreview(use, clock = {}) {
 }
 
 // Use a fresh file store on loopback even if DATABASE_URL is configured.
-export async function startServer(clock = {}) {
+export async function startServer(settings = {}) {
   const built = execFileSync(
     'cargo',
     [
@@ -39,7 +41,8 @@ export async function startServer(clock = {}) {
       '-p',
       'qk-server',
       '--message-format=json-render-diagnostics',
-      ...(clock.QK_TEST_OFFSET_MS !== undefined ? ['--features', 'test-clock'] : []),
+      ...(settings.QK_TEST_OFFSET_MS !== undefined ? ['--features', 'test-clock'] : []),
+      ...(settings.QK_TEST_TRAQ_PORT ? ['--features', 'test-traq'] : []),
     ],
     { cwd: ui, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
   )
@@ -58,7 +61,7 @@ export async function startServer(clock = {}) {
       QK_COMPILER_SOCKET: socket,
       QK_BIND: '127.0.0.1:0',
       QK_DATA: join(dir, 'test.json'),
-      ...clock,
+      ...settings,
     },
     stdio: ['ignore', 'pipe', 'inherit'],
   })

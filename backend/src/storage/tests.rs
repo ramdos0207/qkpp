@@ -182,7 +182,7 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
         assert!(db.users.is_empty() && db.sessions.is_empty());
         assert_eq!(json!(db)["stats"], json!(Db::default())["stats"]);
         assert_eq!(json!(db)["play"]["rooms"].as_object().unwrap().len(), 1);
-        let app = Server::new(Store::Postgres(Box::new(pg)), db);
+        let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
         assert!(Postgres::open(&url).await.is_err());
         // Neither old field can publish a private room or be queried via the API.
         assert_eq!(
@@ -302,12 +302,21 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
             )
             .await?;
         drop(app);
-        // Simulate a v1 installation with existing results but no summaries.
+        // Both versions predate traQ. Only version 1 lacks turn summaries.
         control
-            .batch_execute(
-                "ALTER TABLE qk_rooms DROP COLUMN turn_summary; UPDATE qk_schema SET version=1",
-            )
+            .batch_execute("ALTER TABLE qk_users DROP COLUMN traq_id")
             .await?;
+        if items {
+            control
+                .batch_execute(
+                    "ALTER TABLE qk_rooms DROP COLUMN turn_summary; UPDATE qk_schema SET version=1",
+                )
+                .await?;
+        } else {
+            control
+                .batch_execute("UPDATE qk_schema SET version=2")
+                .await?;
+        }
         let (pg, db) = Postgres::open(&url).await?;
         assert_eq!(
             control
@@ -319,7 +328,15 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
                 .get::<_, i64>(0),
             2
         );
-        let app = Server::new(Store::Postgres(Box::new(pg)), db);
+        assert_eq!(
+            control
+                .query_one("SELECT version FROM qk_schema", &[])
+                .await?
+                .get::<_, i32>(0),
+            3
+        );
+        let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
+        assert_eq!(read(&app, "me", &json!({})).await["traq"], false);
         assert_eq!(
             json!(&*app.db.read().await)["stats"],
             json!(Db::default())["stats"]

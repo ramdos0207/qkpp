@@ -1,5 +1,17 @@
 <script lang="ts">
-  import { me, account, prefs, call, go, route, ready, toast, numberInfo } from './app'
+  import {
+    me,
+    account,
+    startTraq,
+    traqEnabled,
+    prefs,
+    call,
+    go,
+    route,
+    ready,
+    toast,
+    numberInfo,
+  } from './app'
   import { query, mutate } from './query'
   import Trend from './stats/Trend.svelte'
   import { ratingGroups, type Sheet } from './stats/model'
@@ -51,6 +63,12 @@
     icon = $me.icon || ''
     bio = $me.bio || ''
     password = newPassword = deletePassword = error = ''
+    if ($route[2] === 'traq-error') {
+      error =
+        section === 'settings'
+          ? '退会できませんでした。登録時と同じtraQアカウントで認証してください。'
+          : 'traQでのログインが完了しませんでした。もう一度お試しください。'
+    }
     reporting = terms = false
     privacy = {
       profile: 'public',
@@ -82,6 +100,11 @@
     error = ''
     saving = true
     try {
+      if (action === 'traq' || action === 'traqDelete') {
+        await startTraq(action === 'traq' ? 'login' : 'delete')
+        saving = false
+        return
+      }
       const fields: Record<string, object> = {
         register: { email, password, handle, name, prefs: $prefs },
         login: { email, password },
@@ -148,6 +171,15 @@
       <a class:active={tab === 'login'} href="#/user/login">ログイン</a>
       <a class:active={tab === 'register'} href="#/user/register">新規登録</a>
     </div>
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if $traqEnabled}
+      <div class="stack">
+        <button disabled={saving} on:click={() => auth('traq')}>traQでログイン</button>
+        <small class="muted">
+          初回はtraQのIDをもとに公開の表示名とユーザーIDを設定し、今日のゲスト記録を引き継ぎます。メールで登録したアカウントとは別になります。
+        </small>
+      </div>
+    {/if}
     <form class="stack" on:submit|preventDefault={() => auth(tab)}>
       {#if tab === 'register'}
         <small>今日のゲスト対局と図鑑の記録を引き継ぎます。</small>
@@ -190,7 +222,6 @@
           10文字以上で設定してください。メールでの再発行はできません。レート戦の結果、ランキング、大会成績、新種発見者の名前は公開されます。
         </small>
       {/if}
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
       <button type="submit" class="primary" disabled={saving}>
         {saving ? '処理中…' : tab === 'login' ? 'ログイン' : '登録する'}
       </button>
@@ -287,30 +318,34 @@
             <button on:click={() => copyText($me.id, '内部IDをコピーしました。')}>コピー</button>
           </div>
         </details>
-        <form class="stack" on:submit|preventDefault={() => auth('change')}>
-          <label class="field">
-            メールアドレス<input type="email" required bind:value={email} autocomplete="email" />
-          </label>
-          <label class="field">
-            新しいパスワード<input
-              type="password"
-              minlength="10"
-              autocomplete="new-password"
-              bind:value={newPassword}
-              placeholder="変更する場合のみ10文字以上"
-            />
-          </label>
-          <label class="field">
-            現在のパスワード<input
-              type="password"
-              required
-              autocomplete="current-password"
-              bind:value={password}
-            />
-          </label>
-          <small class="muted">変更すると他の端末からログアウトします。</small>
-          <div><button class="primary" disabled={saving}>変更を保存</button></div>
-        </form>
+        {#if $me.traq}
+          <p>traQでログインしています。</p>
+        {:else}
+          <form class="stack" on:submit|preventDefault={() => auth('change')}>
+            <label class="field">
+              メールアドレス<input type="email" required bind:value={email} autocomplete="email" />
+            </label>
+            <label class="field">
+              新しいパスワード<input
+                type="password"
+                minlength="10"
+                autocomplete="new-password"
+                bind:value={newPassword}
+                placeholder="変更する場合のみ10文字以上"
+              />
+            </label>
+            <label class="field">
+              現在のパスワード<input
+                type="password"
+                required
+                autocomplete="current-password"
+                bind:value={password}
+              />
+            </label>
+            <small class="muted">変更すると他の端末からログアウトします。</small>
+            <div><button class="primary" disabled={saving}>変更を保存</button></div>
+          </form>
+        {/if}
         <details>
           <summary class="error">退会する</summary>
           <div class="panel stack">
@@ -318,20 +353,31 @@
             <label class="check">
               <input type="checkbox" bind:checked={terms} />退会してアカウントを削除します
             </label>
-            <label class="field">
-              パスワードの確認<input
-                type="password"
-                bind:value={deletePassword}
-                autocomplete="current-password"
-              />
-            </label>
-            <button
-              class="danger"
-              disabled={!terms || !deletePassword || saving}
-              on:click={() => auth('delete')}
-            >
-              退会を確定
-            </button>
+            {#if $me.traq}
+              <p>登録時と同じtraQアカウントで認証すると、退会が確定します。</p>
+              <button
+                class="danger"
+                disabled={!terms || saving}
+                on:click={() => auth('traqDelete')}
+              >
+                traQで認証して退会
+              </button>
+            {:else}
+              <label class="field">
+                パスワードの確認<input
+                  type="password"
+                  bind:value={deletePassword}
+                  autocomplete="current-password"
+                />
+              </label>
+              <button
+                class="danger"
+                disabled={!terms || !deletePassword || saving}
+                on:click={() => auth('delete')}
+              >
+                退会を確定
+              </button>
+            {/if}
           </div>
         </details>
       </section>

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict')
 const { execFileSync, spawn } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const { on, once } = require('node:events')
-const { mkdirSync, mkdtempSync, rmSync } = require('node:fs')
+const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { test } = require('node:test')
@@ -12,6 +12,7 @@ const { setTimeout: wait } = require('node:timers/promises')
 const Swagger = require('@apidevtools/swagger-parser')
 const Ajv = require('ajv/dist/2020')
 const Ws = require('ws')
+const { mockTraq } = require('./traq.cjs')
 
 const root = resolve(__dirname, '../..')
 const ajv = new Ajv({ strict: false, validateFormats: false, allErrors: true })
@@ -25,6 +26,7 @@ function buildServer() {
       '--locked',
       '-p',
       'qk-server',
+      '--features', 'test-traq',
       '--message-format=json-render-diagnostics',
     ],
     { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
@@ -61,6 +63,10 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   }
   const binary = buildServer()
   const dir = mkdtempSync(join(tmpdir(), 'qk-contract-'))
+  const traq = await mockTraq()
+  writeFileSync(join(dir, '.env'), Object.entries(traq.env)
+    .filter(([key]) => key.startsWith('QK_TRAQ_'))
+    .map(([key, value]) => key + '=' + value).join('\n'), { mode: 0o600 })
   const { listen } = await import('../../rules/compiler/server.mjs')
   const compilerPath = join(dir, 'compiler.sock')
   let compiler = await listen(compilerPath)
@@ -78,7 +84,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     processHandle = spawn(binary, [], {
       cwd: dir,
       env: {
-        QK_BIND: '127.0.0.1:0',
+        QK_BIND: '127.0.0.1:' + traq.port,
+        QK_TEST_TRAQ_PORT: traq.env.QK_TEST_TRAQ_PORT,
         ...storage,
         QK_COMPILER_SOCKET: compilerPath,
         QK_ADMIN_ID: admin,
@@ -114,6 +121,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   }
   t.after(async () => {
     await stopServer()
+    await traq.close()
     await new Promise((resolve) => compiler.close(resolve))
     if (postgres) execFileSync('docker', ['stop', postgres])
     rmSync(dir, { recursive: true, force: true })
@@ -356,6 +364,79 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   }
   const host = await account('first1', start.cookie),
     other = await account('other1')
+  const traqPath = '/api/auth/traq'
+  const callbackPath = traqPath + '/callback'
+  async function authorize(cookie, action = 'login') {
+    const { me } = await post(traqPath, { action, prefs: { theme: 'dark' } }, cookie)
+    assert.equal(new URL(me.url).origin, traq.issuer)
+    const consent = await fetch(me.url, { redirect: 'manual' })
+    const target = new URL(consent.headers.get('location'))
+    assert.equal(target.origin + target.pathname, origin + callbackPath)
+    return target
+  }
+  async function callback(cookie, target, location = '/#/user/login/traq-error') {
+    const response = await fetch(target, { redirect: 'manual', headers: { cookie } })
+    const headers = spec.paths[callbackPath].get.responses['303'].headers
+    assert.equal(response.status, 303)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    validate(headers.Location.schema, response.headers.get('location'), 'traQ redirect')
+    assert.equal(response.headers.get('location'), location)
+    const session = response.headers.get('set-cookie')
+    if (location.endsWith('traq-error')) {
+      assert(!session)
+      return
+    }
+    validate(headers['Set-Cookie'].schema, session, 'traQ session cookie')
+    assert(session.includes('HttpOnly') && session.includes('SameSite=Lax'))
+    const rotated = session.split(';')[0]
+    assert(rotated !== cookie)
+    return auth({ action: 'start' }, rotated)
+  }
+  const before = await auth({ action: 'start' })
+  await t.test('traQ binds the callback to one browser and verifies the ID token', async () => {
+    await post(traqPath, { action: 'login' }, host.cookie, false)
+    await post(traqPath, { action: 'delete' }, before.cookie, false)
+    traq.cancel = true
+    const denied = await authorize(before.cookie)
+    await callback(before.cookie, denied)
+    traq.cancel = false
+    const target = await authorize(before.cookie)
+    await callback(other.cookie, target)
+    const changed = new URL(target)
+    changed.searchParams.set('state', randomUUID())
+    await callback(before.cookie, changed)
+    assert.equal(traq.exchanges, 0)
+    traq.invalidSignature = true
+    await callback(before.cookie, target)
+    traq.invalidSignature = false
+    await callback(before.cookie, target)
+    assert.equal(traq.exchanges, 1)
+    for (const [key, value] of Object.entries({ nonce: 'wrong', iss: 'wrong', aud: 'wrong', exp: 1 })) {
+      traq.claims[key] = value
+      await callback(before.cookie, await authorize(before.cookie))
+      delete traq.claims[key]
+    }
+    assert.equal((await auth({ action: 'start' }, before.cookie)).me.guest, true)
+  })
+  let member
+  await t.test('traQ upgrades a guest without merging a matching local handle', async () => {
+    const client = await connect(before.cookie)
+    await client('math.mark', { kind: 'lookup', number: '47' })
+    await client.close()
+    member = await callback(before.cookie, await authorize(before.cookie), '/#/user')
+    assert.equal(member.me.id, before.me.id)
+    assert.equal(member.me.guest, false)
+    assert.equal(member.me.traq, true)
+    assert.equal(member.me.name, 'First1')
+    assert.match(member.me.handle, /^qk[a-f0-9]{12}$/)
+    assert.equal(member.me.email, '')
+    assert.equal(member.me.prefs.theme, 'dark')
+    assert(!JSON.stringify(member.me).includes(traq.claims.sub))
+    assert.notEqual((await auth({ action: 'start' }, before.cookie)).me.id, member.me.id)
+    const password = randomUUID()
+    await post('/api/session', { action: 'change', email: 'new@example.invalid', password }, member.cookie, false)
+    await post('/api/session', { action: 'delete', password }, member.cookie, false)
+  })
   const first = await connect(host.cookie),
     second = await connect(other.cookie)
   const source = (file) => require('node:fs').readFileSync(join(root, file), 'utf8')
@@ -556,6 +637,37 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.deepEqual(stored.artifact.rules, JSON.parse(source('rules/events.json')).doubt)
   await new Promise((resolve) => compiler.close(resolve))
   await startServer(host.me.id)
+  await t.test('traQ login after restart and deletion require the correct subject', async () => {
+    const client = await connect(member.cookie)
+    assert.equal((await client('me')).traq, true)
+    assert((await client('stats.book')).entries.some((e) => e.number === '47'))
+    await client.close()
+    const guest = await auth({ action: 'start' })
+    traq.claims.preferred_username = 'Renamed'
+    const again = await callback(guest.cookie, await authorize(guest.cookie), '/#/user')
+    assert.equal(again.me.id, member.me.id)
+    assert.equal(again.me.name, 'First1')
+    const sub = traq.claims.sub
+    traq.claims.sub = randomUUID()
+    await callback(again.cookie, await authorize(again.cookie, 'delete'), '/#/user/settings/traq-error')
+    traq.claims.sub = sub
+    const deleted = await callback(again.cookie, await authorize(again.cookie, 'delete'), '/#/')
+    assert.equal(deleted.me.guest, true)
+    assert.equal((await auth({ action: 'start' }, member.cookie)).me.guest, true)
+    const fresh = await callback(deleted.cookie, await authorize(deleted.cookie), '/#/user')
+    assert.notEqual(fresh.me.id, member.me.id)
+    assert.equal(fresh.me.handle, 'renamed')
+    const admin = await connect(host.cookie)
+    const profile = await admin('users.profile', { handle: fresh.me.handle })
+    assert(!('traq' in profile) && !JSON.stringify(profile).includes(sub))
+    await admin('reports.add', { id: fresh.me.id, reason: 'Test' })
+    const report = (await admin('reports.list')).find((r) => r.user.id === fresh.me.id)
+    await admin('reports.resolve', { id: report.report.id, suspend: true })
+    await admin.close()
+    const blocked = await auth({ action: 'start' }, fresh.cookie)
+    assert.equal(blocked.me.guest, true)
+    await callback(blocked.cookie, await authorize(blocked.cookie))
+  })
   // Registration, friends, clubs and moderation.
   const owner = await connect(host.cookie),
     peer = await connect(other.cookie)

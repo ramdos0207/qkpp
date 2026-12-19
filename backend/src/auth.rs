@@ -1,3 +1,5 @@
+pub mod traq;
+
 use crate::{App, Db, Reply, field, id, now, social, stats, text, transport};
 use argon2::{
     Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
@@ -26,6 +28,8 @@ pub struct User {
     pub icon: String,
     pub email: String,
     pub(crate) password: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) traq_id: Option<String>,
     pub prefs: Value,
     pub privacy: HashMap<String, String>,
     pub favorite: String,
@@ -156,6 +160,7 @@ pub fn me(db: &Db, uid: &str) -> Value {
     identity["guest"] = json!(!user.registered());
     identity["admin"] = json!(user.admin());
     identity["email"] = json!(user.email);
+    identity["traq"] = json!(user.traq_id.is_some());
     identity["prefs"] = user.prefs.clone();
     identity["privacy"] = json!(user.privacy);
     identity["favorite"] = json!(user.favorite);
@@ -165,6 +170,85 @@ pub fn me(db: &Db, uid: &str) -> Value {
     identity["unread"] = json!(unread);
     identity["lastNotice"] = latest;
     identity
+}
+
+fn register(db: &mut Db, uid: &str, name: String, handle: String, prefs: &Value) {
+    let user = db.users.entry(uid.into()).or_default();
+    user.id = uid.into();
+    user.created = now();
+    user.name = name;
+    user.handle = handle;
+    if prefs.is_object() && prefs.to_string().len() <= 4096 {
+        user.prefs = prefs.clone();
+    }
+    if let Some(batch) = &mut db.pending {
+        batch.transfer = Some(uid.into());
+    }
+    stats::transfer(db, uid);
+    crate::learning::transfer(db, uid);
+}
+
+async fn withdraw(
+    change: &mut crate::storage::Change<'_>,
+    db: &mut Db,
+    uid: &str,
+) -> Result<(), String> {
+    db.revoke(uid);
+    crate::play::withdraw(db, uid);
+    // Apply resignations before transferring tournament ownership and
+    // anonymizing this seat, just as for an ordinary leave command.
+    change
+        .finish_games(db)
+        .await
+        .map_err(crate::storage::unavailable)?;
+    crate::events::withdraw(db, uid);
+    stats::withdraw(db, uid);
+    social::remove(db, uid);
+    db.users.insert(
+        uid.into(),
+        User {
+            id: uid.into(),
+            name: "退会したユーザー".into(),
+            deleted: true,
+            ..User::default()
+        },
+    );
+    Ok(())
+}
+
+fn rotate(db: &mut Db, token: &str, uid: &str) -> String {
+    db.users.entry(uid.into()).or_insert_with(|| User {
+        id: uid.into(),
+        name: "ゲスト".into(),
+        created: now(),
+        ..Default::default()
+    });
+    db.sessions
+        .retain(|key, s| key != token && s.expires > now());
+    let secret = format!("{}{}", id(), id());
+    db.sessions.insert(
+        digest(&secret),
+        Session {
+            uid: uid.into(),
+            expires: now() + SESSION_MS,
+        },
+    );
+    secret
+}
+
+fn session_cookie(secret: &str, https: bool) -> axum::http::HeaderValue {
+    let secure = if https || std::env::var("QK_SECURE_COOKIE").as_deref() == Ok("1") {
+        "; Secure"
+    } else {
+        ""
+    };
+    format!(
+        "qk_session={secret}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{}",
+        SESSION_MS / 1000,
+        secure
+    )
+    .parse()
+    .unwrap()
 }
 
 async fn perform(
@@ -199,13 +283,20 @@ async fn perform(
             let user = snapshot
                 .users
                 .values()
-                .find(|u| u.registered() && u.email == address && !u.suspended)
+                .find(|u| {
+                    u.registered() && u.email == address && !u.suspended && !u.password.is_empty()
+                })
                 .ok_or(BAD_LOGIN)?;
             (user.id.clone(), user.password.clone(), "")
         }
         "change" | "delete" => {
             let uid = existing.as_ref().ok_or(BAD_LOGIN)?;
             crate::registered(&snapshot, uid)?;
+            if snapshot.users[uid].password.is_empty() {
+                return Err(
+                    "パスワードで本人確認ができません。アカウント設定を開き直してください。".into(),
+                );
+            }
             (
                 uid.clone(),
                 snapshot.users[uid].password.clone(),
@@ -247,68 +338,20 @@ async fn perform(
             if db.users.values().any(|u| u.handle == handle) {
                 return Err("このユーザーIDは使用中です。別のIDを入力してください。".into());
             }
-            let name = display_name(data)?;
-            let u = db.users.entry(uid.clone()).or_default();
-            u.name = name;
-            u.id = uid.clone();
-            u.created = now();
-            u.handle = handle;
-            if data["prefs"].is_object() && data["prefs"].to_string().len() <= 4096 {
-                u.prefs = data["prefs"].clone()
-            }
+            register(&mut db, &uid, display_name(data)?, handle, &data["prefs"]);
         }
         let user = db.users.get_mut(&uid).unwrap();
         user.email = mail;
         user.password = hash;
-        if action == "register" {
-            if let Some(batch) = &mut db.pending {
-                batch.transfer = Some(uid.clone());
-            }
-            stats::transfer(&mut db, &uid);
-            crate::learning::transfer(&mut db, &uid);
-        }
     }
-    if action == "delete" || action == "change" {
+    if action == "change" {
         db.revoke(&uid);
     }
     if action == "delete" {
-        crate::play::withdraw(&mut db, &uid);
-        // Apply resignations before transferring tournament ownership and
-        // anonymizing this seat, just as for an ordinary leave command.
-        change
-            .finish_games(&mut db)
-            .await
-            .map_err(crate::storage::unavailable)?;
-        crate::events::withdraw(&mut db, &uid);
-        stats::withdraw(&mut db, &uid);
-        social::remove(&mut db, &uid);
-        db.users.insert(
-            uid.clone(),
-            User {
-                id: uid,
-                name: "退会したユーザー".into(),
-                deleted: true,
-                ..User::default()
-            },
-        );
+        withdraw(&mut change, &mut db, &uid).await?;
         uid = id();
     }
-    db.users.entry(uid.clone()).or_insert_with(|| User {
-        id: uid.clone(),
-        name: "ゲスト".into(),
-        created: now(),
-        ..Default::default()
-    });
-    db.sessions
-        .retain(|key, s| key != token && s.expires > now());
-    let secret = format!("{}{}", id(), id());
-    db.sessions.insert(
-        digest(&secret),
-        Session {
-            uid: uid.clone(),
-            expires: now() + SESSION_MS,
-        },
-    );
+    let secret = rotate(&mut db, token, &uid);
     let result = me(&db, &uid);
     server.commit(&mut current, change, db, None).await?;
     Ok((result, Some(secret)))
@@ -328,6 +371,7 @@ pub async fn session(
     } else {
         server.limiter.allow(ip, "auth", 30)
     };
+    let traq_enabled = server.traq.is_some();
     let reply = if allowed {
         // Once the database commit starts, a cancelled HTTP request must
         // not interrupt the corresponding in-memory update.
@@ -342,29 +386,16 @@ pub async fn session(
     out.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
     let result: Reply = reply.map(|(user, secret)| {
         if let Some(secret) = secret {
-            let secure = if std::env::var("QK_SECURE_COOKIE").as_deref() == Ok("1")
-                || headers
-                    .get(header::ORIGIN)
-                    .is_some_and(|v| v.as_bytes().starts_with(b"https://"))
-            {
-                "; Secure"
-            } else {
-                ""
-            };
-            out.insert(
-                header::SET_COOKIE,
-                format!(
-                    "qk_session={secret}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{}",
-                    SESSION_MS / 1000,
-                    secure
-                )
-                .parse()
-                .unwrap(),
-            );
+            let https = headers
+                .get(header::ORIGIN)
+                .is_some_and(|v| v.as_bytes().starts_with(b"https://"));
+            out.insert(header::SET_COOKIE, session_cookie(&secret, https));
         }
         user
     });
-    (out, Json(transport::response(0, result))).into_response()
+    let mut reply = transport::response(0, result);
+    reply["traqEnabled"] = json!(traq_enabled);
+    (out, Json(reply)).into_response()
 }
 
 #[cfg(test)]
@@ -374,7 +405,7 @@ mod tests {
     use uuid::Uuid;
     #[tokio::test]
     async fn guest_upgrade_and_revocation() {
-        let app = Server::new(Store::Memory, Db::default());
+        let app = Server::new(Store::Memory, Db::default(), None);
         let (guest, token) = perform(&app, "", &json!({"action":"start"})).await.unwrap();
         let uid = guest["id"].as_str().unwrap();
         let before = digest(&token.unwrap());

@@ -6,6 +6,8 @@ edition = "2024"
 [features]
 # Used only by the isolated, debug-mode midnight browser test.
 test-clock = []
+# Only the isolated debug contract tests can use a loopback issuer.
+test-traq = []
 
 [dependencies]
 qk-engine = { path = "../engine" }
@@ -22,6 +24,9 @@ argon2 = "0.5"
 sha2 = "0.10"
 base64 = "0.22"
 num-bigint = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+dotenvy = "0.15"
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
 
 [dev-dependencies]
 wat = "1"

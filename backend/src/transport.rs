@@ -22,6 +22,8 @@ pub fn router(state: App) -> Router {
     Router::new()
         .route("/api/health", get(|| async { Json(json!({"ok":true})) }))
         .route("/api/session", post(auth::session))
+        .route("/api/auth/traq", post(auth::traq::begin))
+        .route(auth::traq::CALLBACK, get(auth::traq::callback))
         .route("/api/ws", get(upgrade))
         .route("/api/math", post(math))
         .layer(DefaultBodyLimit::max(32 * 1024))

@@ -59,10 +59,82 @@ paths:
         最初に action=start を送ります。有効なセッションがあれば再利用し、なければゲストを発行します。
         register はその日のゲスト記録を引き継ぎます。logout と delete の成功時は新しいゲストになります。
         change と delete はそのアカウントの既存セッションをすべて失効させます。
+        traQ登録者はパスワードでの change と delete を利用できません。退会時は /api/auth/traq で再認証します。
         同じIPから毎分 start は240回、その他のアクションは合計30回までです。超過時は ok=false を返します。
       security:
         - {}
         - sessionCookie: []
+  /api/auth/traq:
+    post:
+      summary: traQでログインまたは退会のための本人確認を始める
+      operationId: beginTraq
+      description: |
+        セッション応答の traqEnabled が true のときに利用できます。登録した戻り先と同じ Origin が必要です。
+        login はゲスト用、delete はtraQ登録者用です。初回登録のみゲストの当日分の記録と prefs を引き継ぎます。
+        成功時はブラウザを data.url に移動します。同じセッションの最新の要求だけが5分間有効です。
+        /api/session の start 以外の操作と毎分30回の制限を共有します。
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [login, delete]}
+                prefs: {$ref: '#/components/schemas/Preferences'}
+      responses:
+        '200':
+          description: traQの認可URLまたはエラーです。
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [id, ok, data]
+                    properties:
+                      id: {const: 0}
+                      ok: {const: true}
+                      data:
+                        type: object
+                        required: [url]
+                        properties:
+                          url: {type: string, format: uri}
+                  - {$ref: '#/components/schemas/Failure'}
+        '400':
+          description: JSONを読み取れません。
+        '403':
+          description: 許可されていないオリジンです。
+        '413':
+          description: リクエスト本文が32 KiBを超えています。
+        '415':
+          description: Content-Type が application/json ではありません。
+        '422':
+          description: 要求形式が不正です。
+  /api/auth/traq/callback:
+    get:
+      summary: traQから認可結果を受け取り、セッションを更新する
+      operationId: completeTraq
+      security:
+        - sessionCookie: []
+      parameters:
+        - {name: state, in: query, required: true, schema: {type: string}}
+        - {name: code, in: query, schema: {type: string}}
+        - {name: error, in: query, schema: {type: string}}
+      responses:
+        '303':
+          description: 成功時はプロフィールまたは退会後のホーム、失敗時はエラー表示のある画面へ戻ります。
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+                enum: ['/#/user', '/#/', '/#/user/login/traq-error', '/#/user/settings/traq-error']
+            Set-Cookie:
+              description: 成功時のみ新しい qk_session。退会時は全セッションを失効させてゲストを発行します。
+              schema: {type: string}
   /api/math:
     post:
       summary: 数・札・式を調べる
@@ -1569,6 +1641,10 @@ components:
             action: {const: delete}
             password: {$ref: '#/components/schemas/Password'}
     SessionResponse:
+      type: object
+      required: [traqEnabled]
+      properties:
+        traqEnabled: {type: boolean, description: サーバーでtraQ認証が設定済みかどうか}
       oneOf:
         - type: object
           required: [id, ok, data]
@@ -1668,7 +1744,7 @@ components:
         name: {type: string}
     Me:
       type: object
-      required: [id, name, handle, icon, guest, admin, email, prefs, privacy, favorite, bio, clubs, friends, unread, lastNotice]
+      required: [id, name, handle, icon, guest, admin, email, traq, prefs, privacy, favorite, bio, clubs, friends, unread, lastNotice]
       properties:
         id: {type: string}
         name: {type: string}
@@ -1676,7 +1752,8 @@ components:
         icon: {type: string}
         guest: {type: boolean}
         admin: {type: boolean}
-        email: {type: string}
+        email: {type: string, description: ゲストとtraQ登録者は空文字列}
+        traq: {type: boolean, description: traQで登録したアカウントかどうか}
         prefs:
           anyOf:
             - {$ref: '#/components/schemas/Preferences'}

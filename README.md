@@ -31,6 +31,19 @@ docker compose ps
 
 [ルール作成と局後検討の操作例](docs/guide.md)では、プリセットの編集と公開、同じ配札での比較方法、記録の扱いを紹介します。
 
+## traQでログインする（任意）
+
+[traQ BOT Console](https://bot-console.trap.jp/clients) でシークレットを使う OAuth 2.0 クライアントを作成し、スコープに `openid` を指定します。リダイレクト URI はブラウザで開く URL に合わせて登録します。
+
+| 起動方法 | リダイレクト URI |
+| --- | --- |
+| Docker Compose | `http://localhost:8080/api/auth/traq/callback` |
+| `mise run --skip-tools dev` | `http://127.0.0.1:5173/api/auth/traq/callback` |
+
+ルートの [`.env.example`](.env.example) を参考に、同じ場所の `.env` に `QK_TRAQ_CLIENT_ID`、`QK_TRAQ_CLIENT_SECRET`、`QK_TRAQ_REDIRECT_URI` を設定します。変更後は `docker compose up -d --build` を実行するか、開発サーバーを再起動してください。未設定なら「traQでログイン」は非表示です。
+
+[ログイン画面](http://localhost:8080/#/user/login)で「traQでログイン」を選ぶと、初回は新しいアカウントを作り、その日のゲスト記録と環境設定を引き継ぎます。メールで登録したアカウントとは別になります。[公開時の設定と保存項目](docs/dev.md#traq-認証)も確認してください。
+
 ## 保存と停止
 
 Compose はフロント、対局サーバー、AssemblyScript コンパイラ、PostgreSQL 16 を起動します。停止するには `docker compose down` を使います。データは名前付きボリュームに残ります。**`down -v` はデータも削除します。** 更新前にはリポジトリ外の安全な場所へバックアップしてください。

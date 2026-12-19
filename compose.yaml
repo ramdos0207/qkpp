@@ -53,6 +53,9 @@ services:
       QK_BEHIND_PROXY: "1"
       QK_ADMIN_ID: "${QK_ADMIN_ID:-}"
       QK_SECURE_COOKIE: "${QK_SECURE_COOKIE:-0}"
+      QK_TRAQ_CLIENT_ID: "${QK_TRAQ_CLIENT_ID:-}"
+      QK_TRAQ_CLIENT_SECRET: "${QK_TRAQ_CLIENT_SECRET:-}"
+      QK_TRAQ_REDIRECT_URI: "${QK_TRAQ_REDIRECT_URI:-}"
     volumes:
       - socket:/var/run/postgresql:ro
       - compiler-socket:/run/qk-compiler:ro
