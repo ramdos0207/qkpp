@@ -17,7 +17,6 @@ const sections: Record<string, string[][]> = {
     ['history', '対戦履歴', '対局履歴 局後検討 リプレイ 数譜 戦術 過去 検索'],
     ['history/all', 'すべての対局', '対局履歴 公開対局 局後検討 殿堂入り 観戦'],
     ['events', '大会', 'リーグ スイス トーナメント 賞状 団体戦'],
-    ['clubs', 'クラブ', '団体 フレンド 同好会'],
   ],
   ルール: [
     ['bots', 'bot編集', 'ボット 公式 お手本 コード 対局 作成 公開 AssemblyScript'],
@@ -76,6 +75,7 @@ const sections: Record<string, string[][]> = {
   '設定・ユーザー': [
     ['notices', '通知', 'お知らせ 未読 招待'],
     ['user', 'ユーザー', 'アカウント フレンド プロフィール アイコン フォロー'],
+    ['clubs', 'クラブ', '団体 フレンド 同好会'],
     ['feedback', 'フィードバック', '意見 要望 改善 不具合 報告 感想'],
     ['settings/home', 'ホームの設定', 'よく使う機能 ショートカット bot 人数'],
     ['settings/controls', '操作の設定', 'キーボード 手札 パス 確認'],
@@ -129,8 +129,26 @@ export const navigation = [
   },
   { path: 'learn', name: '学習', pages: learnCards },
 ]
-export const footerPages = links('guide', 'clubs', 'feedback')
+export const footerPages = links('guide', 'feedback')
 export const settingsPages = destinations.filter((item) => item.path.startsWith('settings/'))
+
+export function userTabs(admin: boolean): PageLink[] {
+  const tabs = [
+    { path: 'user', name: 'プロフィール' },
+    { path: 'user/edit', name: '編集' },
+    { path: 'user/search', name: 'つながり' },
+    { path: 'user/privacy', name: '公開範囲' },
+    { path: 'user/settings', name: 'アカウント' },
+    ...links('clubs'),
+  ]
+  if (admin) {
+    tabs.push(
+      { path: 'user/admin', name: '通報管理' },
+      { path: 'feedback/admin', name: 'フィードバック一覧' },
+    )
+  }
+  return tabs
+}
 
 export function selectedLinks(value: string) {
   const list = typeof value === 'string' ? value : linkDefaults

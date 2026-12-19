@@ -90,13 +90,6 @@
 <div class="home">
   <section class="hero">
     <div class="headline">
-      <div class="live status-dot">
-        {$online && loaded
-          ? 'オンライン ' + lobby.online + '人'
-          : $online
-            ? 'ロビーを確認中'
-            : '接続待ち'}
-      </div>
       <h1>素数大富豪</h1>
       <div class="row">
         <button class="create" disabled={!$online || busy} on:click={() => run(() => create())}>
@@ -299,13 +292,10 @@
     position: relative;
     z-index: 1;
   }
-  .live::before {
-    outline: 2px solid currentColor;
-  }
   h1 {
     font-size: var(--xxl);
     letter-spacing: 0.08em;
-    margin: 4px 0 24px;
+    margin-bottom: 24px;
   }
   .headline .create {
     background: var(--on-accent);
@@ -327,7 +317,7 @@
   }
   .art {
     position: absolute;
-    width: clamp(112px, calc(100% - 300px), 54%);
+    width: clamp(96px, calc(100% - 300px), 54%);
     right: 0;
     top: 0;
     bottom: 0;
@@ -533,7 +523,7 @@
   }
   @media (min-width: 768px) {
     .fan {
-      transform: scale(clamp(0.3, calc((100cqw - 300px) / 380px), 1));
+      transform: scale(clamp(0.25, calc((100cqw - 300px) / 380px), 1));
     }
     .art svg {
       width: max(400px, 110%);

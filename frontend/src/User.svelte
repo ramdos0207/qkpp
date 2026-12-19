@@ -16,6 +16,7 @@
   import Trend from './stats/Trend.svelte'
   import { ratingGroups, type Sheet } from './stats/model'
   import Avatar from './Avatar.svelte'
+  import UserHeader from './UserHeader.svelte'
   import { create } from './play/api'
   import { presets, type Preset } from './rules/types'
   import { Search } from 'lucide-svelte'
@@ -236,31 +237,7 @@
   </div>
 {:else}
   <div class="page">
-    <div class="spread">
-      <h1>{publicHandle && !mine ? 'プロフィール' : 'ユーザー'}</h1>
-      <div class="row">
-        <a href="#/user/search">ユーザーを探す</a>
-        <a href="#/clubs">クラブ</a>
-      </div>
-    </div>
-    {#if mine && !$me.guest}
-      <nav class="tabs">
-        <a
-          href="#/user"
-          class:active={!pages.includes(section) || ['login', 'register'].includes(section)}
-        >
-          プロフィール
-        </a>
-        <a href="#/user/edit" class:active={section === 'edit'}>編集</a>
-        <a href="#/user/search" class:active={section === 'search'}>つながり</a>
-        <a href="#/user/privacy" class:active={section === 'privacy'}>公開範囲</a>
-        <a href="#/user/settings" class:active={section === 'settings'}>アカウント</a>
-        {#if $me.admin}
-          <a href="#/user/admin" class:active={section === 'admin'}>通報管理</a>
-          <a href="#/feedback/admin">フィードバック一覧</a>
-        {/if}
-      </nav>
-    {/if}
+    <UserHeader {mine} active={browsing ? 'user' : 'user/' + section} />
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if section === 'edit'}
       <form class="form stack" on:submit|preventDefault={edit}>

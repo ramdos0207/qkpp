@@ -12,7 +12,7 @@
     go,
     identityVersion,
   } from './app'
-  import { destinations, navigation, footerPages, settingsPages } from './destinations'
+  import { destinations, navigation, footerPages, settingsPages, userTabs } from './destinations'
   import HeaderLink from './HeaderLink.svelte'
   import Avatar from './Avatar.svelte'
   import Home from './Home.svelte'
@@ -41,21 +41,6 @@
     history: () => import('./History.svelte'),
     events: () => import('./Events.svelte'),
   }
-  $: userPages = $me.guest
-    ? [{ path: 'user/register', name: '新規登録' }]
-    : [
-        { path: 'user', name: 'プロフィール' },
-        { path: 'user/edit', name: '編集' },
-        { path: 'user/search', name: 'つながり' },
-        { path: 'user/privacy', name: '公開範囲' },
-        { path: 'user/settings', name: 'アカウント' },
-        ...($me.admin
-          ? [
-              { path: 'user/admin', name: '通報管理' },
-              { path: 'feedback/admin', name: 'フィードバック一覧' },
-            ]
-          : []),
-      ]
   let expanded: string | undefined
   let menu = false
   let menuButton: HTMLButtonElement
@@ -162,7 +147,7 @@
             path="user/login"
             kind="signin"
             name="ログイン"
-            pages={userPages}
+            pages={[{ path: 'user/register', name: '新規登録' }]}
             bind:expanded
           >
             <UserRound size={20} />ログイン
@@ -172,7 +157,7 @@
             path="user"
             kind="profile"
             name={$me.name + 'のプロフィール'}
-            pages={userPages}
+            pages={userTabs($me.admin)}
             bind:expanded
           >
             <Avatar user={$me} size={32} /><span class="username">{$me.name}</span>

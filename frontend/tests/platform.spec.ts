@@ -764,6 +764,23 @@ test('turn alerts follow a player outside the table and expire on the next turn'
   }
 })
 
+test('clubs is the sixth user tab and profile menu link', async ({ page }) => {
+  const { handle } = await register(page)
+  const tabs = page.getByRole('navigation', { name: 'ユーザー' })
+  const names = ['プロフィール', '編集', 'つながり', '公開範囲', 'アカウント', 'クラブ']
+  await expect(tabs.getByRole('link')).toHaveText(names)
+  await page.getByRole('link', { name: handle + 'のプロフィール' }).hover()
+  await expect(page.locator('header').getByRole('list').getByRole('link')).toHaveText(names)
+  await link(page, 'アカウント').press('Tab')
+  await expect(link(page, 'クラブ')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/#\/clubs$/)
+  await expect(tabs.locator('[aria-current="page"]')).toHaveText('クラブ')
+  await expect(button(page, 'クラブを作る')).toBeVisible()
+  await link(page, 'プロフィール').click()
+  await expect(tabs.locator('[aria-current="page"]')).toHaveText('プロフィール')
+})
+
 test('club managers can review applications without showing applicants in the public roster', async ({
   page,
   browser,
@@ -779,6 +796,7 @@ test('club managers can review applications without showing applicants in the pu
     await button(page, '作成').click()
     await expect(page).toHaveURL(/#\/clubs\/[a-f0-9]+/)
     await applicant.goto(page.url())
+    await expect(link(applicant, 'クラブ')).toHaveAttribute('aria-current', 'page')
     await button(applicant, '参加を申請').click()
     const requests = page.getByRole('region', { name: '参加申請' })
     await expect(requests).toContainText(user.handle)

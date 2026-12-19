@@ -3,6 +3,7 @@
   import { query, mutate } from './query'
   import { create, enterRoom, roomEntry, roomName, type Lobby } from './play/api'
   import Avatar from './Avatar.svelte'
+  import UserHeader from './UserHeader.svelte'
   import Share from './play/Share.svelte'
   import { Plus } from 'lucide-svelte'
 
@@ -108,8 +109,9 @@
 </script>
 
 <div class="page">
+  {#if !$me.guest}<UserHeader active="clubs" />{/if}
   <div class="spread">
-    <h1>クラブ</h1>
+    {#if $me.guest}<h1>クラブ</h1>{:else}<h2>クラブ</h2>{/if}
     {#if key}<a href="#/clubs">一覧へ戻る</a>
     {:else if !$me.guest}<button class="primary" on:click={edit}>
         <Plus size={20} />クラブを作る

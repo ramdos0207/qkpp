@@ -38,13 +38,23 @@ test('header links reveal one list at a time and still open the section on click
   await expect(page.getByRole('heading', { name: '対戦履歴', exact: true })).toBeVisible()
 })
 
+test('home shows the room count and the lobby shows the online count', async ({ page }) => {
+  await page.goto('/')
+  const main = page.getByRole('main')
+  const online = main.getByText(/^オンライン\s*\d+人$/)
+  await expect(main.getByText(/^\d+室$/)).toBeVisible()
+  await expect(online).toHaveCount(0)
+  await main.getByRole('link', { name: 'ロビーを開く' }).click()
+  await expect(online).toBeVisible()
+})
+
 test('footer pages leave all main menu links unselected', async ({ page }) => {
   await page.goto('/')
   const menu = page.getByRole('navigation', { name: 'メインメニュー' })
   const current = menu.locator('[aria-current="page"]')
   await expect(current).toHaveText('ホーム')
   const footer = page.getByRole('navigation', { name: '関連ページ' })
-  const pages = { 使い方: 'guide', クラブ: 'clubs', フィードバック: 'feedback' }
+  const pages = { 使い方: 'guide', フィードバック: 'feedback' }
   await expect(footer.getByRole('link')).toHaveText(Object.keys(pages))
   for (const [name, path] of Object.entries(pages)) {
     await footer.getByRole('link', { name }).click()
