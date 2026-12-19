@@ -1,13 +1,15 @@
 import { test, expect } from '@playwright/test'
 import { withPreview } from '../scripts/test-server.mjs'
 import { mockTraq } from '../../scripts/contract/traq.cjs'
+import { flags } from './features'
 
 test.skip(process.env.QK_ISOLATE_ACCOUNTS !== '1', 'Uses isolated servers and a local traQ issuer')
 
+const emailOptions = ['メールアドレスでログイン', 'メールアドレスで新規登録']
+
 test('traQ is optional and requires a configured server', async ({ page }) => {
   await page.goto('/#/user/login')
-  await expect(page.getByLabel('メールアドレス')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'traQでログイン' })).toHaveCount(0)
+  await expect(page.getByRole('main').getByRole('button')).toHaveText(emailOptions)
   const response = await page.request.post('/api/auth/traq', { data: { action: 'login' } })
   expect((await response.json()).ok).toBe(false)
 })
@@ -35,9 +37,12 @@ test('traQ consent, retry, login, logout and withdrawal', async ({ page }) => {
           }),
         )
       })
-      await page.goto(origin + '/#/user/register')
-      await expect(login).toBeVisible()
-      await page.locator('main').getByRole('link', { name: 'ログイン' }).click()
+      await page.goto(origin + '/#/user/login')
+      const main = page.getByRole('main')
+      await expect(main.getByRole('button')).toHaveText(['traQでログイン', ...emailOptions])
+      await expect(main.locator('form')).toHaveCount(0)
+      await expect(main).not.toContainText('初回はtraQのID')
+      await login.locator('img').evaluate((img: HTMLImageElement) => img.decode())
       for (const width of [1280, 769, 768, 767, 360]) {
         await page.setViewportSize({ width, height: 820 })
         await expect(login).toBeVisible()
@@ -48,6 +53,24 @@ test('traQ consent, retry, login, logout and withdrawal', async ({ page }) => {
       await page.keyboard.press('Enter')
       await expect(page.getByRole('alert')).toContainText('traQでのログインが完了しませんでした')
       await fits()
+      await main.getByRole('button', { name: 'メールアドレスでログイン' }).press('Enter')
+      await expect(page.getByLabel('メールアドレス')).toBeVisible()
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      await expect(main).not.toContainText('今日のゲスト対局')
+      await expect(login).toHaveCount(0)
+      const back = main.getByRole('link', { name: 'ログイン方法の選択に戻る' })
+      await back.click()
+      await main.getByRole('button', { name: 'メールアドレスで新規登録' }).click()
+      await expect(page).toHaveURL(origin + '/#/user/register')
+      await expect(page.getByLabel('表示名', { exact: true })).toBeVisible()
+      await expect(main).toContainText(
+        flags.stats
+          ? '今日のゲスト対局と図鑑の記録を引き継ぎます。'
+          : '今日のゲスト対局の記録を引き継ぎます。',
+      )
+      await expect(main.getByLabel('ゲスト名')).toHaveCount(0)
+      await expect(login).toHaveCount(0)
+      await back.click()
       traq.cancel = false
       await login.click()
       await expect(page).toHaveURL(origin + '/#/user')

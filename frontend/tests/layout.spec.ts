@@ -44,6 +44,7 @@ const paths = [
   'clubs',
   'feedback',
   'user/login',
+  'user/login/email',
   'user/register',
   'user/search',
   'notices',

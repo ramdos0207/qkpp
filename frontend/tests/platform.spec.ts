@@ -28,6 +28,7 @@ async function register(page: Page) {
 }
 async function login(page: Page, user: Awaited<ReturnType<typeof register>>) {
   await page.goto('/#/user/login')
+  await button(page, 'メールアドレスでログイン').click()
   await page.getByLabel('メールアドレス', { exact: true }).fill(user.email)
   await page.getByLabel('パスワード', { exact: true }).fill(user.password)
   await button(page, 'ログイン').click()

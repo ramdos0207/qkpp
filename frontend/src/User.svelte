@@ -36,7 +36,6 @@
   let pendingIcon: Awaited<ReturnType<typeof prepareIcon>> | null | undefined
   let readingIcon = false
   $: iconUrl = pendingIcon === undefined ? $me.iconUrl : pendingIcon?.preview
-  let tab = 'login'
   let error = ''
   let saving = false
   let initialized = ''
@@ -60,10 +59,13 @@
   ].filter(([key]) => key !== 'book' || features.stats)
   const pages = ['login', 'register', 'edit', 'privacy', 'settings', 'search', 'friends', 'admin']
   $: section = $route[1] || ''
+  $: registering = section === 'register'
+  $: emailLogin = section === 'login' && $route[2] === 'email'
   $: publicHandle = pages.includes(section) ? '' : section
   $: mine = !publicHandle || publicHandle === $me.handle
-  $: if ($ready && initialized !== $me.id + '/' + section) {
-    initialized = $me.id + '/' + section
+  $: pageKey = $me.id + '/' + $route.join('/')
+  $: if ($ready && initialized !== pageKey) {
+    initialized = pageKey
     name = $me.name === 'ゲスト' ? '' : $me.name
     email = $me.email || ''
     favorite = $me.favorite || ''
@@ -86,7 +88,6 @@
       online: 'friends',
       ...$me.privacy,
     }
-    tab = section === 'register' ? 'register' : 'login'
   }
   $: browsing = !pages.includes(section) || ['login', 'register'].includes(section)
   $: person = query('users.profile', { handle: publicHandle }, browsing)
@@ -159,8 +160,7 @@
     error = ''
     saving = true
     try {
-      if ($me.guest) await call('guest.name', { name })
-      else if (section === 'privacy') await call('users.privacy', privacy)
+      if (section === 'privacy') await call('users.privacy', privacy)
       else
         await call('users.edit', {
           name,
@@ -170,8 +170,7 @@
           iconRgba: pendingIcon && pendingIcon.rgba,
         })
       me.set(await call('me'))
-      if ($me.guest) go('/')
-      else go('/user')
+      go('/user')
       toast('保存しました。')
     } catch (e) {
       error = (e as Error).message
@@ -201,75 +200,79 @@
   <p class="empty">接続しています。</p>
 {:else if $me.guest && mine && section !== 'search'}
   <div class="login page">
-    <h1>{tab === 'login' ? 'ログイン' : 'アカウント登録'}</h1>
-    <div class="tabs">
-      <a class:active={tab === 'login'} href="#/user/login">ログイン</a>
-      <a class:active={tab === 'register'} href="#/user/register">新規登録</a>
-    </div>
+    <h1>
+      {registering
+        ? 'メールアドレスで新規登録'
+        : emailLogin
+          ? 'メールアドレスでログイン'
+          : 'ログイン'}
+    </h1>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    {#if $traqEnabled}
-      <div class="stack">
-        <button disabled={saving} on:click={() => auth('traq')}>traQでログイン</button>
-        <small class="muted">
-          初回はtraQのIDをもとに公開の表示名とユーザーIDを設定し、今日のゲスト記録を引き継ぎます。メールで登録したアカウントとは別になります。
-        </small>
+    {#if !emailLogin && !registering}
+      <div class="stack methods">
+        {#if $traqEnabled}
+          <button disabled={saving} on:click={() => auth('traq')}>
+            <img src="/traq-logo.svg" alt="" width="24" height="22" />traQでログイン
+          </button>
+        {/if}
+        <button disabled={saving} on:click={() => go('/user/login/email')}>
+          メールアドレスでログイン
+        </button>
+        <button disabled={saving} on:click={() => go('/user/register')}>
+          メールアドレスで新規登録
+        </button>
       </div>
-    {/if}
-    <form class="stack" on:submit|preventDefault={() => auth(tab)}>
-      {#if tab === 'register'}
-        <small>
-          今日のゲスト対局{#if features.stats}と図鑑{/if}の記録を引き継ぎます。
-        </small>
+    {:else}
+      <form class="stack" on:submit|preventDefault={() => auth(section)}>
+        {#if registering}
+          <small>
+            今日のゲスト対局{#if features.stats}と図鑑{/if}の記録を引き継ぎます。
+          </small>
+          <label class="field">
+            表示名<input required maxlength="24" bind:value={name} autocomplete="nickname" />
+          </label>
+          <label class="field">
+            ユーザーID<input
+              required
+              minlength="3"
+              maxlength="24"
+              pattern="[A-Za-z0-9]+"
+              bind:value={handle}
+              autocomplete="username"
+              placeholder="英数字3〜24文字"
+            />
+          </label>
+          <small class="muted">IDは小文字で保存されます。登録後は変更できません。</small>
+        {/if}
         <label class="field">
-          表示名<input required maxlength="24" bind:value={name} autocomplete="nickname" />
-        </label>
-        <label class="field">
-          ユーザーID<input
+          メールアドレス<input
             required
-            minlength="3"
-            maxlength="24"
-            pattern="[A-Za-z0-9]+"
-            bind:value={handle}
-            autocomplete="username"
-            placeholder="英数字3〜24文字"
+            type="email"
+            maxlength="254"
+            bind:value={email}
+            autocomplete="email"
           />
         </label>
-        <small class="muted">IDは小文字で保存されます。登録後は変更できません。</small>
-      {/if}
-      <label class="field">
-        メールアドレス<input
-          required
-          type="email"
-          maxlength="254"
-          bind:value={email}
-          autocomplete="email"
-        />
-      </label>
-      <label class="field">
-        パスワード<input
-          required
-          type="password"
-          minlength={tab === 'register' ? 10 : 1}
-          bind:value={password}
-          autocomplete={tab === 'register' ? 'new-password' : 'current-password'}
-        />
-      </label>
-      {#if tab === 'register'}
-        <small class="muted">
-          10文字以上で設定してください。メールでの再発行はできません。レート戦の結果、ランキング、大会成績、新種発見者の名前は公開されます。
-        </small>
-      {/if}
-      <button type="submit" class="primary" disabled={saving}>
-        {saving ? '処理中…' : tab === 'login' ? 'ログイン' : '登録する'}
-      </button>
-    </form>
-    <form class="panel stack" on:submit|preventDefault={edit}>
-      <h2>ゲストで遊ぶ</h2>
-      <label class="field">
-        ゲスト名<input required maxlength="24" bind:value={name} placeholder="表示名" />
-      </label>
-      <button disabled={saving}>名前を設定してホームへ</button>
-    </form>
+        <label class="field">
+          パスワード<input
+            required
+            type="password"
+            minlength={registering ? 10 : 1}
+            bind:value={password}
+            autocomplete={registering ? 'new-password' : 'current-password'}
+          />
+        </label>
+        {#if registering}
+          <small class="muted">
+            10文字以上で設定してください。メールでの再発行はできません。レート戦の結果、ランキング、大会成績、新種発見者の名前は公開されます。
+          </small>
+        {/if}
+        <button type="submit" class="primary" disabled={saving}>
+          {saving ? '処理中…' : registering ? '登録する' : 'ログイン'}
+        </button>
+      </form>
+      <a href="#/user/login">ログイン方法の選択に戻る</a>
+    {/if}
   </div>
 {:else}
   <div class="page">
@@ -604,6 +607,13 @@
   .login {
     max-width: 456px;
     margin: 0 auto;
+  }
+  .methods button {
+    font-size: var(--md);
+    min-height: 48px;
+  }
+  :global([data-theme='dark']) .methods img {
+    filter: brightness(1.7);
   }
   .form {
     max-width: 640px;
