@@ -964,7 +964,6 @@
         <Keypad
           bind:value={input}
           title="宣言された数または式"
-          mode="live"
           placeholder={recording ? 'QK または 12 13' : ''}
           disabled={busy || complete || editing}
         />

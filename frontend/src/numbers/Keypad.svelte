@@ -4,7 +4,7 @@
   import { label, ranks } from './notation'
 
   export let value: string
-  export let mode: 'number' | 'hand' | 'check' | 'live' = 'number'
+  export let handOnly = false
   export let placeholder = ''
   export let title = '調べる数'
   export let disabled = false
@@ -26,7 +26,6 @@
     const cursor = from + replacement.length
     queueMicrotask(() => field.setSelectionRange(cursor, cursor))
   }
-  $: expressions = mode === 'check' || mode === 'live'
 </script>
 
 <div class="keypad">
@@ -54,12 +53,10 @@
     {/each}
   </div>
   <div class="extras">
-    {#if mode !== 'hand'}
+    {#if !handOnly}
       <button type="button" {disabled} on:mousedown|preventDefault on:click={() => press('0')}>
         0
       </button>
-    {/if}
-    {#if expressions}
       <button type="button" {disabled} on:mousedown|preventDefault on:click={() => press('=')}>
         =
       </button>
@@ -99,13 +96,13 @@
     min-width: 0;
   }
   label span {
-    font-size: 0.875rem;
+    font-size: var(--sm);
     font-weight: 700;
   }
   input {
     width: 100%;
     min-width: 0;
-    font-size: 1.5rem;
+    font-size: var(--xl);
     line-height: 1.4;
     font-weight: 700;
     background: var(--bg);
@@ -123,14 +120,15 @@
   }
   button {
     font-variant-numeric: tabular-nums;
-    padding: 4px;
+    padding: 4px 0;
     min-height: 44px;
-    font-size: 1.25rem;
+    font-size: var(--lg);
+    white-space: nowrap;
     letter-spacing: 0;
     background: var(--bg);
   }
   .extras button:last-child {
     grid-column: span 2;
-    font-size: 0.875rem;
+    font-size: var(--sm);
   }
 </style>
