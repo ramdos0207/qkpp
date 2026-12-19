@@ -1,5 +1,6 @@
 use super::*;
 use crate::{User, auth, field, now};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use tokio_postgres::{Row, types::Json};
 
 // Lookups for opponents, friends, standings and public profiles never
@@ -13,6 +14,7 @@ fn profile(row: &Row) -> Result<User> {
         deleted: row.get("deleted"),
         suspended: row.get("suspended"),
         icon: row.try_get::<_, Json<_>>("icon")?.0,
+        icon_id: row.get("icon_id"),
         privacy: row.try_get::<_, Json<_>>("privacy")?.0,
         favorite: row.get("favorite"),
         bio: row.try_get::<_, Json<_>>("bio")?.0,
@@ -48,7 +50,8 @@ pub(super) async fn session(tx: &Transaction<'_>, db: &mut Db, token: &str) -> R
     // Even anonymous starts establish a snapshot before releasing the lock.
     if let Some(row) = tx
         .query_opt(
-            "SELECT u.*,s.expires_ms FROM qk_sessions s
+            "SELECT u.id,handle,name,created_ms,deleted,suspended,icon,icon_id,privacy,
+                    favorite,bio,email,password_hash,traq_id,prefs,s.expires_ms FROM qk_sessions s
             JOIN qk_users u ON u.id=s.uid WHERE s.digest=$1",
             &[&token],
         )
@@ -78,7 +81,7 @@ pub(crate) async fn users(tx: &Transaction<'_>, db: &mut Db, ids: &[String]) -> 
     for row in tx
         .query(
             "SELECT
-                    id,handle,name,created_ms,deleted,suspended,icon,privacy,favorite,bio
+                    id,handle,name,created_ms,deleted,suspended,icon,icon_id,privacy,favorite,bio
                     FROM qk_users WHERE id=ANY($1)",
             &[&keys],
         )
@@ -92,7 +95,7 @@ pub(crate) async fn users(tx: &Transaction<'_>, db: &mut Db, ids: &[String]) -> 
 pub(crate) async fn handles(tx: &Transaction<'_>, db: &mut Db, names: &[String]) -> Result {
     for row in tx
         .query(
-            "SELECT id,handle,name,created_ms,deleted,suspended,icon,privacy,favorite,bio
+            "SELECT id,handle,name,created_ms,deleted,suspended,icon,icon_id,privacy,favorite,bio
                 FROM qk_users WHERE handle<>'' AND handle=ANY($1)",
             &[&names],
         )
@@ -205,6 +208,18 @@ pub(super) async fn save(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
                 ],
             )
             .await?;
+            if before.users.get(id).and_then(|old| old.icon_id.as_ref()) != u.icon_id.as_ref() {
+                let png = u
+                    .icon_png
+                    .as_deref()
+                    .map(|s| STANDARD.decode(s))
+                    .transpose()?;
+                tx.execute(
+                    "UPDATE qk_users SET icon_id=$2,icon_png=$3 WHERE id=$1",
+                    &[id, &u.icon_id, &png],
+                )
+                .await?;
+            }
             if u.deleted
                 && let Some(old) = before.users.get(id).filter(|v| !v.deleted)
             {

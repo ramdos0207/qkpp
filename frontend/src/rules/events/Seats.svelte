@@ -1,9 +1,12 @@
 <script lang="ts">
   import Card from '../../Card.svelte'
+  import Avatar from '../../Avatar.svelte'
+  import type { Player } from '../../play/api'
   import { clockText } from '../../play/draft'
   import type { EventView } from './types'
 
   export let view: EventView
+  export let players: Player[]
   export let seat: number
   export let bots: boolean[]
   export let bank: number[] | undefined
@@ -40,6 +43,7 @@
       >
         <div class="person">
           <div class="row">
+            {#if players[i]?.iconUrl}<Avatar user={players[i]} size={28} />{/if}
             <b>{name}</b>
             {#if seat === i}<small>自分</small>{/if}
             {#if bots[i]}<span class="tag">bot</span>{/if}

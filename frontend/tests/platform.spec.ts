@@ -87,6 +87,97 @@ test('numbers entered on home go to the book without HNP and survive registratio
   await fits(page)
 })
 
+test('profile icon previews a square crop, saves across sessions and restores the text icon', async ({
+  page,
+  browser,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'qk.prefs',
+      JSON.stringify({ textSize: 140, theme: 'dark', accent: '#dfa733' }),
+    )
+  })
+  const { handle } = await register(page)
+  await link(page, '編集').click()
+  const picker = page.getByLabel('アイコン画像')
+  const preview = page.locator('main .avatar')
+  const image = preview.locator('img')
+  const error = page.locator('main [role=alert]')
+  await page.getByLabel('文字アイコン（2文字以内）').fill('QK')
+  await expect(preview).toHaveText('QK')
+  const invalid = Buffer.from('<svg/>')
+  await picker.setInputFiles({ name: 'bad.svg', mimeType: 'image/svg+xml', buffer: invalid })
+  await expect(error).toContainText('この形式は使えません')
+  await picker.setInputFiles({ name: 'bad.png', mimeType: 'image/png', buffer: invalid })
+  await expect(error).toContainText('読み込めませんでした')
+  await picker.setInputFiles({
+    name: 'big.png',
+    mimeType: 'image/png',
+    buffer: Buffer.alloc(5242881),
+  })
+  await expect(error).toContainText('5MB以内')
+  await expect(preview).toHaveText('QK')
+
+  const fixture = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 512
+    canvas.height = 256
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = 'red'
+    ctx.fillRect(0, 0, 512, 256)
+    ctx.fillStyle = 'blue'
+    ctx.fillRect(128, 0, 256, 256)
+    return canvas.toDataURL().split(',')[1]
+  })
+  const dialog = page.waitForEvent('filechooser')
+  await button(page, '画像を選ぶ').press('Enter')
+  const chooser = await dialog
+  await chooser.setFiles({
+    name: 'wide.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(fixture, 'base64'),
+  })
+  await expect(image).toHaveAttribute('src', /^data:image\/png/)
+  await expect(error).toHaveCount(0)
+  await expect(page.locator('header .avatar img')).toHaveCount(0)
+  for (const width of [360, 767, 768, 1280]) {
+    await page.setViewportSize({ width, height: 820 })
+    await fits(page)
+  }
+  await button(page, '保存').click()
+  await expect(page).toHaveURL(/#\/user$/)
+  await expect(image).toHaveAttribute('src', /^\/api\/icons\//)
+  const url = (await image.getAttribute('src'))!
+  await page.reload()
+  await expect(page.locator('header .avatar img')).toHaveAttribute('src', url)
+  await expect(image).toHaveJSProperty('naturalWidth', 128)
+  expect(
+    await image.evaluate((img: HTMLImageElement) => {
+      const ctx = document.createElement('canvas').getContext('2d')!
+      ctx.drawImage(img, 0, 0)
+      return Array.from(ctx.getImageData(4, 64, 1, 1).data)
+    }),
+  ).toEqual([0, 0, 255, 255])
+  const other = await browser.newPage({ viewport: { width: 360, height: 800 } })
+  try {
+    await other.goto('/#/user/' + handle)
+    const publicIcon = other.locator('main .avatar')
+    await expect(publicIcon.locator('img')).toHaveJSProperty('naturalHeight', 128)
+    await link(page, '編集').click()
+    await button(page, '画像を外す').press('Enter')
+    await expect(preview).toHaveText('QK')
+    await link(page, 'キャンセル').click()
+    await expect(image).toHaveAttribute('src', url)
+    await link(page, '編集').click()
+    await button(page, '画像を外す').click()
+    await button(page, '保存').click()
+    await expect(publicIcon).toHaveText('QK')
+    await expect(page.locator('header .avatar')).toHaveText('QK')
+  } finally {
+    await other.close()
+  }
+})
+
 test('account settings sync, privacy works, follows become friends and clubs can be joined', async ({
   page,
   browser,
@@ -149,7 +240,11 @@ test('rated spectators see live clocks, read-only chat and optional hands', asyn
 }) => {
   const watch = await browser.newPage({ viewport: { width: 360, height: 820 } })
   try {
-    await register(page)
+    const { handle } = await register(page)
+    await operation(page, 'users.edit', {
+      name: handle,
+      iconRgba: Buffer.alloc(65536, 255).toString('base64'),
+    })
     await page.goto('/#/play')
     await button(page, '部屋を作る').click()
     await button(page, '設定を変更').click()
@@ -170,6 +265,7 @@ test('rated spectators see live clocks, read-only chat and optional hands', asyn
       )
     })
     await watch.goto(page.url().replace('/room/', '/watch/'))
+    await expect(watch.locator('main .avatar img')).toHaveJSProperty('naturalWidth', 128)
     await expect(watch.getByText('観戦者に手札を公開', { exact: true })).toBeVisible()
     const chat = watch.getByRole('log', { name: 'チャットの履歴' })
     await expect(chat).toBeVisible()
@@ -177,6 +273,8 @@ test('rated spectators see live clocks, read-only chat and optional hands', asyn
     await button(page, '対局開始').click()
     await expect(watch.getByRole('timer')).toBeVisible()
     const hands = watch.getByRole('group', { name: /の公開手札/ })
+    const portrait = watch.getByRole('region', { name: '対局者' }).locator('.avatar img')
+    await expect(portrait).toHaveJSProperty('naturalWidth', 128)
     await expect(hands).toHaveCount(2)
     await expect(page.getByRole('group', { name: /の公開手札/ })).toHaveCount(0)
     await expect(page.getByText('観戦者にもメッセージが表示されます。')).toBeVisible()
@@ -205,6 +303,7 @@ test('rated spectators see live clocks, read-only chat and optional hands', asyn
       await watch.goto(overlay + '/~' + flag)
       await expect(watch.getByRole('timer')).toBeVisible()
       await expect(chat).toHaveCount(0)
+      await expect(portrait).toHaveCount(flag === 'n' ? 0 : 1)
       await expect(hands).toHaveCount(flag === 'h' ? 0 : 2)
     }
     page.once('dialog', (d) => d.accept())

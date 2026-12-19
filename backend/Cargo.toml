@@ -27,6 +27,7 @@ num-bigint = "0.4"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 dotenvy = "0.15"
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
+png = "0.18"
 
 [dev-dependencies]
 wat = "1"

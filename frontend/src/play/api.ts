@@ -94,6 +94,7 @@ export interface Player {
   name: string
   handle: string
   icon: string
+  iconUrl?: string
   guest: boolean
   level: number
   ready: boolean

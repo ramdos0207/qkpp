@@ -33,20 +33,26 @@ pub(super) async fn initialize(tx: &Transaction<'_>) -> Result {
             .get::<_, i32>(0);
         match version {
             1 => add_turn_summaries(tx).await?,
-            2 | 3 => {}
-            4 => return Ok(()),
+            2..=4 => {}
+            5 => return Ok(()),
             _ => return Err("Unsupported QK++ schema version".into()),
         }
         if version < 3 {
             tx.batch_execute("ALTER TABLE qk_users ADD COLUMN traq_id text UNIQUE")
                 .await?;
         }
-        tx.batch_execute(
-            "CREATE TABLE qk_feedback (
+        if version < 4 {
+            tx.batch_execute(
+                "CREATE TABLE qk_feedback (
                 seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, sender text REFERENCES qk_users,
                 message text NOT NULL, at_ms bigint NOT NULL
-             );
-             UPDATE qk_schema SET version=4",
+             )",
+            )
+            .await?;
+        }
+        tx.batch_execute(
+            "ALTER TABLE qk_users ADD COLUMN icon_id text, ADD COLUMN icon_png bytea;
+             UPDATE qk_schema SET version=5",
         )
         .await?;
         return Ok(());

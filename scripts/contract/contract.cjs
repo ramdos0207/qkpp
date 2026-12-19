@@ -280,6 +280,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const start = await auth({ action: 'start' })
   const guest = await connect(start.cookie)
   await guest('guest.name', { name: '例' })
+  const iconRgba = Buffer.alloc(128 * 128 * 4, 255).toString('base64')
+  await guest('users.edit', { name: '例', iconRgba }, false)
   await t.test('guest feedback is private and accepts multiple lines', async () => {
     await guest('feedback.list', {}, false)
     await guest('feedback.add', { message: '  \n  ' }, false)
@@ -445,6 +447,32 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   })
   const first = await connect(host.cookie),
     second = await connect(other.cookie)
+  const iconPath = '/api/icons/{uid}/{version}'
+  async function getIcon(url, status = 200, cookie = other.cookie) {
+    const shape = spec.paths[iconPath].get
+    validate(schemas.IconUrl, url, 'icon URL')
+    const response = await fetch(origin + url, { headers: { cookie, origin } })
+    assert.equal(response.status, status)
+    assert(shape.responses[status])
+    if (status !== 200) return
+    assert(Object.hasOwn(shape.responses[200].content, response.headers.get('content-type')))
+    const png = Buffer.from(await response.arrayBuffer())
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+    assert.equal(png.readUInt32BE(16), 128)
+    assert.equal(png.readUInt32BE(20), 128)
+  }
+  const profileEdit = { name: host.me.name, icon: 'Q' }
+  await first('users.edit', { ...profileEdit, iconRgba })
+  const iconUrl = (await first('me')).iconUrl
+  await t.test('only pixels are accepted and the current icon is shared with other sessions', async () => {
+    await getIcon(iconUrl)
+    await getIcon(iconUrl, 401, '')
+    await first.invalid('users.edit', { ...profileEdit, iconRgba: 'data:image/svg+xml,<svg/>' })
+    await first.invalid('users.edit', { ...profileEdit, iconRgba: 'x'.repeat(87384) })
+    assert.equal((await second('users.profile', { handle: host.me.handle })).iconUrl, iconUrl)
+    assert.equal((await second('users.search', { q: host.me.handle }))[0].iconUrl, iconUrl)
+    assert.equal((await second('me')).iconUrl, undefined)
+  })
   await second('feedback.add', { message: '登録者からの感想' })
   await second('feedback.list', {}, false)
   const source = (file) => require('node:fs').readFileSync(join(root, file), 'utf8')
@@ -679,6 +707,23 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   // Registration, friends, clubs and moderation.
   const owner = await connect(host.cookie),
     peer = await connect(other.cookie)
+  await t.test('icons persist across restart and obsolete URLs stop serving images', async () => {
+    assert.equal((await owner('me')).iconUrl, iconUrl)
+    assert.equal((await peer('play.room', eventRoom)).players[0].iconUrl, iconUrl)
+    await getIcon(iconUrl)
+    await owner('users.edit', profileEdit)
+    assert.equal((await owner('me')).iconUrl, iconUrl)
+    await owner('users.edit', { ...profileEdit, iconRgba: Buffer.alloc(65536).toString('base64') })
+    const next = (await owner('me')).iconUrl
+    assert.notEqual(next, iconUrl)
+    await getIcon(iconUrl, 404)
+    await getIcon(next)
+    await owner('users.edit', { ...profileEdit, iconRgba: null })
+    await getIcon(next, 404)
+    const cleared = await owner('me')
+    assert.equal(cleared.icon, 'Q')
+    assert.equal(cleared.iconUrl, undefined)
+  })
   await t.test('only the admin can read persisted feedback after restart', async () => {
     await peer('feedback.list', {}, false)
     const { items, more } = await owner('feedback.list')
@@ -1265,6 +1310,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await back('play.room', short)
   await back('play.resume', short)
   await back('play.leave', short)
+  await back('users.edit', { ...profileEdit, iconRgba })
+  const lastIcon = (await back('me')).iconUrl
   await back.close()
   // Account lifecycle.
   const logout = await auth({ action: 'logout' }, host.cookie)
@@ -1277,6 +1324,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     login.cookie,
   )
   await auth({ action: 'delete', password: host.password }, change.cookie)
+  await getIcon(lastIcon, 404, (await auth({ action: 'start' })).cookie)
   assert.deepEqual([...done].sort(), Object.keys(operations).sort())
   t.diagnostic(
     'WebSocket 操作 ' + done.size + ' 件の要求と成功時の応答を検証しました。',

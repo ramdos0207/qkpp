@@ -594,6 +594,8 @@ impl Room {
                     value["guest"] = json!(true);
                     value["handle"] = json!("");
                     value["icon"] = json!("");
+                } else if let Some(user) = db.users.get(&p.uid) {
+                    user.add_icon_url(&mut value);
                 }
                 value
             })

@@ -32,6 +32,11 @@ pub struct User {
     pub name: String,
     pub handle: String,
     pub icon: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) icon_id: Option<String>,
+    // PostgreSQL reads the image separately. Only file snapshots and new uploads need it here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) icon_png: Option<std::sync::Arc<str>>,
     pub email: String,
     pub(crate) password: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -55,7 +60,18 @@ impl User {
         self.registered() && admin_id().is_some_and(|id| id == self.id)
     }
     pub fn identity(&self) -> Value {
-        json!({"id":self.id,"name":self.name,"handle":self.handle,"icon":self.icon})
+        let mut value =
+            json!({"id":self.id,"name":self.name,"handle":self.handle,"icon":self.icon});
+        self.add_icon_url(&mut value);
+        value
+    }
+    pub fn add_icon_url(&self, value: &mut Value) {
+        if let Some(version) = &self.icon_id
+            && self.registered()
+            && !self.suspended
+        {
+            value["iconUrl"] = json!(format!("/api/icons/{}/{version}", self.id));
+        }
     }
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]

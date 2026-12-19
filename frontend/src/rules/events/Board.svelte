@@ -10,11 +10,13 @@
   import { equationFor, exponentFields } from './equation'
   import Expression from '../../play/Expression.svelte'
   import { cardSymbol, ranks } from '../../play/draft'
+  import type { Player } from '../../play/api'
   import { handleJokerKey, jokerTarget, rankKey } from '../../play/keys'
   import HandCards from '../../play/HandCards.svelte'
   import Card from '../../Card.svelte'
   import type { EventView, Form, Field } from './types'
   export let view: EventView
+  export let players: Player[] = []
   export let seat: number
   export let act: (form: Form) => Promise<unknown>
   export let preview: (form: Form) => Promise<unknown>
@@ -702,7 +704,7 @@
     {/if}
   </div>
   <aside aria-label="対局情報" class="stack">
-    <Seats {view} {seat} {bots} {bank} {remaining} {status} />
+    <Seats {view} {players} {seat} {bots} {bank} {remaining} {status} />
     <div class="stack records">
       {#if view.field.length > 1}
         <details>

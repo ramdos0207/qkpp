@@ -5,6 +5,7 @@ mod accounts;
 mod migrate;
 
 use crate::{Db, Reply, Server, events, learning, play, social, stats};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::Value;
 use std::{
     env,
@@ -123,6 +124,28 @@ pub(crate) fn unavailable(error: Failure) -> String {
 }
 
 impl Server {
+    pub(crate) async fn icon(&self, uid: &str, version: &str) -> Result<Option<Vec<u8>>> {
+        if let Store::Postgres(pg) = &self.store {
+            let row = pg
+                .reader()
+                .await
+                .query_opt(
+                    "SELECT icon_png FROM qk_users WHERE id=$1 AND icon_id=$2
+                    AND handle<>'' AND NOT deleted AND NOT suspended",
+                    &[&uid, &version],
+                )
+                .await?;
+            return Ok(row.and_then(|r| r.get(0)));
+        }
+        let db = self.db.read().await;
+        let image = db
+            .users
+            .get(uid)
+            .filter(|u| u.registered() && !u.suspended && u.icon_id.as_deref() == Some(version))
+            .and_then(|u| u.icon_png.as_deref());
+        Ok(image.map(|s| STANDARD.decode(s)).transpose()?)
+    }
+
     pub(crate) async fn identify(&self, token: &str) -> Option<String> {
         self.session(token).await.map(|s| s.uid)
     }

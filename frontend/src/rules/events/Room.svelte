@@ -211,6 +211,7 @@
     {#if overlay}
       <Board
         view={broadcast(view)}
+        players={stream.anonymous ? [] : room.players}
         seat={-1}
         busy
         {settings}
@@ -312,6 +313,7 @@
       {#key replay?.revision ?? 'live'}
         <Board
           {view}
+          players={room.players}
           personal
           seat={room.me ?? -1}
           busy={busy || pending || room.paused}

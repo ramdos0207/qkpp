@@ -2,7 +2,7 @@ import { defaults, ink, normalize, quietNow, readable, type Preferences } from '
 export * from './preferences'
 import { get, writable } from 'svelte/store'
 
-export type Identity = { id: string; name: string; handle: string; icon: string }
+export type Identity = { id: string; name: string; handle: string; icon: string; iconUrl?: string }
 export type Me = Identity & {
   guest: boolean
   traq: boolean

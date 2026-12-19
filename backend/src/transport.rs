@@ -2,7 +2,7 @@ use crate::{App, Reply, auth};
 use axum::{
     Json, Router,
     extract::{
-        ConnectInfo, DefaultBodyLimit, State,
+        ConnectInfo, DefaultBodyLimit, Path, State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
     http::{HeaderMap, StatusCode, header},
@@ -22,6 +22,7 @@ pub fn router(state: App) -> Router {
     Router::new()
         .route("/api/health", get(|| async { Json(json!({"ok":true})) }))
         .route("/api/session", post(auth::session))
+        .route("/api/icons/{uid}/{version}", get(icon))
         .route("/api/auth/traq", post(auth::traq::begin))
         .route(auth::traq::CALLBACK, get(auth::traq::callback))
         .route("/api/ws", get(upgrade))
@@ -78,6 +79,39 @@ pub fn response(id: u64, result: Reply) -> Value {
     match result {
         Ok(data) => json!({"id":id,"ok":true,"data":data}),
         Err(error) => json!({"id":id,"ok":false,"error":error}),
+    }
+}
+
+async fn icon(
+    State(state): State<App>,
+    Path((uid, version)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    if !allowed(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if state.session(&auth::cookie(&headers)).await.is_none() {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match state.icon(&uid, &version).await {
+        Ok(Some(bytes)) => (
+            [
+                (header::CONTENT_TYPE, "image/png"),
+                (header::CACHE_CONTROL, "private, max-age=300"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                (
+                    header::HeaderName::from_static("cross-origin-resource-policy"),
+                    "same-origin",
+                ),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(err) => {
+            crate::storage::unavailable(err);
+            StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
     }
 }
 
@@ -180,6 +214,11 @@ async fn process(
         return Err("操作を確認できません。再読み込みしてください。".into());
     }
     let Request { op, mut data, .. } = request;
+    if op == "users.edit" && !data["iconRgba"].is_null() && !server.limiter.allow(uid, "icon", 15) {
+        return Err(
+            "アイコン画像の変更回数が上限に達しました。1分待ってからお試しください。".into(),
+        );
+    }
     if op == "rules.build" {
         if server.identify(token).await.as_deref() != Some(uid) {
             return Err("再度ログインしてください。".into());

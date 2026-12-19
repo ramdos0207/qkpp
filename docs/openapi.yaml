@@ -26,6 +26,28 @@ paths:
                 required: [ok]
                 properties:
                   ok: {const: true}
+  /api/icons/{uid}/{version}:
+    get:
+      summary: ユーザーの現在のアイコン画像を取得する
+      operationId: getUserIcon
+      security:
+        - sessionCookie: []
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string}}
+        - {name: version, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+      responses:
+        '200':
+          description: ゲストを含むセッションから取得できる128×128ピクセルの画像です。
+          content:
+            image/png: {}
+        '401':
+          description: 有効なセッションがありません。
+        '403':
+          description: 許可されていないオリジンです。
+        '404':
+          description: 指定の版の画像がないか、アカウントが退会または利用停止になっています。
+        '503':
+          description: 画像を取得できませんでした。
   /api/session:
     post:
       summary: セッションを開始・変更する
@@ -860,7 +882,18 @@ paths:
               required: [name]
               properties:
                 name: {$ref: '#/components/schemas/DisplayName'}
-                icon: {type: string, maxLength: 2}
+                icon: {type: string, maxLength: 2, description: 画像がない場合の文字。空なら表示名の頭文字}
+                iconRgba:
+                  description: |
+                    画像の変更時だけ指定します。省略すると維持、nullで削除します。
+                    128×128ピクセルを左上から行順に並べたRGBA各8ビットの生データ（65536バイト）を
+                    パディング付き標準Base64で送信します。画像の登録・差し替えは1人毎分15回までです。
+                  oneOf:
+                    - {type: 'null'}
+                    - type: string
+                      minLength: 87384
+                      maxLength: 87384
+                      pattern: '^[A-Za-z0-9+/]+[AQgw]==$'
                 favorite: {type: string, maxLength: 120}
                 bio: {type: string, maxLength: 240}
             result: {$ref: '#/components/schemas/Empty'}
@@ -1686,6 +1719,10 @@ components:
             ok: {const: true}
             data: {$ref: '#/components/schemas/Me'}
         - {$ref: '#/components/schemas/Failure'}
+    IconUrl:
+      type: string
+      description: 画像がある場合のみ返します。表示名や文字アイコンと同じ範囲に公開され、画像の変更ごとにURLが変わります。
+      pattern: '^/api/icons/[^/]+/[0-9a-f]{32}$'
     Identity:
       type: object
       required: [id, name, handle, icon]
@@ -1694,6 +1731,7 @@ components:
         name: {type: string}
         handle: {type: string}
         icon: {type: string}
+        iconUrl: {$ref: '#/components/schemas/IconUrl'}
     Notice:
       type: object
       required: [id, kind, message, path, at, read]
@@ -1765,6 +1803,7 @@ components:
         name: {type: string}
         handle: {type: string}
         icon: {type: string}
+        iconUrl: {$ref: '#/components/schemas/IconUrl'}
         following: {type: boolean}
         follower: {type: boolean}
         friend: {type: boolean}
@@ -1783,6 +1822,7 @@ components:
         name: {type: string}
         handle: {type: string}
         icon: {type: string}
+        iconUrl: {$ref: '#/components/schemas/IconUrl'}
         guest: {type: boolean}
         admin: {type: boolean}
         email: {type: string, description: ゲストとtraQ登録者は空文字列}
@@ -2523,6 +2563,7 @@ components:
         name: {type: string}
         handle: {type: string}
         icon: {type: string}
+        iconUrl: {$ref: '#/components/schemas/IconUrl'}
         guest: {type: boolean}
         botKind: {enum: [auto, custom, official, published]}
         botId: {type: string, description: 公式botのIDまたは公開botの版ID}

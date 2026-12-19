@@ -33,6 +33,7 @@ export function maskNames(players: Player[]) {
     name: displayName(p, i, true),
     guest: true,
     icon: '',
+    iconUrl: undefined,
     handle: '',
   }))
 }

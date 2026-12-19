@@ -2,6 +2,7 @@ mod clubs;
 pub(crate) mod postgres;
 pub(crate) mod rules;
 use crate::{Db, Reply, User, field, id, now, registered, stats, text};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use clubs::Club;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -392,6 +393,30 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
     }
     Ok(json!({}))
 }
+// The browser crops and scales locally. Accept only a fixed-size pixel buffer,
+// never file headers, metadata, executable content or remote URLs.
+fn icon_png(data: &Value) -> Result<String, String> {
+    const SIZE: u32 = 128;
+    const BYTES: usize = (SIZE * SIZE * 4) as usize;
+    const INVALID: &str = "アイコン画像を読み込めませんでした。別の画像を選んでください。";
+    let encoded = data
+        .as_str()
+        .filter(|s| s.len() == BYTES.div_ceil(3) * 4)
+        .ok_or(INVALID)?;
+    let pixels = STANDARD.decode(encoded).map_err(|_| INVALID)?;
+    if pixels.len() != BYTES {
+        return Err(INVALID.into());
+    }
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, SIZE, SIZE);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_compression(png::Compression::Fast);
+    let mut writer = encoder.write_header().map_err(|_| INVALID)?;
+    writer.write_image_data(&pixels).map_err(|_| INVALID)?;
+    writer.finish().map_err(|_| INVALID)?;
+    Ok(STANDARD.encode(png))
+}
+
 fn write_member(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
     let key = field(data, "id");
     match op {
@@ -413,6 +438,15 @@ fn write_member(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
                 return Err("アイコンは2文字、自己紹介は240文字以内にしてください。".into());
             }
             let u = db.users.get_mut(uid).unwrap();
+            if let Some(image) = data.get("iconRgba") {
+                if image.is_null() {
+                    u.icon_id = None;
+                    u.icon_png = None;
+                } else {
+                    u.icon_png = Some(icon_png(image)?.into());
+                    u.icon_id = Some(id());
+                }
+            }
             u.name = name;
             u.icon = icon.into();
             u.favorite = favorite.into();
@@ -506,6 +540,52 @@ pub fn valid_prime(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_edits_preserve_text_and_only_publish_the_current_url() {
+        let mut db: Db = serde_json::from_value(json!({
+            "users":{"a":{"id":"a","handle":"alice","icon":"A"}}
+        }))
+        .unwrap();
+        assert!(db.users["a"].identity().get("iconUrl").is_none());
+        let mut data =
+            json!({"name":"Alice","icon":"A","iconRgba":STANDARD.encode(vec![123; 128 * 128 * 4])});
+        db.write("a", "users.edit", &data).unwrap();
+        let mut db: Db = serde_json::from_value(json!(&db)).unwrap();
+        let profile = db.users["a"].identity();
+        let url = profile["iconUrl"].as_str().unwrap();
+        assert!(url.starts_with("/api/icons/a/"));
+        assert_eq!(
+            profile,
+            json!({"name":"Alice","icon":"A","handle":"alice","id":"a","iconUrl":url})
+        );
+        let bytes = STANDARD
+            .decode(db.users["a"].icon_png.as_deref().unwrap())
+            .unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; 128 * 128 * 4];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        assert_eq!((info.width, info.height), (128, 128));
+        assert!(pixels.iter().all(|&c| c == 123));
+        data["name"] = json!("Other");
+        for bad in [
+            json!("url"),
+            json!(false),
+            json!("!".repeat(87384)),
+            json!(STANDARD.encode(vec![0; 65537])),
+        ] {
+            data["iconRgba"] = bad;
+            assert!(db.write("a", "users.edit", &data).is_err());
+            assert_eq!(db.users["a"].identity(), profile);
+        }
+        data["iconRgba"] = Value::Null;
+        db.write("a", "users.edit", &data).unwrap();
+        assert!(db.users["a"].icon_png.is_none());
+        assert!(db.users["a"].identity().get("iconUrl").is_none());
+        assert_eq!(db.users["a"].icon, "A");
+    }
 
     #[test]
     fn feedback_survives_an_upgrade_without_linking_guest_posts() {

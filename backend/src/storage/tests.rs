@@ -304,7 +304,10 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
         drop(app);
         // Both versions predate traQ. Only version 1 lacks turn summaries.
         control
-            .batch_execute("DROP TABLE qk_feedback; ALTER TABLE qk_users DROP COLUMN traq_id")
+            .batch_execute(
+                "DROP TABLE qk_feedback; ALTER TABLE qk_users DROP COLUMN traq_id,
+                DROP COLUMN icon_id, DROP COLUMN icon_png",
+            )
             .await?;
         if items {
             control
@@ -333,7 +336,7 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
                 .query_one("SELECT version FROM qk_schema", &[])
                 .await?
                 .get::<_, i32>(0),
-            4
+            5
         );
         let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
         assert_eq!(read(&app, "me", &json!({})).await["traq"], false);
@@ -372,6 +375,7 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
         control
             .batch_execute(
                 "DROP TABLE qk_feedback; UPDATE qk_schema SET version=3;
+                 ALTER TABLE qk_users DROP COLUMN icon_id, DROP COLUMN icon_png;
                  UPDATE qk_users SET traq_id='existing' WHERE id='alice'",
             )
             .await?;
@@ -382,13 +386,43 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
             .await
             .unwrap();
         drop(app);
-        let (pg, _) = Postgres::open(&url).await?;
+        control
+            .batch_execute(
+                "ALTER TABLE qk_users DROP COLUMN icon_id, DROP COLUMN icon_png;
+                 UPDATE qk_users SET icon=to_json('A'::text) WHERE id='alice';
+                 UPDATE qk_schema SET version=4",
+            )
+            .await?;
+        let (pg, db) = Postgres::open(&url).await?;
+        let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
+        let me = read(&app, "me", &json!({})).await;
+        assert_eq!(me["icon"], "A");
+        assert!(me.get("iconUrl").is_none());
+        let pixels = STANDARD.encode(vec![255; 128 * 128 * 4]);
+        write(
+            &app,
+            "users.edit",
+            &json!({"name":"alice","icon":"A","iconRgba":pixels}),
+        )
+        .await
+        .unwrap();
+        let url_before = read(&app, "me", &json!({})).await["iconUrl"].clone();
+        drop(app);
+        let (pg, db) = Postgres::open(&url).await?;
+        let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
+        assert_eq!(read(&app, "me", &json!({})).await["iconUrl"], url_before);
+        let version = url_before
+            .as_str()
+            .unwrap()
+            .strip_prefix("/api/icons/alice/")
+            .unwrap();
+        assert!(app.icon("alice", version).await?.is_some());
         let row = control
             .query_one("SELECT sender,message FROM qk_feedback", &[])
             .await?;
         assert_eq!(row.get::<_, &str>(0), "alice");
         assert_eq!(row.get::<_, &str>(1), "test");
-        drop(pg);
+        drop(app);
         control
             .batch_execute(&format!("DROP SCHEMA {schema} CASCADE"))
             .await?;

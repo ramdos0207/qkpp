@@ -650,6 +650,10 @@ fn rematch_does_not_reidentify_an_old_guest_or_reseat_a_deleted_player() {
     let user = db.users.get_mut("alice").unwrap();
     user.handle = "newaccount".into();
     user.created = now() + 86_400_000;
+    user.icon_id = Some("private".into());
+    let guest = &read(&db, "bob", "play.room", &room).unwrap()["players"][0];
+    assert_eq!(guest["guest"], true);
+    assert!(guest.get("iconUrl").is_none());
     assert!(write(&mut db, "bob", "play.rematch", &room).is_err());
     assert_eq!(db.play.rooms.len(), 1);
     db.users.get_mut("alice").unwrap().deleted = true;

@@ -16,6 +16,7 @@
   import Trend from './stats/Trend.svelte'
   import { ratingGroups, type Sheet } from './stats/model'
   import Avatar from './Avatar.svelte'
+  import { iconTypes, prepareIcon } from './icon'
   import UserHeader from './UserHeader.svelte'
   import { create } from './play/api'
   import { presets, type Preset } from './rules/types'
@@ -30,6 +31,10 @@
     favorite = '',
     bio = '',
     icon = ''
+  let iconFile: HTMLInputElement
+  let pendingIcon: Awaited<ReturnType<typeof prepareIcon>> | null | undefined
+  let readingIcon = false
+  $: iconUrl = pendingIcon === undefined ? $me.iconUrl : pendingIcon?.preview
   let tab = 'login'
   let error = ''
   let saving = false
@@ -62,6 +67,8 @@
     email = $me.email || ''
     favorite = $me.favorite || ''
     icon = $me.icon || ''
+    pendingIcon = undefined
+    readingIcon = false
     bio = $me.bio || ''
     password = newPassword = deletePassword = error = ''
     if ($route[2] === 'traq-error') {
@@ -127,14 +134,36 @@
       saving = false
     }
   }
+  async function chooseIcon(input: HTMLInputElement) {
+    const file = input.files?.[0]
+    if (!file || readingIcon || saving) return
+    input.value = ''
+    error = ''
+    readingIcon = true
+    try {
+      const image = await prepareIcon(file)
+      if (input.isConnected) pendingIcon = image
+    } catch (e) {
+      if (input.isConnected) error = (e as Error).message
+    } finally {
+      if (input.isConnected) readingIcon = false
+    }
+  }
   async function edit() {
-    if (saving) return
+    if (saving || readingIcon) return
     error = ''
     saving = true
     try {
       if ($me.guest) await call('guest.name', { name })
       else if (section === 'privacy') await call('users.privacy', privacy)
-      else await call('users.edit', { name, icon, favorite, bio })
+      else
+        await call('users.edit', {
+          name,
+          icon,
+          favorite,
+          bio,
+          iconRgba: pendingIcon && pendingIcon.rgba,
+        })
       me.set(await call('me'))
       if ($me.guest) go('/')
       else go('/user')
@@ -241,18 +270,58 @@
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if section === 'edit'}
       <form class="form stack" on:submit|preventDefault={edit}>
-        <Avatar user={{ icon, name }} size={64} />
+        <fieldset>
+          <legend>アイコン</legend>
+          <div class="icon-editor">
+            <Avatar user={{ icon, name, iconUrl }} size={64} />
+            <div class="row">
+              <input
+                type="file"
+                hidden
+                accept={iconTypes.join(',')}
+                aria-label="アイコン画像"
+                bind:this={iconFile}
+                on:change={(event) => chooseIcon(event.currentTarget)}
+              />
+              <button
+                type="button"
+                disabled={saving || readingIcon}
+                on:click={() => iconFile.click()}
+                aria-describedby="icon-help"
+              >
+                {readingIcon ? '読み込み中…' : iconUrl ? '画像を変更' : '画像を選ぶ'}
+              </button>
+              {#if iconUrl}
+                <button
+                  type="button"
+                  disabled={saving || readingIcon}
+                  on:click={() => {
+                    pendingIcon = null
+                    error = ''
+                  }}
+                >
+                  画像を外す
+                </button>
+              {/if}
+            </div>
+          </div>
+          <small class="muted" id="icon-help">
+            PNG・JPEG・WebP（5MB以内）の中央を正方形に切り抜きます。アイコンはプロフィールを非公開にしても表示されます。
+          </small>
+        </fieldset>
         <div class="form-grid">
           <label class="field">
             表示名<input bind:value={name} required maxlength="24" autocomplete="nickname" />
           </label>
-          <label class="field">
-            アイコン（2文字以内）<input
-              bind:value={icon}
-              maxlength="2"
-              placeholder="表示名の頭文字"
-            />
-          </label>
+          {#if !iconUrl}
+            <label class="field">
+              文字アイコン（2文字以内）<input
+                bind:value={icon}
+                maxlength="2"
+                placeholder="表示名の頭文字"
+              />
+            </label>
+          {/if}
         </div>
         <label class="field">
           推し素数<input
@@ -267,7 +336,10 @@
           自己紹介<textarea rows="4" bind:value={bio} maxlength="240"></textarea>
         </label>
         <div class="row">
-          <button class="primary" disabled={saving}>保存</button><a class="button" href="#/user">
+          <button class="primary" disabled={saving || readingIcon}>保存</button><a
+            class="button"
+            href="#/user"
+          >
             キャンセル
           </a>
         </div>
@@ -523,6 +595,13 @@
   }
   .form {
     max-width: 640px;
+  }
+  .icon-editor {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 8px;
   }
   .form select {
     width: auto;
