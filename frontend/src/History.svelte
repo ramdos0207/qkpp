@@ -256,18 +256,10 @@
     <legend>期間・対戦相手{all ? '' : '・結果'}</legend>
     <div class="form-grid">
       <label class="field">
-        開始日（日本時間）<input
-          type="date"
-          bind:value={filters.start}
-          max={filters.end || undefined}
-        />
+        開始日<input type="date" bind:value={filters.start} max={filters.end || undefined} />
       </label>
       <label class="field">
-        終了日（日本時間）<input
-          type="date"
-          bind:value={filters.end}
-          min={filters.start || undefined}
-        />
+        終了日<input type="date" bind:value={filters.end} min={filters.start || undefined} />
       </label>
       <label class="field">
         対戦相手<select bind:value={filters.against}>
