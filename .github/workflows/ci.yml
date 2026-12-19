@@ -65,6 +65,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check frontend feature flags in Compose build arguments
+        run: |
+          VITE_FEATURES=stats docker compose config --format json |
+            jq -e '.services.frontend.build.args.VITE_FEATURES == "stats"'
       - name: Build and wait for healthy services
         run: docker compose up --build --detach --wait --wait-timeout 120
       - name: Check API and offline assets through nginx

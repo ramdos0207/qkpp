@@ -148,9 +148,10 @@ VITE_FEATURES=learn mise run --skip-tools dev
 VITE_FEATURES=stats,learn npm --prefix frontend run build
 
 # Docker Compose で大会とクラブを有効にする
-docker compose build --build-arg VITE_FEATURES=events,clubs frontend
-docker compose up -d --wait
+VITE_FEATURES=events,clubs docker compose up -d --build --wait
 ```
+
+Docker Compose で設定を保存するには、リポジトリのルートにある `.env` に `VITE_FEATURES=stats` などと記入し、`docker compose up -d --build` を実行します。
 
 変更後は開発サーバーを再起動するか、フロントエンドを再ビルドします。起動済みのコンテナの環境変数やブラウザ設定では切り替えられません。無効な機能はメニュー、検索、ホームのショートカット、通知、他の画面からのリンクに表示されず、URL を直接開くと「ページが見つかりません」と表示されます。フロントエンドの表示だけを制御するため、サーバーの API や記録の保存、アクセス権は変わりません。
 
