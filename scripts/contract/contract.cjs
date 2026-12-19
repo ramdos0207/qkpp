@@ -253,8 +253,20 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.deepEqual(tower.me.parts, [{ base: '2', exponent: 8 }])
   const permutation = await post('/api/math', { op: 'permutation', input: 'A23456789TJQK' })
   assert.equal(permutation.me.number, '98765432131121011')
+  assert.equal(permutation.me.primes.length, 10)
+  assert.deepEqual(permutation.me.primes[0], {
+    number: permutation.me.number,
+    cards: permutation.me.cards,
+    probable: permutation.me.probable,
+  })
+  assert.equal(permutation.me.reason, null)
   assert.equal(permutation.me.partial, false)
-  await post('/api/math', { op: 'permutation', input: '57' })
+  for (const [input, reason] of [['57', 'multipleOf3'], ['25', 'multipleOf2Or5'], ['49', null]]) {
+    const result = await post('/api/math', { op: 'permutation', input })
+    assert.deepEqual(result.me.primes, [])
+    assert.equal(result.me.reason, reason)
+    assert.equal(result.me.partial, false)
+  }
   await post('/api/math', { op: 'number', input: '?' }, '', false)
   const auth = (data, cookie) => post('/api/session', data, cookie)
   const start = await auth({ action: 'start' })

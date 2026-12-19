@@ -84,9 +84,6 @@
       先手を抽選
     </button>{/if}
 </div>
-<small>
-  時計をリセットすると全員に設定した持ち時間が反映されます。停止中に席を選ぶと、加算せずに手番を変更できます。
-</small>
 <details
   on:toggle={(event) => {
     if (event.currentTarget.open) seat = frame.seat

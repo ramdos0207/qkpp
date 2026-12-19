@@ -17,9 +17,8 @@ export interface NumberResult extends Info {
   next: string | null
 }
 export interface Permutation {
-  number: string | null
-  cards: string
-  probable: boolean
+  primes: { number: string; cards: string; probable: boolean }[]
+  reason: 'multipleOf2Or5' | 'multipleOf3' | null
   partial: boolean
 }
 export interface Wildcards {

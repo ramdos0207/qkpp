@@ -138,6 +138,9 @@ test('full sheets recover initial hands using draws, penalties and the final han
   await page
     .getByRole('combobox', { name: '初期手札' })
     .selectOption({ label: '終局後に数譜から補完' })
+  await expect(page.locator('main')).not.toContainText(
+    /開始時には記録しません|上がった席は自動で逆算|引いた札を記録します|リンクを作ると共有/,
+  )
   await button(page, '対局を始める').click()
   await page.getByLabel('宣言された数または式').fill('4')
   await button(page, '判定する').click()

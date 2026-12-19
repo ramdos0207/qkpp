@@ -37,9 +37,6 @@
   <summary>{name} の記録対象を確認{summary ? '　' + summary.numbers.length + '手' : ''}</summary>
   <div class="stack body">
     {#if summary?.numbers.length}
-      <small>
-        図鑑で見る数を選べます。式は左辺の札を表示します。同じ数も出した回数だけ並びます。
-      </small>
       <table>
         <thead><tr><th>数</th><th>札</th></tr></thead>
         <tbody>

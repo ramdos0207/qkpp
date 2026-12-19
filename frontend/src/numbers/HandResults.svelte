@@ -79,7 +79,10 @@
   }
 </script>
 
-<h2>出せる数 <span class="muted">{shown.length}件{soloX ? ' ＋ X単独' : ''}</span></h2>
+<h2>
+  出せる数 <span class="muted">{shown.length}件{soloX ? ' ＋ X単独' : ''}</span>
+  {#if soloX}<span class="tag">場流し</span>{/if}
+</h2>
 <div class="row">
   <span class="number">調べた手札　{current}（{count}枚出し）</span>
   {#if plan}<a href={plan}>組み切りを練習</a>{/if}
@@ -97,7 +100,6 @@
         type="text"
         bind:value={threshold}
         maxlength="64"
-        placeholder="例　QK（空欄も可）"
         autocapitalize="characters"
         aria-invalid={bad}
       />
@@ -126,9 +128,7 @@
   {#if bad}<small class="error" role="alert">
       場の数は64桁までの正の整数か札で指定してください。Xは宣言した値に置き換えてください。
     </small>
-  {:else if limit !== undefined}<small>
-      場は{count}枚として、{value}より{reverse ? '小さい' : '大きい'}数を表示します。
-    </small>{/if}
+  {/if}
 </div>
 {#if hand.partial}<p class="warning">
     探索の上限に達しました。大きい札から見つかった候補を表示しています。
@@ -136,13 +136,9 @@
 {#if soloX}
   {@const left = remaining(current, 'X')}
   {@const continuation = planLink([...left], reverse)}
-  <div>
-    <p>ジョーカー1枚でも出せます。出すとすぐに場が流れます。</p>
-    {#if continuation}<a href={continuation}>Xを出した後の{left.length}枚を組み切る</a>{/if}
-  </div>
+  {#if continuation}<a href={continuation}>Xを出した後の{left.length}枚を組み切る</a>{/if}
 {/if}
 {#if shown.length}
-  <small class="muted">数ごとに1通りの例を表示します。「残り」で手札を確認できます。</small>
   <table>
     <thead><tr><th>数</th><th>出し方</th><th>残り</th></tr></thead>
     <tbody>

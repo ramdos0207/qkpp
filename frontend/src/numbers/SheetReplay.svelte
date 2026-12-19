@@ -110,9 +110,6 @@
   <details bind:open={expanded}>
     <summary>配札と山札を指定　{score.people.length}人</summary>
     <div class="stack inputs">
-      <small>
-        各席の最初の手札を入れてください。最後に残った札から逆算することもできます。上がった席の残りは空欄です。
-      </small>
       {#each score.people as person, i}
         {@const hand = preview(i, hands[i])}
         <div class="stack player">
@@ -253,9 +250,6 @@
         {#if index !== 0}<button on:click={() => analyze(0)}>最初から検討</button>{/if}
       {/if}
     </div>
-    <small>
-      各席の名前は第1席からの番号に置き換えます。検討中に別の手を指すと、数譜の手順と比較できます。
-    </small>
   {/if}
 </div>
 

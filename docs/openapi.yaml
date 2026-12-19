@@ -1820,8 +1820,8 @@ components:
               items: {$ref: '#/components/schemas/JokerValue'}
         - {type: object, required: [prime], properties: {prime: {type: boolean}}, maxProperties: 1}
         - type: object
-          description: 並び替え最大素数と札順。見つからないときはnumberがnull、探索を打ち切ったときはpartialが真です。
-          required: [number, cards, probable, partial]
+          description: 並び替えて作れる素数を大きい順に最大10件返します。number、cards、probableは先頭の結果です。見つからないときはnumberがnull、探索上限に達したときはpartialが真です。
+          required: [number, cards, probable, primes, reason, partial]
           properties:
             number:
               anyOf:
@@ -1829,6 +1829,19 @@ components:
                 - {type: 'null'}
             cards: {type: string}
             probable: {type: boolean}
+            primes:
+              type: array
+              maxItems: 10
+              items:
+                type: object
+                required: [number, cards, probable]
+                properties:
+                  number: {$ref: '#/components/schemas/Decimal'}
+                  cards: {type: string}
+                  probable: {type: boolean}
+            reason:
+              description: どの並びでも2または5の倍数、または3の倍数になるため素数を作れない場合の理由。それ以外はnullです。
+              enum: [multipleOf2Or5, multipleOf3, null]
             partial: {type: boolean}
         - {$ref: '#/components/schemas/MathCheck'}
         - {$ref: '#/components/schemas/MathHand'}

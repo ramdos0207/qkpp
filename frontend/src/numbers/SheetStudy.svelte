@@ -82,9 +82,6 @@
     <h3>手を振り返る</h3>
     <strong class="number">{matches.length} / {steps.length}手</strong>
   </div>
-  <small>
-    端末内で数譜を読み込みました。ドローは1手に数えます。記録や承認の状態は変わりません。
-  </small>
   <div class="filters">
     <label class="field">
       対局者

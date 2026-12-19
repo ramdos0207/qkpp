@@ -943,8 +943,7 @@
           {#if fullScore}
             {#if record && mistake}
               <small class:warning={normalize(penalties).length !== used}>
-                ペナルティ {normalize(penalties)
-                  .length}枚　標準は{used}枚です。山札が足りなければ実際に引いた札だけを記録します。
+                ペナルティ {normalize(penalties).length}枚（標準{used}枚）
               </small>
             {/if}
             {#key log.length}
@@ -1170,16 +1169,10 @@
         </label>
         {#if recovered.error}
           <p class="error" role="alert">{recovered.error}</p>
-        {:else if !remaining}
-          <small>
-            上がった席の初期手札を補いました。最後の席は残った札を入力すると数譜に反映されます。
-          </small>
-        {:else}
+        {:else if remaining}
           <p role="status">全席の初期手札を数譜に反映しました。</p>
         {/if}
       </div>
-    {:else if complete && text.includes(':()')}
-      <small>手番がなかった人も含め、先頭に全員の席を「名前:()」の形で記録しました。</small>
     {/if}
     {#if complete || options.detail}
       <pre class="panel number">{text}</pre>

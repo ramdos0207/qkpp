@@ -336,7 +336,7 @@ pub fn evaluate(data: &Value) -> Result<Value, String> {
         "book" => book(&input, &data["offset"]),
         "number" | "info" if input.contains('X') => jokers(&input),
         "number" | "info" => Ok(number(&parse(&input)?, offset, op == "number")),
-        "permutation" => Ok(crate::permutation::maximum(
+        "permutation" => Ok(crate::permutation::largest(
             &input,
             digits(&input)?.len(),
             50_000,

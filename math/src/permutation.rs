@@ -6,11 +6,19 @@ use num_bigint::BigUint;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+const LIMIT: usize = 10;
+
 #[derive(Clone, Copy, Ord, PartialOrd, Eq, PartialEq)]
 struct State {
     left: [u8; 14],
     // The first digit of a two-digit rank has already been emitted.
     second: Option<u8>,
+}
+
+impl State {
+    fn has_prime_ending(&self) -> bool {
+        [1, 3, 7, 9, 11, 13].iter().any(|&i| self.left[i] > 0)
+    }
 }
 
 // Different splits of the same prefix (A2 and Q, etc.) can lead to the
@@ -22,11 +30,19 @@ fn search(
     prefix: &mut String,
     length: usize,
     budget: &mut usize,
-) -> Result<Option<(BigUint, String)>, ()> {
+    primes: &mut Vec<Value>,
+) -> Result<(), ()> {
     *budget = budget.checked_sub(paths.len()).ok_or(())?;
     if prefix.len() == length {
         let number: BigUint = prefix.parse().unwrap();
-        return Ok(is_prime(&number).then(|| (number, paths.into_values().next().unwrap())));
+        if is_prime(&number) {
+            primes.push(json!({
+                "number":prefix,
+                "cards":paths.into_values().next().unwrap(),
+                "probable":number >= BigUint::from(DETERMINISTIC_BOUND),
+            }));
+        }
+        return Ok(());
     }
     let mut children: [Paths; 10] = Default::default();
     for (state, cards) in paths {
@@ -39,7 +55,7 @@ fn search(
                 .or_insert(cards);
             continue;
         }
-        if length > 1 && ![1, 3, 7, 9, 11, 13].iter().any(|&i| state.left[i] > 0) {
+        if length > 1 && !state.has_prime_ending() {
             continue;
         }
         // When only two-digit ranks remain, appending any one of them
@@ -77,16 +93,17 @@ fn search(
     for (digit, child) in children.into_iter().enumerate().rev() {
         if !child.is_empty() {
             prefix.push((b'0' + digit as u8) as char);
-            if let Some(found) = search(child, prefix, length, budget)? {
-                return Ok(Some(found));
-            }
+            search(child, prefix, length, budget, primes)?;
             prefix.pop();
+            if primes.len() == LIMIT {
+                break;
+            }
         }
     }
-    Ok(None)
+    Ok(())
 }
 
-pub(super) fn maximum(input: &str, length: usize, mut budget: usize) -> Value {
+pub(super) fn largest(input: &str, length: usize, mut budget: usize) -> Value {
     let mut start = State {
         left: [0; 14],
         second: None,
@@ -102,23 +119,36 @@ pub(super) fn maximum(input: &str, length: usize, mut budget: usize) -> Value {
         start.left[rank] += 1;
         sum += rank;
     }
-    let found = if length > 1 && sum % 3 == 0 {
-        Ok(None)
+    // A lone nonzero card must come first, so any zero cards must follow it.
+    let forced_zero = input.len() > 1 && usize::from(start.left[0]) == input.len() - 1;
+    let reason = if matches!(input, "0" | "2" | "3" | "5") {
+        None
+    } else if forced_zero || !start.has_prime_ending() {
+        Some("multipleOf2Or5")
+    } else if sum % 3 == 0 {
+        Some("multipleOf3")
     } else {
-        search(
+        None
+    };
+    let mut primes = Vec::new();
+    let partial = reason.is_none()
+        && search(
             Paths::from([(start, String::new())]),
             &mut String::new(),
             length,
             &mut budget,
+            &mut primes,
         )
-    };
-    match found {
-        Ok(Some((n, cards))) => json!({
-            "number":n.to_string(), "cards":cards, "partial":false,
-            "probable": n >= BigUint::from(DETERMINISTIC_BOUND)
-        }),
-        _ => json!({"number":null, "cards":"", "partial":found.is_err(), "probable":false}),
-    }
+        .is_err();
+    // Keep the maximum available to existing clients.
+    let mut result = primes
+        .first()
+        .cloned()
+        .unwrap_or_else(|| json!({"number":null, "cards":"", "probable":false}));
+    result["primes"] = Value::Array(primes);
+    result["partial"] = json!(partial);
+    result["reason"] = json!(reason);
+    result
 }
 
 #[cfg(test)]
@@ -132,37 +162,92 @@ mod tests {
             ("A23456789TJQK", "98765432131121011"),
             ("1779K", "971713"),
             ("QK", "1213"),
+            ("2", "2"),
             ("3", "3"),
+            ("5", "5"),
             ("J", "11"),
             ("103", "103"),
         ] {
             let result = evaluate(&json!({"op":"permutation","input":input})).unwrap();
             assert_eq!(result["number"], expected, "{input}");
+            assert!(result["reason"].is_null());
+            assert_eq!(result["primes"][0]["number"], expected);
             let sorted = |s: &str| {
                 let mut ranks = s.replace('1', "A").into_bytes();
                 ranks.sort_unstable();
                 ranks
             };
-            assert_eq!(sorted(result["cards"].as_str().unwrap()), sorted(input));
+            for prime in result["primes"].as_array().unwrap() {
+                assert_eq!(sorted(prime["cards"].as_str().unwrap()), sorted(input));
+            }
+        }
+    }
+
+    #[test]
+    fn returns_up_to_ten_distinct_values_in_descending_order() {
+        let numbers = |input: &str| {
+            let result = evaluate(&json!({"op":"permutation","input":input})).unwrap();
+            assert_eq!(result["partial"], false);
+            result["primes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| p["number"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            numbers("1779K"),
+            [
+                "971713", "971371", "917713", "913771", "913177", "797131", "791317", "791137",
+                "779131", "719713",
+            ]
+        );
+        // Both AJ73 and JA73 produce 11173.
+        assert_eq!(numbers("1J37"), ["13711", "11731", "11317", "11173"]);
+    }
+
+    #[test]
+    fn explains_divisibility_of_all_legal_orders() {
+        for input in ["4", "10", "2T5Q", "8Q", "K00"] {
+            let data = evaluate(&json!({"op":"permutation","input":input})).unwrap();
+            assert_eq!(data["reason"], "multipleOf2Or5", "{input}");
+            assert_eq!(data["primes"], json!([]));
+            assert_eq!(data["partial"], false);
+        }
+        for input in ["9", "57", "123", "JK"] {
+            let data = evaluate(&json!({"op":"permutation","input":input})).unwrap();
+            assert_eq!(data["reason"], "multipleOf3", "{input}");
+            assert_eq!(data["primes"], json!([]));
+            assert_eq!(data["partial"], false);
         }
     }
 
     #[test]
     fn two_digit_tail_can_be_ruled_out_without_enumeration() {
         // T + Q + J + J = 44. All orders give multiples of 11.
-        let result = maximum("TQJJ", 8, 1);
+        let result = largest("TQJJ", 8, 1);
         assert!(result["number"].is_null());
         assert_eq!(result["partial"], false);
     }
 
     #[test]
     fn exhaustion_is_distinct_from_no_permutation() {
-        for input in ["49", "123", "TT", "1", "0", "57"] {
+        for input in ["49", "1", "0"] {
             let data = evaluate(&json!({"op":"permutation","input":input})).unwrap();
             assert!(data["number"].is_null());
+            assert!(data["reason"].is_null());
+            assert_eq!(data["primes"], json!([]));
             assert_eq!(data["partial"], false);
         }
-        assert_eq!(maximum("1779K", 6, 2)["partial"], true);
+        let empty = largest("1779K", 6, 2);
+        assert_eq!(empty["partial"], true);
+        assert!(empty["reason"].is_null());
+        assert_eq!(empty["primes"], json!([]));
+        let partial = largest("37", 2, 3);
+        assert_eq!(partial["partial"], true);
+        assert_eq!(partial["number"], "73");
+        assert_eq!(partial["primes"].as_array().unwrap().len(), 1);
+        assert_eq!(partial["primes"][0]["number"], "73");
         for invalid in ["", "X", "01", &"K".repeat(33)] {
             assert!(evaluate(&json!({"op":"permutation","input":invalid})).is_err());
         }

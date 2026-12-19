@@ -106,7 +106,7 @@ export function drillSets(uid: string) {
     {
       name: '自分の暗記リスト',
       list: readPractice(uid),
-      about: 'この端末で登録した数を練習します。判定結果や詰めの復習からも追加できます。',
+      about: 'この端末で登録した数を練習します。詰めの復習からも追加できます。',
     },
   ]
 }

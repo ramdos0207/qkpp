@@ -38,10 +38,11 @@ test('the lookup keypad switches between judging a number and checking a formula
   for (const key of ['=', '2', 'xⁿ（累乗）', '2', '×', '3']) await button(page, key).click()
   await expect(input).toHaveValue('Q=2^2*3')
   await expect(output).toContainText('正しい合成数出しです')
-  await expect(page.getByText(/この端末の履歴/)).toHaveCount(0)
+  const history = page.locator('main summary').filter({ hasText: '履歴' })
+  await expect(history).toHaveCount(0)
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
   await button(page, '検算する').click()
-  await expect(page.getByText('この端末の履歴（1件）')).toBeAttached()
+  await expect(history).toHaveText('履歴')
   await button(page, 'クリア').click()
   await expect(output).toBeEmpty()
   await expect(page.getByRole('alert')).toHaveCount(0)
@@ -49,7 +50,7 @@ test('the lookup keypad switches between judging a number and checking a formula
   await input.fill('QK')
   await input.press('Enter')
   await expect(page.getByRole('heading', { name: '素数', exact: true })).toBeVisible()
-  await page.getByText(/この端末の履歴/).click()
+  await history.click()
   await button(page, 'Q = 2² × 3').click()
   await expect(page.getByText('正しい合成数出しです')).toBeVisible()
   await mobileSize(page)
@@ -85,7 +86,8 @@ test('realtime lookup waits for complete inputs and respects manual mode', async
   await expect(output).toBeEmpty()
   await realtime.check()
   await expect(output).toContainText('素数になる宣言')
-  await expect(page.getByText('この端末の履歴（1件）')).toBeVisible()
+  await expect(page.getByText('履歴', { exact: true })).toBeVisible()
+  await expect(page.locator('main details tbody tr')).toHaveCount(1)
 })
 
 test('a slow server preview cannot replace a newer result', async ({ page }) => {
@@ -111,7 +113,9 @@ test('number lookup works locally, on the server, with wildcards and formulas', 
   await page.goto('/#/math/lookup/QK')
   await expect(page.getByRole('heading', { name: '素数', exact: true })).toBeVisible()
   await expect(page.getByText('No.198', { exact: true })).toBeVisible()
-  await expect(page.locator('main')).not.toContainText('札での作り方')
+  await expect(page.locator('main')).not.toContainText(
+    /札での作り方|図鑑で見る|暗記リストに追加|前の素数|次の素数|入力した1文字|X は3枚/,
+  )
   await page.getByLabel('計算する場所').selectOption({ label: 'サーバーで計算' })
   const input = page.locator('main form input[type="text"]')
   await input.fill('1729')
@@ -127,10 +131,19 @@ test('number lookup works locally, on the server, with wildcards and formulas', 
   await expect(page.getByText('正しい合成数出しです')).toBeVisible()
   await page.locator('main').getByRole('link', { name: '手札から探す' }).click()
   await expect(button(page, '=')).toHaveCount(0)
-  await page.getByRole('textbox', { name: '手札' }).fill('Q223')
+  const hand = page.getByRole('textbox', { name: '手札' })
+  await expect(hand).toHaveValue('')
+  await expect(hand).toHaveJSProperty('placeholder', '')
+  await expect(page.locator('main .output')).toBeEmpty()
+  await hand.fill('Q223')
   await page.getByLabel('場に出す枚数').selectOption('1')
   await button(page, '探す').click()
   await expect(page.getByRole('cell', { name: 'Q = 2² × 3' })).toBeVisible()
+  await expect(page.getByText('履歴', { exact: true })).toBeVisible()
+  await hand.fill('X')
+  await hand.press('Enter')
+  await expect(page.getByRole('heading', { name: /X単独.*場流し/ })).toBeVisible()
+  await expect(page.locator('main .output')).not.toContainText('ジョーカー1枚でも出せます')
 })
 
 test('Exponent towers are checked right to left on the device and the server', async ({ page }) => {
@@ -504,19 +517,18 @@ test('reviews a memory card and runs an interactive 1001 check', async ({ page }
   await expect(page.getByText('合成数', { exact: true })).toBeVisible()
 })
 
-test('turn lookup results into a personal deck, reject duplicate numbers and rehearse mistakes', async ({
+test('add cards to a personal deck, reject duplicate numbers and rehearse mistakes', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 })
-  await page.goto('/#/math/lookup/QK')
-  await button(page, '暗記リストに追加').click()
-  await page.getByRole('link', { name: '暗記リストを開く' }).click()
+  await page.goto('/#/learn/drill/personal')
+  const token = page.getByLabel('数または札', { exact: true })
+  await token.fill('QK')
+  await button(page, '追加').click()
   await expect(page.getByText('1213', { exact: true })).toBeVisible()
   await button(page, '素数').click()
   await expect(page.getByText('正解です。', { exact: true })).toBeVisible()
   const edit = page.locator('main details summary').filter({ hasText: 'リストの編集' })
-  await edit.click()
-  const token = page.getByLabel('数または札', { exact: true })
   await token.fill('1213')
   await button(page, '追加').click()
   await expect(page.locator('main').getByRole('alert')).toContainText('登録済み')
@@ -691,9 +703,53 @@ test('position editor shows rules next to the deck and preserves the cards when 
   await expect(page.getByRole('dialog').getByText('素数・半素数', { exact: true })).toBeVisible()
 })
 
-test('four calculator tabs, descending whole-card search and tournament-only verdicts', async ({
+test('permutations show the ten largest distinct primes and explain empty results', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/#/math')
+  const input = page.getByLabel('数または式')
+  const results = page.locator('main .permutation')
+  const values = results.locator('button, strong')
+  for (const mode of ['端末で計算', 'サーバーで計算']) {
+    await page.getByLabel('計算する場所').selectOption({ label: mode })
+    await input.fill('1779K')
+    await input.press('Enter')
+    await expect(values).toHaveText([
+      '971713',
+      '971371',
+      '917713',
+      '913771',
+      '913177',
+      '797131',
+      '791317',
+      '791137',
+      '779131',
+      '719713',
+    ])
+    await expect(results).toContainText('97A7K')
+    await values.first().press('Enter')
+    await expect(input).toHaveValue('97A7K')
+    await expect(results.locator('strong')).toHaveText('971713')
+    await expect(values).toHaveCount(10)
+    await input.fill('1J37')
+    await input.press('Enter')
+    await expect(values).toHaveText(['13711', '11731', '11317', '11173'])
+    for (const [number, reason] of [
+      ['25Q', '2または5の倍数です'],
+      ['57', '3の倍数です'],
+      ['49', '素数になりません'],
+    ]) {
+      await input.fill(number)
+      await input.press('Enter')
+      await expect(results.locator('p')).toHaveText(reason)
+      await expect(values).toHaveCount(0)
+    }
+    await mobileSize(page)
+  }
+})
+
+test('four calculator tabs and tournament-only verdicts', async ({ page }) => {
   await page.goto('/#/math/lookup/A23456789TJQK')
   const tabs = page.locator('main nav[aria-label="素数判定"]')
   await expect(tabs.getByRole('link')).toHaveText([
@@ -703,22 +759,17 @@ test('four calculator tabs, descending whole-card search and tournament-only ver
     '取り込む',
   ])
   await expect(tabs.locator('[aria-current]')).toHaveText('素数判定')
-  const maximum = page.locator('main .permutation')
-  await expect(maximum).toContainText('98765432131121011')
+  const permutations = page.locator('main .permutation')
+  await expect(permutations).toContainText('98765432131121011')
   const input = page.getByLabel('数または式')
-  await page.getByLabel('計算する場所').selectOption({ label: 'サーバーで計算' })
-  await input.fill('1779K')
-  await input.press('Enter')
-  await expect(maximum).toContainText('971713')
-  await expect(maximum).toContainText('97A7K')
   await input.fill('57')
   await input.press('Enter')
-  await expect(maximum).toContainText('素数はありません')
+  await expect(permutations).toContainText('3の倍数です')
   const details = page.getByLabel('詳細を表示')
   await details.uncheck()
   await expect(page.getByRole('heading', { name: '合成数', exact: true })).toBeVisible()
   await expect(page.locator('main')).not.toContainText(
-    /並び替え最大素数|この端末の履歴|次の素数|グロタンディーク|札での作り方/,
+    /並び替え|履歴|次の素数|グロタンディーク|札での作り方/,
   )
   await input.fill('6X7')
   await input.press('Enter')
@@ -736,5 +787,6 @@ test('four calculator tabs, descending whole-card search and tournament-only ver
   await expect(tabs.locator('[aria-current]')).toHaveText('手札から探す')
   await expect(details).toHaveCount(0)
   await expect(page.getByLabel('リアルタイムモード')).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: '入力例' })).toBeVisible()
+  await expect(page.locator('main .output')).toBeEmpty()
+  await expect(page.locator('main')).not.toContainText(/入力例|1文字ずつ入力/)
 })

@@ -4,9 +4,7 @@
   import Expression from '../play/Expression.svelte'
   import { shortToken } from '../stats/goals'
   import HandResults from './HandResults.svelte'
-  import PracticeAdd from './PracticeAdd.svelte'
-  import Card from '../Card.svelte'
-  import { cached, dateText, numberInfo, remember, sound, me, route } from '../app'
+  import { cached, dateText, remember, sound, me, route } from '../app'
   import Keypad from './Keypad.svelte'
   import {
     compute,
@@ -25,7 +23,6 @@
     joker: boolean
   }
   type Record = { mode: Mode; input: string; count: number; time: number; label: string }
-  const handExamples = ['A23456789QK', '62K3', 'TQXJ']
   let input = ''
   let count = 2
   let recordKey = ''
@@ -35,7 +32,7 @@
   let details = !cached('math.simple', false)
   let realtime = cached('math.realtime', true)
   let judgment: { prime: boolean; number: string; probable?: boolean } | undefined
-  let maximum: Promise<Permutation> | undefined
+  let permutations: Promise<Permutation> | undefined
   let answer: NumberResult | undefined
   let wildcard: Wildcards | undefined
   let check: Verification | undefined
@@ -72,7 +69,7 @@
     clearTimeout(previewTimer)
     ++responseId
     busy = undefined
-    judgment = maximum = answer = wildcard = check = hand = undefined
+    judgment = permutations = answer = wildcard = check = hand = undefined
     error = ''
     current = ''
   }
@@ -143,7 +140,7 @@
         if (!preview && !only) mark(data.number)
       } else {
         answer = data
-        maximum = compute<Permutation>({ op: 'permutation', input: current }, server)
+        permutations = compute<Permutation>({ op: 'permutation', input: current }, server)
         label = verdict(data.number, data.prime)
         if (!preview) mark(data.number, 'lookup', data.prime ? [] : (data.factors ?? []))
       }
@@ -210,12 +207,7 @@
           </label>
         </div>
       {/if}
-      <Keypad
-        bind:value={input}
-        handOnly={isHand}
-        title={isHand ? '手札' : '数または式'}
-        placeholder={isHand ? '例　' + handExamples[0] : ''}
-      />
+      <Keypad bind:value={input} handOnly={isHand} title={isHand ? '手札' : '数または式'} />
       {#if isHand}
         <label class="field">
           場に出す枚数
@@ -240,14 +232,6 @@
         </button>
       </div>
       {#if error}<p role="alert" class="error">{error}</p>{/if}
-      <small class="muted">
-        {#if inputMode === 'number'}A・T・J・Q・K は 1・10・11・12・13。{minimal
-            ? 'X は宣言した値を入力します。'
-            : 'X は3枚まで指定できます。'}
-        {:else if inputMode === 'check'}積は × または *、指数は ^ で入力します。256=2^2^3
-          のように指数を重ねると右から計算します。
-        {:else}A〜K・X を1文字ずつ入力します。絵札は T・J・Q・K を使ってください。{/if}
-      </small>
     </form>
   </div>
   <div class="stack output" bind:this={resultArea} aria-live="polite">
@@ -265,9 +249,7 @@
           {#if answer.index}<strong class="muted num">No.{answer.index}</strong>{/if}
         </div>
         <p class="large number">{answer.number}</p>
-        {#if answer.probable}<small>
-            確率的判定です。32個の底を使った検査を通過しました。
-          </small>{/if}
+        {#if answer.probable}<small>確率的判定です。</small>{/if}
         {#if !answer.prime && answer.number !== '0' && answer.number !== '1'}
           {#if answer.factors}
             <div class="row number factorization">
@@ -288,56 +270,42 @@
             {#each answer.tags as tag}<span class="tag">{tag}</span>{/each}
           </div>
         {/if}
-        <div class="spread">
-          <div class="neighbors">
-            {#if answer.previous}<button
-                class="link number"
-                on:click={() => answer?.previous && openNumber(answer.previous)}
-              >
-                前の素数　{answer.previous}
-              </button>{/if}
-            {#if answer.next}<button
-                class="link number"
-                on:click={() => answer?.next && openNumber(answer.next)}
-              >
-                次の素数　{answer.next}
-              </button>{/if}
-          </div>
-          {#if answer.number !== '0' && answer.number !== '1'}
-            <button on:click={() => answer && numberInfo(answer.number)}>図鑑で見る</button>
-            <PracticeAdd input={current} />
-          {/if}
-        </div>
       </div>
-      {#if maximum}
+      {#if permutations}
         <section class="stack permutation">
-          <h3>並び替え最大素数</h3>
-          {#await maximum}
+          <h3>並び替えで作れる素数</h3>
+          {#await permutations}
             <small>大きい数から調べています…</small>
           {:then result}
-            {#if result.number}
+            {#each result.primes as prime}
               <div class="row">
-                {#if result.number === answer?.number}
-                  <strong class="number">{result.number}（入力した数）</strong>
+                {#if prime.number === answer?.number}
+                  <strong class="number" aria-current="true">{prime.number}</strong>
                 {:else}
-                  <button class="link number" on:click={() => openNumber(result.cards)}>
-                    {result.number}
+                  <button class="link number" on:click={() => openNumber(prime.cards)}>
+                    {prime.number}
                   </button>
-                  {#if result.cards !== result.number}<span class="number muted">
-                      {result.cards}
-                    </span>{/if}
                 {/if}
+                {#if prime.cards !== prime.number}<span class="number muted">
+                    {prime.cards}
+                  </span>{/if}
+                {#if prime.probable}<small>確率的判定です。</small>{/if}
               </div>
-              {#if result.probable}<small>確率的判定です。</small>{/if}
-            {:else if result.partial}
-              <small class="warning">探索の上限に達しました。最大素数は未確定です。</small>
-            {:else}
-              <p>すべて使って作れる素数はありません。</p>
+            {/each}
+            {#if result.partial}
+              <small class="warning">探索の上限に達しました。</small>
+            {:else if !result.primes.length}
+              {#if result.reason === 'multipleOf2Or5'}
+                <p>2または5の倍数です</p>
+              {:else if result.reason === 'multipleOf3'}
+                <p>3の倍数です</p>
+              {:else}
+                <p>素数になりません</p>
+              {/if}
             {/if}
           {:catch}
             <small class="error">並び替えを調べられませんでした。もう一度判定してください。</small>
           {/await}
-          <small class="muted">入力した1文字を1枚として並べ替えます。絵札は分けません。</small>
         </section>
       {/if}
     {:else if wildcard}
@@ -396,24 +364,12 @@
       </div>
     {:else if hand}
       <HandResults {hand} {current} count={resultCount} {openNumber} search={setInput} />
-    {:else if isHand && !busy}
-      <div class="stack examples">
-        <h2>入力例</h2>
-        {#each handExamples as sample}
-          <button class="sample" on:click={() => setInput(sample)}>
-            <span class="recipe">
-              {#each sample as rank}<Card card={rank} size={32} />{/each}
-            </span>
-            <span class="muted">2枚出し</span>
-          </button>
-        {/each}
-      </div>
     {/if}
   </div>
 </div>
 {#if !minimal && recent.length}
   <details>
-    <summary>この端末の履歴（{recent.length}件）</summary>
+    <summary>履歴</summary>
     <div class="stack">
       <table>
         <tbody>
@@ -469,7 +425,8 @@
   .permutation {
     gap: 8px;
   }
-  .permutation button {
+  .permutation button,
+  .permutation strong {
     font-size: var(--lg);
     white-space: normal;
   }
@@ -506,29 +463,6 @@
   .factorization button {
     font-size: var(--lg);
   }
-  .recipe {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    align-items: center;
-  }
-  .neighbors {
-    display: grid;
-    gap: 8px;
-    justify-items: start;
-  }
-  .sample {
-    display: flex;
-    width: 100%;
-    text-align: left;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 8px 12px;
-  }
-  .sample .muted {
-    flex: none;
-  }
   @media (max-width: 767px) {
     .columns {
       grid-template-columns: minmax(0, 1fr);
@@ -536,9 +470,6 @@
     }
     .summary {
       padding: 16px;
-    }
-    .examples {
-      gap: 8px;
     }
   }
 </style>
