@@ -58,8 +58,8 @@
     ['other', '記録の承認・その他'],
   ] as const
   const colors = [
-    ['accent', 'プライマリカラー'],
-    ['tertiary', '目印の色'],
+    ['accent', '基本色'],
+    ['tertiary', '強調色'],
   ] as const
   const swatches = ['#047d2a', '#16624d', '#0c5696', '#573f85', '#a12e40', '#262b29']
   let owner = ''
@@ -306,20 +306,23 @@
         <hr />
         {#each colors as [key, label]}
           <div class="spread">
-            <b>{label}</b>
+            <label for={key}><b>{label}</b></label>
             <div class="row">
-              <input type="color" aria-label={label} bind:value={form[key]} />
+              <input id={key} type="color" bind:value={form[key]} />
               <output class="num">{form[key]}</output>
-              <button on:click={() => (form[key] = defaults[key])}>戻す</button>
+              <button aria-label={label + 'を戻す'} on:click={() => (form[key] = defaults[key])}>
+                戻す
+              </button>
             </div>
           </div>
           {#if key === 'accent'}
-            <div class="row">
+            <div class="swatches" role="group" aria-label="基本色の候補">
               {#each swatches as color}
                 <button
                   class="swatch"
                   title={color}
-                  aria-label={color}
+                  aria-label={color + 'を選択'}
+                  aria-pressed={form.accent === color}
                   style:background={color}
                   style:color={ink(color)}
                   on:click={() => (form.accent = color)}
@@ -474,7 +477,7 @@
           <p>QとKで作れる素数です。</p>
         </div>
         <div class="row">
-          <span class="example">出す</span><span class="example marker">手番</span>
+          <span class="example">出す</span><strong class="status-dot">あなたの手番</strong>
         </div>
       {/if}
     </aside>
@@ -532,8 +535,13 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
   }
+  .swatches {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+    max-width: 376px;
+  }
   .swatch {
-    width: 56px;
     min-height: 44px;
     border: none;
     font-size: var(--xs);
@@ -542,14 +550,11 @@
   .example {
     border-radius: var(--radius);
     display: inline-block;
+    margin-inline-end: 8px;
     padding: 8px 16px;
     font-weight: 700;
     color: var(--on-accent);
     background: var(--accent-fill);
-  }
-  .marker {
-    color: var(--on-tertiary);
-    background: var(--tertiary);
   }
   @media (max-width: 767px) {
     aside {

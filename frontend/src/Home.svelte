@@ -90,8 +90,8 @@
 <div class="home">
   <section class="hero">
     <div class="headline">
-      <div class="live">
-        <span></span>{$online && loaded
+      <div class="live status-dot">
+        {$online && loaded
           ? 'オンライン ' + lobby.online + '人'
           : $online
             ? 'ロビーを確認中'
@@ -163,7 +163,7 @@
                 {:else if room.spectatorHands}<span class="tag">観戦者に手札を公開</span>{/if}
               </div>
               <div class="status">
-                <b class:accent={room.phase === 'waiting' || room.myTurn}>
+                <b class:accent={room.phase === 'waiting'} class:status-dot={room.myTurn}>
                   {room.myTurn
                     ? 'あなたの手番'
                     : room.phase === 'playing'
@@ -299,17 +299,8 @@
     position: relative;
     z-index: 1;
   }
-  .live {
-    font-size: var(--sm);
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .live span {
-    width: 8px;
-    height: 8px;
-    background: var(--tertiary);
-    border-radius: 50%;
+  .live::before {
+    outline: 2px solid currentColor;
   }
   h1 {
     font-size: var(--xxl);

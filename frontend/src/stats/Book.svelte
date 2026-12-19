@@ -240,7 +240,7 @@
             <button class="item stack" on:click={() => numberInfo(e.number, subject)}>
               <div class="spread">
                 <span class:accent={e.prime}>{verdict(e.number, e.prime)}</span>
-                {#if e.discovery}<span class="tag new">新種発見</span>{:else if e.hnp}<span
+                {#if e.discovery}<b class="status-dot">新種発見</b>{:else if e.hnp}<span
                     class="tag hnp"
                   >
                     HNP
@@ -332,10 +332,6 @@
   }
   small {
     font-weight: 400;
-  }
-  .new {
-    background: var(--tertiary);
-    color: var(--on-tertiary);
   }
   .hnp {
     color: var(--accent);

@@ -150,7 +150,7 @@
           <div>
             <b>{showSite ? entry.user?.name || 'プレイヤー' : labels[entry.kind] || entry.kind}</b>
             {#if entry.hnp}<span class="tag">HNP</span>{/if}
-            {#if entry.discovery}<span class="tag">新種発見</span>{/if}
+            {#if entry.discovery}<b class="status-dot">新種発見</b>{/if}
             <br /><small class="muted">
               {dateText(entry.at)}　{entry.cards || ''}
               {entry.opponents?.join('・') || ''}

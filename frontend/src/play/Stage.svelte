@@ -107,7 +107,7 @@
         {:else if paused}
           <strong>休止中</strong>
         {:else}
-          <strong class:own={mine}>{mine ? 'あなた' : player.name}の手番</strong>
+          <strong class:status-dot={mine}>{mine ? 'あなた' : player.name}の手番</strong>
           {#if view.reverse}<small>逆回り</small>{/if}
           {#if view.noDraw && drawEnabled}<small>ドローなし</small>{/if}
           {#if view.revolution}<strong class="flip">革命中</strong>{/if}
@@ -272,39 +272,21 @@
     grid-template-rows: auto 1fr auto;
     gap: 4px;
     min-height: var(--table-height, 212px);
-    background: var(--accent-fill);
-    color: var(--on-accent);
     padding: var(--table-inset, 8px 24px);
-    border-radius: var(--large-radius);
   }
   .heading {
     font-size: var(--md);
   }
-  .felt.revolution {
-    --accent-fill: var(--tertiary);
-    --on-accent: var(--on-tertiary);
-  }
   .heading strong {
     line-height: 1.4;
-  }
-  .own,
-  .flip,
-  .urgent {
-    padding: 4px 8px;
-    border-radius: var(--radius);
-  }
-  .own {
-    background: var(--on-accent);
-    color: var(--accent-fill);
-  }
-  .flip {
-    border: 2px solid currentColor;
   }
   .time {
     font-size: var(--lg);
     line-height: 1.4;
   }
   .urgent {
+    padding: 4px 8px;
+    border-radius: var(--radius);
     background: var(--yellow);
     color: #000;
   }

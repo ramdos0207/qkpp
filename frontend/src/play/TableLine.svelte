@@ -22,7 +22,7 @@
   {:else if room.paused}
     <b>休止中</b>
   {:else}
-    <b class:accent={mine}>{mine ? '自分' : '相手'}の手番</b>
+    <b class:status-dot={mine}>{mine ? '自分' : '相手'}の手番</b>
     <div class="scroll num">
       {#if field}
         場 <b>

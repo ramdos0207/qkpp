@@ -512,9 +512,17 @@ test('The current play, declarations, seats and revolution stay visible across t
     await expect(field.getByRole('timer')).toBeVisible()
     await expect(seats.locator('[aria-current]')).toContainText('自分')
     await playJokers(page, ['1', '7', '2', '9'])
-    await expect(field).toHaveCSS('background-color', 'rgb(51, 17, 0)')
+    await expect(field).toHaveCSS('background-color', 'rgb(14, 71, 33)')
     await expect(field).toHaveCSS('color', 'rgb(255, 255, 255)')
-    await expect(field).toContainText('革命中')
+    const revolution = field.getByText('革命中', { exact: true })
+    await expect(revolution).toHaveCSS('background-color', 'rgb(51, 17, 0)')
+    await expect(revolution).toHaveCSS('color', 'rgb(255, 255, 255)')
+    const otherField = other.getByRole('region', { name: '場', exact: true })
+    await expect(otherField).toHaveCSS('background-color', 'rgb(14, 71, 33)')
+    await expect(otherField.getByText('革命中', { exact: true })).toHaveCSS(
+      'background-color',
+      'rgb(166, 92, 37)',
+    )
     await expect(field).toContainText('4枚で、これより小さい数')
     await expect(field.getByText('1729')).toBeVisible()
     await expect(field.getByRole('img', { name: 'ジョーカーを7として宣言' })).toContainText('X→7')

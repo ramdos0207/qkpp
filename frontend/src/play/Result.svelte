@@ -162,7 +162,7 @@
           {/if}
           {#if own?.discoveries?.length}
             <div class="row">
-              <b class="found">新種発見</b>
+              <b class="status-dot">新種発見</b>
               {#each own.discoveries as value}<button
                   class="link number"
                   on:click={() => numberInfo(value)}
@@ -272,12 +272,6 @@
   .winner {
     color: var(--accent);
     font-weight: 700;
-  }
-  .found {
-    padding: 4px 8px;
-    background: var(--tertiary);
-    color: var(--on-tertiary);
-    border-radius: var(--radius);
   }
   .number {
     font-size: var(--md);

@@ -15,8 +15,8 @@
   --accent-fill: #047d2a;
   --on-accent: #fff;
   --subtle: color-mix(in srgb, var(--accent-fill) 8%, var(--bg));
-  --tertiary: #ff7f27;
-  --on-tertiary: #000;
+  --tertiary: #a65c25;
+  --on-tertiary: #fff;
   --error: #af1f2b;
   --warning: #875f00;
   --yellow: #ffdb63;
@@ -448,6 +448,41 @@ html:has(dialog[open]) {
   padding: 4px 8px;
   font-size: var(--xs);
   font-weight: 700;
+}
+.status-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--sm);
+}
+.status-dot::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tertiary);
+}
+.felt {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  border-radius: var(--large-radius);
+}
+.felt.revolution {
+  --accent-fill: #0e4721;
+  --on-accent: #fff;
+}
+.felt .status-dot {
+  font-size: inherit;
+}
+.felt .status-dot::before {
+  outline: 2px solid currentColor;
+}
+.felt .flip {
+  background: var(--tertiary);
+  color: var(--on-tertiary);
+  border-radius: var(--radius);
+  padding: 4px 8px;
 }
 .empty {
   padding: 32px 16px;

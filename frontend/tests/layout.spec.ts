@@ -27,6 +27,7 @@ const paths = [
   'learn/daily',
   'learn/time',
   'settings',
+  'settings/display',
   'guide/review',
   'guide/assemblyscript',
   'guide/bot-sdk',

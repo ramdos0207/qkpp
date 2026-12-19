@@ -45,6 +45,42 @@ test('key and settings imports cannot consume card-entry keys', () => {
     defaults,
   )
 })
+test('the highlight color only fills the turn dot and resets independently', async ({ page }) => {
+  await page.goto('/#/settings/display')
+  const base = page.getByLabel('基本色', { exact: true })
+  const highlight = page.getByLabel('強調色', { exact: true })
+  const turn = page.getByText('あなたの手番', { exact: true })
+  const dotColor = () => turn.evaluate((el) => getComputedStyle(el, '::before').backgroundColor)
+  await expect(base).toHaveValue('#047d2a')
+  await expect(highlight).toHaveValue('#a65c25')
+  await expect(turn).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect.poll(dotColor).toBe('rgb(166, 92, 37)')
+  await page.getByRole('button', { name: '#0c5696を選択' }).press('Enter')
+  await highlight.fill('#ff7f27')
+  await expect.poll(dotColor).toBe('rgb(255, 127, 39)')
+  await page.getByRole('button', { name: '設定を保存' }).click()
+  await page.reload()
+  await expect(highlight).toHaveValue('#ff7f27')
+  await page.getByRole('button', { name: '強調色を戻す' }).press('Enter')
+  await expect(highlight).toHaveValue('#a65c25')
+  await expect.poll(dotColor).toBe('rgb(166, 92, 37)')
+  await expect(base).toHaveValue('#0c5696')
+})
+test('analysis uses a deep green table and readable text on a light revolution label', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem('qk.prefs', JSON.stringify({ theme: 'dark', tertiary: '#ffeeaa' })),
+  )
+  await page.goto('/#/learn/editor')
+  await page.getByRole('checkbox', { name: '革命中', exact: true }).check()
+  await page.getByRole('button', { name: 'ここから手を試す' }).click()
+  const field = page.locator('.felt')
+  const label = field.getByText('革命中', { exact: true })
+  await expect(field).toHaveCSS('background-color', 'rgb(14, 71, 33)')
+  await expect(label).toHaveCSS('background-color', 'rgb(255, 238, 170)')
+  await expect(label).toHaveCSS('color', 'rgb(0, 0, 0)')
+})
 test('guest settings preview, file round trip and 360px at enlarged size', async ({ page }) => {
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await page.setViewportSize({ width: 360, height: 800 })

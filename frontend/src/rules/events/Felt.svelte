@@ -25,7 +25,7 @@
 </script>
 
 <section
-  class="pile"
+  class="pile felt"
   class:revolution
   class:compact={$prefs.tableDensity === 'compact'}
   class:adaptive={$prefs.tableDensity === 'auto'}
@@ -33,7 +33,7 @@
 >
   <div class="spread">
     <div class="row" aria-live="polite">
-      <strong class:mine>{turn}</strong>
+      <strong class:status-dot={mine}>{turn}</strong>
       {#each game as d}
         <strong class:flip={d.id === 'revolution'}>{d.label ?? ''} {d.value ?? ''}</strong>
       {/each}
@@ -86,37 +86,16 @@
 
 <style>
   .pile {
-    --felt: var(--accent-fill);
-    --ink-color: var(--on-accent);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
     gap: 4px;
-    background: var(--felt);
-    color: var(--ink-color);
     padding: 12px 16px;
-    border-radius: var(--large-radius);
     min-height: 240px;
     line-height: 1.4;
   }
-  .revolution {
-    --felt: var(--tertiary);
-    --ink-color: var(--on-tertiary);
-  }
   .spread {
     gap: 4px 8px;
-  }
-  .mine,
-  .flip,
-  .urgent {
-    padding: 4px 8px;
-    border-radius: var(--radius);
-    background: var(--ink-color);
-    color: var(--felt);
-  }
-  .flip {
-    border: 2px solid currentColor;
-    outline: 2px solid var(--ink-color);
   }
   .clock {
     font-size: var(--xl);
@@ -127,6 +106,8 @@
     font-size: var(--sm);
   }
   .urgent {
+    padding: 4px 8px;
+    border-radius: var(--radius);
     background: var(--yellow);
     color: var(--black);
   }

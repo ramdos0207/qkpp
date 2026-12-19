@@ -43,7 +43,7 @@
             <b>{name}</b>
             {#if seat === i}<small>自分</small>{/if}
             {#if bots[i]}<span class="tag">bot</span>{/if}
-            {#if active === i}<strong class="marker">手番</strong>{/if}
+            {#if active === i}<strong class="status-dot">手番</strong>{/if}
             {#if p.left}<b>退出</b>{:else if p.place}<b>{p.place}位</b>{/if}
             {#if view.seriesRanks?.[i]}<small>総合{view.seriesRanks[i]}位</small>{/if}
             {#if revealed && time}<b class="num">{time}</b>{/if}
@@ -113,12 +113,6 @@
     border-left: 4px solid var(--accent);
     padding-left: 8px;
   }
-  .marker {
-    color: var(--on-accent);
-    background: var(--accent-fill);
-    padding: 4px;
-    border-radius: var(--radius);
-  }
   .person {
     display: flex;
     gap: 8px;
@@ -131,7 +125,7 @@
   .count {
     font-size: var(--xl);
   }
-  .marker,
+  .status-dot,
   small {
     font-size: var(--xs);
   }
@@ -189,9 +183,6 @@
     .row {
       gap: 4px;
       font-size: var(--xs);
-    }
-    .marker {
-      padding: 0 4px;
     }
   }
 </style>
