@@ -124,6 +124,22 @@ pub(crate) fn unavailable(error: Failure) -> String {
 }
 
 impl Server {
+    pub(crate) async fn has_traq_account(&self, subject: &str) -> Result<bool> {
+        if let Store::Postgres(pg) = &self.store {
+            return Ok(pg
+                .reader()
+                .await
+                .query_opt("SELECT 1 FROM qk_users WHERE traq_id=$1", &[&subject])
+                .await?
+                .is_some());
+        }
+        let db = self.db.read().await;
+        Ok(db
+            .users
+            .values()
+            .any(|u| u.traq_id.as_deref() == Some(subject)))
+    }
+
     pub(crate) async fn icon(&self, uid: &str, version: &str) -> Result<Option<Vec<u8>>> {
         if let Store::Postgres(pg) = &self.store {
             let row = pg

@@ -374,6 +374,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     other = await account('other1')
   const traqPath = '/api/auth/traq'
   const callbackPath = traqPath + '/callback'
+  const iconPath = '/api/icons/{uid}/{version}'
   async function authorize(cookie, action = 'login') {
     const { me } = await post(traqPath, { action, prefs: { theme: 'dark' } }, cookie)
     assert.equal(new URL(me.url).origin, traq.issuer)
@@ -425,18 +426,21 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
       delete traq.claims[key]
     }
     assert.equal((await auth({ action: 'start' }, before.cookie)).me.guest, true)
+    assert.deepEqual(traq.iconRequests, [])
   })
   let member
   await t.test('traQ upgrades a guest without merging a matching local handle', async () => {
     const client = await connect(before.cookie)
     await client('math.mark', { kind: 'lookup', number: '47' })
     await client.close()
-    member = await callback(before.cookie, await authorize(before.cookie), '/#/user')
+    member = await callback(before.cookie, await authorize(before.cookie), '/#/')
     assert.equal(member.me.id, before.me.id)
     assert.equal(member.me.guest, false)
     assert.equal(member.me.traq, true)
     assert.equal(member.me.name, 'First1')
     assert.match(member.me.handle, /^qk[a-f0-9]{12}$/)
+    assert.deepEqual(traq.iconRequests, ['/api/v3/public/icon/First1'])
+    await getIcon(member.me.iconUrl)
     assert.equal(member.me.email, '')
     assert.equal(member.me.prefs.theme, 'dark')
     assert(!JSON.stringify(member.me).includes(traq.claims.sub))
@@ -447,7 +451,6 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   })
   const first = await connect(host.cookie),
     second = await connect(other.cookie)
-  const iconPath = '/api/icons/{uid}/{version}'
   async function getIcon(url, status = 200, cookie = other.cookie) {
     const shape = spec.paths[iconPath].get
     validate(schemas.IconUrl, url, 'icon URL')
@@ -657,8 +660,9 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const memberSubject = traq.claims.sub
   traq.claims.sub = randomUUID()
   const visitor = await auth({ action: 'start' })
-  const suspended = await callback(visitor.cookie, await authorize(visitor.cookie), '/#/user')
+  const suspended = await callback(visitor.cookie, await authorize(visitor.cookie), '/#/')
   await stopServer()
+  traq.iconRequests.length = 0
   // Verify the actual output of the isolated compiler against the offline catalog.
   let stored
   if (postgres) {
@@ -694,23 +698,34 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await t.test('traQ login after restart and deletion require the correct subject', async () => {
     const client = await connect(member.cookie)
     assert.equal((await client('me')).traq, true)
+    await getIcon(member.me.iconUrl)
+    await client('users.edit', { name: member.me.name, iconRgba })
+    const edited = (await client('me')).iconUrl
+    assert.notEqual(edited, member.me.iconUrl)
+    await getIcon(edited)
     assert((await client('stats.book')).entries.some((e) => e.number === '47'))
     await client.close()
     const guest = await auth({ action: 'start' })
     traq.claims.preferred_username = 'Renamed'
-    const again = await callback(guest.cookie, await authorize(guest.cookie), '/#/user')
+    const again = await callback(guest.cookie, await authorize(guest.cookie), '/#/')
     assert.equal(again.me.id, member.me.id)
     assert.equal(again.me.name, 'First1')
+    assert.equal(again.me.iconUrl, edited)
     const sub = traq.claims.sub
     traq.claims.sub = randomUUID()
     await callback(again.cookie, await authorize(again.cookie, 'delete'), '/#/user/settings/traq-error')
     traq.claims.sub = sub
     const deleted = await callback(again.cookie, await authorize(again.cookie, 'delete'), '/#/')
     assert.equal(deleted.me.guest, true)
+    assert.deepEqual(traq.iconRequests, [])
+    await getIcon(edited, 404)
     assert.equal((await auth({ action: 'start' }, member.cookie)).me.guest, true)
-    const fresh = await callback(deleted.cookie, await authorize(deleted.cookie), '/#/user')
+    traq.icon = null
+    const fresh = await callback(deleted.cookie, await authorize(deleted.cookie), '/#/')
     assert.notEqual(fresh.me.id, member.me.id)
     assert.equal(fresh.me.handle, 'renamed')
+    assert.equal(fresh.me.iconUrl, undefined)
+    assert.deepEqual(traq.iconRequests, ['/api/v3/public/icon/Renamed'])
     const admin = await connect(host.cookie)
     const profile = await admin('users.profile', { handle: fresh.me.handle })
     assert(!('traq' in profile) && !JSON.stringify(profile).includes(sub))

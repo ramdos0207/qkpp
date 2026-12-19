@@ -360,11 +360,13 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
     }
     Ok(json!({}))
 }
+
+pub(crate) const ICON_SIZE: u32 = 128;
+
 // The browser crops and scales locally. Accept only a fixed-size pixel buffer,
 // never file headers, metadata, executable content or remote URLs.
 fn icon_png(data: &Value) -> Result<String, String> {
-    const SIZE: u32 = 128;
-    const BYTES: usize = (SIZE * SIZE * 4) as usize;
+    const BYTES: usize = (ICON_SIZE * ICON_SIZE * 4) as usize;
     const INVALID: &str = "アイコン画像を読み込めませんでした。別の画像を選んでください。";
     let encoded = data
         .as_str()
@@ -374,13 +376,17 @@ fn icon_png(data: &Value) -> Result<String, String> {
     if pixels.len() != BYTES {
         return Err(INVALID.into());
     }
+    encode_icon(&pixels).map_err(|_| INVALID.into())
+}
+
+pub(crate) fn encode_icon(pixels: &[u8]) -> Result<String, png::EncodingError> {
     let mut png = Vec::new();
-    let mut encoder = png::Encoder::new(&mut png, SIZE, SIZE);
+    let mut encoder = png::Encoder::new(&mut png, ICON_SIZE, ICON_SIZE);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_compression(png::Compression::Fast);
-    let mut writer = encoder.write_header().map_err(|_| INVALID)?;
-    writer.write_image_data(&pixels).map_err(|_| INVALID)?;
-    writer.finish().map_err(|_| INVALID)?;
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(pixels)?;
+    writer.finish()?;
     Ok(STANDARD.encode(png))
 }
 
@@ -406,13 +412,11 @@ fn write_member(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
             }
             let u = db.users.get_mut(uid).unwrap();
             if let Some(image) = data.get("iconRgba") {
-                if image.is_null() {
-                    u.icon_id = None;
-                    u.icon_png = None;
+                u.set_icon(if image.is_null() {
+                    None
                 } else {
-                    u.icon_png = Some(icon_png(image)?.into());
-                    u.icon_id = Some(id());
-                }
+                    Some(icon_png(image)?)
+                });
             }
             u.name = name;
             u.icon = icon.into();

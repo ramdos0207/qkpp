@@ -1,8 +1,9 @@
 //! traQ OpenID Connect authorization code flow. Only the stable subject
-//! survives the login. Codes, verifiers and tokens never enter the store.
+//! identifies an account. Codes, verifiers and tokens never enter the store.
 use super::*;
 use axum::{extract::Query, response::Redirect};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use image::{ImageReader, Limits, imageops::FilterType};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header, jwk::JwkSet};
 use reqwest::{Client, Url};
 use std::{
@@ -235,6 +236,60 @@ impl Provider {
             && (now - 360..=now + 60).contains(&claims.iat))
         .then_some(claims)
     }
+
+    async fn icon(&self, username: &str) -> Option<String> {
+        const MAX_BYTES: usize = 2 * 1024 * 1024;
+        if matches!(username, "" | "." | "..") {
+            return None;
+        }
+        let mut url = Url::parse(&format!("{}/api/v3/public/icon", self.issuer)).ok()?;
+        url.path_segments_mut().ok()?.push(username);
+        let mut response = self
+            .client
+            .get(url)
+            .timeout(Duration::from_secs(3))
+            .send()
+            .await
+            .ok()?;
+        if response.status() != StatusCode::OK
+            || response
+                .content_length()
+                .is_some_and(|n| n > MAX_BYTES as u64)
+        {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.ok()? {
+            if bytes.len() + chunk.len() > MAX_BYTES {
+                return None;
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        tokio::task::spawn_blocking(move || decode_icon(&bytes))
+            .await
+            .ok()?
+    }
+}
+
+fn decode_icon(bytes: &[u8]) -> Option<String> {
+    use social::ICON_SIZE;
+    let mut reader = ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(1024);
+    limits.max_image_height = Some(1024);
+    limits.max_alloc = Some(16 * 1024 * 1024);
+    reader.limits(limits);
+    // Keep only the centered square of the first frame, like a profile upload.
+    let image = reader.decode().ok()?;
+    let (w, h) = (image.width(), image.height());
+    let side = w.min(h);
+    let square = image.crop_imm((w - side) / 2, (h - side) / 2, side, side);
+    let pixels = square
+        .resize_exact(ICON_SIZE, ICON_SIZE, FilterType::Triangle)
+        .into_rgba8();
+    social::encode_icon(&pixels).ok()
 }
 
 pub async fn begin(
@@ -302,8 +357,7 @@ pub async fn callback(
     let Some(attempt) = provider.take(&token, &query.state) else {
         return response;
     };
-    let delete = attempt.request.action == Action::Delete;
-    if delete {
+    if attempt.request.action == Action::Delete {
         out.insert(header::LOCATION, DELETE_ERROR.parse().unwrap());
     }
     let Some(code) = query
@@ -319,10 +373,7 @@ pub async fn callback(
     if let Ok(Ok(secret)) =
         tokio::spawn(async move { complete(&server, &token, attempt, claims).await }).await
     {
-        out.insert(
-            header::LOCATION,
-            if delete { "/#/" } else { "/#/user" }.parse().unwrap(),
-        );
+        out.insert(header::LOCATION, "/#/".parse().unwrap());
         out.insert(header::SET_COOKIE, session_cookie(&secret, secure));
     }
     response
@@ -343,6 +394,16 @@ async fn complete(
         json!({"action":"delete"})
     } else {
         json!({"action":"traq", "sub":subject, "handle":preferred})
+    };
+    // Avoid network I/O under the write lock. The transaction below checks
+    // the subject again, so concurrent logins cannot overwrite an existing icon.
+    let icon = if !delete
+        && let Some(provider) = &server.traq
+        && matches!(server.has_traq_account(&subject).await, Ok(false))
+    {
+        provider.icon(&claims.preferred_username).await
+    } else {
+        None
     };
     let mut current = server.db.write().await;
     let mut writer = server.store.writer().await;
@@ -375,9 +436,41 @@ async fn complete(
         };
         let name = display_name(&profile).unwrap_or_else(|_| handle.clone());
         register(&mut db, &uid, name, handle, &attempt.request.prefs);
-        db.users.get_mut(&uid).unwrap().traq_id = Some(subject);
+        let user = db.users.get_mut(&uid).unwrap();
+        user.traq_id = Some(subject);
+        user.set_icon(icon);
     }
     let secret = rotate(&mut db, token, &uid);
     server.commit(&mut current, change, db, None).await?;
     Ok(secret)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::engine::general_purpose::STANDARD;
+    use image::{Frame, Rgba, RgbaImage, codecs::gif::GifEncoder};
+
+    #[test]
+    fn animated_icon_uses_the_first_frame() {
+        let mut gif = Vec::new();
+        let frames = [Rgba([255, 0, 0, 255]), Rgba([0, 0, 255, 255])]
+            .map(|color| Frame::new(RgbaImage::from_pixel(2, 2, color)));
+        GifEncoder::new(&mut gif).encode_frames(frames).unwrap();
+
+        let png = STANDARD.decode(decode_icon(&gif).unwrap()).unwrap();
+        let icon = image::load_from_memory(&png).unwrap().into_rgba8();
+        assert_eq!(icon.dimensions(), (128, 128));
+        assert!(icon.pixels().all(|p| p.0 == [255, 0, 0, 255]));
+    }
+
+    #[test]
+    fn invalid_or_oversized_icons_are_skipped() {
+        assert!(decode_icon(b"not an image").is_none());
+        let mut png = std::io::Cursor::new(Vec::new());
+        RgbaImage::new(1025, 1)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        assert!(decode_icon(png.get_ref()).is_none());
+    }
 }

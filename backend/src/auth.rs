@@ -65,6 +65,10 @@ impl User {
         self.add_icon_url(&mut value);
         value
     }
+    pub(crate) fn set_icon(&mut self, png: Option<String>) {
+        self.icon_id = png.as_ref().map(|_| id());
+        self.icon_png = png.map(Into::into);
+    }
     pub fn add_icon_url(&self, value: &mut Value) {
         if let Some(version) = &self.icon_id
             && self.registered()

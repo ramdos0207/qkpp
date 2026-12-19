@@ -32,6 +32,8 @@ async function login(page: Page, user: Awaited<ReturnType<typeof register>>) {
   await page.getByLabel('メールアドレス', { exact: true }).fill(user.email)
   await page.getByLabel('パスワード', { exact: true }).fill(user.password)
   await button(page, 'ログイン').click()
+  await expect(page).toHaveURL(/#\/$/)
+  await expect(button(page, '部屋を作る')).toBeVisible()
   await expect(page.locator('header')).toContainText(user.handle)
 }
 async function fits(page: Page) {

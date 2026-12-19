@@ -13,6 +13,9 @@ async function mockTraq() {
   const grants = new Map()
   const mock = {
     claims: { sub: randomUUID(), preferred_username: 'First1' },
+    iconRequests: [],
+    // Three pixels (red, blue, red). A centered square crop is entirely blue.
+    icon: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAABCAIAAACUgoPjAAAAEUlEQVR4nGP4z8DAwPAfSAIAD/oC/tWJiB4AAAAASUVORK5CYII=', 'base64'),
     cancel: false,
     exchanges: 0,
   }
@@ -20,6 +23,14 @@ async function mockTraq() {
     const { pathname, searchParams: params } = new URL(req.url, issuer)
     res.setHeader('Content-Type', 'application/json')
     if (pathname === '/api/v3/jwks') return res.end(JSON.stringify({ keys: [key] }))
+    if (pathname.startsWith('/api/v3/public/icon/')) {
+      assert.equal(req.method, 'GET')
+      assert(!req.headers.authorization && !req.headers.cookie)
+      mock.iconRequests.push(req.url)
+      if (!mock.icon) return res.writeHead(404).end()
+      res.setHeader('Content-Type', 'image/png')
+      return res.end(mock.icon)
+    }
     if (pathname === '/api/v3/oauth2/authorize') {
       assert.equal(params.get('response_type'), 'code')
       assert.equal(params.get('scope'), 'openid')

@@ -139,6 +139,7 @@ paths:
     get:
       summary: traQから認可結果を受け取り、セッションを更新する
       operationId: completeTraq
+      description: 初回登録時のみtraQの公開アイコンを取り込みます。画像を取得・変換できない場合もログインは完了し、再ログイン時はアイコンを変更しません。
       security:
         - sessionCookie: []
       parameters:
@@ -147,13 +148,13 @@ paths:
         - {name: error, in: query, schema: {type: string}}
       responses:
         '303':
-          description: 成功時はプロフィールまたは退会後のホーム、失敗時はエラー表示のある画面へ戻ります。
+          description: ログインまたは退会に成功するとホームへ移動します。失敗時はエラー表示のある画面へ戻ります。
           headers:
             Location:
               required: true
               schema:
                 type: string
-                enum: ['/#/user', '/#/', '/#/user/login/traq-error', '/#/user/settings/traq-error']
+                enum: ['/#/', '/#/user/login/traq-error', '/#/user/settings/traq-error']
             Set-Cookie:
               description: 成功時のみ新しい qk_session。退会時は全セッションを失効させてゲストを発行します。
               schema: {type: string}

@@ -126,11 +126,8 @@
       const user = await account(action, fields[action])
       me.set(user)
       password = newPassword = deletePassword = ''
-      location.replace(
-        location.pathname +
-          location.search +
-          (action === 'delete' || action === 'logout' ? '#/' : '#/user'),
-      )
+      const destination = action === 'register' || action === 'change' ? '#/user' : '#/'
+      location.replace(location.pathname + location.search + destination)
       location.reload()
     } catch (e) {
       error = (e as Error).message
