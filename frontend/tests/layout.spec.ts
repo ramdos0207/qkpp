@@ -5,6 +5,7 @@ import AxeBuilder from '@axe-core/playwright'
 
 const paths = [
   '',
+  'licenses',
   'play',
   'play/templates',
   'math',

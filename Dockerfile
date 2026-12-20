@@ -1,4 +1,6 @@
 # syntax=docker/dockerfile:1
+FROM node:24.21.0-bookworm-slim AS node-base
+
 FROM rust:1.100.1-bookworm AS rust
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
@@ -7,6 +9,12 @@ COPY engine/Cargo.toml ./engine/
 COPY backend/Cargo.toml ./backend/
 RUN mkdir -p math/src engine/src backend/src && touch math/src/lib.rs engine/src/lib.rs backend/src/main.rs && cargo fetch --locked
 COPY math/src ./math/src
+
+FROM rust AS rust-licenses
+COPY frontend/scripts/rust-licenses.mjs ./frontend/scripts/
+RUN --mount=type=bind,from=node-base,source=/usr/local/bin/node,target=/usr/local/bin/node \
+    node frontend/scripts/rust-licenses.mjs > /rust-licenses.json && \
+    cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" /rust-copyright.html
 
 FROM rust AS server-build
 COPY engine/src ./engine/src
@@ -22,6 +30,8 @@ RUN --mount=type=cache,target=/app/target,sharing=locked \
 
 FROM debian:bookworm-slim AS backend
 COPY --from=server-build /qk-server /usr/local/bin/qk-server
+COPY --from=rust-licenses /rust-licenses.json /rust-copyright.html /usr/share/doc/qk-server/
+COPY rules/assemblyscript/ /usr/share/doc/qk-server/assemblyscript/
 ENV QK_BIND=0.0.0.0:34157
 USER 65534:65534
 EXPOSE 34157
@@ -30,7 +40,7 @@ CMD ["qk-server"]
 FROM rust AS wasm
 RUN rustup target add wasm32-unknown-unknown && cargo build --release --locked --target wasm32-unknown-unknown -p qk-math -j 1
 
-FROM node:24.21.0-bookworm-slim AS compiler
+FROM node-base AS compiler
 WORKDIR /app/rules
 COPY rules/package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts && \
@@ -42,18 +52,23 @@ ENV QK_COMPILER_SOCKET=/run/qk-compiler/compiler.sock
 USER 65534:65534
 CMD ["node", "compiler/server.mjs"]
 
-FROM node:24.21.0-bookworm-slim AS ui
+FROM node-base AS ui
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY frontend/ ./
+COPY rules/package-lock.json /app/rules/
+COPY rules/assemblyscript/ /app/rules/assemblyscript/
 COPY rules/presets/ /app/rules/presets/
 COPY rules/bots/ /app/rules/bots/
+COPY --from=rust-licenses /rust-licenses.json /app/
+COPY --from=rust-licenses /rust-copyright.html public/
 COPY --from=wasm /app/target/wasm32-unknown-unknown/release/qk_math.wasm public/qk_math.wasm
 ARG VITE_FEATURES=""
 # Vite preserves the source mode of public assets. nginx workers must be
 # able to serve them even from a checkout made with a restrictive umask.
-RUN VITE_FEATURES="$VITE_FEATURES" npm run build && chmod -R a+rX dist
+RUN --mount=type=bind,from=compiler,source=/app/rules/node_modules,target=/app/rules/node_modules \
+    QK_RUST_LICENSES=/app/rust-licenses.json VITE_FEATURES="$VITE_FEATURES" npm run build && chmod -R a+rX dist
 
 FROM nginx:stable-alpine AS frontend
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf

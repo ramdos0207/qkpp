@@ -73,7 +73,7 @@ jobs:
         run: docker compose up --build --detach --wait --wait-timeout 120
       - name: Check API and offline assets through nginx
         run: |
-          for asset in api/health sw.js qk_math.wasm icon-192.png icon-512.png apple-touch-icon.png; do
+          for asset in api/health sw.js qk_math.wasm licenses.json rust-copyright.html icon-192.png icon-512.png apple-touch-icon.png; do
             curl --fail --silent --show-error --output /dev/null \
               --write-out '%{http_code} %{url_effective}\n' "http://127.0.0.1:8080/$asset"
           done

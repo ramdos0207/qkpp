@@ -24,6 +24,16 @@ test('after one visit, a cold offline reload can judge a number and run the cloc
     await page.goto('/#/math/lookup/1001')
     await expect(page.getByRole('heading', { name: '合成数', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '13', exact: true }).first()).toBeVisible()
+    await page.getByRole('contentinfo').getByRole('link', { name: 'OSS ライセンス' }).click()
+    await page.reload()
+    await page
+      .locator('summary')
+      .filter({ hasText: /^svelte / })
+      .click()
+    await expect(page.locator('details[open]')).toContainText('Svelte Contributors')
+    await page.locator('summary').filter({ hasText: 'Rust standard library' }).click()
+    await page.getByRole('link', { name: /Rust 標準ライブラリの著作権表示/ }).click()
+    await expect(page.locator('h1')).toHaveText('Copyright notices for The Rust Standard Library')
     if (!flags.learn) return
     await page.goto('/#/learn/editor')
     await page.getByRole('button', { name: 'ここから手を試す' }).click()

@@ -21,7 +21,8 @@ const assets = (await readdir(dir, { recursive: true, withFileTypes: true }))
   .map((entry) => '/' + relative(dir, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
   .sort()
 
-if (!assets.includes('/qk_math.wasm')) throw new Error('Build qk_math.wasm first. See README.md.')
+if (!assets.includes('/qk_math.wasm') || !assets.includes('/rust-copyright.html'))
+  throw new Error('Run mise run --skip-tools wasm to build qk_math.wasm and copy the Rust notices.')
 const hash = createHash('sha256')
 const integrity = {}
 for (const file of assets) {

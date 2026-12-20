@@ -55,11 +55,49 @@ test('the guide link in the footer leaves all main menu links unselected', async
   const current = menu.locator('[aria-current="page"]')
   await expect(current).toHaveText('ホーム')
   const footer = page.getByRole('navigation', { name: '関連ページ' })
-  await expect(footer.getByRole('link')).toHaveText(['使い方'])
+  await expect(footer.getByRole('link')).toHaveText(['使い方', 'OSS ライセンス'])
   await expect(footer.getByRole('button', { name: 'フィードバック' })).toBeVisible()
   await footer.getByRole('link', { name: '使い方' }).click()
   await expect(page).toHaveURL('/#/guide')
   await expect(current).toHaveCount(0)
+})
+
+test('OSS notices open from home and can be filtered by package or license', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 })
+  await page.addInitScript(() =>
+    localStorage.setItem('qk.v1.prefs', JSON.stringify({ textSize: 140, theme: 'dark' })),
+  )
+  await page.goto('/')
+  await page.getByRole('contentinfo').getByRole('link', { name: 'OSS ライセンス' }).press('Enter')
+  await expect(page).toHaveURL('/#/licenses')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(page).toHaveTitle('OSS ライセンス | QK++')
+  const search = page.getByRole('searchbox', { name: '名前・ライセンスで絞り込む' })
+  await expect(page.locator('details[open]')).toHaveCount(0)
+  for (const [name, text] of [
+    ['lucide-svelte', 'Cole Bemis'],
+    ['@fontsource/ibm-plex-sans-jp', 'Copyright 2018 IBM Corp.'],
+    ['qrcode-generator', 'Kazuhiko Arase'],
+    ['traQ ロゴ', '東京工業大学デジタル創作同好会traP'],
+    ['num-bigint', 'The Rust Project Developers'],
+    ['AssemblyScript', 'Daniel Wirtz'],
+    ['webpki-roots', 'Community Data License Agreement'],
+  ]) {
+    await search.fill(name.toUpperCase())
+    const item = page.locator('details')
+    await expect(item).toHaveCount(1)
+    await item.locator('summary').press('Enter')
+    await expect(item.locator('pre').filter({ hasText: text }).first()).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await search.fill('OFL-1.1')
+  await expect(page.locator('summary')).toHaveCount(2)
+  await search.fill('nonexistent-package')
+  await expect(
+    page.getByRole('status').filter({ hasText: '該当する項目がありません' }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: 'ホームに戻る' }).click()
+  await expect(page).toHaveURL('/#/')
 })
 
 test('searching for a first prime finds the book and its recording rules', async ({ page }) => {

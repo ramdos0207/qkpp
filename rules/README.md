@@ -8,6 +8,8 @@
 
 公式卓に同梱するデータは `build-events.mjs` が[コンパイルサービス](compiler/server.mjs)と同じコンパイラ、SDK、お手本から生成します。`mise run --skip-tools rules` で `rules/events.json` と[bot](../docs/bot.md)の `rules/bots.json`、`rules/bots/patterns.json` を更新し、`npm --prefix rules test` で再現性を確認します。
 
+生成する Wasm には AssemblyScript のランタイムが含まれます。同じコマンドで [LICENSE と NOTICE](assemblyscript/) も更新・検証し、[OSS ライセンスの一覧](../docs/dev.md#oss-ライセンス)に使います。
+
 ## まずは画面で変更する
 
 1. [ルールとプリセット](http://localhost:8080/#/rules) の「素数大富豪（標準）」でバージョンを選び、「開く」を押します。「基本設定」で配札枚数や山札の補充方法を変更します。

@@ -24,6 +24,7 @@ description = "Build the shared number library for offline use"
 run = [
   "cargo build --locked --release -p qk-math --target wasm32-unknown-unknown -j 1",
   "cp target/wasm32-unknown-unknown/release/qk_math.wasm frontend/public/qk_math.wasm",
+  'cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" frontend/public/rust-copyright.html',
 ]
 
 [tasks.rules]

@@ -28,6 +28,7 @@
   const routes: Record<string, () => Promise<{ default: import('svelte').Component }>> = {
     play,
     guide: () => import('./Guide.svelte'),
+    licenses: () => import('./Licenses.svelte'),
     room: play,
     watch: play,
     overlay: play,

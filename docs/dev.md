@@ -146,6 +146,17 @@ QK_PORT=8081 docker compose -p qkpp-restore up -d --build
 
 `mise run --skip-tools wasm` でブラウザの数の計算用に `qk_math.wasm` を生成します。対局エンジンはサーバーに組み込みます。公式ルールやbotを変更したら `mise run --skip-tools rules` で `rules/events.json`、`rules/bots.json`、`rules/bots/patterns.json` を再生成してサーバーを再ビルドします。
 
+## OSS ライセンス
+
+トップページ下部の「[OSS ライセンス](http://localhost:8080/#/licenses)」から、名前やライセンスで絞り込み、各項目を開いて著作権表示と許諾文を読めます。配布版ではオフライン用の保存対象にも含まれます。
+
+初回または依存関係の更新後は `mise run --skip-tools setup` で依存を準備します。`npm --prefix frontend run build` はビルドごとに `frontend/dist/licenses.json` を生成します。開発用の Vite では初回のアクセス時に生成し、再起動まで保持します。
+
+- [Vite プラグイン](../frontend/scripts/licenses.ts) が配信する JavaScript の依存を集め、フォント、ビルド時に挿入される補助コード、traQ ロゴ、ルールと bot のコンパイラの表記を加えます。QR コードのライブラリを更新したら、[同梱する表記](../frontend/src/play/qrcode-notice.txt)も確認してください。
+- [Rust 用スクリプト](../frontend/scripts/rust-licenses.mjs) は数の計算用 Wasm とビルド環境向けの対局サーバーについて、Cargo の通常依存と Rust 標準ライブラリを掲載します。共通の依存は一度だけ掲載します。`mise run --skip-tools wasm` で Wasm と一緒に標準ライブラリの著作権表示を `frontend/public/rust-copyright.html` にコピーします。
+- Docker の backend イメージには Rust と AssemblyScript の表記を `/usr/share/doc/qk-server/` にも保存します。ベースイメージの OS パッケージは集計対象外です。
+- AssemblyScript の更新時は `mise run --skip-tools rules` を実行し、公式ルール・bot と一緒に [LICENSE と NOTICE](../rules/assemblyscript/) をコミットします。`npm --prefix rules test` でインストール済みの原文との一致を確認できます。
+
 ## フロントエンドの機能フラグ
 
 `VITE_FEATURES` に、表示する機能の名前をカンマ区切りで指定します。`mise run dev`、`npm --prefix frontend run build`、Docker の初期設定では4機能とも無効です。未指定・空文字・一覧にない名前では有効になりません。

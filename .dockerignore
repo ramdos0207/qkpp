@@ -13,11 +13,13 @@
 !rules/
 !rules/package*.json
 !rules/compiler/**
+!rules/assemblyscript/**
 !rules/events.json
 !rules/bots.json
 !rules/bots/**
 !rules/presets/**
 !frontend/
+frontend/*
 !frontend/package*.json
 !frontend/tsconfig.json
 !frontend/vite.config.ts
@@ -27,6 +29,9 @@
 !frontend/public/icon-192.png
 !frontend/public/icon-512.png
 !frontend/public/icon.svg
+!frontend/public/traq-logo.svg
 !deploy/nginx.conf
+!frontend/scripts/licenses.ts
+!frontend/scripts/rust-licenses.mjs
 !frontend/scripts/offline.mjs
 !frontend/scripts/sw.js

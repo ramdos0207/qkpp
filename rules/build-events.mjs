@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { deepStrictEqual, ok } from "node:assert";
 import { compile } from "./compiler/compile.js";
 import { example, titles } from "../frontend/src/rules/events/catalog.js";
@@ -60,3 +60,13 @@ const built = JSON.stringify(bots) + "\n";
 if (process.argv.includes("--check"))
   deepStrictEqual(readFileSync(botFile, "utf8"), built);
 else writeFileSync(botFile, built);
+
+// The checked-in Wasm programs include the AssemblyScript runtime.
+const notices = new URL("assemblyscript/", import.meta.url);
+if (!process.argv.includes("--check")) mkdirSync(notices, { recursive: true });
+for (const name of ["LICENSE", "NOTICE"]) {
+  const source = readFileSync(new URL("../node_modules/assemblyscript/" + name, notices));
+  const file = new URL(name, notices);
+  if (process.argv.includes("--check")) deepStrictEqual(readFileSync(file), source);
+  else writeFileSync(file, source);
+}

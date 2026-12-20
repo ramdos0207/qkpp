@@ -86,6 +86,7 @@ const sections: Record<string, string[][]> = {
     ['user', 'ユーザー', 'アカウント フレンド プロフィール アイコン フォロー'],
     ['clubs', 'クラブ', '団体 フレンド 同好会'],
     ['feedback', 'フィードバック', '意見 要望 改善 不具合 報告 感想'],
+    ['licenses', 'OSS ライセンス', 'オープンソース 著作権 フォント'],
     ['settings/home', 'ホームの設定', 'よく使う機能 ショートカット bot 人数'],
     ['settings/controls', '操作の設定', 'キーボード 手札 パス 確認'],
     ['settings/display', '表示の設定', '並べ替え テーマ ダーク 卓 サイズ 配色 数字 表記'],
@@ -138,7 +139,7 @@ export const navigation = [
   },
   { path: 'learn', name: '学習', pages: learnCards },
 ].filter((item) => pageEnabled(item.path))
-export const footerPages = links('guide')
+export const footerPages = links('guide', 'licenses')
 export const settingsPages = destinations.filter((item) => item.path.startsWith('settings/'))
 
 export function userTabs(admin: boolean): PageLink[] {
