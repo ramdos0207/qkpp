@@ -1,13 +1,23 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { call, jstDay, me, online, route, sound } from '../app'
-  import { type Score, type Run, elapsed } from './learn'
+  import { call, jstDay, me, online, sound } from '../app'
+  import {
+    type Score,
+    type Run,
+    elapsed,
+    type RaceMode,
+    racePenalties,
+    raceRules,
+    takeRaceStart,
+  } from './learn'
   import { raceRoom } from './lesson'
   import type { Action, MoveRecord } from '../rules/types'
   import LearningTable from './LearningTable.svelte'
   import MoveLog from '../play/Score.svelte'
 
-  const daily = $route[1] === 'daily'
+  export let mode: RaceMode
+  const daily = mode.path === 'daily'
+  const autoStart = takeRaceStart(mode.path)
   let run: Run | undefined
   let moves: MoveRecord[] = []
   $: room = run && raceRoom(run, moves)
@@ -22,7 +32,7 @@
   }
   let sync = 0
   let time = 0
-  let busy = false
+  let busy = autoStart
   let error = ''
   let scores: Score[] = []
   let givingUp = false
@@ -48,8 +58,10 @@
     error = ''
   }
   $: if (daily && currentDay !== $jstDay) rollover($jstDay)
-  $: if ($online && (!daily || currentDay === $jstDay)) void ranking()
+  $: showRanking = !busy && !run?.hand.length
+  $: if ($online && showRanking && (!daily || currentDay === $jstDay)) void ranking()
   onMount(() => {
+    if (autoStart) void submit()
     const timer = window.setInterval(() => {
       if (run?.hand.length) time = run.elapsed + performance.now() - sync
     }, 50)
@@ -85,10 +97,8 @@
       sync = performance.now()
       time = run.elapsed
       givingUp = false
-      if (!run.hand.length) {
-        sound('win')
-        await ranking()
-      } else if (run.mistake) sound('error')
+      if (!run.hand.length) sound('win')
+      else if (run.mistake) sound('error')
     } catch (e) {
       if (!daily || day === $jstDay) error = (e as Error).message
     } finally {
@@ -99,19 +109,17 @@
 
 <section class="stack">
   <div class="spread">
-    <h2>{daily ? 'デイリーチャレンジ' : 'タイムアタック'}</h2>
+    <h2>{mode.name}</h2>
     <a href="#/learn/solo">一人で遊ぶ</a>
   </div>
   {#if notice}<p role="status">{notice}</p>{/if}
-  {#if !run}
+  {#if !run && busy}
+    <p role="status">札を配っています。</p>
+  {:else if !run}
     <div class="stack panel">
-      <h3>{daily ? '今日の11枚' : 'ランダムな11枚'}</h3>
-      <p>素数・合成数出し・57・1729を使って、手札をすべて出し切ってください。毎回、場は空です。</p>
-      <p>1枚引くと3秒、誤宣言すると10秒加算されます。</p>
-      {#if daily}<small class="muted">
-          配札は全員共通です。毎日0時（日本時間）に更新します。
-        </small>{/if}
-      <div><button class="primary" disabled={busy} on:click={() => submit()}>開始</button></div>
+      <p>{mode.deal}</p>
+      <p>{raceRules}<br />{racePenalties}</p>
+      <div><button class="primary" on:click={() => submit()}>開始</button></div>
     </div>
   {:else if room}
     {#if run.hand.length}
@@ -144,7 +152,7 @@
             <MoveLog {room} title="手順" labelFor={describe} />
             <div class="panel stack">
               <h3>加算時間</h3>
-              <p>1枚引くと3秒、誤宣言すると10秒加算されます。毎回、場は空です。</p>
+              <p>{racePenalties}毎回、場は空です。</p>
             </div>
           </svelte:fragment>
         </LearningTable>
@@ -167,8 +175,8 @@
       </div>{/if}
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {#if !run?.hand.length}
-    <h3>{daily ? '今日の順位' : '最速記録'}</h3>
+  {#if showRanking}
+    <h3>{mode.ranking}</h3>
     {#if scores.length}
       <table>
         <thead><tr><th>順位</th><th>名前</th><th>時間</th><th>手数</th></tr></thead>

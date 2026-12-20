@@ -1,4 +1,4 @@
-import { call } from '../app'
+import { call, go } from '../app'
 import type { PuzzlePosition } from './position'
 import type { Action, Field, MoveRecord, Preset } from '../rules/types'
 import { notation, sequence } from './notation'
@@ -57,6 +57,39 @@ export type Run = {
   record: boolean
 }
 export type Score = { name: string; handle: string; time: number; steps: number; at: number }
+
+export const raceRules =
+  '素数・合成数出し・57・1729を使って、手札を出し切るまでの時間を競います。毎回、場は空です。'
+export const racePenalties = '1枚引くと3秒、誤宣言すると10秒加算されます。'
+export const raceModes = [
+  {
+    path: 'time',
+    name: 'タイムアタック',
+    deal: '毎回ランダムな11枚で挑戦します。',
+    ranking: '最速記録',
+  },
+  {
+    path: 'daily',
+    name: 'デイリーチャレンジ',
+    deal: '全員共通の11枚です。毎日0時（日本時間）に入れ替わります。',
+    ranking: '今日の順位',
+  },
+] as const
+export type RaceMode = (typeof raceModes)[number]
+
+// Only an explicit start should replace the player's run, never a visit to the rankings.
+type RacePath = RaceMode['path']
+let pendingRace: RacePath | undefined
+export function startRace(path: RacePath) {
+  pendingRace = path
+  go('/learn/' + path)
+}
+
+export function takeRaceStart(path: RacePath) {
+  const start = pendingRace === path
+  pendingRace = undefined
+  return start
+}
 
 export async function solver(op: 'learn.move' | 'learn.verify', payload: object) {
   const { ticket } = await call<{ ticket: string }>(op, payload)

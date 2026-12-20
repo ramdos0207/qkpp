@@ -502,6 +502,41 @@ test('tutorial names the special plays for 57 and 1729', async ({ page }) => {
   await expect(page.getByText(/ラマヌジャン革命です/)).toBeVisible()
 })
 
+test('solo explains both races and starts each in one step', async ({ page }) => {
+  requireFeatures('learn')
+  const starts: boolean[] = []
+  page.on('websocket', (socket) => {
+    socket.on('framesent', ({ payload }) => {
+      const { op, data } = JSON.parse(String(payload))
+      if (op === 'learn.race') starts.push(data.daily)
+    })
+  })
+  await page.goto('/#/learn/solo')
+  const main = page.getByRole('main')
+  await expect(main.getByRole('heading', { name: '一人で遊ぶ' })).toBeVisible()
+  await expect(main.locator('a[href="#/learn/editor"]')).toHaveCount(0)
+  await expect(main).toContainText('1枚引くと3秒、誤宣言すると10秒')
+  await expect(main).toContainText('ランダムな11枚')
+  await expect(main).toContainText('全員共通の11枚')
+  await expect(main).toContainText('毎日0時（日本時間）')
+
+  for (const [name, ranking] of [
+    ['タイムアタック', '最速記録'],
+    ['デイリーチャレンジ', '今日の順位'],
+  ]) {
+    await button(page, name + 'を開始').press('Enter')
+    await expect(main.getByRole('heading', { name })).toBeVisible()
+    await expect(main.locator('.card-btn[aria-pressed]')).toHaveCount(11)
+    await expect(button(page, '開始')).toHaveCount(0)
+    await page.goBack()
+    await main.getByRole('link', { name: ranking }).click()
+    await expect(main.getByRole('heading', { name: ranking })).toBeVisible()
+    await expect(button(page, '開始')).toBeVisible()
+    await page.goBack()
+  }
+  expect(starts).toEqual([false, true])
+})
+
 test('daily deal is playable and identical in isolated sessions', async ({ browser, page }) => {
   requireFeatures('learn')
   const other = await browser.newPage()

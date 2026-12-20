@@ -1,6 +1,7 @@
 <script lang="ts">
   import { route } from '../app'
   import { mathTabs } from '../destinations'
+  import { raceModes } from './learn'
   import Lookup from './Lookup.svelte'
   import Live from './Live.svelte'
   import Mirror from './Mirror.svelte'
@@ -12,22 +13,24 @@
   import Puzzles from './Puzzles.svelte'
   let analyzing = false
   $: page = $route[1] || ''
+  $: race = raceModes.find((mode) => mode.path === page)
   $: mathPath = page === 'live' ? 'math/live' : page === 'hand' ? 'math/hand' : 'math'
   $: playing =
     (page === 'editor' && analyzing) ||
-    ['tutorial', 'daily', 'time'].includes(page) ||
+    page === 'tutorial' ||
+    !!race ||
     (page === 'puzzles' && !!$route[2])
 </script>
 
 {#if $route[0] === 'learn'}
   <div class="page" class:playing>
     {#if page}
-      <h1 class:sr-only={playing}>学習</h1>
+      <h1 class:sr-only={playing}>{page === 'solo' ? '一人で遊ぶ' : '学習'}</h1>
     {/if}
     {#key $route.join('/')}
       {#if page === 'tutorial'}<Tutorial />
       {:else if page === 'editor'}<Editor bind:analyzing />
-      {:else if page === 'time' || page === 'daily'}<Race />
+      {:else if race}<Race mode={race} />
       {:else if page === 'puzzles'}
         {#if $route[2]}<Puzzle />{:else}<Puzzles />{/if}
       {:else}<Hub />{/if}

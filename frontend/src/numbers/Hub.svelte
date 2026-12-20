@@ -2,7 +2,7 @@
   import { me, online, jstDay, cached, call, remember, route, toast } from '../app'
   import { soloMode } from '../play/bots'
   import { quickBot, botLevels } from '../play/api'
-  import type { Catalog } from './learn'
+  import { type Catalog, raceModes, racePenalties, raceRules, startRace } from './learn'
   import { learnCards } from '../destinations'
   import PageCards from '../PageCards.svelte'
 
@@ -19,7 +19,7 @@
       error = (e as Error).message
     }
   }
-  $: if ($online) void load($jstDay)
+  $: if ($online && $route[1] !== 'solo') void load($jstDay)
   async function bot() {
     busy = true
     remember('level', level)
@@ -61,7 +61,7 @@
     <h2>botと対局</h2>
     <div class="panel stack">
       <p>標準ルールの2人戦（{soloMode($me.guest)}）です。出した数は対局の記録として残ります。</p>
-      <div class="row">
+      <div class="row bot">
         <label class="field">
           相手の強さ
           <select bind:value={level}>
@@ -72,17 +72,29 @@
       </div>
     </div>
   </section>
-  <div class="columns">
-    <div class="stack">
-      <h2>手札をすべて使う練習</h2>
-      <a href="#/learn/time">タイムアタック</a>
-      <a href="#/learn/daily">デイリーチャレンジ</a>
+  <section class="stack">
+    <h2>手札を出し切る練習</h2>
+    <p>{raceRules}<br />{racePenalties}</p>
+    <div class="columns">
+      {#each raceModes as mode}
+        <section class="panel stack">
+          <h3>{mode.name}</h3>
+          <p>{mode.deal}</p>
+          <div class="row actions">
+            <button
+              class="primary"
+              aria-label={mode.name + 'を開始'}
+              disabled={busy || !$online}
+              on:click={() => startRace(mode.path)}
+            >
+              開始
+            </button>
+            <a href={'#/learn/' + mode.path}>{mode.ranking}</a>
+          </div>
+        </section>
+      {/each}
     </div>
-    <div class="stack">
-      <h2>局面を選んで遊ぶ</h2>
-      <a href="#/learn/editor">局面から指し直す</a>
-    </div>
-  </div>
+  </section>
 {/if}
 
 <style>
@@ -97,8 +109,12 @@
   .field {
     min-width: 144px;
   }
-  .panel .row {
+  .bot {
     align-items: end;
+  }
+  .actions {
+    margin-top: auto;
+    gap: 16px;
   }
   @media (max-width: 767px) {
     .columns {
