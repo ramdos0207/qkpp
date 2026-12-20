@@ -63,3 +63,28 @@ export function primeCollections(book: Book) {
 }
 
 export type PrimeCollection = ReturnType<typeof primeCollections>[number]
+
+// One-digit cards leave only the last digit to look up. Otherwise the same
+// two-digit ranks belong together regardless of their positions in the hand.
+export function primeRows(recipes: Map<string, string>, cards: number, places: number) {
+  const groups = new Map<string, { recipe: string; number: string; singles: string }[]>()
+  for (const [recipe, number] of recipes) {
+    if (recipe.length !== cards || number.length !== places) continue
+    const key =
+      places === cards
+        ? number.slice(0, -1)
+        : Array.from(recipe)
+            .filter((r) => 'TJQK'.includes(r))
+            .sort((a, b) => ranks.indexOf(a) - ranks.indexOf(b))
+            .join('')
+    const items = groups.get(key) ?? []
+    items.push({ recipe, number, singles: recipe.replace(/[TJQK]/g, '').replaceAll('A', '1') })
+    groups.set(key, items)
+  }
+  return Array.from(groups, ([key, items]) => ({
+    key,
+    items: items.sort(
+      (a, b) => Number(a.singles) - Number(b.singles) || Number(b.number) - Number(a.number),
+    ),
+  })).sort((a, b) => Number(digits(a.key)) - Number(digits(b.key)))
+}

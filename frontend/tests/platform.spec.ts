@@ -943,13 +943,25 @@ test('three- and four-card charts count distinct primes within the selected limi
   const remaining = page.getByRole('region', { name: '未達成の素数' })
   await expect(remaining).toContainText('未達成の素数（335種類）')
   await expect(remaining.getByRole('combobox')).toHaveCount(0)
-  await expect(button(page, 'Aと2とKで1213 この並びで達成')).toBeVisible()
-  await expect(button(page, 'AとAと3で113 未達成')).toBeVisible()
-  await page.getByLabel('1枚目').selectOption('Q')
-  await expect(button(page, 'QとAと3で1213 別の並びで達成')).toBeVisible()
-  await page.getByLabel('1枚目').selectOption('J')
-  await expect(button(page, 'JとAと7で1117 未達成')).toBeVisible()
+  await expect(button(page, '3を付けて113 未達成')).toBeVisible()
+  const prefix = page
+    .getByRole('group', { name: '3枚3桁の素数' })
+    .locator('.group')
+    .filter({ hasText: '43:' })
+  await expect(prefix.getByRole('button')).toHaveText(['1', '3', '9'])
+  await prefix.getByRole('button', { name: '1を付けて431 未達成' }).press('Enter')
+  await expect(page.getByRole('dialog')).toContainText('431')
+  await page.keyboard.press('Escape')
+  await button(page, '4桁').click()
+  await expect(button(page, 'A2Kで1213 この並びで達成')).toHaveText('A2K')
+  await expect(button(page, 'QA3で1213 別の並びで達成')).toBeVisible()
+  await expect(button(page, 'JA7で1117 未達成')).toBeVisible()
+  await button(page, '6桁').click()
+  await expect(page.getByRole('group', { name: '3枚6桁の素数' }).getByRole('button')).toHaveCount(
+    10,
+  )
   await button(page, '2枚').click()
+  await expect(page.getByRole('group', { name: '十進数の桁数' })).toHaveCount(0)
   await expect(button(page, 'Kで13 この並びで達成')).toBeVisible()
   await expect(button(page, 'Aと3で13 この並びで達成')).toBeVisible()
   await expect(button(page, 'QとKで1213 別の並びで達成')).toBeVisible()
@@ -960,12 +972,34 @@ test('three- and four-card charts count distinct primes within the selected limi
   await expect(page.getByRole('heading', { name: 'サイト全体の4枚以下の素数' })).toBeVisible()
   await expect(remaining).toContainText('未達成の素数（3045種類）')
   await expect(remaining.getByRole('combobox')).toHaveCount(0)
-  await expect(button(page, 'AとAとAと7で1117 この並びで達成')).toBeVisible()
-  await page.getByLabel('2枚目').selectOption('2')
-  await expect(button(page, 'Aと2とAと3で1213 この並びで達成')).toBeVisible()
-  await page.getByLabel('1枚目').selectOption('K')
-  await page.getByLabel('2枚目').selectOption('J')
-  await button(page, 'KとJとQとJで13111211 この並びで達成').press('Enter')
+  await expect(button(page, '7を付けて1117 この並びで達成')).toBeVisible()
+  await expect(button(page, '3を付けて1213 この並びで達成')).toBeVisible()
+  await page.getByRole('group', { name: '先頭の数字' }).getByRole('button', { name: '9' }).click()
+  await expect(page.getByRole('group', { name: '4枚4桁の素数' }).getByRole('button')).toHaveCount(
+    92,
+  )
+  await button(page, '5桁').click()
+  const faces = page.getByRole('group', { name: '絵札の組み合わせ' })
+  await faces.getByRole('button', { name: 'K' }).click()
+  await expect(page.getByRole('group', { name: '4枚5桁の素数' }).getByRole('button')).toHaveCount(
+    417,
+  )
+  await button(page, '6桁').click()
+  await faces.getByRole('button', { name: 'QK' }).click()
+  await expect(page.getByRole('group', { name: '4枚6桁の素数' }).getByRole('button')).toHaveCount(
+    90,
+  )
+  await button(page, '7桁').click()
+  const seven = page.getByRole('group', { name: '4枚7桁の素数' }).locator('.group')
+  await expect(seven.filter({ hasText: 'TTQ:' }).getByRole('button')).toHaveText([
+    'QTT3',
+    'TQT3',
+    'TTQ9',
+  ])
+  await expect(seven.filter({ hasText: 'TQQ:' })).toContainText('QQT3')
+  await expect(remaining).toContainText('未達成の素数（3045種類）')
+  await button(page, '8桁').click()
+  await button(page, 'KJQJで13111211 この並びで達成').press('Enter')
   await expect(page.getByRole('dialog')).toContainText('13111211')
   await page.keyboard.press('Escape')
   await remaining.getByRole('button', { name: /さらに表示/ }).click()

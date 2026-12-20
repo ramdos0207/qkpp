@@ -2,34 +2,58 @@
   import { numberInfo, prefs } from '../app'
   import { primePages } from '../destinations'
   import { label } from '../numbers/notation'
-  import { cardRanks, endings, type PrimeCollection } from './primeCharts'
+  import { cardRanks, endings, primeRows, type PrimeCollection } from './primeCharts'
 
   export let collection: PrimeCollection
   export let subject: string
 
   let count = collection.cards
-  let leading = ['A', 'A']
+  let places: number = count
+  let section = ''
   let limit = 60
   $: numeric = $prefs.notation === 'numbers'
   $: ({ cards, recipes, played, missing, total, collected, percent } = collection)
   $: remaining = new Set(missing)
-  $: prefix = leading.slice(0, count - 2).join('')
+  $: plain = count === places
+  $: rows = count === 2 ? [] : primeRows(recipes, count, places)
+  // Each of these charts has more than 700 plays.
+  $: sections =
+    count === 4 && places <= 6
+      ? [...new Set(rows.map((row) => (plain ? row.key[0] : row.key)))]
+      : []
+  $: selected = section || sections[0]
+  $: visible = selected ? rows.filter((row) => row.key.startsWith(selected)) : rows
+
+  function showDigits(length: number) {
+    places = length
+    section = ''
+  }
+
+  function notation(recipe: string, numeric: boolean) {
+    return numeric ? Array.from(recipe, (rank) => label(rank, true)).join('・') : recipe
+  }
 </script>
 
-{#snippet cell(recipe: string, number: string)}
+{#snippet cell(recipe: string, number: string, text = number, column?: number)}
   {@const done = !remaining.has(number)}
   {@const exact = done && played.get(number)?.includes(recipe)}
   {@const other = done && !exact}
   {@const status = exact ? 'この並びで達成' : other ? '別の並びで達成' : '未達成'}
-  {@const spelling = Array.from(recipe, (rank) => label(rank, numeric)).join('と')}
+  {@const spelling =
+    recipe.length > 2 ? text : Array.from(recipe, (rank) => label(rank, numeric)).join('と')}
   <button
     class="num"
     class:exact
     class:other
-    aria-label={(spelling === number ? '' : spelling + 'で') + number + ' ' + status}
+    style:grid-column={column}
+    title={recipe.length > 2 ? number : undefined}
+    aria-label={(spelling === number ? '' : spelling + (column ? 'を付けて' : 'で')) +
+      number +
+      ' ' +
+      status}
     on:click={() => numberInfo(number, subject)}
   >
-    {number}
+    {text}
     {#if recipe.length === 1 && spelling !== number}（{spelling}）{/if}
   </button>
 {/snippet}
@@ -57,7 +81,7 @@
       <span>未達成</span>
     </small>
     <h3>1枚で出せる素数</h3>
-    <div class="row">
+    <div class="row singles">
       {#each cardRanks as rank}
         {@const number = recipes.get(rank)}
         {#if number}{@render cell(rank, number)}{/if}
@@ -72,7 +96,10 @@
             <button
               class:active={size === count}
               aria-pressed={size === count}
-              on:click={() => (count = size)}
+              on:click={() => {
+                count = size
+                showDigits(size)
+              }}
             >
               {size}枚
             </button>
@@ -80,49 +107,80 @@
         {/each}
       </div>
     {/if}
-    <div class="row">
-      {#each leading.slice(0, count - 2) as _, index}
-        <label>
-          {index + 1}枚目
-          <select bind:value={leading[index]}>
-            {#each cardRanks as rank}<option value={rank}>{label(rank, numeric)}</option>{/each}
-          </select>
-        </label>
-      {/each}
-      <small>{count > 2 ? '残り2枚は' : ''}左の札から上の札へ読みます。</small>
-    </div>
-    <div class="scroll">
-      <table
-        aria-label={count === 2
-          ? '先頭と末尾の札で引く素数の早見表'
-          : count + '枚で出せる素数の早見表'}
-      >
-        <thead>
-          <tr>
-            <th scope="col" aria-label={count - 1 + '枚目'}><span>{count - 1}枚目</span></th>
-            {#each endings as last}
-              <th scope="col" class="num">{label(last, numeric)}</th>
-            {/each}
-          </tr>
-        </thead>
-        <tbody>
-          {#each cardRanks as rank}
+    {#if count === 2}
+      <small>左の札から上の札へ読みます。</small>
+      <div class="scroll">
+        <table aria-label="先頭と末尾の札で引く素数の早見表">
+          <thead>
             <tr>
-              <th scope="row" class="num">{label(rank, numeric)}</th>
+              <th scope="col" aria-label="1枚目"><span>1枚目</span></th>
               {#each endings as last}
-                {@const recipe = prefix + rank + last}
-                {@const number = recipes.get(recipe)}
-                <td>
-                  {#if number}
-                    {@render cell(recipe, number)}
-                  {:else}<span class="muted" aria-label="合成数">–</span>{/if}
-                </td>
+                <th scope="col" class="num">{label(last, numeric)}</th>
               {/each}
             </tr>
+          </thead>
+          <tbody>
+            {#each cardRanks as rank}
+              <tr>
+                <th scope="row" class="num">{label(rank, numeric)}</th>
+                {#each endings as last}
+                  {@const recipe = rank + last}
+                  {@const number = recipes.get(recipe)}
+                  <td>
+                    {#if number}
+                      {@render cell(recipe, number)}
+                    {:else}<span class="muted" aria-label="合成数">–</span>{/if}
+                  </td>
+                {/each}
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {:else}
+      <div class="row choices" role="group" aria-label="十進数の桁数">
+        {#each Array.from({ length: count + 1 }, (_, i) => count + i) as length}
+          <button aria-pressed={places === length} on:click={() => showDigits(length)}>
+            {length}桁
+          </button>
+        {/each}
+      </div>
+      {#if sections.length}
+        <div
+          class="row choices"
+          class:prefixes={plain}
+          role="group"
+          aria-label={plain ? '先頭の数字' : '絵札の組み合わせ'}
+        >
+          <small>{plain ? '先頭' : '絵札'}</small>
+          {#each sections as key}
+            <button aria-pressed={selected === key} on:click={() => (section = key)}>
+              {plain ? key : notation(key, numeric)}
+            </button>
           {/each}
-        </tbody>
-      </table>
-    </div>
+        </div>
+      {/if}
+      <small class="muted">
+        {plain ? '左の数に右の数字を1つ付けます。' : '絵札の組み合わせごとに札の並びを示します。'}
+      </small>
+      <div class="groups" class:plain role="group" aria-label={count + '枚' + places + '桁の素数'}>
+        {#each visible as { key, items }}
+          <div class="group">
+            <b class="num">{plain ? key : notation(key, numeric)}:</b>
+            <div class="values">
+              {#each items as { recipe, number }}
+                {#if plain}
+                  {@const last = number.slice(-1)}
+                  {@render cell(recipe, number, last, '1379'.indexOf(last) + 1)}
+                {:else}
+                  {@render cell(recipe, number, notation(recipe, numeric))}
+                {/if}
+              {/each}
+            </div>
+          </div>
+        {/each}
+      </div>
+    {/if}
   </div>
   <section class="stack" aria-label="未達成の素数">
     <h3>未達成の素数（{missing.length}種類）</h3>
@@ -153,15 +211,70 @@
   .chart {
     grid-area: 1 / 1 / 3;
   }
-  .legend span,
-  label {
+  .legend span {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
     font-size: var(--sm);
   }
-  select {
-    width: auto;
+  .choices {
+    gap: 4px;
+  }
+  .choices button {
+    min-height: 36px;
+    min-width: 32px;
+    padding: 4px 8px;
+  }
+  .prefixes button {
+    flex: 1;
+    min-width: 24px;
+    max-width: 44px;
+    padding-inline: 4px;
+  }
+  .choices button[aria-pressed='true'] {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--subtle);
+  }
+  .groups {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 8px;
+    font-size: var(--sm);
+  }
+  .group {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: span 2;
+    align-items: baseline;
+    border-bottom: 2px solid var(--line);
+    padding-block: 4px;
+  }
+  .values {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .chart .groups button.num {
+    min-height: 28px;
+    padding: 4px 8px;
+  }
+  .plain {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(3.5ch + 112px)), 1fr));
+    column-gap: 16px;
+  }
+  .plain .group {
+    grid-template-columns: auto 1fr;
+    grid-column: auto;
+    align-items: center;
+    gap: 4px;
+  }
+  .plain .values {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(24px, 1fr));
+  }
+  .chart .plain button.num {
+    padding: 0;
   }
   .scroll {
     scroll-padding-inline-start: 3em;
@@ -192,9 +305,6 @@
     border: 2px solid transparent;
     border-radius: var(--radius);
   }
-  .legend span {
-    gap: 4px;
-  }
   .legend span::before,
   .chart button.num {
     border-color: transparent;
@@ -204,7 +314,7 @@
     font-weight: 400;
     min-height: 40px;
   }
-  .chart .row button {
+  .chart .singles button {
     flex: 1;
     min-width: max-content;
     padding: 4px 8px;
