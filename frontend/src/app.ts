@@ -404,10 +404,10 @@ export async function account(action: string, fields: object = {}) {
   traqEnabled.set(!!reply.traqEnabled)
   return reply.data as Me
 }
-export async function startTraq(action: 'login' | 'delete') {
+export async function traqAuthUrl(action: 'login' | 'delete'): Promise<string> {
   const fields = action === 'login' ? { prefs: get(prefs) } : {}
   const reply = await postAuth('/api/auth/traq', action, fields)
-  location.assign(reply.data.url)
+  return reply.data.url
 }
 export async function connect() {
   if (paused || connecting || socket) return

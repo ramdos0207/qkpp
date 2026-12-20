@@ -8,10 +8,41 @@ test.skip(process.env.QK_ISOLATE_ACCOUNTS !== '1', 'Uses isolated servers and a 
 const emailOptions = ['メールアドレスでログイン', 'メールアドレスで新規登録']
 
 test('traQ is optional and requires a configured server', async ({ page }) => {
-  await page.goto('/#/user/login')
+  await page.goto('/#/user/login/traq')
+  await expect(page).toHaveURL('/#/user/login')
   await expect(page.getByRole('main').getByRole('button')).toHaveText(emailOptions)
   const response = await page.request.post('/api/auth/traq', { data: { action: 'login' } })
   expect((await response.json()).ok).toBe(false)
+})
+
+test('the direct link starts traQ login once and skips it for signed-in users', async ({ page }) => {
+  const traq = await mockTraq()
+  try {
+    await withPreview(async (origin: string) => {
+      const direct = origin + '/#/user/login/traq'
+      const starts: string[] = []
+      page.on('request', (request) => {
+        if (request.url() === origin + '/api/auth/traq') starts.push(request.postDataJSON().action)
+      })
+
+      traq.cancel = true
+      await page.goto(direct)
+      await expect(page).toHaveURL(origin + '/#/user/login/traq-error')
+      await expect(page.getByRole('alert')).toContainText('traQでのログインが完了しませんでした')
+      expect(starts).toEqual(['login'])
+
+      traq.cancel = false
+      await page.goto(direct)
+      await expect(page).toHaveURL(origin + '/#/')
+      await expect(page.getByRole('link', { name: 'First1のプロフィール' })).toBeVisible()
+      await page.goto(direct)
+      await expect(page).toHaveURL(origin + '/#/')
+      expect(starts).toEqual(['login', 'login'])
+      expect(traq.exchanges).toBe(1)
+    }, traq.env)
+  } finally {
+    await traq.close()
+  }
 })
 
 test('traQ consent, retry, login, logout and withdrawal', async ({ page }) => {

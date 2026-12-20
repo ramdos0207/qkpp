@@ -3,7 +3,7 @@
   import {
     me,
     account,
-    startTraq,
+    traqAuthUrl,
     traqEnabled,
     prefs,
     call,
@@ -111,7 +111,7 @@
     saving = true
     try {
       if (action === 'traq' || action === 'traqDelete') {
-        await startTraq(action === 'traq' ? 'login' : 'delete')
+        location.assign(await traqAuthUrl(action === 'traq' ? 'login' : 'delete'))
         saving = false
         return
       }

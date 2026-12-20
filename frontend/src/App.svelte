@@ -19,6 +19,7 @@
   import HeaderLink from './HeaderLink.svelte'
   import Avatar from './Avatar.svelte'
   import Home from './Home.svelte'
+  import TraqLogin from './TraqLogin.svelte'
   import Feedback from './Feedback.svelte'
   import NumberDialog from './NumberDialog.svelte'
   import FindPage from './FindPage.svelte'
@@ -62,6 +63,7 @@
   // Numbers handles both routes. Re-importing it on a change between them
   // would mount it twice and consume a pending score sheet on the first mount.
   $: subpage = section + '/' + $route[1]
+  $: traqLogin = subpage === 'user/login' && $route[2] === 'traq' && $route.length === 3
   $: pageId = !routeEnabled($route)
     ? ''
     : Object.hasOwn(routes, subpage)
@@ -69,7 +71,7 @@
       : section === 'learn'
         ? 'math'
         : section
-  $: page = Object.hasOwn(routes, pageId) ? routes[pageId]() : undefined
+  $: page = !traqLogin && Object.hasOwn(routes, pageId) ? routes[pageId]() : undefined
   $: night = pageId === 'stats' && $route[1] === 'sky'
   $: title =
     section === 'settings'
@@ -217,6 +219,8 @@
   <svelte:boundary>
     {#if !section}
       {#key $identityVersion}<Home />{/key}
+    {:else if traqLogin && ($me.id || $ready)}
+      <TraqLogin />
     {:else if !$ready}
       <p class="empty" role="status">接続しています。</p>
     {:else if page}
