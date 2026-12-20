@@ -59,7 +59,7 @@ function stronger(a: string, b: string, reverse: bool): bool {
   return greater(a, b) != reverse
 }
 
-// 人間の対局で頻出した宣言を優先する。出現回数の区切りは docs/bot.md を参照。
+// 人間の対局で頻出した宣言を優先する。
 // 札の区切り方が異なる場合も同じ十進数として扱い、式と式なしの数は分ける。
 function familiarity(n: string, equation: bool): i32 {
   if (equation) {

@@ -1,4 +1,4 @@
-// 名前付きルール「ダウト」v1。組み込みは docs/rule-api.md を参照。
+// 名前付きルール「ダウト」v1。
 const ranks = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]
 
 export function onStart(): void {
