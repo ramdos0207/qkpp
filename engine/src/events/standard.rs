@@ -323,6 +323,7 @@ impl Table {
         let r = p.history.last().ok_or("操作履歴がありません。")?;
         g.seed = p.seed;
         let seat = r.actor;
+        let hand_before = g.hands[seat].len();
         let names = |ids: &[usize]| ids.iter().map(|&i| p.cards[i].clone()).collect::<Vec<_>>();
         let stair = g.settings.is_classic() && r.tag.ends_with('s');
         let mut value = String::new();
@@ -378,6 +379,7 @@ impl Table {
             g.field = None;
         }
         let revolution = p.game_state.contains_key("revolution");
+        let revolution_changed = g.revolution != revolution;
         g.revolution = revolution;
         g.drew = p.turn_state.contains_key("drawn") && !self.finished();
         g.turn = p.turn;
@@ -427,6 +429,9 @@ impl Table {
             !disqualified && matches!(action, Action::Play { .. }) && g.hands[seat].is_empty();
         let mut row = MoveRecord {
             seat,
+            hand_before,
+            emptied_deck: !drawn.is_empty() && p.deck.is_empty(),
+            revolution_changed,
             give_to: None,
             lead_to: None,
             draw_to: None,

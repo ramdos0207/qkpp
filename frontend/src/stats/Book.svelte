@@ -146,7 +146,7 @@
       <details>
         <summary>未達成の2枚素数（{book.missing.length}種類）</summary>
         <p class="muted">
-          ジョーカーなしで2枚の札から作れる素数です。登録後、素数大富豪系の公式プリセットで初めて出した素数はHNP、サイト初なら新種発見になります。bot戦も対象です。自作卓の記録は自己申告として扱います。
+          ジョーカーなしで2枚の札から作れる素数です。登録後、素数大富豪系の公式プリセットを既定のルールで使って初めて出した素数はHNP、サイト初なら新種発見になります。bot戦も対象です。ルールを調整した卓や自作卓の記録は自己申告として扱います。
         </p>
         <div class="row">
           {#each book.missing as n}<button class="num" on:click={() => numberInfo(n, subject)}>

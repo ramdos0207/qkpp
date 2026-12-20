@@ -215,12 +215,9 @@ pub(super) async fn awards(tx: &Transaction<'_>, uid: &str) -> Result<Reply> {
             (r.get::<_, i64>(1), r.get::<_, Option<i64>>(2)),
         );
     }
-    Ok(Ok(Value::Array(stats::BADGES.iter().enumerate().map(|(i, (name, description))| {
-        let (count, at) = badges.get(*name).copied().unwrap_or_default();
-        let secret = i >= 10 && at.is_none();
-        json!({"name":if secret{"？？？"}else{name},"description":if secret{"隠し実績"}else{description},
-            "at":at,"total":total,"count":count})
-    }).collect())))
+    Ok(Ok(stats::awards::list(total, |name| {
+        badges.get(name).copied().unwrap_or_default()
+    })))
 }
 
 pub(super) async fn leaders(tx: &Transaction<'_>, db: &mut Db, data: &Value) -> Result<Reply> {

@@ -358,13 +358,16 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
         "stats.leaders" => leaders(db, data),
         "stats.awards" => {
             let total = db.users.values().filter(|u| u.registered()).count();
-            let awards=BADGES.iter().enumerate().map(|(i,(name,desc))|{
-                let at=db.stats.awards.get(uid).and_then(|m|m.get(*name));
-                let secret=i>=10&&at.is_none();
-                let count=db.stats.awards.iter().filter(|(user,set)|set.contains_key(*name)&&db.users[*user].registered()).count();
-                json!({"name":if secret{"？？？"}else{name},"description":if secret{"隠し実績"}else{desc},"at":at,"total":total,"count":count})
-            }).collect::<Vec<_>>();
-            Ok(json!(awards))
+            Ok(awards::list(total as i64, |name| {
+                let at = db.stats.awards.get(uid).and_then(|m| m.get(name)).copied();
+                let count = db
+                    .stats
+                    .awards
+                    .iter()
+                    .filter(|(user, set)| set.contains_key(name) && db.users[*user].registered())
+                    .count();
+                (count as i64, at)
+            }))
         }
         _ => Err("unknown".into()),
     }

@@ -832,10 +832,21 @@ test('a custom AA deck against a bot stays self-reported after guest registratio
   const guest = await operation(page, 'stats.book')
   expect(guest.entries[0]).toMatchObject({ number: '11', hnp: false })
   expect(guest.missing).toContain('11')
+  const guestAwards = await operation(page, 'stats.awards')
+  expect(guestAwards.every((a: { at: number | null }) => a.at === null)).toBe(true)
   await register(page)
   const registered = await operation(page, 'stats.book')
   expect(registered.entries[0]).toMatchObject({ number: '11', hnp: false })
   expect(registered.missing).toContain('11')
+  await page.goto('/#/stats/awards')
+  await expect(page.getByRole('heading', { name: /実績.*\/ 23/ })).toBeVisible()
+  await expect(page.getByText(/ルールを調整した対局やbot戦/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: '？？？' })).toHaveCount(2)
+  await expect(page.getByRole('heading', { name: 'グロタンディーク' })).toBeVisible()
+  for (const name of ['初めての出会い', '瞬殺', 'ノードロー', '初勝利']) {
+    await expect(page.locator('.panel').filter({ hasText: name })).toContainText('獲得済み')
+  }
+  await fits(page)
   const practice = await operation(page, 'play.practice', {
     position: { hands: [['A', 'K'], ['3']], deck: [], turn: 0, settings: {}, revolution: false },
     level: 1,
@@ -847,6 +858,7 @@ test('a custom AA deck against a bot stays self-reported after guest registratio
     action: { type: 'play', cards: ['A', 'K'] },
   })
   await page.goto('/#/stats/pairs')
+  await expect(page.getByText(/42種類が対象/)).toBeVisible()
   await expect(chart.getByRole('button', { name: 'AとAで11 未達成' })).toBeVisible()
   await expect(chart.getByRole('button', { name: 'AとKで113 未達成' })).toBeVisible()
   await expect(page.getByRole('progressbar', { name: '数の種類' })).toHaveAttribute('max', '38')

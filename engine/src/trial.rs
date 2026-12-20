@@ -76,6 +76,9 @@ impl Sample {
         game.log
             .extend(self.history.iter().map(|p| crate::MoveRecord {
                 seat: p.seat,
+                hand_before: 0,
+                emptied_deck: false,
+                revolution_changed: false,
                 give_to: None,
                 lead_to: None,
                 draw_to: None,

@@ -66,6 +66,14 @@ pub struct Field {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct MoveRecord {
     pub seat: usize,
+    /// Facts from the committed positions, available when projecting a
+    /// score sheet. They do not change the saved or public move format.
+    #[serde(skip)]
+    pub hand_before: usize,
+    #[serde(skip)]
+    pub emptied_deck: bool,
+    #[serde(skip)]
+    pub revolution_changed: bool,
     #[serde(default, rename = "giveTo", skip_serializing_if = "Option::is_none")]
     pub give_to: Option<usize>,
     /// A changed lead on the newly empty table. Older games and ordinary

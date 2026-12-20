@@ -1132,6 +1132,7 @@ paths:
             result: {$ref: '#/components/schemas/Leaders'}
           stats.awards:
             summary: 自分の実績と取得者数を取得する
+            description: 素数大富豪、初心者向け、合成数大富豪、半素数大富豪の公式プリセットが対象。ルールの調整やbot戦も含む。自作卓、普通の大富豪、練習、試し対局は対象外。
             access: 全員
             effect: read
             request: {$ref: '#/components/schemas/Empty'}
@@ -2603,6 +2604,7 @@ components:
         delta: {type: integer}
         achievements:
           type: array
+          description: この対局で本人が新たに獲得した実績名。対象の公式プリセットではルールを調整していても判定する。
           items: {type: string}
         hnp:
           type: array
@@ -2982,6 +2984,7 @@ components:
         owner: {$ref: '#/components/schemas/Identity'}
     Award:
       type: object
+      description: 全23件のうち隠し実績2件は未獲得の間、名前を「？？？」、説明を「隠し実績」として返す。
       required: [name, description, at, total, count]
       properties:
         name: {type: string}

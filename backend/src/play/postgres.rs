@@ -205,12 +205,13 @@ pub(crate) async fn conclude(tx: &Transaction<'_>, before: &mut Db, db: &mut Db)
         }
         if !room.practice
             && let Some(game) = room.record()
+            && !game.settings.is_classic()
         {
             numbers.extend(
                 game.log
                     .iter()
                     .map(|m| m.value.clone())
-                    .filter(|s| !s.is_empty()),
+                    .filter(|s| !s.is_empty() && s != "X"),
             );
         }
     }

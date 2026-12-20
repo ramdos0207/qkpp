@@ -146,7 +146,8 @@ fn evaluate_expression(
 }
 
 impl Action {
-    pub(crate) fn used(&self) -> Vec<&String> {
+    /// All cards submitted in a play, including the bases and exponents.
+    pub fn used(&self) -> Vec<&String> {
         match self {
             Self::Play { cards, factors, .. } => cards
                 .iter()

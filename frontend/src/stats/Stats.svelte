@@ -253,6 +253,10 @@
       <h2>実績　{$awards.data?.filter((a) => a.at).length || 0} / {$awards.data?.length || 0}</h2>
       {#if $me.guest}<a href="#/user/register">登録して実績を記録</a>{/if}
     </div>
+    <p>
+      対象は公式の素数大富豪、素数大富豪（初心者向け）、合成数大富豪、半素数大富豪です。
+      ルールを調整した対局やbot戦も含みます。
+    </p>
     <div class="lists">
       {#each $awards.data || [] as badge}
         <div class="panel stack">

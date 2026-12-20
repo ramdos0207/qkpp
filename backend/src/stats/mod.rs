@@ -1,3 +1,4 @@
+mod awards;
 mod history;
 pub(crate) mod postgres;
 mod rating;
@@ -91,6 +92,8 @@ pub struct Stats {
     awards: Shared<HashMap<String, HashMap<String, i64>>>,
     ratings: Shared<HashMap<String, HashMap<String, Rating>>>,
     #[serde(skip)]
+    prior_awards: awards::History,
+    #[serde(skip)]
     public: HashSet<String>,
     #[serde(skip)]
     summaries: HashMap<String, qk_engine::events::TurnSummary>,
@@ -140,6 +143,7 @@ pub fn encounter(db: &mut Db, uid: &str, kind: &str, value: &str, cards: &str, l
     });
 }
 pub fn transfer(db: &mut Db, uid: &str) {
+    awards::transfer(db, uid);
     let today = day(now());
     let stats = &mut *db.stats;
     if let Some(logs) = stats.logs.get_mut(uid) {
@@ -155,7 +159,6 @@ pub fn transfer(db: &mut Db, uid: &str) {
             }
         }
     }
-    award(db, uid);
 }
 fn games<'a>(db: &'a Db, uid: &'a str) -> impl DoubleEndedIterator<Item = &'a Match> {
     let first_day = db
@@ -216,81 +219,12 @@ pub fn club_rating(db: &Db, uid: &str) -> i64 {
         .unwrap_or(i64::from(INITIAL_RATING))
 }
 
-const BADGES: [(&str, &str); 12] = [
-    ("初めての出会い", "対局で素数を出す"),
-    ("新種発見", "サイトで初めての素数を出す"),
-    ("2枚の達人", "ジョーカーなしの2枚素数をすべて出す"),
-    ("大きな一手", "10枚以上で素数を出す"),
-    ("百の出会い", "100種類の素数を出す"),
-    ("初勝利", "対局で1位になる"),
-    ("革命家", "1729で革命を起こした対局で勝つ"),
-    ("等式の美", "合成数出しで上がる"),
-    ("双子の星", "双子素数を両方出す"),
-    ("鏡の中", "2桁以上の回文素数で上がる"),
-    ("グロタンディーク", "57を出す"),
-    ("QK++", "QとKだけで1213を出して上がる"),
-];
 fn two_cards() -> HashSet<String> {
     (1..=13)
         .flat_map(|a| (1..=13).map(move |b| format!("{a}{b}")))
         .filter(|n| social::valid_prime(n))
         .collect()
 }
-fn award(db: &mut Db, uid: &str) -> Vec<String> {
-    if !db.users.get(uid).is_some_and(User::registered) {
-        return vec![];
-    }
-    let mut eligible = [false; BADGES.len()];
-    let mut primes = HashSet::new();
-    let mut pairs = two_cards();
-    for entry in logs(db, uid) {
-        if entry.hnp {
-            primes.insert(entry.number.clone());
-        }
-        eligible[1] |= entry.discovery;
-        if entry.kind == "play" && entry.prime {
-            if entry.cards.len() == 2 && !entry.cards.contains('X') {
-                pairs.remove(&entry.number);
-            }
-            eligible[3] |= entry.cards.len() >= 10;
-        }
-    }
-    eligible[0] = !primes.is_empty();
-    eligible[2] = pairs.is_empty();
-    eligible[4] = primes.len() >= 100;
-    eligible[8] = primes.iter().any(|n| {
-        n.parse::<num_bigint::BigUint>()
-            .is_ok_and(|v| primes.contains(&(v + 2u8).to_string()))
-    });
-    for game in games(db, uid) {
-        let win = game.won(uid);
-        eligible[5] |= win;
-        for h in &game.hands {
-            if h.uid != uid || h.penalty {
-                continue;
-            }
-            eligible[6] |= win && h.revolution;
-            eligible[7] |= h.out && h.factors;
-            eligible[9] |= h.prime
-                && h.out
-                && h.number.len() > 1
-                && h.number.chars().eq(h.number.chars().rev());
-            eligible[10] |= h.number == "57";
-            eligible[11] |= h.out && h.cards == "QK" && h.number == "1213";
-        }
-    }
-    let mut fresh = vec![];
-    let badges = db.stats.awards.entry(uid.into()).or_default();
-    for (i, eligible) in eligible.into_iter().enumerate() {
-        let name = BADGES[i].0;
-        if eligible && !badges.contains_key(name) {
-            badges.insert(name.into(), now());
-            fresh.push(name.to_owned());
-        }
-    }
-    fresh
-}
-
 pub fn profile(db: &Db, uid: &str) -> Value {
     let games: Vec<_> = games(db, uid).collect();
     let wins = games.iter().filter(|g| g.won(uid)).count();
@@ -321,9 +255,14 @@ pub fn profile(db: &Db, uid: &str) -> Value {
                 logs.iter().filter(|e| e.discovery).count() as i64,
             ]
         });
+    let awards = db.stats.awards.get(uid).map(|held| {
+        held.iter()
+            .filter(|(name, _)| awards::active(name))
+            .collect::<HashMap<_, _>>()
+    });
     json!({"games":games,"wins":wins,"count":count,
         "discoveries":discoveries,"rank":rank,"ratedGames":total,
-        "awards":db.stats.awards.get(uid),"ratings":ratings,"standard":club_rating(db,uid)})
+        "awards":awards,"ratings":ratings,"standard":club_rating(db,uid)})
 }
 
 pub(crate) fn finish_events(
@@ -440,7 +379,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
     let mut hands = vec![];
     let mut plays = 0;
     let mut outcomes = json!({});
-    let mut revolution = false;
+    let official = game.settings.official();
     for (i, m) in game.log.iter().enumerate() {
         let Action::Play {
             cards,
@@ -457,46 +396,48 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
         let uid = &players[m.seat];
         let recipe: String = cards.iter().filter_map(|s| s.chars().next()).collect();
         let step = i + 1;
-        let link = format!("/replay/{room}/{step}");
         let prime = m.value.parse().is_ok_and(|n| qk_math::is_prime(&n));
         hands.push(Hand {
             uid: uid.clone(),
             number: m.value.clone(),
             prime,
-            cards: recipe.clone(),
+            cards: recipe,
             penalty: m.penalty,
             out: m.out,
             factors: !factors.is_empty(),
             used_joker: !jokers.is_empty() || m.value == "X",
-            revolution: m.revolution != revolution && m.value == "1729",
+            revolution: m.revolution_changed && m.value == "1729",
             cut: m.clear && m.value == "57" && factors.is_empty() && game.settings.cut57,
             after_draw: i > 0
                 && game.log[i - 1].seat == m.seat
                 && matches!(game.log[i - 1].action, Action::Draw),
             step,
         });
-        revolution = m.revolution;
-        if m.value == "X" {
+    }
+    let mut awards = awards::finish(db, game, players, &hands);
+    for h in &hands {
+        if h.number == "X" {
             continue;
         }
-        if !game.settings.official() {
-            if !m.penalty {
-                encounter(db, uid, "import", &m.value, &recipe, &link);
+        let link = format!("/replay/{room}/{}", h.step);
+        if !official {
+            if !h.penalty {
+                encounter(db, &h.uid, "import", &h.number, &h.cards, &link);
             }
             continue;
         }
-        for (value, cards) in m.declared_factors(game.settings.base) {
-            encounter(db, uid, "factor", &value, &cards, &link);
+        for (value, cards) in game.log[h.step - 1].declared_factors(game.settings.base) {
+            encounter(db, &h.uid, "factor", &value, &cards, &link);
         }
         for user in players {
-            let kind = if user == uid {
-                if m.penalty { "miss" } else { "play" }
-            } else if !m.penalty {
+            let kind = if user == &h.uid {
+                if h.penalty { "miss" } else { "play" }
+            } else if !h.penalty {
                 "seen"
             } else {
                 continue;
             };
-            encounter(db, user, kind, &m.value, &recipe, &link)
+            encounter(db, user, kind, &h.number, &h.cards, &link)
         }
     }
     db.stats.games.push(Shared::from(Match {
@@ -507,7 +448,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
         preset: game.settings.preset.clone(),
         label: game.settings.preset_label(),
         ranked,
-        official: game.settings.official(),
+        official,
         team: game.team(),
         deltas: deltas.clone(),
         points,
@@ -517,7 +458,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
     }));
     let prefix = format!("/replay/{room}/");
     for uid in players {
-        let achievements = award(db, uid);
+        let achievements = awards.remove(uid).unwrap_or_default();
         let current = logs(db, uid)
             .iter()
             .rev()

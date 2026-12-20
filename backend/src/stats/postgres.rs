@@ -1,7 +1,8 @@
 //! Indexed inputs for the shared stats projections. Live games just append
-//! encounters. A finish needs only the last five games and badge evidence.
+//! encounters. A finish needs only matching book entries and badge evidence.
 mod save;
 mod views;
+use super::awards::{PRESETS, SHORT_PRIMES};
 use super::{Encounter, Hand, Match, Rating};
 use crate::{
     Db, Reply, day, field, now, play, social,
@@ -225,23 +226,54 @@ pub(crate) async fn transfer(tx: &Transaction<'_>, db: &mut Db, uid: &str) -> Re
         )
         .await?,
     );
-    let numbers = super::logs(db, uid)
-        .iter()
-        .filter(|e| e.prime && e.kind == "play")
-        .map(|e| e.number.clone())
-        .collect::<Vec<_>>();
-    discoveries(tx, db, &numbers).await?;
     let ids = tx
         .query(
             "SELECT m.room FROM qk_results r JOIN qk_matches m USING(room) WHERE actor=$1
-                AND finished_ms>=$2",
-            &[&uid, &today],
+                AND finished_ms>=$2 AND m.preset=ANY($3)",
+            &[&uid, &today, &PRESETS.as_slice()],
         )
         .await?
         .iter()
         .map(|r| r.get(0))
         .collect::<Vec<_>>();
-    games(tx, db, &ids, Hands::All).await
+    games(tx, db, &ids, Hands::All).await?;
+    // The match summary alone lacks draws and timeouts. Only today's guest
+    // games need the original committed positions for a registration.
+    play::postgres::rooms(tx, db, &ids).await?;
+    let mut numbers = super::logs(db, uid)
+        .iter()
+        .filter(|e| e.prime && e.kind == "play")
+        .map(|e| e.number.clone())
+        .collect::<Vec<_>>();
+    numbers.extend(
+        db.stats
+            .games
+            .iter()
+            .flat_map(|g| &g.hands)
+            .filter(|h| h.uid == uid && h.prime && !h.penalty)
+            .map(|h| h.number.clone()),
+    );
+    discoveries(tx, db, &numbers).await?;
+    prior_plays(tx, db, &numbers).await
+}
+
+// Configured tables are self-reported in the book, so use server match
+// records for achievements. Guests only claim a number on registration.
+async fn prior_plays(tx: &Transaction<'_>, db: &mut Db, numbers: &[String]) -> Result {
+    for r in tx
+        .query(
+            "SELECT DISTINCT n FROM unnest($1::text[]) n WHERE EXISTS (
+            SELECT 1 FROM qk_hands h JOIN qk_matches m USING(room) JOIN qk_users u ON u.id=h.actor
+            WHERE h.number=n AND h.prime AND NOT h.penalty AND m.preset=ANY($2)
+            AND (u.deleted OR (u.handle<>'' AND m.finished_ms >=
+                ((u.created_ms + 32400000) / 86400000) * 86400000 - 32400000)))",
+            &[&numbers, &PRESETS.as_slice()],
+        )
+        .await?
+    {
+        db.stats.prior_awards.seen.insert(r.get(0));
+    }
+    Ok(())
 }
 
 pub(crate) async fn prepare(
@@ -252,34 +284,49 @@ pub(crate) async fn prepare(
 ) -> Result {
     ratings(tx, db, players).await?;
     awards(tx, db, players).await?;
-    discoveries(tx, db, numbers).await?;
-    let mut candidates = numbers.to_vec();
-    for n in numbers
-        .iter()
-        .filter_map(|s| s.parse::<num_bigint::BigUint>().ok())
-    {
-        candidates.push((&n + 2u8).to_string());
-        if n > 2u8.into() {
-            candidates.push((n - 2u8).to_string());
-        }
+    if numbers.is_empty() {
+        return Ok(());
     }
-    // Previous badges persist. Check new primes and their twins, the first
-    // hundred HNPs and distinct two-card recipes, not the whole log.
+    discoveries(tx, db, numbers).await?;
+    prior_plays(tx, db, numbers).await?;
+    // Keep the existing HNP uniqueness check independent of badge progress.
     logs(
         db,
         tx.query(
-            "WITH evidence AS (
-            SELECT seq FROM qk_encounters WHERE uid=ANY($1) AND hnp AND number=ANY($2)
-            UNION SELECT q.seq FROM unnest($1::text[]) AS p(id) CROSS JOIN LATERAL
-                (SELECT seq FROM qk_encounters WHERE uid=p.id AND hnp LIMIT 100) q
-            UNION SELECT min(seq) FROM qk_encounters WHERE uid=ANY($1) AND kind='play'
-                AND prime
-                AND octet_length(cards)=2 AND strpos(cards,'X')=0 GROUP BY uid,number
-            ) SELECT e.* FROM qk_encounters e JOIN evidence USING(seq) ORDER BY seq",
-            &[&players, &candidates],
+            "SELECT * FROM qk_encounters WHERE uid=ANY($1) AND hnp AND number=ANY($2) ORDER BY seq",
+            &[&players, &numbers],
         )
         .await?,
     );
+    let members: Vec<_> = players
+        .iter()
+        .filter(|id| db.users.get(*id).is_some_and(|u| u.registered()))
+        .collect();
+    let cutoffs: Vec<_> = members.iter().map(|id| cutoff(db, id)).collect();
+    // At most 100 distinct primes per player, prioritizing the complete set
+    // of one- and two-card targets even with an alternate radix.
+    for row in tx
+        .query(
+            "SELECT p.uid,q.number,q.short FROM unnest($1::text[], $2::bigint[]) p(uid,since_ms)
+        CROSS JOIN LATERAL (
+            SELECT h.number, bool_or(h.number=ANY($4) AND octet_length(h.cards) BETWEEN 1 AND 2
+                AND strpos(h.cards,'X')=0) AS short
+            FROM qk_results r JOIN qk_matches m USING(room) JOIN qk_hands h USING(room)
+            WHERE r.actor=p.uid AND h.actor=p.uid AND m.finished_ms>=p.since_ms
+                AND m.preset=ANY($3) AND h.prime AND NOT h.penalty
+            GROUP BY h.number ORDER BY short DESC LIMIT 100
+        ) q",
+            &[&members, &cutoffs, &PRESETS.as_slice(), &*SHORT_PRIMES],
+        )
+        .await?
+    {
+        db.stats
+            .prior_awards
+            .collections
+            .entry(row.get(0))
+            .or_default()
+            .add(row.get(1), row.get(2));
+    }
     Ok(())
 }
 

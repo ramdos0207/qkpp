@@ -429,9 +429,20 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     assert.deepEqual(traq.iconRequests, [])
   })
   let member
+  async function playThree(client) {
+    const room = await client('play.solo', {
+      level: 1, settings: { handSize: 1, deck: '2*3', jokers: 0 },
+    })
+    const { eventView } = await client('play.room', room)
+    await client('play.action', {
+      ...room, index: 0, action: { type: 'play', cards: [eventView.hands[0][0].card] },
+    })
+    return (await client('play.room', room)).result
+  }
   await t.test('traQ upgrades a guest without merging a matching local handle', async () => {
     const client = await connect(before.cookie)
     await client('math.mark', { kind: 'lookup', number: '47' })
+    assert.deepEqual((await playThree(client))[before.me.id].achievements, [])
     await client.close()
     member = await callback(before.cookie, await authorize(before.cookie), '/#/')
     assert.equal(member.me.id, before.me.id)
@@ -704,6 +715,14 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     assert.notEqual(edited, member.me.iconUrl)
     await getIcon(edited)
     assert((await client('stats.book')).entries.some((e) => e.number === '47'))
+    const badges = await client('stats.awards')
+    assert.equal(badges.length, 23)
+    assert.equal(badges.filter((b) => b.name === '？？？').length, 2)
+    assert(badges.some((b) => b.name === 'グロタンディーク' && b.at === null))
+    for (const name of ['初勝利', '瞬殺', '初めての出会い', '新種発見', 'ノードロー', 'メルセンヌ', 'フェルマー']) {
+      assert(badges.some((b) => b.name === name && b.at), name)
+    }
+    assert.deepEqual((await playThree(client))[member.me.id].achievements, [])
     await client.close()
     const guest = await auth({ action: 'start' })
     traq.claims.preferred_username = 'Renamed'
@@ -1118,7 +1137,6 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.deepEqual(passes.find((g) => g.id === room.id).search.hits.map((h) => h.step), [2])
   const draws = await peer('stats.history', { search: { by: 'other', kind: 'draw' } })
   assert.equal(draws.find((g) => g.id === room.id).search.hits[0].step, 1)
-  await owner('stats.awards')
   await owner('stats.numbers')
   const personal = await owner('stats.numbers', {days: 7, imports: true})
   assert.deepEqual(personal.supplemental, [0, 1])
@@ -1126,6 +1144,12 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.deepEqual(confirmed.supplemental, [1, 0])
   const competitive = await peer('stats.numbers', {onsite: true, matchType: 'rated'})
   assert.deepEqual(competitive.supplemental, [0, 0])
+  const configured = (await playThree(owner))[host.me.id]
+  assert.deepEqual(configured.hnp, [])
+  assert.deepEqual(configured.discoveries, [])
+  assert(configured.achievements.includes('瞬殺'))
+  assert(!configured.achievements.includes('新種発見'))
+  assert((await owner('stats.awards')).some((b) => b.name === '瞬殺' && b.at))
   const ranked = await owner('play.create')
   await owner('play.config', { ...ranked, config: { ranked: true, first: 0, spectatorHands: true } })
   await owner('play.bot', { ...ranked, level: 3 })
