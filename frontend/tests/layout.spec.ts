@@ -22,8 +22,6 @@ const paths = [
   'learn/puzzles',
   'learn/puzzles/cut',
   'learn/editor',
-  'learn/revisit',
-  'learn/drill',
   'learn/solo',
   'learn/daily',
   'learn/time',

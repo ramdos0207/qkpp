@@ -3,7 +3,6 @@
   import { ArrowLeft, ArrowRight } from 'lucide-svelte'
   import { numberInfo } from '../app'
   import Played from '../play/Played.svelte'
-  import PracticeMove from './PracticeMove.svelte'
   import SheetReplay from './SheetReplay.svelte'
   import type { Score, Step } from './sheet'
   import { onMount } from 'svelte'
@@ -144,7 +143,6 @@
               </button>{/if}
           {/if}
         </div>
-        {#key index}<PracticeMove move={step} newTab />{/key}
       {:else}<strong>{caption(step)}</strong>{/if}
     </div>
   {:else}

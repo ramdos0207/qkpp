@@ -863,15 +863,7 @@ test('Jokers can form a complete factorization, replay and share the result', as
   await noOverflow(page)
   await button(page, '1手戻る').click()
   await expect(button(page, '1手進む')).toBeEnabled()
-  const practice = page.locator('details').filter({ hasText: '本譜の手で練習' })
-  if (!flags.learn) {
-    await expect(practice).toHaveCount(0)
-    return
-  }
-  await practice.locator('summary').press('Enter')
-  await expect(practice).toHaveJSProperty('open', true)
-  await expect(practice).toHaveText('本譜の手で練習')
-  await expect(practice.locator(':scope > :not(summary)')).toHaveCount(0)
+  await expect(page.getByText('本譜の手で練習')).toHaveCount(0)
   await noOverflow(page)
 })
 
@@ -1425,8 +1417,7 @@ test('A practice position plays a 57 cut that keeps the turn and opens review', 
   await expect(choices.getByRole('button', { pressed: true })).toContainText('本譜')
   await expect(preview.getByRole('img')).toHaveCount(2)
   await expect(preview).toContainText('上がりまでの手順')
-  await preview.getByText('この候補で練習').click()
-  await expect(preview.getByRole('button', { name: '暗記リストに追加' })).toBeVisible()
+  await expect(preview.getByRole('button', { name: '暗記リストに追加' })).toHaveCount(0)
   await choices.getByRole('button', { name: '3', exact: true }).press('Enter')
   await expect(preview.getByRole('img')).toHaveCount(1)
   await expect(preview.getByRole('img', { name: '3' })).toBeVisible()
@@ -1436,7 +1427,6 @@ test('A practice position plays a 57 cut that keeps the turn and opens review', 
   const predict = page.getByLabel('次の手を隠して考える')
   await predict.check()
   await expect(page.getByRole('heading', { name: '全員の手札' })).toHaveCount(0)
-  await expect(page.getByText('本譜の手で練習')).toHaveCount(0)
   await expect(page.getByRole('log')).toHaveCount(0)
   await expect(choices).toHaveCount(0)
   await button(page, '次の手と候補を見る').click()

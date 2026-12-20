@@ -88,14 +88,7 @@
           : undefined
         info =
           '元の手番を自分の席にして開きました。ドロー・パス済みなどの途中経過は引き継ぎません。'
-        if (pending.study) {
-          info = '振り返った詰めの初期配置です。'
-          analyze({
-            ...storedPlan(pending.study.best),
-            origin: 'study',
-            alternative: pending.study.alternative,
-          })
-        } else if (pending.sheet) {
+        if (pending.sheet) {
           backToSheet = sheetPath()
           info =
             '数譜の検討用の配置です。未記録の山札や再利用する札の順序は必要に応じて調整してください。'

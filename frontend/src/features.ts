@@ -17,6 +17,11 @@ export function pageEnabled(path: string, flags = features) {
 }
 
 export function routeEnabled([section, tab, event, table]: string[], flags = features) {
+  if (section === 'learn')
+    return (
+      flags.learn &&
+      (!tab || ['tutorial', 'puzzles', 'editor', 'solo', 'time', 'daily'].includes(tab))
+    )
   if (section === 'math' && tab === 'live' && event && table) return flags.events
   if (section === 'guide' && tab === 'book') return flags.stats
   return !Object.hasOwn(flags, section) || flags[section as keyof typeof flags]

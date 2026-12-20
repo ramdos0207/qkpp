@@ -1,8 +1,7 @@
 <script lang="ts">
-  import { call, jstDay, me, online, route } from '../app'
+  import { call, jstDay, me, online } from '../app'
   import { presets } from '../rules/types'
   import type { Catalog, Puzzle } from './learn'
-  import History from './History.svelte'
 
   let catalog: Catalog | undefined
   let filter = 'all'
@@ -83,20 +82,15 @@
       ? '作品を読み込んでいます。'
       : '作品の取得には接続が必要です。オンラインに戻ると自動で読み込みます。'}
   </p>
-{:else if $route[1] === 'review'}
-  <History {catalog} />
 {:else}
   <div class="stack">
-    <div class="spread">
-      <h2>詰め素数大富豪</h2>
-      <a href="#/learn/review">解答履歴・復習</a>
-    </div>
+    <h2>詰め素数大富豪</h2>
     <p>
       両者の手札と山札が見える局面から、最善を尽くすCPUに勝つと正解です。問題ごとの最初の勝敗でレートが変わります。
     </p>
     {#if $me.guest}
       <small>
-        ゲストの成績と解答履歴は日本時間の当日分のみです。
+        ゲストの成績は日本時間の当日分のみです。
         <a href="#/user/register">
           今日中に登録
         </a>すると記録を引き継ぎ、成績が順位表の対象になります。

@@ -41,13 +41,12 @@ export function puzzleRoom(attempt: Attempt) {
 export function soloRoom(
   cards: string,
   field: string,
-  opts: { factors: boolean; revolution?: boolean; draw?: boolean; drew?: boolean },
+  opts: { factors: boolean; draw: boolean; drew: boolean },
 ): Active {
   const view = layout([Array.from(cards)])
   const settings = preset()
   settings.factors = opts.factors
   view.noDraw = !opts.draw
-  view.revolution = !!opts.revolution
   if (field)
     view.field = {
       seat: 0,
@@ -57,7 +56,7 @@ export function soloRoom(
       jokers: [],
     }
   view.remaining = opts.draw && !opts.drew ? 1 : 0
-  view.drew = !!opts.drew
+  view.drew = opts.drew
   if (view.drew)
     view.log = [
       {
@@ -72,7 +71,7 @@ export function soloRoom(
         value: '',
       },
     ]
-  return localTable(view, settings, ['あなた'], '手札の練習')
+  return localTable(view, settings, ['あなた'], '遊び方')
 }
 
 export function raceRoom(run: Run, moves: MoveRecord[]) {

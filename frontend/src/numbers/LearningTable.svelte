@@ -13,7 +13,6 @@
   export let hint = ''
   export let subtitle = ''
   export let quiz: { title: string; cards: string[]; text: string } | undefined = undefined
-  export let initialAction: Action | undefined = undefined
   const send: Send = async (op, data) => {
     const { index, action } = data as { index: number; action: Action }
     if (op !== 'action' || busy || done || index !== room.view.log.length) return false
@@ -36,9 +35,7 @@
 >
   <slot name="above" />
   {#if !done}
-    {#key initialAction}
-      <Hand {room} {busy} {send} {exercise} {initialAction} />
-    {/key}
+    <Hand {room} {busy} {send} {exercise} />
   {/if}
   <slot />
   <svelte:fragment slot="side"><slot name="side" /></svelte:fragment>

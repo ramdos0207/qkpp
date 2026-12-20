@@ -1252,30 +1252,22 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   }
   const ticket = await owner('learn.move', {
     nonce: attempt.nonce,
-    marked: true,
-    ms: 1200,
     action: { type: 'play', cards: ['5', '7'] },
   })
   await poll(ticket)
   const turn = await owner('learn.apply', ticket)
-  const shown = await owner('learn.reveal', {
-    nonce: turn.nonce,
-    marked: true,
-    ms: 500,
-  })
-  const step = { record: shown.nonce, index: 0 }
-  const compare = await poll(await owner('learn.analyze', step))
-  assert.equal(compare.analysis.after, 0)
-  await peer('learn.analyze', step, false)
-  await owner('learn.bookmark', { ...step, marked: false })
-  const past = await owner('learn.puzzle', { ...puzzle, record: shown.nonce })
-  assert.equal(past.study[0].marked, false)
-  await owner('learn.start', { ...puzzle, ...step, index: 1 })
+  const shown = await owner('learn.reveal', { nonce: turn.nonce })
+  assert.equal(shown.gaveUp, true)
+  assert.ok(!('study' in shown))
+  assert.deepEqual(await owner('learn.puzzle', puzzle), shown)
+  const retry = await owner('learn.start', { ...puzzle, restart: true })
+  assert.equal(retry.finished, false)
+  assert.deepEqual(retry.log, [])
   await owner('learn.vote', { id: 'cut', score: 4 })
   const proof = await owner('learn.verify', { position })
   await poll(proof)
   await owner('learn.publish', { ...proof, title: 'example' })
-  await owner('learn.catalog')
+  assert.ok(!('recent' in (await owner('learn.catalog'))))
   const race = await owner('learn.race', { daily: true })
   const extra = await owner('learn.draw', { daily: true, id: race.id, step: 0 })
   await owner('learn.play', {

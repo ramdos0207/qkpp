@@ -59,7 +59,7 @@ const sections: Record<string, string[][]> = {
     ['stats/certificate', '段級位', '免状 PDF'],
   ],
   学習: [
-    ['learn', '今日の学習', '問題 復習 デイリー'],
+    ['learn', '今日の学習', '問題 デイリー'],
     [
       'learn/tutorial',
       '遊び方',
@@ -68,14 +68,8 @@ const sections: Record<string, string[][]> = {
     ['learn/puzzles', '詰め素数大富豪', '詰め問題 解く 作品集 レート'],
     ['learn/editor', '局面エディタ', '詰め 作る 作品 公開 指し直し 検討'],
     ['learn/solo', '一人で遊ぶ', 'ひとりで遊ぶ bot ボット 対局'],
-    ['learn/plan', '組み切りの練習', '上がり 全出し 手札 分け方'],
     ['learn/time', 'タイムアタック', '時間 早出し 全出し'],
     ['learn/daily', 'デイリーチャレンジ', '今日の手札 タイム'],
-    ['learn/drill', '暗記練習', '判定 苦手な数 復習 1001 倍数'],
-    ['learn/families', '1枚ずつ変えて覚える', '穴埋め パターン 暗記'],
-    ['learn/arrange', '同じ札を並べ替える', 'パターン 暗記 順列'],
-    ['learn/recall', '手札から出す練習', '思い出す 暗記'],
-    ['learn/revisit', '実戦の復習', '本譜 振り返り 予定 局後検討'],
   ],
   '設定・ユーザー': [
     ['notices', '通知', 'お知らせ 未読 招待'],

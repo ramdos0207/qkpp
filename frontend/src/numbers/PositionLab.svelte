@@ -19,7 +19,6 @@
     line,
     splitPoint,
     snapshot,
-    storedPlan,
     activeRoom,
     type Line,
     type Plan,
@@ -28,7 +27,6 @@
   import { zoneName, type Recording } from './position'
   import PositionExample from './PositionExample.svelte'
   import PositionSuite from './PositionSuite.svelte'
-  import PracticeMove from './PracticeMove.svelte'
   import PositionSearch from './PositionSearch.svelte'
 
   export let setup: Position
@@ -90,16 +88,8 @@
   })
   async function start() {
     let checked: Line | undefined
-    let alternative: Line | undefined
     const ok = await change(async () => {
       await active.start(setup)
-      if (plan?.alternative?.length) {
-        const other = storedPlan({ log: plan.alternative, cursor: 0 })
-        alternative = await active.replay(
-          other,
-          (n) => (progress = '自分の手から' + n + '手を再現中…'),
-        )
-      }
       if (plan) {
         const size = plan.line.length
         checked = await active.replay(plan, (n) => (progress = n + ' / ' + size + '手を再現中…'))
@@ -107,19 +97,16 @@
     })
     if (ok && checked) {
       original = end = checked
-      if (alternative) store(alternative, '自分の手からの応手')
       const title =
-        plan?.origin === 'study'
-          ? '最善手順'
-          : plan?.origin === 'sheet'
-            ? '数譜の手順'
-            : plan?.origin === 'compared'
-              ? '照合した手順'
-              : plan?.saved
-                ? '保存した手順'
-                : '検証手順'
+        plan?.origin === 'sheet'
+          ? '数譜の手順'
+          : plan?.origin === 'compared'
+            ? '照合した手順'
+            : plan?.saved
+              ? '保存した手順'
+              : '検証手順'
       store(checked, title)
-      panel = alternative ? '比較' : '手順'
+      panel = '手順'
     }
   }
 
@@ -244,12 +231,7 @@
       <button on:click={close}><ArrowLeft size={16} />編集に戻る</button>
     </div>
   </div>
-  {#if plan?.origin === 'study' && plan.saved}
-    <p>
-      復習で選んだ{plan.saved.cursor +
-        1}手目の直前から、最善手順や別の手を試せます。ここでの着手は問題レートや解答履歴に影響しません。
-    </p>
-  {:else if plan?.origin === 'sheet'}
+  {#if plan?.origin === 'sheet'}
     <p class="muted">
       数譜と照合できた手順を再現しました。山札は検討用の配置です。ここでの着手は元の対局や図鑑に記録されません。
     </p>
@@ -275,13 +257,13 @@
         <button class="link" disabled={busy || !cursor} on:click={() => seek(0)}>
           最初に戻す
         </button>
-        {#if (plan?.origin === 'study' || plan?.origin === 'sheet') && plan.saved && original && (cursor !== plan.saved.cursor || original !== end)}
+        {#if plan?.origin === 'sheet' && plan.saved && original && (cursor !== plan.saved.cursor || original !== end)}
           <button
             class="link"
             disabled={busy}
             on:click={() => seek(plan?.saved?.cursor ?? 0, original)}
           >
-            {plan.origin === 'sheet' ? '数譜で選んだ局面へ' : '復習した手の直前へ'}
+            数譜で選んだ局面へ
           </button>
         {/if}
       </div>
@@ -331,12 +313,6 @@
           {#if last.action.type === 'play'}<small>{eventLabel(last)}</small>{/if}
         </div>
         {#if last.action.type === 'play'}
-          <PracticeMove
-            move={last}
-            {settings}
-            reverse={cursor > 1 ? end.log[cursor - 2].revolution : setup.revolution}
-            newTab
-          />
           {#key current}
             <PositionExample
               {setup}

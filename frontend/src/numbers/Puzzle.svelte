@@ -1,46 +1,26 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { call, go, me, route, sound, toast } from '../app'
+  import { call, me, route, sound, toast } from '../app'
   import Card from '../Card.svelte'
   import LearningTable from './LearningTable.svelte'
   import { puzzleRoom } from './lesson'
   import Solution from './Solution.svelte'
-  import Study from './Study.svelte'
   import Moves from './Moves.svelte'
   import { solver, type Attempt, type Catalog, type Puzzle } from './learn'
   import { type Action, presets, isClassic, hasRule } from '../rules/types'
   import { editPosition } from './api'
 
   const id = $route[2]
-  const history = $route[1] === 'review'
-  const record = history ? $route[3] : ''
   let attempt: Attempt | undefined
   let heading: HTMLHeadingElement
   let next: Puzzle | undefined
   let error = ''
   let busy = false
-  let analyzing = false
-  let marked = false
   let hintOpen = false
-  let spent = 0
-  let start: number | undefined
   let reveal = false
   let score = 5
   let rated = false
 
-  function stopTime() {
-    if (start !== undefined) spent += performance.now() - start
-    start = undefined
-  }
-  function resumeTime() {
-    if (!document.hidden && attempt && !attempt.finished && !busy && start === undefined)
-      start = performance.now()
-  }
-  function newTurn() {
-    start = undefined
-    spent = 0
-    marked = hintOpen = false
-  }
   async function recommend(puzzle: Puzzle) {
     try {
       const { items } = await call<Catalog>('learn.catalog')
@@ -59,31 +39,18 @@
       next = undefined
     }
   }
-  $: if (attempt?.finished && attempt.puzzle.collection && !history) void recommend(attempt.puzzle)
+  $: if (attempt?.finished && attempt.puzzle.collection) void recommend(attempt.puzzle)
 
-  async function load(restart = false, index?: number) {
-    if (busy || analyzing) return
-    stopTime()
+  async function load(restart = false) {
+    if (busy) return
     busy = true
     error = ''
     reveal = false
     try {
-      if (history && !record)
-        throw new Error('解答が指定されていません。復習の一覧から選んでください。')
-      if (history && !restart && index === undefined) {
-        attempt = await call<Attempt>('learn.puzzle', { id, record })
-      } else {
-        const data = index !== undefined ? { id, record: attempt?.nonce, index } : { id, restart }
-        const active = await call<Attempt>('learn.start', data)
-        if (history) {
-          go('/learn/puzzles/' + id)
-          return
-        }
-        attempt = active
-      }
-      newTurn()
+      attempt = await call<Attempt>('learn.start', { id, restart })
+      hintOpen = false
       score = attempt.puzzle.vote || 5
-      if (restart || index !== undefined) {
+      if (restart) {
         await tick()
         heading.focus()
       }
@@ -91,36 +58,29 @@
       error = (e as Error).message
     } finally {
       busy = false
-      resumeTime()
     }
   }
-  onMount(() => {
-    void load()
-    const visibility = () => (document.hidden ? stopTime() : resumeTime())
-    document.addEventListener('visibilitychange', visibility)
-    return () => document.removeEventListener('visibilitychange', visibility)
-  })
+  onMount(() => void load())
+
   async function play(action?: Action) {
     if (!attempt || busy) return
-    stopTime()
     busy = true
     error = ''
     reveal = false
-    const data = { nonce: attempt.nonce, ms: Math.round(spent), marked: marked || !action }
+    const { nonce } = attempt
     try {
       if (action) {
-        const { ticket } = await solver('learn.move', { ...data, action })
+        const { ticket } = await solver('learn.move', { nonce, action })
         attempt = await call<Attempt>('learn.apply', { ticket })
       } else {
-        attempt = await call<Attempt>('learn.reveal', data)
+        attempt = await call<Attempt>('learn.reveal', { nonce })
       }
-      newTurn()
+      hintOpen = false
       if (attempt.finished) sound(attempt.won ? 'win' : 'error')
     } catch (e) {
       error = (e as Error).message
     } finally {
       busy = false
-      resumeTime()
     }
   }
   async function vote() {
@@ -136,7 +96,6 @@
 
 <div class="spread">
   <a href="#/learn/puzzles">詰め素数大富豪の一覧</a>
-  {#if history}<a href="#/learn/review">復習に戻る</a>{/if}
 </div>
 {#if attempt}
   {@const p = attempt.puzzle}
@@ -209,9 +168,7 @@
             </small>{/if}
         </div>
         <div class="row">
-          <button class="primary" disabled={busy || analyzing} on:click={() => load(true)}>
-            もう一度
-          </button>
+          <button class="primary" disabled={busy} on:click={() => load(true)}> もう一度 </button>
           {#if attempt.position}<button
               on:click={() => attempt?.position && editPosition(attempt.position, attempt.log)}
             >
@@ -229,17 +186,11 @@
             <button disabled={busy} on:click={() => play()}>解答を見る</button>
             <button on:click={() => (reveal = false)}>戻る</button>
           {:else}
-            <label class="check">
-              <input type="checkbox" bind:checked={marked} disabled={busy} />この手を復習
-            </label>
             {#if !attempt.log.length && attempt.hint}
               <button
                 disabled={busy}
                 aria-expanded={hintOpen}
-                on:click={() => {
-                  hintOpen = !hintOpen
-                  if (hintOpen) marked = true
-                }}
+                on:click={() => (hintOpen = !hintOpen)}
               >
                 {hintOpen ? 'ヒントを閉じる' : 'ヒントを見る'}
               </button>
@@ -272,11 +223,6 @@
       </div>
     </LearningTable>
     {#if attempt.solution}
-      {#if attempt.study.length}
-        {#key attempt.nonce}
-          <Study {attempt} {busy} bind:working={analyzing} retry={(i) => load(false, i)} />
-        {/key}
-      {/if}
       <Solution proof={attempt.solution} intended={attempt.intended} {classic} />
       {#if !$me.guest && !p.mine}
         <div class="row">

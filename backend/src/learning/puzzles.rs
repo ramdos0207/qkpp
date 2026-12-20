@@ -1,12 +1,13 @@
 pub(super) mod official;
-mod review;
+#[cfg(test)]
+mod tests;
 
 use crate::{Db, Reply, day, encounter, field, id, now, registered, text};
 use qk_engine::{Action, Field, Game, Settings, Solution};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::{LazyLock, Mutex},
 };
 
@@ -39,10 +40,7 @@ pub(super) struct Student {
     pub(super) rating: i32,
     attempted: HashSet<String>,
     pub(super) solved: HashSet<String>,
-    #[serde(default)]
-    history: VecDeque<review::Record>,
-    // Guest history is private and provisional until registration. Rating
-    // changes need a separate ledger as the review list drops older attempts.
+    // Guest scores are provisional until same-day registration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     guest_day: Option<i64>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
@@ -55,7 +53,6 @@ impl Default for Student {
             rating: 1200,
             attempted: Default::default(),
             solved: Default::default(),
-            history: VecDeque::new(),
             guest_day: None,
             pending: HashMap::new(),
         }
@@ -69,8 +66,6 @@ pub(super) struct Attempt {
     game: Game,
     gave_up: bool,
     delta: i32,
-    #[serde(default)]
-    study: Vec<review::Study>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -177,7 +172,6 @@ impl Attempt {
 enum Outcome {
     Proof(Box<Position>, Solution),
     Move(Box<Attempt>),
-    Analysis(Box<review::Analysis>),
 }
 struct Job {
     owner: String,
@@ -189,7 +183,6 @@ struct Job {
 enum JobKind {
     Proof,
     Move,
-    Analysis,
 }
 static JOBS: LazyLock<Mutex<HashMap<String, Job>>> = LazyLock::new(Default::default);
 const BUSY: &str = "検証が混み合っています。少し待ってから再度お試しください。";
@@ -205,7 +198,7 @@ fn queue(
     {
         return Err(BUSY.into());
     }
-    // Reviewing a move or checking a draft in a second tab must not
+    // Checking a draft in a second tab must not
     // discard a completed answer waiting for learn.apply in the first.
     jobs.retain(|_, job| job.owner != uid || job.kind != kind);
     if jobs.len() >= 256 {
@@ -262,7 +255,7 @@ fn state(db: &Db, uid: &str, run: &Attempt) -> Reply {
     let g = &run.game;
     let mut body = json!({"puzzle":info(db,uid,p,student(db,uid)),"hands":g.hands,"deck":g.deck,"discard":g.discard,
         "field":g.field,"drew":g.drew,"revolution":g.revolution,"log":g.log,"nonce":run.nonce,
-        "finished":run.done(),"won":run.won(),"gaveUp":run.gave_up,"delta":run.delta,"study":run.study});
+        "finished":run.done(),"won":run.won(),"gaveUp":run.gave_up,"delta":run.delta});
     if let Some(hint) = official::hint(&p.id) {
         body["hint"] = json!(hint);
     }
@@ -294,27 +287,16 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
                 .collect::<Vec<_>>();
             Ok(
                 json!({"today":today,"rating":student.map_or(1200,|s|s.rating),"items":rows,
-                "solved":student.map_or(0,|s|s.solved.len()),"recent":student.map(Student::recent).unwrap_or_default()}),
+                "solved":student.map_or(0,|s|s.solved.len())}),
             )
-        }
-        "learn.analyze" | "learn.puzzle"
-            if (data.get("record").is_some()
-                || store.attempts.get(uid).is_some_and(Attempt::done))
-                && store.students.contains_key(uid)
-                && student(db, uid).is_none() =>
-        {
-            Err("ゲストの解答履歴は日本時間の当日分のみです。問題を開き直してください。".into())
-        }
-        "learn.analyze" => store.analyze(uid, data),
-        "learn.puzzle" if data.get("record").is_some() => {
-            let run = store.recover(uid, data, false)?;
-            state(db, uid, &run)
         }
         "learn.puzzle" => {
             let run = store
                 .attempts
                 .get(uid)
-                .filter(|r| r.puzzle == field(data, "id"))
+                .filter(|r| {
+                    r.puzzle == field(data, "id") && (!r.done() || student(db, uid).is_some())
+                })
                 .ok_or("現在の挑戦がありません。問題を開き直してください。")?;
             state(db, uid, run)
         }
@@ -337,7 +319,7 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             })
         }
         "learn.move" => {
-            let mut run = store
+            let run = store
                 .attempts
                 .get(uid)
                 .filter(|r| r.nonce == field(data, "nonce"))
@@ -345,14 +327,12 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
                 .clone();
             let action: Action = serde_json::from_value(data["action"].clone())
                 .map_err(|_| "手が不正です。札を選び直してください。")?;
-            run.remember(data);
             queue(uid, JobKind::Move, move || {
                 Ok(Outcome::Move(Box::new(run.play(action)?)))
             })
         }
         "learn.poll" => match result(uid, data)? {
             Some(Outcome::Proof(_, proof)) => Ok(json!({"ready":true,"proof":proof})),
-            Some(Outcome::Analysis(payload)) => Ok(json!({"ready":true,"analysis":payload})),
             Some(Outcome::Move(_)) => Ok(json!({"ready":true})),
             None => Ok(json!({"ready":false})),
         },
@@ -383,40 +363,26 @@ fn finish(db: &mut Db, uid: &str, run: &mut Attempt, guest_day: Option<i64>) {
     if run.won() && student.solved.insert(p.id.clone()) && guest_day.is_none() {
         p.solves += 1
     }
-    student.archive(run);
 }
 
 pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
     let guest_day = (!db.users.get(uid).is_some_and(|u| u.registered())).then(|| day(now()));
-    let store = &mut db.learning.puzzles;
     if let Some(today) = guest_day {
-        store.expire_guest(uid, today);
+        db.learning.puzzles.expire_guest(uid, today);
     }
+    let store = &db.learning.puzzles;
     match op {
-        "learn.bookmark" => store.bookmark(uid, data),
-        "learn.start" if data.get("record").is_some() => {
-            let run = store.recover(uid, data, true)?;
-            store.attempts.insert(uid.into(), run.clone());
-            state(db, uid, &run)
-        }
         "learn.start" => {
             let pid = field(data, "id");
             let p = store
                 .items
                 .get(pid)
                 .ok_or("作品がありません。問題一覧から選んでください。")?;
-            if let Some(run) = store.attempts.get_mut(uid)
+            if let Some(run) = store.attempts.get(uid)
                 && run.puzzle == pid
                 && data["restart"] != true
             {
-                if run.study.is_empty() {
-                    run.restore_steps();
-                    if run.done() {
-                        store.students.entry(uid.into()).or_default().archive(run);
-                    }
-                }
-                let current = run.clone();
-                return state(db, uid, &current);
+                return state(db, uid, run);
             }
             let run = Attempt {
                 puzzle: pid.to_string(),
@@ -424,9 +390,11 @@ pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
                 gave_up: false,
                 nonce: id(),
                 delta: 0,
-                study: vec![],
             };
-            store.attempts.insert(uid.to_string(), run.clone());
+            db.learning
+                .puzzles
+                .attempts
+                .insert(uid.to_string(), run.clone());
             state(db, uid, &run)
         }
         "learn.apply" | "learn.reveal" => {
@@ -445,7 +413,6 @@ pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
                     return Err("局面が変わりました。問題を開き直してください。".into());
                 }
                 let mut next = last.clone();
-                next.remember(data);
                 next.gave_up = true;
                 next
             };

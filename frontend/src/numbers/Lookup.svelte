@@ -1,8 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
-  import DrillRange from './DrillRange.svelte'
   import Expression from '../play/Expression.svelte'
-  import { shortToken } from './drill-range'
   import HandResults from './HandResults.svelte'
   import { cached, dateText, remember, sound, me, route } from '../app'
   import Keypad from './Keypad.svelte'
@@ -409,17 +407,6 @@
       <h2>素数になる宣言 <span class="muted">{wildcard.matches.length}通り</span></h2>
       <p class="number">{shown}</p>
       {#if wildcard.matches.length}
-        <DrillRange
-          name="Xを含む素数"
-          tokens={[
-            ...new Set(
-              wildcard.matches
-                .slice(0, Math.min(expanded, 200))
-                .map((m) => shortToken(m.number))
-                .filter(Boolean),
-            ),
-          ]}
-        />
         <table>
           <thead><tr><th>X の値（左から）</th><th>素数</th></tr></thead><tbody>
             {#each wildcard.matches.slice(0, expanded) as match}

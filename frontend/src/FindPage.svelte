@@ -4,9 +4,7 @@
   import { Search, X, ArrowRight } from 'lucide-svelte'
   import { feedbackOpen, prefs, route } from './app'
   import { searchLinks, selectedLinks } from './destinations'
-  import { pageEnabled } from './features'
   import { normalize } from './numbers/notation'
-  import { arrangeHand } from './numbers/arrange'
   let dialog: HTMLDialogElement
   let input: HTMLInputElement
   let list: HTMLElement
@@ -15,17 +13,14 @@
   function shortcuts(raw: string) {
     const query = normalize(raw)
     const out: { name: string; path: string; group: string }[] = []
-    const add = (name: string, path: string, group = '素数判定') =>
-      out.push({ name: '「' + query + '」' + name, path, group })
+    const add = (name: string, path: string) =>
+      out.push({ name: '「' + query + '」' + name, path, group: '素数判定' })
     if (/^[0-9ATJQK]+=[0-9ATJQK*^]+$/.test(query))
       add('を検算', 'math/check/' + encodeURIComponent(query))
     if (!/^[0-9ATJQKX]{1,64}$/.test(query) || query.split('X').length > 4) return out
     add(query.includes('X') ? 'のXを調べる' : 'を素数判定', 'math/lookup/' + query)
     if (!query.includes('0') && query.length <= 32) {
       add('を手札にして探す', 'math/hand/' + query)
-      if (query.length <= 14) add('を組み切る', 'learn/plan/' + query, '学習')
-      const hand = arrangeHand(query)
-      if (hand) add('を並べ替える', 'learn/arrange/' + hand, '学習')
     }
     return out
   }
@@ -33,7 +28,7 @@
   $: top = filter.trim() ? [] : links
   $: matches = [
     ...top,
-    ...shortcuts(filter).filter((item) => pageEnabled(item.path)),
+    ...shortcuts(filter),
     ...searchLinks(filter).filter((d) => !top.includes(d)),
   ]
   $: active = matches[current]

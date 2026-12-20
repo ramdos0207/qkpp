@@ -1,9 +1,7 @@
 <script lang="ts">
-  import { features } from '../features'
   import { numberInfo, prefs } from '../app'
   import { digits, label, ranks } from '../numbers/notation'
   import { ulam, type Book } from './model'
-  import DrillRange from '../numbers/DrillRange.svelte'
   export let book: Book
   export let subject: string
   // 13 joined to 13 gives 1313. Reuse the spiral's sieve through 37².
@@ -110,7 +108,6 @@
         {/each}
       </select>
     </div>
-    <DrillRange tokens={remaining.map((r) => r.recipe)} name="未達成の素数" />
     <div class="row">
       {#each remaining as item}
         <button class="num" on:click={() => numberInfo(item.number, subject)}>
@@ -125,7 +122,6 @@
     <small class="muted">
       図鑑では登録者が素数大富豪系の公式プリセットを既定のルールで遊んだ対局を集計します。実績「2枚の達人」にはルールを調整した対局も含みます。
     </small>
-    {#if features.learn}<div><a href="#/learn/drill">素数の暗記練習へ</a></div>{/if}
   </section>
 </div>
 

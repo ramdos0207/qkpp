@@ -1,12 +1,6 @@
 <script lang="ts">
-  import { features } from '../features'
   import { digits, formula, normalize } from './notation'
-  import { arrangeHand, arrangeLink } from './arrange'
-  import { practiceToken } from './practice'
-  import { planLink } from '../plans/model'
   import { download } from './board'
-  import { shortToken } from './drill-range'
-  import DrillRange from './DrillRange.svelte'
   import Card from '../Card.svelte'
   import { face, type SetOfPlays } from '../plans/cover'
   import HandPlans from './HandPlans.svelte'
@@ -59,14 +53,6 @@
     filter !== 'prime' &&
     (!empty || current.length === 1)
   $: choice = shown.find((m) => m.index === selected)
-  $: plan = features.learn && planLink([...current], reverse)
-  $: tokens = shown
-    .slice(0, expanded)
-    .map((m) => {
-      const lhs = m.text.split('=')[0]
-      return lhs.includes('X') ? shortToken(m.number) : practiceToken(lhs)
-    })
-    .filter(Boolean)
   function reset() {
     threshold = ''
     reverse = false
@@ -101,7 +87,6 @@
 </div>
 <div class="row">
   <span class="number">調べた手札　{current}（1手{count}枚まで）</span>
-  {#if plan}<a href={plan}>組み切りを練習</a>{/if}
 </div>
 <HandPlans {current} {count} {hand} first={eligible.map((m) => m.index)} {soloX} {reverse} />
 <h2>
@@ -160,11 +145,6 @@
     </small>
   {/if}
 </div>
-{#if features.learn && soloX}
-  {@const left = remaining(current, 'X')}
-  {@const continuation = planLink([...left], reverse)}
-  {#if continuation}<a href={continuation}>Xを出した後の{left.length}枚を組み切る</a>{/if}
-{/if}
 {#if shown.length}
   <table>
     <thead><tr><th>数</th><th>出し方</th><th>残り</th></tr></thead>
@@ -196,9 +176,6 @@
           </td>
         </tr>
         {#if choice === move}
-          {@const next = move.number === '1729' && move.special ? !reverse : reverse}
-          {@const path = features.learn && planLink([...move.rest], next)}
-          {@const left = move.text.split('=')[0]}
           <tr>
             <td colspan="3">
               <div class="stack after">
@@ -207,7 +184,6 @@
                     {#each move.rest as rank}<Card card={rank} size={36} />{/each}
                   </div>
                   <div class="row">
-                    {#if path}<a href={path}>残りを組み切る</a>{/if}
                     <button
                       class="link"
                       on:click={() => search(move.rest, Math.min(count, move.rest.length))}
@@ -216,9 +192,6 @@
                     </button>
                   </div>
                 {:else}<strong>手札をすべて使って上がれます。</strong>{/if}
-                {#if features.learn && arrangeHand(left)}<a href={arrangeLink(left)}>
-                    出した{move.width}枚の並べ替えを練習
-                  </a>{/if}
               </div>
             </td>
           </tr>
@@ -227,7 +200,6 @@
     </tbody>
   </table>
   {#if expanded < shown.length}<button on:click={() => (expanded += 32)}>続きを表示</button>{/if}
-  <DrillRange tokens={tokens.slice(0, 200)} name="手札から見つけた数" />
 {:else if !bad && !soloX}<p>候補が見つかりません。枚数や手札、条件を変えてください。</p>{/if}
 {#if shown.length || soloX}<div><button on:click={save}>候補と残りの札を保存</button></div>{/if}
 

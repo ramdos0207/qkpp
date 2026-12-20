@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Action, Candidate, Review, Settings } from '../rules/types'
   import { notation, sequence } from '../numbers/notation'
-  import PracticeMove from '../numbers/PracticeMove.svelte'
   import { cardsOnly } from './mode'
   import { actionKey } from '../rules/expression'
   import { renderBase } from './draft'
@@ -49,17 +48,7 @@
     {/each}
   </div>
   <section aria-label="選んだ候補" class="preview">
-    <SuggestedMove {candidate} {classic} base={settings.base} {inspect} {tryLine} {busy}>
-      <div class="practice" on:toggle|capture={pause}>
-        <PracticeMove
-          move={candidate}
-          {settings}
-          reverse={position.view.revolution}
-          title="この候補で練習"
-          newTab
-        />
-      </div>
-    </SuggestedMove>
+    <SuggestedMove {candidate} {classic} base={settings.base} {inspect} {tryLine} {busy} />
   </section>
 {:else}
   <p class="muted">探索範囲内に候補がありません。</p>
@@ -90,8 +79,5 @@
     background: var(--surface);
     padding: 8px 16px 16px;
     border-radius: var(--large-radius);
-  }
-  .practice:empty {
-    display: none;
   }
 </style>

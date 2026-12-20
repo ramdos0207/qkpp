@@ -6,7 +6,6 @@ import type { Recording } from './position'
 
 export type EditSource = Position & {
   reference?: MoveRecord[]
-  study?: { best: Recording; alternative?: MoveRecord[] }
   sheet?: Recording
 }
 
@@ -15,12 +14,6 @@ export type EditSource = Position & {
 const incoming = new Map<string, EditSource>()
 export function editPosition(position: Position, reference?: MoveRecord[]) {
   sendToEditor({ ...position, reference: reference?.slice(0, 32) })
-}
-
-// An answered puzzle has a known initial deal. Replaying the whole prefix
-// preserves past draws, passes, and the exact order of recycled cards.
-export function inspectStudy(position: Position, best: Recording, alternative?: MoveRecord[]) {
-  sendToEditor({ ...position, study: { best, alternative } })
 }
 
 // A local reconstruction has a known prefix but an incomplete draw pile.

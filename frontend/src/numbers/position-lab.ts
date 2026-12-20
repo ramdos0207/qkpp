@@ -9,8 +9,7 @@ import { zoneName, type Recording } from './position'
 
 export type Plan = Pick<Proof, 'line' | 'winner' | 'winning'> & {
   saved?: Recording
-  origin?: 'compared' | 'study' | 'sheet'
-  alternative?: MoveRecord[]
+  origin?: 'compared' | 'sheet'
 }
 
 export function storedPlan(saved: Recording): Plan {

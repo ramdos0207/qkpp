@@ -6,8 +6,6 @@
   import { levels, type Active } from './api'
   import { knowledge } from './scan'
   import type { Action, Candidate, Review } from '../rules/types'
-  import { practiceParts } from '../numbers/practice-parts'
-  import DrillRange from '../numbers/DrillRange.svelte'
   import SuggestedMove from './SuggestedMove.svelte'
   import { cardsOnly } from './mode'
 
@@ -61,18 +59,6 @@
   )
   $: focused =
     visible.find((r) => r.id === selected) ?? visible.find((r) => r.id === actual) ?? visible[0]
-  $: tokens =
-    classic || cfg.base !== 10
-      ? []
-      : [
-          ...new Set(
-            visible.flatMap((r) =>
-              practiceParts(r.candidate)
-                .map((p) => p.token)
-                .filter(Boolean),
-            ),
-          ),
-        ]
   function stop() {
     working = false
     version++
@@ -193,7 +179,6 @@
             />
           </div>
         {/if}
-        <DrillRange name="局後検討の候補と素因数" {tokens} />
       {:else}<small>条件に合う候補がありません。絞り込みを変えてください。</small>{/if}
     {/if}
   </div>

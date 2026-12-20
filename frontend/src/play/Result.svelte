@@ -13,7 +13,6 @@
   import HandFlow from './HandFlow.svelte'
   import ResultImage from './ResultImage.svelte'
   import SaveTemplate from './SaveTemplate.svelte'
-  import PracticeMove from '../numbers/PracticeMove.svelte'
   import Share from './Share.svelte'
   import RuleLink from './RuleLink.svelte'
   export let room: Active
@@ -229,14 +228,6 @@
                 <a href={'#' + replayPath(room.id, moment.index, false, privateKey)}>
                   {moment.index + 1}手目を検討
                 </a>
-                {#if room.me === m.seat}
-                  <PracticeMove
-                    move={m}
-                    settings={room.config.settings}
-                    reverse={view.log[moment.index - 1]?.revolution ?? false}
-                    newTab
-                  />
-                {/if}
               </article>
             {/each}
           </section>

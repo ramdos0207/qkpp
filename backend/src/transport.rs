@@ -263,7 +263,6 @@ async fn process(
             | "learn.catalog"
             | "learn.puzzle"
             | "learn.verify"
-            | "learn.analyze"
             | "learn.poll"
             | "learn.move"
             | "learn.scores"

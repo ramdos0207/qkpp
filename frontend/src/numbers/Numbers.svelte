@@ -6,12 +6,6 @@
   import Mirror from './Mirror.svelte'
   import Hub from './Hub.svelte'
   import Editor from './Editor.svelte'
-  import Drill from './Drill.svelte'
-  import Families from './Families.svelte'
-  import Revisit from '../revisit/Revisit.svelte'
-  import Planner from '../plans/Planner.svelte'
-  import Arrange from './Arrange.svelte'
-  import Recall from './Recall.svelte'
   import Tutorial from './Tutorial.svelte'
   import Race from './Race.svelte'
   import Puzzle from './Puzzle.svelte'
@@ -21,18 +15,8 @@
   $: mathPath = page === 'live' ? 'math/live' : page === 'hand' ? 'math/hand' : 'math'
   $: playing =
     (page === 'editor' && analyzing) ||
-    [
-      'tutorial',
-      'daily',
-      'time',
-      'recall',
-      'drill',
-      'families',
-      'arrange',
-      'plan',
-      'revisit',
-    ].includes(page) ||
-    (['puzzles', 'review'].includes(page) && !!$route[2])
+    ['tutorial', 'daily', 'time'].includes(page) ||
+    (page === 'puzzles' && !!$route[2])
 </script>
 
 {#if $route[0] === 'learn'}
@@ -43,14 +27,8 @@
     {#key $route.join('/')}
       {#if page === 'tutorial'}<Tutorial />
       {:else if page === 'editor'}<Editor bind:analyzing />
-      {:else if page === 'drill'}<Drill />
-      {:else if page === 'families'}<Families />
-      {:else if page === 'revisit'}<Revisit />
-      {:else if page === 'plan'}<Planner />
-      {:else if page === 'arrange'}<Arrange />
-      {:else if page === 'recall'}<Recall />
       {:else if page === 'time' || page === 'daily'}<Race />
-      {:else if page === 'puzzles' || page === 'review'}
+      {:else if page === 'puzzles'}
         {#if $route[2]}<Puzzle />{:else}<Puzzles />{/if}
       {:else}<Hub />{/if}
     {/key}

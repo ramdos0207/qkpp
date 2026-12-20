@@ -1210,13 +1210,13 @@ paths:
                 frame: {$ref: '#/components/schemas/ScreenFrame'}
                 age: {type: integer, minimum: 0}
           learn.catalog:
-            summary: 詰めの作品一覧、本日の問題ID、問題レート、正解数、本人の解答履歴を取得する
+            summary: 詰めの作品一覧、本日の問題ID、問題レート、正解数を取得する
             access: 全員
             effect: read
             request: {$ref: '#/components/schemas/Empty'}
             result:
               type: object
-              required: [items, today, rating, solved, recent]
+              required: [items, today, rating, solved]
               properties:
                 items:
                   type: array
@@ -1227,12 +1227,8 @@ paths:
                     - {type: 'null'}
                 rating: {type: integer}
                 solved: {type: integer, minimum: 0}
-                recent:
-                  type: array
-                  maxItems: 24
-                  items: {$ref: '#/components/schemas/PuzzleRecord'}
           learn.start:
-            summary: 問題IDで開始・再開する。restart=true で初期局面に戻す。record と index を指定すると本人の過去の解答から解き直す
+            summary: 問題IDで開始・再開する。restart=true で初期局面に戻す
             access: 全員
             effect: write
             request:
@@ -1241,14 +1237,9 @@ paths:
               properties:
                 id: {type: string}
                 restart: {type: boolean}
-                record: {type: string}
-                index: {type: integer, minimum: 0}
-              dependentRequired:
-                record: [index]
-                index: [record]
             result: {$ref: '#/components/schemas/Attempt'}
           learn.puzzle:
-            summary: 挑戦中の問題を取得する。record を指定すると現在の挑戦を変えずに過去の解答を取得する
+            summary: 挑戦中の問題を取得する
             access: 全員
             effect: read
             request:
@@ -1256,31 +1247,7 @@ paths:
               required: [id]
               properties:
                 id: {type: string}
-                record: {type: string}
             result: {$ref: '#/components/schemas/Attempt'}
-          learn.analyze:
-            summary: 過去の解答で選んだ手と最善手を比較する。結果は learn.poll の analysis で取得する
-            access: 解答した本人
-            effect: transient
-            request:
-              type: object
-              required: [record, index]
-              properties:
-                record: {type: string}
-                index: {type: integer, minimum: 0}
-            result: {$ref: '#/components/schemas/Ticket'}
-          learn.bookmark:
-            summary: 解答後に復習する手を設定・解除する
-            access: 解答した本人
-            effect: write
-            request:
-              type: object
-              required: [record, index, marked]
-              properties:
-                record: {type: string}
-                index: {type: integer, minimum: 0}
-                marked: {type: boolean}
-            result: {$ref: '#/components/schemas/Empty'}
           learn.verify:
             summary: 公式プリセットで第1席が先手の2人局面を検証する。合計16枚まで
             access: 全員
@@ -1301,8 +1268,6 @@ paths:
               properties:
                 nonce: {type: string}
                 action: {$ref: '#/components/schemas/Action'}
-                marked: {type: boolean}
-                ms: {type: integer, minimum: 0}
             result: {$ref: '#/components/schemas/Ticket'}
           learn.poll:
             summary: 計算の完了を確認する。検証時は proof を返す
@@ -1315,7 +1280,6 @@ paths:
               properties:
                 ready: {type: boolean}
                 proof: {$ref: '#/components/schemas/Solution'}
-                analysis: {$ref: '#/components/schemas/PuzzleAnalysis'}
           learn.apply:
             summary: 現在の局面に対する計算済みの手と応手を反映する
             access: 全員
@@ -1331,8 +1295,6 @@ paths:
               required: [nonce]
               properties:
                 nonce: {type: string}
-                marked: {type: boolean}
-                ms: {type: integer, minimum: 0}
             result: {$ref: '#/components/schemas/Attempt'}
           learn.publish:
             summary: 検証で必勝を確認した作品を公開する
@@ -1512,8 +1474,6 @@ components:
             - learn.catalog
             - learn.start
             - learn.puzzle
-            - learn.analyze
-            - learn.bookmark
             - learn.verify
             - learn.move
             - learn.poll
@@ -3224,48 +3184,10 @@ components:
         line:
           type: array
           items: {$ref: '#/components/schemas/Action'}
-    PuzzleRecord:
-      type: object
-      description: 解答を終えたときの nonce が record、作品IDが id です。marked は復習の印を付けた手の数です。
-      required: [record, id, at, won, gaveUp, marked]
-      properties:
-        record: {type: string}
-        id: {type: string}
-        at: {type: integer}
-        won: {type: boolean}
-        gaveUp: {type: boolean}
-        marked: {type: integer, minimum: 0}
-    PuzzleStudy:
-      type: object
-      description: index は自分の手番直前のログ件数です。考えた時間は端末の計測値を1時間まで記録し、評価には使いません。
-      required: [index, marked, ms]
-      properties:
-        index: {type: integer, minimum: 0}
-        marked: {type: boolean}
-        ms: {type: integer, minimum: 0, maximum: 3600000}
-    PuzzleAnalysis:
-      type: object
-      description: 選択直前の局面と最善手順 line、実際の手 played の後の最善手順 response を返します。after はその手を指した後の勝者の席です。引き分けと解答表示時は null です。
-      required: [position, discard, drew, proof, line, after, response]
-      properties:
-        position: {$ref: '#/components/schemas/Position'}
-        discard:
-          type: array
-          items: {$ref: '#/components/schemas/Card'}
-        drew: {type: boolean}
-        proof: {$ref: '#/components/schemas/Solution'}
-        line:
-          type: array
-          items: {$ref: '#/components/schemas/MoveRecord'}
-        played: {$ref: '#/components/schemas/Action'}
-        after: {enum: [0, 1, null]}
-        response:
-          type: array
-          items: {$ref: '#/components/schemas/MoveRecord'}
     Attempt:
       type: object
       description: 終局または解答表示後に限り intended、solution、position を取得できます。
-      required: [puzzle, hands, deck, discard, field, drew, revolution, log, nonce, finished, won, gaveUp, delta, study]
+      required: [puzzle, hands, deck, discard, field, drew, revolution, log, nonce, finished, won, gaveUp, delta]
       properties:
         puzzle: {$ref: '#/components/schemas/Puzzle'}
         hands:
@@ -3294,9 +3216,6 @@ components:
         gaveUp: {type: boolean}
         delta: {type: integer}
         hint: {type: string}
-        study:
-          type: array
-          items: {$ref: '#/components/schemas/PuzzleStudy'}
         intended: {type: string}
         solution: {$ref: '#/components/schemas/Solution'}
         position: {$ref: '#/components/schemas/Position'}

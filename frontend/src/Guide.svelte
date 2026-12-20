@@ -136,11 +136,7 @@
         </li>
       </ol>
       <div class="row">
-        {#if features.learn}<a href="#/learn/plan/57X">残りの3枚を組み切る</a>{/if}<a
-          href="#/math/check/Q%3D2%5E2*3"
-        >
-          式を検算する
-        </a>
+        <a href="#/math/check/Q%3D2%5E2*3"> 式を検算する </a>
       </div>
     </section>
     <section class="stack">
@@ -152,11 +148,7 @@
         標準ルールではXの1枚出しと式なしの57（グロタンカット）で、相手に手番を渡さず場が流れます。同じ人がXの1枚出しを3回続けると失格です。式なしの1729ではラマヌジャン革命が起きます。
       </p>
       <div class="row">
-        <a href="#/math/lookup/6X7">6X7で素数になる宣言</a>{#if features.learn}<a
-            href="#/learn/arrange/JKQ"
-          >
-            絵札の並べ替え
-          </a><a href="#/learn/recall">手札から出す練習</a>{/if}
+        <a href="#/math/lookup/6X7">6X7で素数になる宣言</a>
       </div>
     </section>
   {:else if topic === 'review'}
@@ -183,9 +175,9 @@
         「この局面から指し直す」で「そのまま指す」を押すと、ほかの席をbotに任せて続きを指せます。
       </p>
       <div class="row">
-        <a href="#/history/all">すべての対局</a>{#if features.learn}<a href="#/learn/revisit">
-            実戦の復習
-          </a>{/if}{#if features.stats}<a href="#/stats/numbers"> 成績・戦術 </a>{/if}
+        <a href="#/history/all">すべての対局</a>{#if features.stats}<a href="#/stats/numbers">
+            成績・戦術
+          </a>{/if}
       </div>
     </section>
   {:else if topic === 'rules'}

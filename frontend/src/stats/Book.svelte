@@ -1,8 +1,5 @@
 <script lang="ts">
   import { route, me, numberInfo, dateText, toast } from '../app'
-  import { features } from '../features'
-  import DrillRange from '../numbers/DrillRange.svelte'
-  import { shortToken } from '../numbers/drill-range'
   import { verdict } from '../numbers/notation'
   import { query } from '../query'
   import { numeric, sources, type Book } from './model'
@@ -72,11 +69,6 @@
             ? b.count - a.count
             : b.last - a.last,
     )
-  $: targets = visible
-    .filter((e) => e.number.length <= 16 && e.number !== '1' && e.number !== '0')
-    .slice(0, 200)
-    .map((e) => shortToken(e.number))
-    .filter(Boolean)
   function find() {
     if (!/^(0|[1-9][0-9]{0,511})$/.test(digits)) {
       toast('0以上の整数を512桁以内で入力してください。', true)
@@ -237,10 +229,6 @@
         <small class="muted num" aria-live="polite">{visible.length}件</small>
       </div>
       {#if visible.length}
-        <DrillRange tokens={targets} name="図鑑の検索結果" />
-        {#if features.learn && targets.length && targets.length < visible.length}
-          <small>暗記練習には2以上16桁以内の数を上から200件まで使えます。</small>
-        {/if}
         <div class="grid">
           {#each visible.slice(0, limit) as e (e.number)}
             <button class="item stack" on:click={() => numberInfo(e.number, subject)}>

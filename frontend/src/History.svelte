@@ -5,7 +5,6 @@
   import { query } from './query'
   import type { Sheet } from './stats/model'
   import { presets } from './rules/types'
-  import { matches as toPractice, practice } from './revisit/schedule'
   import Trend from './stats/Trend.svelte'
   import {
     initialFilters,
@@ -307,16 +306,6 @@
           {#if !all && list.length}<span class="num">{wins}勝</span>{/if}
           {#if search}<span class="num">{hits}手{more ? '以上' : ''}</span>{/if}
         </strong>
-      {/if}
-      {#if features.learn && hits && search && !loading}
-        <button
-          on:click={() => {
-            remember()
-            practice('履歴の検索結果', toPractice(sorted))
-          }}
-        >
-          該当する手を連続で復習
-        </button>
       {/if}
       {#if selected}<button class="link" on:click={reset}>条件をすべて解除</button>{/if}
     </div>

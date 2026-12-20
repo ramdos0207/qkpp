@@ -5,19 +5,11 @@
   import { raceRoom } from './lesson'
   import type { Action, MoveRecord } from '../rules/types'
   import LearningTable from './LearningTable.svelte'
-  import PracticeMove from './PracticeMove.svelte'
-  import { practiceParts } from './practice-parts'
   import MoveLog from '../play/Score.svelte'
 
   const daily = $route[1] === 'daily'
   let run: Run | undefined
   let moves: MoveRecord[] = []
-  let focus = -1
-  $: options =
-    run && !run.hand.length ? moves.flatMap((m, i) => (practiceParts(m).length ? [i] : [])) : []
-  $: selected = options.includes(focus)
-    ? focus
-    : (options.find((i) => moves[i].penalty) ?? options[0])
   $: room = run && raceRoom(run, moves)
   function describe(m: MoveRecord) {
     return m.penalty
@@ -74,7 +66,6 @@
       if (daily && day !== $jstDay) return
       if (!action) {
         moves = []
-        focus = -1
       } else {
         const draw = action.type === 'draw'
         const row: MoveRecord = {
@@ -174,21 +165,6 @@
         <h3>手順</h3>
         {#each run.log as move}<span class="tag number">{move}</span>{/each}
       </div>{/if}
-    {#if !run.hand.length && options.length}
-      <div class="row">
-        <label class="field">
-          復習する手
-          <select value={selected} on:change={(e) => (focus = Number(e.currentTarget.value))}>
-            {#each options as i}
-              <option value={i}>
-                {i + 1}手目　{moves[i].text}{moves[i].penalty ? '（誤宣言）' : ''}
-              </option>
-            {/each}
-          </select>
-        </label>
-        <PracticeMove move={moves[selected]} newTab />
-      </div>
-    {/if}
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if !run?.hand.length}

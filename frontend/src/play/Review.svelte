@@ -12,8 +12,6 @@
   import { onDestroy } from 'svelte'
   import { call, numberInfo, online, route, toast, prefs } from '../app'
   import Card from '../Card.svelte'
-  import { planLink } from '../plans/model'
-  import { practiceParts } from '../numbers/practice-parts'
   import { editPosition } from '../numbers/api'
   import type { Review, Action } from '../rules/types'
   import { branch, botLevels, levels, type Active } from './api'
@@ -510,13 +508,6 @@
                 <small class="muted num scroll">数譜　{next.text}</small>
               {/if}
               {#if pos.comment}<p>{pos.comment}</p>{/if}
-              {#if features.learn && !classic && room.config.settings.base === 10 && practiceParts(next).length}
-                {#key cursor}
-                  <details class="practice" on:toggle={pause}>
-                    <summary>本譜の手で練習</summary>
-                  </details>
-                {/key}
-              {/if}
             {:else}
               <strong>
                 {room.view.team
@@ -646,20 +637,6 @@
                 >
                   局面エディタで調整する
                 </button>
-                {#if !classic && room.config.settings.base === 10}
-                  {@const handPlan = planLink(
-                    pos.view.hands[seat < 0 ? pos.view.turn : seat],
-                    pos.view.revolution,
-                  )}
-                  {#if handPlan}
-                    <div>
-                      <a href={handPlan} target="_blank" rel="noopener">
-                        この手札で組み切りを練習
-                      </a>
-                    </div>
-                    <small class="muted">標準ルールで場を空にして、別のタブで開きます。</small>
-                  {/if}
-                {/if}
               </div>
             {/if}
           </section>
@@ -708,7 +685,6 @@
   .controls select,
   .candidates label,
   .candidates select,
-  .practice,
   .hands details {
     font-size: var(--sm);
   }

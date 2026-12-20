@@ -9,7 +9,6 @@
   import { replayPath } from './replay'
   import { cardsOnly } from './mode'
   import Played from './Played.svelte'
-  import PracticeMove from '../numbers/PracticeMove.svelte'
 
   // A checked offline line needs no server room, player IDs, or replay URL.
   // Only the counts at the end of the line are needed to draw its history.
@@ -207,14 +206,6 @@
             <a href={'#' + replayPath(room.id, Math.max(position - 1, start), false, privateKey)}>
               {move ? 'この手の直前から検討' : '開始時の局面を検討'}
             </a>
-          {/if}
-          {#if move?.action.type === 'play'}
-            <PracticeMove
-              {move}
-              {settings}
-              reverse={log[position - 2]?.revolution ?? local?.initialRevolution ?? false}
-              newTab
-            />
           {/if}
         </div>
         <small class="muted">

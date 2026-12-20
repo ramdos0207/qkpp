@@ -21,33 +21,13 @@ export type Puzzle = {
   attempted: boolean
   solved: boolean
 }
-export type Recent = {
-  record: string
-  id: string
-  at: number
-  won: boolean
-  gaveUp: boolean
-  marked: number
-}
 export type Catalog = {
   today: string | null
   rating: number
   items: Puzzle[]
   solved: number
-  recent: Recent[]
 }
 export type Proof = { winner: number | null; best: Action; winning: Action[]; line: Action[] }
-export type Study = { index: number; marked: boolean; ms: number }
-export type Analysis = {
-  position: Position
-  discard: string[]
-  drew: boolean
-  proof: Proof
-  line: MoveRecord[]
-  played?: Action
-  after: 0 | 1 | null
-  response: MoveRecord[]
-}
 export type Attempt = {
   puzzle: Puzzle
   hands: string[][]
@@ -63,7 +43,6 @@ export type Attempt = {
   gaveUp: boolean
   delta: number
   hint?: string
-  study: Study[]
   intended?: string
   solution?: Proof
   position?: Position
@@ -81,28 +60,27 @@ export type Run = {
 }
 export type Score = { name: string; handle: string; time: number; steps: number; at: number }
 
-export async function solver(op: 'learn.move' | 'learn.verify' | 'learn.analyze', payload: object) {
+export async function solver(op: 'learn.move' | 'learn.verify', payload: object) {
   const { ticket } = await call<{ ticket: string }>(op, payload)
   for (let i = 0; i < 100; i++) {
     await new Promise<void>((resolve) => setTimeout(resolve, i < 5 ? 100 : 300))
-    const row = await call<{ ready: boolean; proof?: Proof; analysis?: Analysis }>('learn.poll', {
+    const row = await call<{ ready: boolean; proof?: Proof }>('learn.poll', {
       ticket,
     })
-    if (row.ready) return { ticket, proof: row.proof, analysis: row.analysis }
+    if (row.ready) return { ticket, proof: row.proof }
   }
   throw new Error('計算に時間がかかっています。少し待ってからもう一度お試しください。')
 }
 export function puzzleNotation(action: Action, classic: boolean) {
   // In ordinary Daifugo even a single 8 can leave a different staircase
-  // depending on its suit. Keep these distinct in solutions and reviews.
+  // depending on its suit. Keep these distinct in solutions.
   if (classic && action.type === 'play' && action.cards?.some((c) => c.length > 1)) {
     const suits: Record<string, string> = { s: '♠', h: '♥', d: '♦', c: '♣' }
     return action.cards.map((c) => (suits[c[1]] || '') + c[0]).join('・')
   }
   return notation(action)
 }
-export function moveName(entry: MoveRecord | undefined, classic: boolean) {
-  if (!entry) return '解答を表示'
+export function moveName(entry: MoveRecord, classic: boolean) {
   return entry.action.type === 'draw'
     ? sequence(entry.drawn) + 'を引く'
     : puzzleNotation(entry.action, classic)
