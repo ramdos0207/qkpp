@@ -121,7 +121,7 @@ impl Default for Puzzles {
 impl Puzzles {
     fn expire_guest(&mut self, uid: &str, today: i64) {
         // A guest can continue an unfinished puzzle after midnight. Completed
-        // attempts (including legacy rows without a date) cannot be reopened.
+        // attempts cannot be reopened on a later day.
         if self.students.get(uid).and_then(|s| s.guest_day) != Some(today) {
             self.students.remove(uid);
             if self.attempts.get(uid).is_some_and(Attempt::done) {
@@ -304,16 +304,6 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
                 json!({"today":today,"rating":student.map_or(1200,|s|s.rating),"items":rows,
                 "solved":student.map_or(0,|s|s.solved.len())}),
             )
-        }
-        "learn.puzzle" => {
-            let run = store
-                .attempts
-                .get(uid)
-                .filter(|r| {
-                    r.puzzle == field(data, "id") && (!r.done() || student(db, uid).is_some())
-                })
-                .ok_or("現在の挑戦がありません。問題を開き直してください。")?;
-            state(db, uid, run)
         }
         "learn.verify" => {
             let mut position: Position = serde_json::from_value(data["position"].clone())

@@ -212,8 +212,6 @@ pub(super) async fn save(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
             {
                 for sql in [
                     "DELETE FROM qk_templates WHERE uid=$1",
-                    "DELETE FROM qk_notes WHERE uid=$1",
-                    "DELETE FROM qk_stars WHERE uid=$1",
                     "DELETE FROM qk_chat WHERE uid=$1",
                     "DELETE FROM qk_invitations WHERE uid=$1",
                     "DELETE FROM qk_follows WHERE follower=$1 OR followed=$1",

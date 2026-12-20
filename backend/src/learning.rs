@@ -31,7 +31,7 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
     match op {
         "math.cast" | "math.screen" => mirror::cast(uid, op == "math.cast", data),
         "learn.scores" => race::scores(db, data),
-        "learn.catalog" | "learn.puzzle" | "learn.verify" | "learn.poll" | "learn.move" => {
+        "learn.catalog" | "learn.verify" | "learn.poll" | "learn.move" => {
             puzzles::read(db, uid, op, data)
         }
         _ => Err("unknown".into()),

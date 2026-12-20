@@ -829,11 +829,9 @@ function deckCards(counts) {
   )
 }
 
-test('the standalone bot validator checks the SDK and both exported signatures', async () => {
+test('building a bot checks the SDK and both exported signatures', async () => {
   const choose = 'export function choose(l:i32,s:i32):i32{return 0}'
-  const buildId = await compileBot(choose)
-  assert.equal(await request('validateBot', { buildId }), true)
-  await assert.rejects(() => request('validateBot', { buildId, wasm: 'AA==' }))
+  assert.ok(await compileBot(choose))
   for (const [source, error] of [
     ['export function choose():i32{return 0}', /choose/],
     [choose + '\nexport function generate():void{}', /generate/],
@@ -1114,7 +1112,7 @@ test('each strategy from the bot guide builds against the shipped SDK', async ()
   const examples = [...read('../../docs/bot.md').matchAll(/```ts\n([\s\S]*?)\n```/g)]
   assert.ok(examples.length >= 4)
   for (const [, source] of examples) {
-    await request('validateBot', { buildId: await compileBot(source) })
+    assert.ok(await compileBot(source))
   }
 })
 

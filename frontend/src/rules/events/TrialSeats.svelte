@@ -30,7 +30,6 @@
   let origin = ''
   type Entry = Pick<Publication, 'id' | 'name' | 'author'> & {
     format: 'bot' | 'toml'
-    history?: Revision[]
   }
   let entries: Entry[] | undefined
   let versions: Revision[] = []
@@ -60,19 +59,19 @@
       if (action === 'list') {
         selected = ''
         versions = []
-        entries = await call<Entry[]>('rules.list')
+        entries = (await call<Entry[]>('rules.list')).filter((item) => item.format === 'bot')
       } else if (action === 'versions') {
         selected = id
         versions = []
         const item = entries?.find((item) => item.id === id)
         // Standalone bots include history only in the detailed response.
-        if (item) versions = item.history ?? (await call<Publication>('rules.get', { id })).history
+        if (item) versions = (await call<Publication>('rules.get', { id })).history
         version = versions[0]?.id ?? ''
       } else {
-        const item = await call<Publication & { project: Project | { bot: string } }>('rules.get', {
+        const item = await call<Publication & { project: { bot: string } }>('rules.get', {
           id: version,
         })
-        const code = 'bot' in item.project ? item.project.bot : strategy(item.project)
+        const code = item.project.bot
         if (!code.trim()) throw Error('この版には戦略がありません。別の版か作品を選んでください。')
         if (dialog.open) useSource(code, item.name + ' v' + item.version)
       }
@@ -202,7 +201,7 @@
           <option value="">公開作品を選択</option>
           {#each entries as item}
             <option value={item.id}>
-              {item.format === 'bot' ? 'bot' : 'プリセット'}　{item.name}（{item.author}）
+              {item.name}（{item.author}）
             </option>
           {/each}
         </select>

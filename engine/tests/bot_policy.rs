@@ -130,7 +130,7 @@ fn learners_split_a_five_card_straight_even_when_it_would_win() {
     .unwrap();
     let mut table = Table::practice(&game, vec!["A".into(), "B".into()]).unwrap();
     for level in 1..=3 {
-        let input = table.bot_input(0, level, 57).unwrap();
+        let (input, _) = table.bot_turn(0, level, 57, &Policy::Auto).unwrap();
         assert_eq!(input.id, "play");
         assert_eq!(input.cards["cards"].len() == 5, level == 3);
         table.sandbox().act(0, 0, input, 0).unwrap();
@@ -154,11 +154,11 @@ fn bots_take_the_best_remaining_place_after_the_winner_is_out() {
         )
         .unwrap();
         let mut t = Table::practice(&game, vec!["a".into(), "b".into(), "c".into()]).unwrap();
-        let opening = t.bot_input(0, 5, 11).unwrap();
+        let (opening, _) = t.bot_turn(0, 5, 11, &Policy::Auto).unwrap();
         t.act(0, 0, opening, 0).unwrap();
         assert!(!t.active(0));
         for level in 1..=5 {
-            let input = t.bot_input(1, level, 57).unwrap();
+            let (input, _) = t.bot_turn(1, level, 57, &Policy::Auto).unwrap();
             assert_eq!(input.id, "play", "{id} level {level}");
             let mut finished = t.sandbox();
             finished.act(1, 1, input, 0).unwrap();
@@ -292,7 +292,7 @@ fn user_code_only_gets_the_bot_abi_and_limited_resources() {
         assert!(t.bot_turn(0, 1, 57, &policy).is_err());
         assert_eq!(t.revision(), 0);
     }
-    assert!(t.bot_input(0, 2, 42).is_ok());
+    assert!(t.bot_turn(0, 2, 42, &Policy::Auto).is_ok());
 }
 
 #[test]
@@ -403,7 +403,7 @@ fn preset_strategies_find_finishes_from_the_seat_view_alone() {
         )
         .unwrap();
         let mut t = Table::practice(&game, vec!["A".into(), "B".into()]).unwrap();
-        let input = t.bot_input(0, 3, 57).unwrap();
+        let (input, _) = t.bot_turn(0, 3, 57, &Policy::Auto).unwrap();
         assert_eq!(input.id, "play", "{id}");
         if id == "composite" {
             assert_eq!(input.rows["factors"], 2);

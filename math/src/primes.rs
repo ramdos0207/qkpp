@@ -187,11 +187,6 @@ pub fn check_semiprime(n: &BigUint) -> Option<bool> {
     split(n, &mut fuel).map(|p| is_prime(&p) && is_prime(&(n / p)))
 }
 
-/// Convenience for hint generation. Use check_semiprime for adjudication.
-pub fn is_semiprime(n: &BigUint) -> bool {
-    check_semiprime(n).unwrap_or(false)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,14 +241,14 @@ mod tests {
         ] {
             let parts = factor(&n.into()).unwrap();
             assert_eq!(parts.iter().product::<BigUint>(), n.into());
-            assert_eq!(is_semiprime(&n.into()), parts.len() == 2);
+            assert_eq!(check_semiprime(&n.into()), Some(parts.len() == 2));
             assert_eq!(
                 parts,
                 want.into_iter().map(BigUint::from).collect::<Vec<_>>()
             );
         }
         let n = BigUint::from(1_000_000_007u64) * 1_000_000_009u64;
-        assert!(is_semiprime(&n));
+        assert_eq!(check_semiprime(&n), Some(true));
         assert_eq!(factor(&n).unwrap().len(), 2);
     }
 }

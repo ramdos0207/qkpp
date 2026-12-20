@@ -1,7 +1,7 @@
--- Version 7. Milliseconds are UTC, as on the wire. JSON is used for engine
+-- Version 8. Milliseconds are UTC, as on the wire. JSON is used for engine
 -- state and variable-format documents. Unlike jsonb it preserves escaped NUL.
 CREATE TABLE qk_schema (version integer PRIMARY KEY);
-INSERT INTO qk_schema VALUES (7);
+INSERT INTO qk_schema VALUES (8);
 
 CREATE TABLE qk_users (
     id text PRIMARY KEY, handle text NOT NULL, name text NOT NULL,
@@ -20,7 +20,7 @@ CREATE INDEX ON qk_sessions(expires_ms);
 
 CREATE TABLE qk_rooms (
     id text PRIMARY KEY, host text NOT NULL REFERENCES qk_users,
-    finished boolean NOT NULL, access text NOT NULL, modified_ms bigint NOT NULL,
+    finished boolean NOT NULL, access text NOT NULL,
     state json NOT NULL, turn_summary json
 );
 CREATE INDEX qk_live ON qk_rooms(id) WHERE NOT finished;
@@ -45,7 +45,7 @@ CREATE TABLE qk_matches (
     room text PRIMARY KEY REFERENCES qk_rooms, seq bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
     finished_ms bigint NOT NULL, preset text NOT NULL, label json NOT NULL,
     ranked boolean NOT NULL, official boolean NOT NULL, team boolean NOT NULL,
-    plays bigint, people integer NOT NULL, has_bot boolean NOT NULL
+    plays bigint NOT NULL, people integer NOT NULL, has_bot boolean NOT NULL
 );
 CREATE INDEX ON qk_matches(finished_ms);
 -- Actor IDs include bots. Position is the stable order within a tie.
@@ -60,7 +60,7 @@ CREATE TABLE qk_hands (
     room text REFERENCES qk_matches, step bigint, actor text NOT NULL, number text NOT NULL,
     cards text NOT NULL, prime boolean NOT NULL, penalty boolean NOT NULL,
     went_out boolean NOT NULL, factors boolean NOT NULL, used_joker boolean NOT NULL,
-    revolution boolean NOT NULL, cut boolean NOT NULL, after_draw boolean NOT NULL,
+    cut boolean NOT NULL,
     field_play json, PRIMARY KEY(room,step)
 );
 CREATE INDEX ON qk_hands(number,room) WHERE NOT penalty;
@@ -81,16 +81,6 @@ CREATE TABLE qk_ratings (
     PRIMARY KEY(uid,category)
 );
 CREATE TABLE qk_awards (uid text REFERENCES qk_users, badge text, at_ms bigint NOT NULL, PRIMARY KEY(uid,badge));
--- Kept for legacy imports only.
-CREATE TABLE qk_hall (room text PRIMARY KEY REFERENCES qk_matches);
--- Kept for legacy imports and deletion on account withdrawal only.
-CREATE TABLE qk_stars (uid text REFERENCES qk_users, room text REFERENCES qk_matches, PRIMARY KEY(uid,room));
-CREATE INDEX ON qk_stars(room);
-CREATE TABLE qk_notes (
-    uid text REFERENCES qk_users, room text REFERENCES qk_rooms, step bigint,
-    position integer NOT NULL, note json NOT NULL, PRIMARY KEY(uid,room,step)
-);
-
 CREATE TABLE qk_follows (
     follower text REFERENCES qk_users, followed text REFERENCES qk_users, PRIMARY KEY(follower,followed)
 );
@@ -117,12 +107,12 @@ CREATE TABLE qk_feedback (
 );
 CREATE TABLE qk_rules (
     id text PRIMARY KEY, seq bigint GENERATED ALWAYS AS IDENTITY,
-    owner text NOT NULL REFERENCES qk_users, name text NOT NULL, metadata json NOT NULL
+    owner text NOT NULL REFERENCES qk_users, metadata json NOT NULL
 );
 CREATE INDEX ON qk_rules(owner);
 CREATE TABLE qk_versions (
     id text PRIMARY KEY, publication text NOT NULL REFERENCES qk_rules ON DELETE CASCADE,
-    version integer NOT NULL, source json NOT NULL
+    source json NOT NULL
 );
 CREATE INDEX ON qk_versions(publication);
 

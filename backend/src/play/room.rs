@@ -53,21 +53,11 @@ impl Default for Config {
     }
 }
 
-// Old room snapshots stored the specific implementation selected at the time.
-// New seats accept only auto or a server-issued build ID on the wire.
-pub(super) fn saved_policy<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Policy, D::Error> {
-    let value = Value::deserialize(d)?;
-    if matches!(value.as_str(), Some("general" | "family" | "prime")) {
-        return Ok(Policy::Auto);
-    }
-    Policy::deserialize(value).map_err(serde::de::Error::custom)
-}
-
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Player {
     pub uid: String,
     pub level: u8,
-    #[serde(default, deserialize_with = "saved_policy")]
+    #[serde(default)]
     pub policy: Policy,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bot_hash: Option<String>,
@@ -125,7 +115,6 @@ pub struct Message {
     pub body: String,
     pub at: i64,
     // Never publish earlier private conversations when a host enables ratings.
-    #[serde(default)]
     pub spectators: bool,
 }
 
@@ -289,8 +278,7 @@ impl Room {
         cfg.settings.validate()
     }
 
-    // In-progress tables and replay frames remain readable. For a new game,
-    // pre-migration bytecode has no trusted source or compiler identity.
+    // Never start a game with bytecode lacking a server build record.
     pub(super) fn validate_saved_builds(&self) -> Result<(), String> {
         let mut checked = HashSet::new();
         for player in &self.players {
@@ -300,7 +288,7 @@ impl Room {
                 }
                 if player.bot_hash.is_none() {
                     return Err(
-                        "旧版の自作botです。ソースを再ビルドして追加し直してください。".into(),
+                        "自作botのビルド記録がありません。ソースを再ビルドして追加し直してください。".into(),
                     );
                 }
             }
@@ -308,7 +296,10 @@ impl Room {
         if let Some(bundle) = &self.event_bundle {
             bundle.validate_bot()?;
             if self.rule_hash.is_none() {
-                return Err("旧版の自作ルールです。ソースを開いて再ビルドしてください。".into());
+                return Err(
+                    "自作ルールのビルド記録がありません。ソースを開いて再ビルドしてください。"
+                        .into(),
+                );
             }
         }
         Ok(())
@@ -465,21 +456,20 @@ impl Room {
     pub fn standard(&self) -> bool {
         self.event_bundle.is_none()
     }
-    /// Rebuild the score sheet used by review, records and learning. Cached
-    /// only once finished; a practice hint rebuilds the live position.
+    /// Cache the completed score sheet used by review, records and learning.
     pub fn record(&self) -> Option<Arc<Game>> {
-        let table = self.event_game.as_ref().filter(|_| self.standard())?;
-        let build = || {
-            table
-                .record(self.config.settings.clone())
-                .ok()
-                .map(Arc::new)
-        };
-        if table.finished() {
-            self.record.get_or_init(build).clone()
-        } else {
-            build()
-        }
+        let table = self
+            .event_game
+            .as_ref()
+            .filter(|t| self.standard() && t.finished())?;
+        self.record
+            .get_or_init(|| {
+                table
+                    .record(self.config.settings.clone())
+                    .ok()
+                    .map(Arc::new)
+            })
+            .clone()
     }
 
     pub fn phase(&self) -> &'static str {
@@ -557,7 +547,7 @@ impl Room {
         let watch = me.is_none();
         // Play always uses the table's own view. A finished standard table
         // also carries the score sheet used by the result and review pages.
-        let record = if self.done() { self.record() } else { None };
+        let record = self.record();
         let view = record.as_ref().map(|game| game.view(me, 0));
         let names = self.names(db);
         let players: Vec<Value> = self
@@ -616,7 +606,7 @@ impl Room {
             "official": self.standard() && self.config.settings.official(), "custom": !self.standard(), "label": self.label(),
             "tournament": self.tournament, "practice": self.practice,
             "practiceFrom": self.practice_from, "previous": self.previous,
-            "round": self.round, "rematch": rematch, "delay": 0, "paused": self.paused,
+            "round": self.round, "rematch": rematch, "paused": self.paused,
             "timer": self.timer,
             "view": view,
         });

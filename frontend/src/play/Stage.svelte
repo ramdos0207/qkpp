@@ -6,22 +6,17 @@
   import { cardsOnly } from './mode'
   import { fieldHint } from './conditions'
   import { usesDeck } from './setup'
-  import type { Config, Player, Timer } from './api'
-  import { activeSeat, clockText, eventLabel, renderBase, status } from './draft'
+  import type { Config, Player } from './api'
+  import { activeSeat, eventLabel, renderBase, status } from './draft'
 
   export let view: View
   export let config: Config
   export let players: Player[]
-  export let timer: Timer | undefined = undefined
-  export let now = 0
   export let me: number | null = null
-  export let paused = false
-  export let syncing = false
   export let inspect: ((value: string) => void) | undefined = undefined
   export let quiz: { text: string; cards: string[]; title: string } | undefined = undefined
   export let stopwatch = ''
   export let subtitle = ''
-  export let hint = ''
   export let hideDeck = false
   export let singlePlayer = false
   export let draw: (() => void) | undefined = undefined
@@ -35,7 +30,6 @@
   $: latest = view.log.at(-1)
   $: mine = me === view.turn
   $: player = players[view.turn]
-  $: left = timer?.deadline ? timer.deadline - Math.max(timer.since, now) : null
   $: size = Math.round(
     Math.min(
       width < 400 ? 44 : 52,
@@ -48,7 +42,7 @@
     let next = 0
     return play.cards.map((card) => (card === 'X' ? play.jokers[next++] : null))
   }
-  $: guidance = hint || fieldHint(config.settings, view, $prefs.smartHints)
+  $: guidance = fieldHint(config.settings, view, $prefs.smartHints)
 </script>
 
 <div
@@ -62,7 +56,7 @@
         {@const role = status(view, i)}
         <div
           class="person"
-          class:active={!syncing && !view.finished && i === view.turn}
+          class:active={!view.finished && i === view.turn}
           class:out={!activeSeat(view, i)}
         >
           <div class="name">
@@ -78,11 +72,6 @@
             <strong class="num">{view.hands[i].length}枚</strong>
             {#if latest?.drawTo === i && latest.drawCount}
               <small class="status num">追加 +{latest.drawCount}枚</small>
-            {/if}
-            {#if config.clock.mode === 'fischer' && timer && !syncing && !view.finished && $prefs.liveClock}
-              <small class="muted num">
-                {clockText(i === view.turn && left !== null && !paused ? left : timer.bank[i])}
-              </small>
             {/if}
           </div>
           {#if !inspect && i !== me && view.hands[i].some((c) => c !== '?')}
@@ -103,10 +92,6 @@
           <strong>{quiz.title}</strong>
         {:else if view.finished}
           <strong>終局</strong>
-        {:else if syncing}
-          <strong>最新の局面を確認中</strong>
-        {:else if paused}
-          <strong>休止中</strong>
         {:else}
           <strong class:status-dot={mine}>{mine ? 'あなた' : player.name}の手番</strong>
           {#if view.reverse}<small>逆回り</small>{/if}
@@ -116,8 +101,6 @@
       </div>
       {#if stopwatch}
         <b class="time num" role="timer">{stopwatch}</b>
-      {:else if left !== null && !syncing && !paused && !view.finished && $prefs.liveClock}
-        <b class="time num" class:urgent={left <= 10000} role="timer">{clockText(left)}</b>
       {/if}
     </div>
     <div class="field" bind:clientWidth={width}>
@@ -284,12 +267,6 @@
   .time {
     font-size: var(--lg);
     line-height: 1.4;
-  }
-  .urgent {
-    padding: 4px 8px;
-    border-radius: var(--radius);
-    background: var(--yellow);
-    color: #000;
   }
   .field {
     display: flex;

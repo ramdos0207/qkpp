@@ -2,7 +2,6 @@
 //! survive a request. Each operation gets a private working set; only changes
 //! to rows actually loaded (or created) by that operation can be persisted.
 mod accounts;
-mod migrate;
 
 use crate::{Db, Reply, Server, events, learning, play, social, stats};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -85,7 +84,7 @@ impl Postgres {
             return Err("Another QK++ instance is already running on this database".into());
         }
         let tx = writer.transaction().await?;
-        migrate::initialize(&tx).await?;
+        initialize(&tx).await?;
         let mut live = Db::default();
         play::postgres::live(&tx, &mut live).await?;
         live.pending = Some(Pending::default());
@@ -269,7 +268,7 @@ impl Store {
         }
         let path = PathBuf::from(env::var_os("QK_DATA").unwrap_or_else(|| "data/qk.json".into()));
         let db = match fs::read(&path).await {
-            Ok(bytes) => decode_snapshot(serde_json::from_slice(&bytes)?)?,
+            Ok(bytes) => read_snapshot(&bytes)?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Db::default(),
             Err(e) => return Err(e.into()),
         };
@@ -307,7 +306,11 @@ impl Store {
                 #[cfg(unix)]
                 options.mode(0o600);
                 let mut file = options.open(&temp).await?;
-                file.write_all(&serde_json::to_vec(&db)?).await?;
+                file.write_all(&serde_json::to_vec(&Snapshot {
+                    version: VERSION,
+                    data: &db,
+                })?)
+                .await?;
                 file.sync_all().await?;
                 fs::rename(temp, path).await?;
             }
@@ -391,44 +394,48 @@ async fn persist(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
     learning::postgres::save(tx, before, db).await
 }
 
-// Earlier builds serialized empty extension slots even on stock tables.
-// Strip only inert storage fields. Never accept old executables over the
-// wire or silently turn a modified game into a rated official one.
-fn decode_snapshot(mut root: serde_json::Value) -> Result<Db> {
-    fn visit(v: &mut serde_json::Value) {
-        use serde_json::Value;
-        match v {
-            Value::Array(rows) => rows.iter_mut().for_each(visit),
-            Value::Object(row) => {
-                if let Some(s) = row.get_mut("settings").and_then(Value::as_object_mut)
-                    && s.contains_key("preset")
-                    && s.contains_key("handSize")
-                    && s.get("modules")
-                        .and_then(Value::as_array)
-                        .is_some_and(Vec::is_empty)
-                    && s.get("firstWin") == Some(&Value::Bool(false))
-                    && !s.contains_key("systemRules")
-                    && ["params", "lists"].iter().all(|&k| {
-                        s.get(k)
-                            .and_then(Value::as_object)
-                            .is_some_and(|o| o.is_empty())
-                    })
-                    && s.get("lockPass").and_then(Value::as_bool)
-                        == Some(s.get("preset").and_then(Value::as_str) == Some("classic"))
-                {
-                    for k in ["firstWin", "modules", "params", "lists", "lockPass"] {
-                        s.remove(k);
-                    }
-                }
-                row.values_mut().for_each(visit)
-            }
-            _ => (),
-        }
+const VERSION: i32 = 8;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Snapshot<T> {
+    version: i32,
+    data: T,
+}
+
+fn read_snapshot(bytes: &[u8]) -> Result<Db> {
+    let snapshot: Snapshot<Db> = serde_json::from_slice(bytes).map_err(|err| {
+        format!("Invalid QK++ data file ({err}). For a fresh store, set QK_DATA to a new path.")
+    })?;
+    if snapshot.version != VERSION {
+        return Err("Unsupported QK++ file version. Set QK_DATA to a new path.".into());
     }
-    visit(&mut root);
-    let mut db = serde_json::from_value(root)?;
-    stats::restore_field_plays(&mut db);
-    Ok(db)
+    Ok(snapshot.data)
+}
+
+// Only initialize an empty QK++ schema. Never silently mix or overwrite formats.
+async fn initialize(tx: &Transaction<'_>) -> Result {
+    let tables = tx
+        .query_one(
+            "SELECT to_regclass('qk_schema') IS NOT NULL,
+                EXISTS (SELECT FROM pg_tables WHERE schemaname=current_schema()
+                        AND left(tablename,3)='qk_')",
+            &[],
+        )
+        .await?;
+    if tables.get::<_, bool>(0) {
+        if tx
+            .query_one("SELECT version FROM qk_schema", &[])
+            .await?
+            .get::<_, i32>(0)
+            == VERSION
+        {
+            return Ok(());
+        }
+    } else if !tables.get::<_, bool>(1) {
+        tx.batch_execute(include_str!("storage/schema.sql")).await?;
+        return Ok(());
+    }
+    Err("Unsupported QK++ schema. Use an empty database or schema.".into())
 }
 
 #[cfg(test)]

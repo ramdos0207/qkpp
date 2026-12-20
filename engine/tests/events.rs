@@ -1,5 +1,5 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use qk_engine::events::{Bundle, Input, Table};
+use qk_engine::events::{bot::Policy, Bundle, Input, Table};
 use serde_json::json;
 
 // Minimal Wasm fixture using the same length-prefixed UTF-16 ABI as sdk.as.
@@ -45,13 +45,13 @@ fn table_with_second_rank(rank: usize) -> Table {
         }),
         wasm: STANDARD.encode(wasm),
         bot_wasm: None,
+        on_play_slots: vec![],
     };
     Table::new(bundle, vec!["A".into(), "B".into()], 57, Some(0)).unwrap()
 }
 
 #[test]
 fn estimates_follow_the_rules_ranking_including_shared_first_place() {
-    use qk_engine::events::bot::Policy;
     let mut table = table_with_second_rank(1);
     for seat in 0..2 {
         let view = table.view(Some(seat), Input::default()).unwrap();
@@ -246,6 +246,42 @@ fn official_single_card_plays_agree_with_the_hand_composer_and_analysis() {
 }
 
 #[test]
+fn disabled_on_play_rules_stay_disabled_across_reload() {
+    use qk_engine::{Action, Game, Settings};
+    let settings = Settings {
+        cut57: false,
+        ..Settings::default()
+    };
+    let game = Game::position(
+        settings.clone(),
+        vec![
+            vec!["5s".into(), "7s".into(), "3s".into()],
+            vec!["2s".into()],
+        ],
+        vec![],
+        None,
+        0,
+        false,
+    )
+    .unwrap();
+    let table = Table::practice(&game, vec!["A".into(), "B".into()]).unwrap();
+    let mut restored: Table = serde_json::from_slice(&serde_json::to_vec(&table).unwrap()).unwrap();
+    restored.restore().unwrap();
+    restored
+        .play_action(
+            0,
+            Action::Play {
+                cards: vec!["5s".into(), "7s".into()],
+                jokers: vec![],
+                factors: vec![],
+            },
+        )
+        .unwrap();
+    let record = restored.record(settings).unwrap();
+    assert!(record.log[0].penalty);
+}
+
+#[test]
 fn third_solo_joker_disqualifies_even_on_the_last_card_in_all_numbers_games() {
     use qk_engine::{Action, Game, Settings};
     let joker = Action::Play {
@@ -285,7 +321,10 @@ fn third_solo_joker_disqualifies_even_on_the_last_card_in_all_numbers_games() {
             serde_json::from_slice(&serde_json::to_vec(&table).unwrap()).unwrap();
         saved.restore().unwrap();
         for level in 1..=5 {
-            let suggestion = saved.sandbox().bot_input(0, level, 57).unwrap();
+            let (suggestion, _) = saved
+                .sandbox()
+                .bot_turn(0, level, 57, &Policy::Auto)
+                .unwrap();
             assert_ne!(suggestion.id, "play", "{preset} level {level}");
         }
         saved.play_action(0, joker.clone()).unwrap();
@@ -549,7 +588,7 @@ fn numeric_cards_keep_their_identity_across_copies_and_replays() {
     let mut single = bundle.clone();
     single.preset["params"]["handSize"] = json!(1);
     let mut bot = start(single).unwrap();
-    let choice = bot.bot_input(0, 3, 57).unwrap();
+    let (choice, _) = bot.bot_turn(0, 3, 57, &Policy::Auto).unwrap();
     bot.act(0, 0, choice, 0).unwrap();
     assert_eq!(bot.ranks(), &[1, 2]);
 

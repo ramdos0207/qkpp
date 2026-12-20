@@ -26,7 +26,6 @@ pub fn router(state: App) -> Router {
         .route("/api/auth/traq", post(auth::traq::begin))
         .route(auth::traq::CALLBACK, get(auth::traq::callback))
         .route("/api/ws", get(upgrade))
-        .route("/api/math", post(math))
         .layer(DefaultBodyLimit::max(32 * 1024))
         .with_state(state)
 }
@@ -115,21 +114,6 @@ async fn icon(
     }
 }
 
-async fn math(State(state): State<App>, Json(data): Json<Value>) -> Json<Value> {
-    let Ok(slot) = state.compute.clone().try_acquire_owned() else {
-        return Json(response(
-            0,
-            Err("判定が混み合っています。少し待ってからお試しください。".into()),
-        ));
-    };
-    let reply = tokio::task::spawn_blocking(move || {
-        let _slot = slot;
-        qk_math::evaluate(&data)
-    })
-    .await
-    .unwrap_or_else(|_| Err("計算に失敗しました。入力を短くしてお試しください。".into()));
-    Json(response(0, reply))
-}
 // Account-wide revocation and individual token rotation are rare. Ordinary
 // game broadcasts must not issue one SQL query per open socket.
 pub(crate) type Revocation = (Option<String>, Vec<String>);
@@ -252,7 +236,6 @@ async fn process(
             | "play.review"
             | "play.estimates"
             | "play.decisions"
-            | "play.hint"
             | "stats.profile"
             | "stats.history"
             | "stats.numbers"
@@ -264,7 +247,6 @@ async fn process(
             | "math.cast"
             | "math.screen"
             | "learn.catalog"
-            | "learn.puzzle"
             | "learn.verify"
             | "learn.poll"
             | "learn.move"
@@ -343,7 +325,6 @@ async fn process(
         "play.review"
             | "play.estimates"
             | "play.decisions"
-            | "play.hint"
             | "stats.book"
             | "stats.history"
             | "stats.leaders"

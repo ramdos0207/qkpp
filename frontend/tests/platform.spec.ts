@@ -462,7 +462,7 @@ test('all games shows finished public tables and keeps filters after review', as
     const { setupRevision } = await operation(other, 'play.room', { id })
     await operation(other, 'play.ready', { id, ready: true, setupRevision })
     await operation(page, 'play.start', { id })
-    await operation(page, 'play.action', { id, index: 0, action: { type: 'pass' } })
+    await operation(page, 'play.action', { id, index: 0, action: { id: 'pass' } })
     await operation(other, 'play.leave', { id })
     const solo = await operation(page, 'play.solo', { level: 1 })
     await operation(page, 'play.leave', solo)
@@ -746,7 +746,7 @@ test('personal frequencies count only moves in matches', async ({ page }) => {
   await operation(page, 'play.action', {
     ...room,
     index: 0,
-    action: { type: 'play', cards: [eventView.hands[0][0].card] },
+    action: { id: 'play', cards: { cards: [eventView.hands[0][0].id] } },
   })
   await page.goto('/#/stats/numbers')
   await expect(page.getByRole('heading', { name: 'よく出す素数' })).toBeVisible()
@@ -775,11 +775,11 @@ test('withdrawing book access removes the previous encounter from an open dialog
     await operation(page, 'play.bot', { ...room, level: 1 })
     await operation(page, 'play.start', room)
     const { eventView } = await operation(page, 'play.room', room)
-    const { card } = eventView.hands[0].find((c: { card: string }) => !/^[AX]/.test(c.card))
+    const { id } = eventView.hands[0].find((c: { card: string }) => !/^[AX]/.test(c.card))
     await operation(page, 'play.action', {
       ...room,
       index: 0,
-      action: { type: 'play', cards: [card] },
+      action: { id: 'play', cards: { cards: [id] } },
     })
     await operation(page, 'play.leave', room)
     await visitor.goto('/#/stats/book/' + owner.handle)
@@ -1056,7 +1056,7 @@ test('a custom AA deck against a bot stays self-reported after guest registratio
   await operation(page, 'play.action', {
     ...room,
     index: 0,
-    action: { type: 'play', cards: eventView.hands[0].map((c: { card: string }) => c.card) },
+    action: { id: 'play', cards: { cards: eventView.hands[0].map((c: { id: number }) => c.id) } },
   })
   const guest = await operation(page, 'stats.book')
   expect(guest.entries[0]).toMatchObject({ number: '11', hnp: false })
@@ -1081,10 +1081,11 @@ test('a custom AA deck against a bot stays self-reported after guest registratio
     level: 1,
     seat: 0,
   })
+  const table = await operation(page, 'play.room', practice)
   await operation(page, 'play.action', {
     ...practice,
     index: 0,
-    action: { type: 'play', cards: ['A', 'K'] },
+    action: { id: 'play', cards: { cards: table.eventView.hands[0].map((c: { id: number }) => c.id) } },
   })
   await page.goto('/#/stats/pairs')
   const remaining = page.getByRole('region', { name: '未達成の素数' })
@@ -1134,7 +1135,7 @@ test('turn alerts follow a player outside the table and expire on the next turn'
     await button(page, '未読に戻す').click()
     await expect(turn).toContainText('未読')
     await fits(page)
-    await operation(page, 'play.action', { ...room, index: 0, action: { type: 'pass' } })
+    await operation(page, 'play.action', { ...room, index: 0, action: { id: 'pass' } })
     await expect(turn).toHaveCount(0)
     await page.getByLabel('通知の種類').selectOption('')
     await expect(page.locator('main .entry')).toContainText('フォローされました')

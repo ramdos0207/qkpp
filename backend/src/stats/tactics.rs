@@ -99,20 +99,6 @@ pub(super) fn classify(game: &Game) -> BTreeMap<usize, FieldPlay> {
     plays
 }
 
-pub(crate) fn restore_field_plays(db: &mut Db) {
-    for g in db.stats.games.iter_mut() {
-        if g.hands.is_empty() || g.hands.iter().any(|h| h.field_play.is_some()) {
-            continue;
-        }
-        if let Some(game) = db.play.finished_score_sheet(&g.id) {
-            let mut plays = classify(&game);
-            for h in &mut g.hands {
-                h.field_play = plays.remove(&h.step);
-            }
-        }
-    }
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ReplyQuery {

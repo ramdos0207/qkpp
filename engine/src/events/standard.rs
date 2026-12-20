@@ -56,12 +56,19 @@ impl Bundle {
             params["base"] = json!(s.base);
             params["refill"] = json!(s.refill);
             params["kind"] = json!(s.allow.join(","));
-            if !s.is_classic() {
-                p["events"]["onPlay"].as_array_mut().unwrap().retain(|id| {
-                    (id != "cut" || s.cut57)
-                        && (id != "revolution" || s.revolution1729)
-                        && (id != "factors" || s.factors)
-                });
+            if !s.is_classic() && !(s.cut57 && s.revolution1729 && s.factors) {
+                // The compiler numbers exports before the quick settings are applied.
+                // Keep the filtered names for traces and bots, and the original slots for calls.
+                let hooks = p["events"]["onPlay"].as_array_mut().unwrap();
+                (b.on_play_slots, *hooks) = std::mem::take(hooks)
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, id)| {
+                        (id != "cut" || s.cut57)
+                            && (id != "revolution" || s.revolution1729)
+                            && (id != "factors" || s.factors)
+                    })
+                    .unzip();
                 if !s.factors {
                     p["actions"][0]["inputs"]
                         .as_array_mut()
@@ -208,6 +215,7 @@ impl Table {
                 preset: Value::Null,
                 wasm: String::new(),
                 bot_wasm: None,
+                on_play_slots: vec![],
             },
             names: self.names.clone(),
             pos: self.frame_at(0)?,

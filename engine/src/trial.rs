@@ -11,6 +11,7 @@ const MAX_MOVES: usize = 512;
 /// An artificial turn for the rule editor. No shuffle or other players'
 /// private cards are needed to judge a declaration.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Sample {
     action: Action,
     field: Option<Field>,
@@ -18,40 +19,12 @@ struct Sample {
     drew: bool,
     hand: usize,
     remaining: usize,
-    #[serde(default)]
-    turn: usize,
-    #[serde(default)]
-    history: Vec<PastPlay>,
-}
-
-/// Editor-only reconstruction of public history. These entries do not
-/// replay the underlying turns or modify the independently supplied field.
-#[derive(Deserialize)]
-struct PastPlay {
-    cards: Vec<String>,
-    seat: usize,
-    #[serde(default)]
-    clear: bool,
-    #[serde(default)]
-    revolution: bool,
 }
 
 impl Sample {
     fn position(&self, settings: &Settings, players: usize) -> Result<Game, String> {
         if !(2..=16).contains(&players) {
             return Err("試し対局の人数は2〜16人です。".into());
-        }
-        if self.turn >= players {
-            return Err("指定した人数に含まれる手番の席を選んでください。".into());
-        }
-        if self.history.len() > 8
-            || self.history.iter().any(|p| {
-                p.seat >= players
-                    || !(1..=128).contains(&p.cards.len())
-                    || !p.cards.iter().all(|c| crate::cards::valid(c))
-            })
-        {
-            return Err("履歴は直近8手までです。各手の席と1〜128枚の札を確認してください。".into());
         }
         let used = self.action.used();
         if !matches!(self.action, Action::Play { .. })
@@ -62,43 +35,17 @@ impl Sample {
             return Err("試す札が手札に収まるように枚数を調整してください。".into());
         }
         let mut hands = vec![vec!["As".to_string(); settings.hand_size]; players];
-        hands[self.turn] = used.iter().map(|c| (*c).clone()).collect();
-        hands[self.turn].resize(self.hand, "As".to_string());
+        hands[0] = used.iter().map(|c| (*c).clone()).collect();
+        hands[0].resize(self.hand, "As".to_string());
         let mut game = Game::position(
             settings.clone(),
             hands,
             vec!["As".to_string(); self.remaining],
             self.field.clone(),
-            self.turn,
+            0,
             self.revolution,
         )?;
         game.drew = self.drew;
-        game.log
-            .extend(self.history.iter().map(|p| crate::MoveRecord {
-                seat: p.seat,
-                hand_before: 0,
-                emptied_deck: false,
-                revolution_changed: false,
-                next_turn: None,
-                give_to: None,
-                lead_to: None,
-                draw_to: None,
-                draw_requested: None,
-                draw_count: None,
-                action: Action::Play {
-                    cards: p.cards.clone(),
-                    jokers: vec![],
-                    factors: vec![],
-                },
-                value: String::new(),
-                penalty: false,
-                drawn: vec![],
-                clear: p.clear,
-                revolution: p.revolution,
-                out: false,
-                disqualified: false,
-                text: String::new(),
-            }));
         Ok(game)
     }
 
@@ -155,9 +102,6 @@ fn compare(
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Command {
-    Validate {
-        settings: Box<Settings>,
-    },
     Compare {
         settings: Box<Settings>,
         players: usize,
@@ -260,10 +204,6 @@ impl Trial {
         let slot = &mut self.standard;
         let op =
             serde_json::from_value(command).map_err(|_| "試し対局の入力を確認してください。")?;
-        if let Command::Validate { settings } = op {
-            settings.validate()?;
-            return Ok(json!(settings));
-        }
         if let Command::Compare {
             settings,
             players,
@@ -332,10 +272,9 @@ impl Trial {
         } else {
             let trial = slot.as_mut().ok_or("試し対局を開始してください。")?;
             match op {
-                Command::Start { .. }
-                | Command::Validate { .. }
-                | Command::Position { .. }
-                | Command::Compare { .. } => unreachable!(),
+                Command::Start { .. } | Command::Position { .. } | Command::Compare { .. } => {
+                    unreachable!()
+                }
                 Command::Next { seed } => {
                     if !trial.game.finished() {
                         return Err("終局後に次の局を開始できます。".into());
@@ -490,9 +429,44 @@ mod tests {
     }
 
     #[test]
+    fn comparison_keeps_the_original_callbacks_after_disabling_rules() {
+        let samples = ["57", "A729", "23", "75"].map(|text| {
+            let cards = text.chars().map(|c| format!("{c}s")).collect::<Vec<_>>();
+            json!({"action":{"type":"play","cards":cards},"hand":5,"remaining":0,
+                   "revolution":false,"drew":false})
+        });
+        for (cut, revolution, factors) in [
+            (false, true, true),
+            (true, false, true),
+            (true, true, false),
+            (false, false, false),
+        ] {
+            let result = send(
+                &mut Trial::default(),
+                json!({
+                    "op":"compare","players":2,"trace":true, "samples":samples,
+                    "settings":{"cut57":cut,"revolution1729":revolution,"factors":factors}
+                }),
+            )
+            .unwrap();
+            let flags = |row: usize, column: usize| result[row][column]["flags"].as_u64().unwrap();
+            assert_eq!(flags(0, 0), 257);
+            assert_eq!(flags(1, 0), 513);
+            assert_eq!(flags(0, 1), if cut { 257 } else { 2 });
+            assert_eq!(flags(1, 1), if revolution { 513 } else { 2 });
+            assert_eq!(flags(2, 1), 1);
+            assert_eq!(flags(3, 1), 2);
+            assert_eq!(
+                result[3][1]["trace"].as_array().unwrap().last().unwrap(),
+                "prime"
+            );
+        }
+    }
+
+    #[test]
     fn legacy_commands_are_rejected() {
         for v in [
-            json!({"op":"validate","settings":{"systemRules":[]}}),
+            json!({"op":"validate","settings":{}}),
             json!({"op":"inspect","module":{}}),
         ] {
             assert!(send(&mut Trial::default(), v).is_err());

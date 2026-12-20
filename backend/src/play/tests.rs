@@ -4,7 +4,14 @@ use turns::tick_at;
 
 /// The score sheet rebuilt from the authoritative table.
 fn game(db: &Db, id: &str) -> Arc<Game> {
-    db.play.rooms[id].record().unwrap()
+    let room = &db.play.rooms[id];
+    Arc::new(
+        room.event_game
+            .as_ref()
+            .unwrap()
+            .record(room.config.settings.clone())
+            .unwrap(),
+    )
 }
 
 fn setup() -> (Db, String) {
@@ -37,6 +44,18 @@ fn start(db: &mut Db, id: &str, ranked: bool) {
 }
 
 fn play(db: &mut Db, id: &str, uid: &str, index: usize, action: Value) -> Reply {
+    // Resolve named test cards against the current deal before sending the form.
+    let action = if action["type"] == "play" {
+        let room = &db.play.rooms[id];
+        json!(
+            room.event_game
+                .as_ref()
+                .unwrap()
+                .action_input(room.seat(uid).unwrap(), parse(&action)?)?
+        )
+    } else {
+        action
+    };
     write(
         db,
         uid,
@@ -478,12 +497,12 @@ fn stale_moves_are_rejected_draw_spends_the_same_clock_and_overlay_is_blind() {
     let (mut db, id) = setup();
     start(&mut db, &id, false);
     let before = read(&db, "alice", "play.room", &json!({"id":id})).unwrap();
-    assert!(read(&db, "alice", "play.hint", &json!({"id":id,"index":0})).is_err());
-    assert!(play(&mut db, &id, "bob", 0, json!({"type":"pass"})).is_err());
-    assert!(play(&mut db, &id, "alice", 0, json!({"type":"timeout"})).is_err());
-    play(&mut db, &id, "alice", 0, json!({"type":"draw"})).unwrap();
-    assert!(play(&mut db, &id, "alice", 0, json!({"type":"pass"})).is_err());
-    assert!(play(&mut db, &id, "alice", 1, json!({"type":"draw"})).is_err());
+    assert!(play(&mut db, &id, "alice", 0, json!({"type":"draw"})).is_err());
+    assert!(play(&mut db, &id, "bob", 0, json!({"id":"pass"})).is_err());
+    assert!(play(&mut db, &id, "alice", 0, json!({"id":"$timeout"})).is_err());
+    play(&mut db, &id, "alice", 0, json!({"id":"draw"})).unwrap();
+    assert!(play(&mut db, &id, "alice", 0, json!({"id":"pass"})).is_err());
+    assert!(play(&mut db, &id, "alice", 1, json!({"id":"draw"})).is_err());
     let after = read(&db, "alice", "play.room", &json!({"id":id})).unwrap();
     assert_eq!(before["timer"], after["timer"]);
     assert_ne!(after["eventView"]["log"][0]["text"], "D(?)");
@@ -513,15 +532,15 @@ fn rated_spectators_follow_live_moves_clocks_and_chat_without_private_informatio
     let (mut db, id) = setup();
     start(&mut db, &id, true);
     let room = json!({"id":id});
-    play(&mut db, &id, "alice", 0, json!({"type":"draw"})).unwrap();
-    play(&mut db, &id, "alice", 1, json!({"type":"pass"})).unwrap();
-    play(&mut db, &id, "bob", 2, json!({"type":"pass"})).unwrap();
+    play(&mut db, &id, "alice", 0, json!({"id":"draw"})).unwrap();
+    play(&mut db, &id, "alice", 1, json!({"id":"pass"})).unwrap();
+    play(&mut db, &id, "bob", 2, json!({"id":"pass"})).unwrap();
     let active = read(&db, "alice", "play.room", &room).unwrap();
     assert_eq!(active["eventView"]["revision"], 3);
     assert!(active["view"].is_null());
     let before = json!(db.play.rooms[&id]);
     let observer = read(&db, "eve", "play.room", &room).unwrap();
-    assert_eq!(observer["delay"], 0);
+    assert!(observer.get("delay").is_none());
     assert_eq!(observer["timer"], active["timer"]);
     assert_eq!(observer["eventView"]["revision"], 3);
     assert_eq!(observer["eventView"]["log"][0]["text"], "D(?)");
@@ -558,7 +577,7 @@ fn rated_spectators_follow_live_moves_clocks_and_chat_without_private_informatio
     let player = read(&db, "alice", "play.room", &room).unwrap();
     assert_eq!(active["eventView"], player["eventView"]);
     assert_eq!(player["chat"][0]["body"], "よろしく");
-    play(&mut db, &id, "alice", 3, json!({"type":"pass"})).unwrap();
+    play(&mut db, &id, "alice", 3, json!({"id":"pass"})).unwrap();
     let updated = read(&db, "eve", "play.room", &room).unwrap();
     assert_eq!(updated["eventView"]["revision"], 4);
     assert_eq!(updated["chat"], player["chat"]);
@@ -569,7 +588,7 @@ fn rated_spectators_follow_live_moves_clocks_and_chat_without_private_informatio
     );
     write(&mut db, "bob", "play.leave", &room).unwrap();
     let result = read(&db, "eve", "play.room", &room).unwrap();
-    assert_eq!(result["delay"], 0);
+    assert!(result.get("delay").is_none());
     assert_eq!(result["eventView"]["revision"], 5);
     assert_eq!(result["view"]["log"].as_array().unwrap().len(), 5);
     assert_ne!(result["view"]["log"][0]["text"], "D(?)");
@@ -581,7 +600,7 @@ fn ranked_viewers_see_live_turns_and_rematch_preserves_immutable_replay() {
     start(&mut db, &id, true);
     let room = json!({"id":id});
     for (i, uid) in ["alice", "bob", "alice"].iter().enumerate() {
-        play(&mut db, &id, uid, i, json!({"type":"pass"})).unwrap();
+        play(&mut db, &id, uid, i, json!({"id":"pass"})).unwrap();
     }
     let watcher = read(&db, "eve", "play.room", &room).unwrap();
     assert!(watcher["view"].is_null());
@@ -728,15 +747,6 @@ fn practice_position_plays_through_the_server_with_declared_factors() {
         }
     });
     let room = write(&mut db, "alice", "play.practice", &data).unwrap();
-    let hint = read(
-        &db,
-        "alice",
-        "play.hint",
-        &json!({"id":room["id"],"index":0}),
-    )
-    .unwrap();
-    assert!(hint.is_array());
-    assert!(hint.get("deck").is_none());
     let action =
         json!({"type":"play","cards":["6s"],"factors":[{"cards":["2h"]},{"cards":["3c"]}]});
     play(&mut db, room["id"].as_str().unwrap(), "alice", 0, action).unwrap();
@@ -936,7 +946,7 @@ fn spectator_hands_preserve_ratings_and_require_fresh_consent() {
     write(&mut db, "bob", "play.ready", &ready).unwrap();
     write(&mut db, "alice", "play.start", &room).unwrap();
     assert!(write(&mut db, "alice", "play.config", &change).is_err());
-    play(&mut db, &id, "alice", 0, json!({"type":"draw"})).unwrap();
+    play(&mut db, &id, "alice", 0, json!({"id":"draw"})).unwrap();
 
     let db: Db = serde_json::from_value(json!(db)).unwrap();
     let observer = read(&db, "eve", "play.room", &room).unwrap();
@@ -959,7 +969,7 @@ fn spectator_hands_preserve_ratings_and_require_fresh_consent() {
 }
 
 #[test]
-fn switching_to_ranked_never_publishes_older_messages_or_legacy_snapshots() {
+fn switching_to_ranked_keeps_earlier_messages_private_after_reload() {
     let (mut db, id) = setup();
     let room = json!({"id":id});
     write(
@@ -980,17 +990,7 @@ fn switching_to_ranked_never_publishes_older_messages_or_legacy_snapshots() {
     let before = read(&db, "eve", "play.room", &room).unwrap();
     assert_eq!(before["chat"].as_array().unwrap().len(), 1);
     assert_eq!(before["chat"][0]["body"], "観戦者にも");
-    let mut snapshot = json!(db);
-    let saved = &mut snapshot["play"]["rooms"][&id];
-    saved["config"]
-        .as_object_mut()
-        .unwrap()
-        .remove("spectatorHands");
-    saved["chat"][0]
-        .as_object_mut()
-        .unwrap()
-        .remove("spectators");
-    let db: Db = serde_json::from_value(snapshot).unwrap();
+    let db: Db = serde_json::from_value(json!(db)).unwrap();
     let watch = read(&db, "eve", "play.room", &room).unwrap();
     assert_eq!(watch["config"]["spectatorHands"], false);
     assert_eq!(watch["chat"], before["chat"]);
@@ -1011,7 +1011,7 @@ fn tournament_spectators_follow_the_first_draw_with_optional_hands() {
             write(&mut db, uid, "play.ready", &ready).unwrap();
         }
         let first = game(&db, &id).turn;
-        play(&mut db, &id, &players[first], 0, json!({"type":"draw"})).unwrap();
+        play(&mut db, &id, &players[first], 0, json!({"id":"draw"})).unwrap();
         write(
             &mut db,
             "bob",
@@ -1020,7 +1020,7 @@ fn tournament_spectators_follow_the_first_draw_with_optional_hands() {
         )
         .unwrap();
         let watch = read(&db, "eve", "play.room", &json!({"id":id,"spectator":true})).unwrap();
-        assert_eq!(watch["delay"], 0);
+        assert!(watch.get("delay").is_none());
         assert!(watch["timer"]["deadline"].is_number());
         assert_eq!(watch["chat"][0]["body"], "よろしく");
         assert_eq!(watch["eventView"]["revision"], 1);
@@ -1055,7 +1055,7 @@ fn explicit_open_tables_are_casual_and_reveal_current_hands_to_everyone() {
     ready["setupRevision"] = read(&db, "bob", "play.room", &room).unwrap()["setupRevision"].clone();
     write(&mut db, "bob", "play.ready", &ready).unwrap();
     write(&mut db, "alice", "play.start", &room).unwrap();
-    play(&mut db, &id, "alice", 0, json!({"type":"draw"})).unwrap();
+    play(&mut db, &id, "alice", 0, json!({"id":"draw"})).unwrap();
     let view = &read(&db, "guest", "play.room", &room).unwrap()["eventView"];
     let hands: Vec<Vec<Value>> = view["hands"]
         .as_array()
@@ -1141,7 +1141,7 @@ fn a_bot_only_stalemate_pauses_every_two_laps_and_keeps_the_same_cards() {
             assert!(!state.paused);
             let seat = game(&db, id).turn;
             let uid = state.players[seat].uid.clone();
-            play(&mut db, id, &uid, lap * 4 + offset, json!({"type":"pass"})).unwrap();
+            play(&mut db, id, &uid, lap * 4 + offset, json!({"id":"pass"})).unwrap();
         }
         assert!(db.play.rooms[id].paused);
         assert!(!tick_at(&mut db, now() + 1_000_000));
@@ -1183,10 +1183,10 @@ fn drawing_new_cards_gives_the_remaining_bots_more_time_to_find_a_play() {
         let uid = state.players[game.turn].uid.clone();
         let mut index = game.log.len();
         if turn < 4 {
-            play(&mut db, id, &uid, index, json!({"type":"draw"})).unwrap();
+            play(&mut db, id, &uid, index, json!({"id":"draw"})).unwrap();
             index += 1;
         }
-        play(&mut db, id, &uid, index, json!({"type":"pass"})).unwrap();
+        play(&mut db, id, &uid, index, json!({"id":"pass"})).unwrap();
     }
     assert!(db.play.rooms[id].paused);
 }
@@ -1206,15 +1206,15 @@ fn a_bot_plays_its_own_turn_through_the_same_checked_action_as_a_browser() {
     .unwrap();
     write(&mut db, "alice", "play.bot", &json!({"id":id,"level":2})).unwrap();
     write(&mut db, "alice", "play.start", &room).unwrap();
-    play(&mut db, &id, "alice", 0, json!({"type":"draw"})).unwrap();
-    play(&mut db, &id, "alice", 1, json!({"type":"pass"})).unwrap();
+    play(&mut db, &id, "alice", 0, json!({"id":"draw"})).unwrap();
+    play(&mut db, &id, "alice", 1, json!({"id":"pass"})).unwrap();
     let uid = db.play.rooms[&id].players[1].uid.clone();
     let browser = read(&db, &uid, "play.room", &room).unwrap();
     assert_eq!(browser["config"]["ranked"], true);
     assert_eq!(browser["players"][1]["level"], 2);
     let table = db.play.rooms[&id].event_game.clone().unwrap();
-    assert!(table.sandbox().bot_input(0, 2, 7).is_err());
-    let input = table.sandbox().bot_input(1, 2, 7).unwrap();
+    assert!(table.sandbox().bot_turn(0, 2, 7, &Policy::Auto).is_err());
+    let (input, _) = table.sandbox().bot_turn(1, 2, 7, &Policy::Auto).unwrap();
     // The proposal refers only to the bot's own cards.
     let own: Vec<_> = browser["eventView"]["hands"][1]
         .as_array()
@@ -1242,7 +1242,7 @@ fn branch_restores_the_exact_turn_without_revealing_or_recrediting_the_original(
     }});
     let room = write(&mut db, "alice", "play.practice", &data).unwrap();
     let id = room["id"].as_str().unwrap();
-    play(&mut db, id, "alice", 0, json!({"type":"draw"})).unwrap();
+    play(&mut db, id, "alice", 0, json!({"id":"draw"})).unwrap();
     let key = db.play.rooms[id].key.clone();
     let from_draw = json!({"id":id,"key":key,"index":1,"level":3});
     assert!(write(&mut db, "bob", "play.branch", &from_draw).is_err());
@@ -1298,7 +1298,7 @@ fn branch_restores_the_exact_turn_without_revealing_or_recrediting_the_original(
             copy["id"].as_str().unwrap(),
             "bob",
             1,
-            json!({"type":"draw"})
+            json!({"id":"draw"})
         )
         .is_err()
     );
@@ -1346,9 +1346,9 @@ fn online_seats_get_turn_notices_outside_the_table_and_only_until_the_turn_ends(
     db.write("alice", "notices.read", &json!({"id":key, "read":false}))
         .unwrap();
     assert_eq!(list(&db, "alice")[1]["read"], false);
-    play(&mut db, &id, "alice", 0, json!({"type":"draw"})).unwrap();
+    play(&mut db, &id, "alice", 0, json!({"id":"draw"})).unwrap();
     assert_eq!(list(&db, "alice")[0]["id"], notice["id"]);
-    play(&mut db, &id, "alice", 1, json!({"type":"pass"})).unwrap();
+    play(&mut db, &id, "alice", 1, json!({"id":"pass"})).unwrap();
     assert_eq!(list(&db, "alice")[0]["kind"], "follow");
     assert_eq!(list(&db, "bob")[0]["kind"], "turn");
     write(&mut db, "alice", "play.leave", &json!({"id":id})).unwrap();
@@ -1593,15 +1593,9 @@ fn obsolete_bot_wasm_is_rejected_when_applying_a_saved_template() {
 }
 
 #[test]
-fn legacy_bot_kinds_are_only_migrated_when_loading_rooms_and_templates() {
+fn retired_bot_kinds_are_rejected() {
     let (mut db, id) = setup();
     for old in ["prime", "family", "general"] {
-        let player: Player = serde_json::from_value(json!({
-            "uid":"bot:test","level":4,"policy":old,"ready":true,"wins":0
-        }))
-        .unwrap();
-        assert!(player.policy == Policy::Auto);
-        assert_eq!(player.level, 4);
         assert!(
             write(
                 &mut db,
@@ -1612,17 +1606,6 @@ fn legacy_bot_kinds_are_only_migrated_when_loading_rooms_and_templates() {
             .is_err()
         );
     }
-    let template: Template = serde_json::from_value(json!({
-        "id":"id", "name":"test", "config":Config::default(), "bots":[1,2,3,4,5],
-        "policies":["prime","family","general","auto",{"custom":"wasm"}]
-    }))
-    .unwrap();
-    let saved = serde_json::to_value(template).unwrap();
-    assert_eq!(
-        saved["policies"],
-        json!(["auto","auto","auto","auto",{"custom":"wasm"}])
-    );
-    assert_eq!(saved["bots"], json!([1, 2, 3, 4, 5]));
 }
 
 #[test]
@@ -1697,7 +1680,7 @@ fn human_rating_uses_the_disclosed_fixed_bot_strength() {
 }
 
 #[test]
-fn new_tables_require_build_provenance_even_for_valid_legacy_wasm() {
+fn new_tables_require_build_provenance_even_for_valid_wasm() {
     let (mut db, id) = setup();
     let bundle = qk_engine::events::Bundle::builtin("doubt").unwrap();
     let old_rules = json!({"id":"oldRules","name":"rules","config":Config::default(),"bots":[],

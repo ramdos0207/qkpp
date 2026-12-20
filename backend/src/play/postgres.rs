@@ -187,7 +187,6 @@ pub(crate) async fn load(
             | "play.estimates"
             | "play.decisions"
             | "play.chat"
-            | "play.hint"
     ) {
         let mut hosts = vec![uid.to_owned()];
         hosts.extend(
@@ -312,16 +311,15 @@ pub(crate) async fn save(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
             Access::Public => "public",
         };
         tx.execute(
-            "INSERT INTO qk_rooms(id,host,finished,access,modified_ms,state,turn_summary)
-                    VALUES($1,$2,$3,$4,$5,$6,$7)
+            "INSERT INTO qk_rooms(id,host,finished,access,state,turn_summary)
+                    VALUES($1,$2,$3,$4,$5,$6)
                 ON CONFLICT(id) DO UPDATE SET
-                    host=$2,finished=$3,access=$4,modified_ms=$5,state=$6,turn_summary=$7",
+                    host=$2,finished=$3,access=$4,state=$5,turn_summary=$6",
             &[
                 id,
                 &room.host,
                 &room.done(),
                 &access,
-                &room.modified,
                 &crate::storage::document(state),
                 &turn_summary(db, id).map(storage::document),
             ],

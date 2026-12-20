@@ -57,12 +57,10 @@ fn has(row: &Value, name: &str) -> bool {
 }
 
 #[test]
-fn catalog_hides_only_two_and_omits_retired_profile_entries() {
+fn catalog_hides_only_two_and_shows_earned_badges_in_profiles() {
     let mut db = members();
     let prior = db.stats.awards.entry("a".into()).or_default();
-    for name in ["双子の星", "鏡の中", "QK++", "グロタンディーク"] {
-        prior.insert(name.into(), 123);
-    }
+    prior.insert("グロタンディーク".into(), 123);
     let catalog = read(&db, "b", "stats.awards", &json!({})).unwrap();
     let badges = catalog.as_array().unwrap();
     assert_eq!(badges.len(), 23);

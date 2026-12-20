@@ -148,7 +148,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     execFileSync('docker', ['exec', postgres, 'pg_isready', '-U', 'postgres'])
     execFileSync('cargo', [
       'test', '--locked', '-p', 'qk-server',
-      'storage::tests::postgres_migration_roundtrip_and_rollback',
+      'storage::tests::postgres_schema_roundtrip_and_rollback',
       '--', '--ignored', '--exact',
     ], {
       cwd: root,
@@ -247,40 +247,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     health,
     'health',
   )
-  for (const [op, input] of [
-    ['number', 'QK'],
-    ['info', '4711'],
-    ['number', 'XXX'],
-    ['prime', '109'],
-    ['check', 'Q=2^2*3'],
-    ['hand', 'QK762'],
-  ])
-    await post('/api/math', { op, input })
-  const tower = await post('/api/math', { op: 'check', input: '256=2^2^3' })
-  assert.equal(tower.me.valid, true)
-  assert.deepEqual(tower.me.parts, [{ base: '2', exponent: 8 }])
-  const permutation = await post('/api/math', { op: 'permutation', input: 'A23456789TJQK' })
-  assert.equal(permutation.me.number, '98765432131121011')
-  assert.equal(permutation.me.primes.length, 10)
-  assert.deepEqual(permutation.me.primes[0], {
-    number: permutation.me.number,
-    cards: permutation.me.cards,
-    probable: permutation.me.probable,
-  })
-  assert.equal(permutation.me.hasMore, true)
-  assert.equal(permutation.me.total, null)
-  const ten = await post('/api/math', { op: 'permutation', input: '1579' })
-  assert.equal(ten.me.total, 10)
-  assert.equal(ten.me.hasMore, false)
-  assert.equal(permutation.me.reason, null)
-  assert.equal(permutation.me.partial, false)
-  for (const [input, reason] of [['57', 'multipleOf3'], ['25', 'multipleOf2Or5'], ['49', null]]) {
-    const result = await post('/api/math', { op: 'permutation', input })
-    assert.deepEqual(result.me.primes, [])
-    assert.equal(result.me.reason, reason)
-    assert.equal(result.me.partial, false)
-  }
-  await post('/api/math', { op: 'number', input: '?' }, '', false)
+  assert.equal((await fetch(origin + '/api/math', { method: 'POST' })).status, 404)
   const auth = (data, cookie) => post('/api/session', data, cookie)
   const start = await auth({ action: 'start' })
   const guest = await connect(start.cookie)
@@ -449,7 +416,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     })
     const { eventView } = await client('play.room', room)
     await client('play.action', {
-      ...room, index: 0, action: { type: 'play', cards: [eventView.hands[0][0].card] },
+      ...room, index: 0, action: { id: 'play', cards: { cards: [eventView.hands[0][0].id] } },
     })
     return (await client('play.room', room)).result
   }
@@ -518,7 +485,6 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     await second('rules.save', { name: 'copy', ...build }, false)
     await trial(second, 1, { op: 'events.start', ...build }, false)
     await first('play.create', reference, false)
-    await trial(first, 1, { op: 'events.validateBot', ...build }, false)
     await first('rules.build', { project: { bot: 'export function choose():i32{return 0}' } }, false)
     await first('rules.build', { project: { bot: ' '.repeat(96 * 1024) + 'x' } }, false)
     await first('rules.build', { project: { bot: 'import {load} from "../bots/sdk"\nexport function choose(l:i32,s:i32):i32{return 0}' } }, false)
@@ -528,7 +494,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     await first.invalid('play.create', { ...build, eventBundle: bundle })
     await first.invalid('trial.run', { slot: 1, command: { op: 'events.start', bundle } })
     await first.invalid('trial.run', { slot: 1, command: {
-      op: 'events.validateBot', ...reference, wasm: 'AA==',
+      op: 'events.reference', ...reference, wasm: 'AA==',
     } })
   })
   const pinned = await first('rules.save', { name: 'pinned', ...build })
@@ -636,7 +602,6 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await second('play.leave', mixed)
   assert.equal((await second('rules.list')).find(r => r.id === work.id).format, 'bot')
   assert.deepEqual((await second('rules.get', work)).project, { bot })
-  await trial(second, 1, { op: 'events.validateBot', buildId: work.id })
   const changed = await first('rules.save', {
     name: 'bot', botTarget: 'standard', botLevel: 5, previous: work.id, ...strategy,
   })
@@ -650,14 +615,13 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.equal(quickView.players[1].botVersion, 2)
   await second('play.leave', quick)
   await first('rules.delete', changed)
-  await trial(second, 1, { op: 'events.validateBot', buildId: work.id }, false)
+  await second('play.solo', { policy: { buildId: work.id } }, false)
   const mine = await first('play.create')
   await first('play.bot', { ...mine, level: 3 })
   assert.equal((await first('play.room', mine)).players[1].botKind, 'official')
   await first('play.remove', { ...mine, seat: 1 })
   await first.invalid('play.bot', { ...mine, level: 2, policy: { custom: 'AA==' } })
   await first('play.bot', { ...mine, level: 2, policy: build }, false)
-  await trial(first, 1, { op: 'events.validateBot', ...strategy })
   await first('play.bot', { ...mine, level: 2, policy: strategy })
   const customSeat = await first('play.room', mine)
   assert.equal(customSeat.players[1].botKind, 'custom')
@@ -705,10 +669,10 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
       (_, value, context) =>
         Number.isInteger(value) && !Number.isSafeInteger(value) ? JSON.rawJSON(context.source) : value,
     )
-    snapshot.users[suspended.me.id].suspended = true
+    snapshot.data.users[suspended.me.id].suspended = true
     writeFileSync(storage.QK_DATA, JSON.stringify(snapshot))
-    stored = snapshot.social.rules.find((r) => r.id === pinned.id)
-    assert(!('builds' in snapshot))
+    stored = snapshot.data.social.rules.find((r) => r.id === pinned.id)
+    assert(!('builds' in snapshot.data))
   }
   assert.deepEqual(stored.project, project)
   assert.deepEqual(stored.artifact.rules, JSON.parse(source('rules/events.json')).doubt)
@@ -1033,19 +997,18 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.equal(underway.view, null)
   assert.equal(underway.eventView.log.length, 0)
   assert(underway.eventView.players.every((p) => p.active))
-  await owner('play.action', { ...room, index: 0, action: { type: 'draw' } })
+  await owner('play.action', { ...room, index: 0, action: { id: 'draw' } })
   await owner(
     'play.action',
-    { ...room, index: 0, action: { type: 'pass' } },
+    { ...room, index: 0, action: { id: 'pass' } },
     false,
   )
-  await owner('play.action', { ...room, index: 1, action: { type: 'pass' } })
+  await owner('play.action', { ...room, index: 1, action: { id: 'pass' } })
   await peer('play.leave', { ...room, expectedPhase: 'playing' })
   await owner('play.room', room)
   const regular = await owner('play.review', { ...room, index: 1, history: true })
-  assert.deepEqual(await owner('play.estimates', room), {
-    from: 0, history: regular.history, estimate: regular.estimate,
-  })
+  assert.equal(regular.history.length, 4)
+  await owner('play.estimates', room, false)
   const checked = await owner('play.decisions', { ...room, indices: [0, 1], level: 5 })
   assert.equal(checked[1].options, regular.candidates.length)
   assert.equal(checked[1].comment, regular.comment)
@@ -1092,7 +1055,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     revolution: false,
   }
   const practice = await owner('play.practice', { position, level: 2, seat: 0 })
-  await owner('play.hint', { ...practice, index: 0 })
+  assert.equal((await owner('play.room', practice)).practice, true)
   await owner('play.leave', practice)
   const composite = await owner('play.practice', {
     position: {
@@ -1106,10 +1069,14 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const setup = await owner('play.room', composite)
   assert.equal(setup.config.settings.preset, 'composite')
   assert.deepEqual(setup.config.settings.allow, [])
+  const cardId = (card) => setup.eventView.hands[0].find(c => c.card === card).id
   await owner('play.action', {
     ...composite,
     index: 0,
-    action: { type: 'play', cards: ['6'], factors: [{ cards: ['2'] }, { cards: ['3'] }] },
+    action: {
+      id: 'play', rows: { factors: 2 },
+      cards: { cards: [cardId('6')], 'factors.0.base': [cardId('2')], 'factors.1.base': [cardId('3')] },
+    },
   })
   assert.deepEqual((await owner('play.room', composite)).view.rank, [0, 1])
   // Number records, projector and encyclopedia.
@@ -1181,10 +1148,10 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await peer('play.ready', { ...ranked, ready: true, setupRevision: rankedSetup.setupRevision })
   await owner('play.start', ranked)
   await owner('play.chat', { ...ranked, body: '観戦中' })
-  await owner('play.action', { ...ranked, index: 0, action: { type: 'draw' } })
+  await owner('play.action', { ...ranked, index: 0, action: { id: 'draw' } })
   const liveRoom = await owner('play.room', ranked)
   const watched = await audience('play.room', { ...ranked, spectator: true })
-  assert.equal(watched.delay, 0)
+  assert.ok(!('delay' in watched))
   assert.equal(watched.eventView.revision, 1)
   assert.deepEqual(watched.timer, liveRoom.timer)
   assert.equal(watched.chat[0].body, '観戦中')
@@ -1226,8 +1193,13 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await peer('play.ready', { ...exchange, ready: true })
   await owner('play.start', exchange)
   for (const [index, jokers] of [[2, 3], [3, 7], [4, 1]].entries()) {
-    await (index === 1 ? peer : owner)('play.action', {
-      ...exchange, index, action: { type: 'play', cards: ['X', 'X'], jokers },
+    const seat = index % 2
+    const client = seat ? peer : owner
+    const ids = (await client('play.room', exchange)).eventView.hands[seat].slice(0, 2).map(c => c.id)
+    await client('play.action', {
+      ...exchange, index, action: {
+        id: 'play', cards: { cards: ids }, declarations: { [ids[0]]: jokers[0], [ids[1]]: jokers[1] },
+      },
     })
   }
   const filter = { people: 2, matchType: 'human', preset: 'standard', days: 7 }
@@ -1255,7 +1227,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.equal(attempt.puzzle.noCpuTurn, false)
   assert.deepEqual(attempt.puzzle, items.find(p => p.id === puzzle.id))
   for (const key of ['average', 'votes', 'vote']) assert(!(key in attempt.puzzle))
-  await owner('learn.puzzle', puzzle)
+  assert.deepEqual(await owner('learn.start', puzzle), attempt)
   const poll = async (ticket) => {
     for (let i = 0; i < 50; i++) {
       await wait(100)
@@ -1273,7 +1245,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const shown = await owner('learn.reveal', { nonce: turn.nonce })
   assert.equal(shown.gaveUp, true)
   assert.ok(!('study' in shown))
-  assert.deepEqual(await owner('learn.puzzle', puzzle), shown)
+  assert.deepEqual(await owner('learn.start', puzzle), shown)
   const retry = await owner('learn.start', { ...puzzle, restart: true })
   assert.equal(retry.finished, false)
   assert.deepEqual(retry.log, [])

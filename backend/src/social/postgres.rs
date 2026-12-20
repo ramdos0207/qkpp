@@ -344,28 +344,18 @@ async fn save_rules(tx: &Transaction<'_>, before: &Social, next: &Social) -> Res
         }
         let key = &rule.current.id;
         tx.execute(
-            "INSERT INTO qk_rules(id,owner,name,metadata) VALUES($1,$2,$3,$4) ON
-                    CONFLICT(id) DO UPDATE SET metadata=$4",
-            &[
-                key,
-                &rule.owner,
-                &rule.name,
-                &crate::storage::document(metadata),
-            ],
+            "INSERT INTO qk_rules(id,owner,metadata) VALUES($1,$2,$3) ON
+                    CONFLICT(id) DO UPDATE SET metadata=$3",
+            &[key, &rule.owner, &crate::storage::document(metadata)],
         )
         .await?;
         tx.execute("DELETE FROM qk_versions WHERE publication=$1", &[key])
             .await?;
         for v in rule.revisions() {
             tx.execute(
-                "INSERT INTO qk_versions(id,publication,version,source)
-                    VALUES($1,$2,$3,$4)",
-                &[
-                    &v.id,
-                    key,
-                    &(v.version as i32),
-                    &crate::storage::document(&v.build),
-                ],
+                "INSERT INTO qk_versions(id,publication,source)
+                    VALUES($1,$2,$3)",
+                &[&v.id, key, &crate::storage::document(&v.build)],
             )
             .await?;
         }

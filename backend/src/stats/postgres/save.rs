@@ -16,7 +16,7 @@ async fn game(tx: &Transaction<'_>, g: &Match) -> Result {
                 &g.ranked,
                 &g.official,
                 &g.team,
-                &g.plays.map(|n| n as i64),
+                &(g.plays as i64),
                 &(g.players.len() as i32),
                 &g.players.iter().any(|id| id.starts_with("bot:")),
             ],
@@ -45,11 +45,11 @@ async fn game(tx: &Transaction<'_>, g: &Match) -> Result {
     if !g.hands.is_empty() {
         tx.execute(
             "INSERT INTO qk_hands(room,step,actor,number,cards,prime,penalty,went_out,
-                 factors,used_joker,revolution,cut,after_draw,field_play)
+                 factors,used_joker,cut,field_play)
              SELECT $1,* FROM json_to_recordset($2) AS x(
                  step bigint,uid text,number text,cards text,prime boolean,penalty boolean,
-                 \"out\" boolean,factors boolean,used_joker boolean,revolution boolean,
-                 cut boolean,after_draw boolean,field_play json)",
+                 \"out\" boolean,factors boolean,used_joker boolean,
+                 cut boolean,field_play json)",
             &[&g.id, &crate::storage::document(&g.hands)],
         )
         .await?;
@@ -132,26 +132,6 @@ pub(crate) async fn save(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
                 .await?;
             }
         }
-    }
-    // Only the one-time import of legacy snapshots contains these fields.
-    for (uid, notes) in next.legacy_notes.iter() {
-        tx.execute(
-            "INSERT INTO qk_notes(uid,room,step,position,note)
-            SELECT $1,n->>'id',(n->>'index')::bigint,ordinality,n FROM
-                json_array_elements($2) WITH ORDINALITY AS x(n,ordinality)",
-            &[uid, &crate::storage::document(notes)],
-        )
-        .await?;
-    }
-    for (uid, stars) in next.legacy_stars.iter() {
-        for room in stars {
-            tx.execute("INSERT INTO qk_stars(uid,room) VALUES($1,$2)", &[uid, room])
-                .await?;
-        }
-    }
-    for room in next.legacy_hall.iter() {
-        tx.execute("INSERT INTO qk_hall(room) VALUES($1)", &[room])
-            .await?;
     }
     Ok(())
 }

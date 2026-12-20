@@ -21,7 +21,7 @@ try {
   await b.request('play.ready', { id, ready: true })
   await a.request('play.start', { id })
   const start = await a.request('play.room', { id })
-  const initial = start.view.hands[0]
+  const initial = start.eventView.hands[0]
   let deadline = start.timer.deadline
   log('Started ' + turns + ' one-hour correspondence turns.')
   for (let n = 0; n < turns; n++) {
@@ -31,18 +31,18 @@ try {
     await delay(Math.max(0, deadline - Date.now() - 30 * 60 * 1000))
     const info = await a.request('play.room', { id })
     assert.equal(info.timer.deadline, deadline)
-    assert.deepEqual(info.view.hands[0], initial)
-    assert.equal(info.view.log.length, n)
+    assert.deepEqual(info.eventView.hands[0], initial)
+    assert.equal(info.eventView.log.length, n)
     log('Turn ' + (n + 1) + ': deadline and hand retained after reconnect.')
     if (n % 2 === 0) a.disconnect()
     await delay(Math.max(0, deadline - Date.now() + 3000))
     const next = await b.request('play.room', { id })
-    assert.equal(next.view.log.length, n + 1)
-    assert.equal(next.view.log.at(-1).action.type, 'timeout')
-    assert.equal(next.view.turn, (n + 1) % 2)
+    assert.equal(next.eventView.log.length, n + 1)
+    assert.equal(next.eventView.log.at(-1).text, '% timeout')
+    assert.equal(next.eventView.turn, (n + 1) % 2)
     const drift = next.timer.since - deadline
     assert(drift >= 0 && drift < 3000)
-    const player = next.view.turn === 0 ? a : b
+    const player = next.eventView.turn === 0 ? a : b
     const notices = await player.request('notices.list')
     assert(notices.some((v) => v.kind === 'async' && v.at >= deadline && v.path === '/room/' + id))
     deadline = next.timer.deadline

@@ -666,6 +666,100 @@ test('the position editor uses independent server trials for analysis and candid
     ])
 })
 
+test('rule comparison keeps both orders, checks expectations and opens the chosen trial', async ({
+  page,
+}) => {
+  requireFeatures('learn')
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'qk.prefs',
+      JSON.stringify({ theme: 'dark', textSize: 140, cardSize: 140 }),
+    ),
+  )
+  const batches: string[][] = []
+  page.on('websocket', (socket) => {
+    socket.on('framesent', ({ payload }) => {
+      const { op, data } = JSON.parse(String(payload))
+      if (op === 'trial.run' && data.command.op === 'compare')
+        batches.push(
+          data.command.samples.map((s: { action: { cards: string[] } }) =>
+            s.action.cards.map((c) => c[0]).join(''),
+          ),
+        )
+    })
+  })
+  await page.goto('/#/learn/editor')
+  await button(page, 'ここから手を試す').click()
+  await button(page, '候補手').click()
+  await page.getByText('札を選んで並べ方を調べる').click()
+  const choices = page.locator('details[open] .cards button[aria-pressed]')
+  await choices.nth(0).click()
+  await choices.nth(1).click()
+  await button(page, '2通りを調べる').click()
+  await page.getByText('並べ方を選んでルール比較へ').click()
+  await button(page, 'すべて選ぶ').click()
+  await button(page, '選んだ2件を確認').click()
+  await button(page, '2件を比較').press('Enter')
+  const first = page.getByRole('region', { name: '1件目' })
+  const second = page.getByRole('region', { name: '2件目' })
+  await expect(first).toContainText('57')
+  await expect(second).toContainText('75')
+  await expect(first).toContainText('期待どおり')
+  await expect(second).toContainText('期待どおり')
+  expect(batches).toEqual([['57', '75']])
+  for (const width of [360, 767, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    await mobileSize(page)
+  }
+  await first.getByLabel('期待結果').selectOption('cut')
+  await button(page, 'ルールを調整').click()
+  await page.getByLabel('57で場を流す').uncheck()
+  await expect(first).toHaveCount(0)
+  await button(page, '再比較').click()
+  await expect(first).toContainText('期待と異なります')
+  await expect(second).toContainText('期待どおり')
+  await second.getByRole('button', { name: 'この手を試す' }).click()
+  await expect(page.getByLabel('試し対局の操作')).toBeVisible()
+  await button(page, '比較に戻る').click()
+  await expect(first.getByLabel('期待結果')).toHaveValue('cut')
+  expect(batches).toEqual([
+    ['57', '75'],
+    ['57', '75'],
+  ])
+})
+
+test('rule comparison reconstructs the selected turns and respects omitted expectations', async ({
+  page,
+}) => {
+  requireFeatures('learn')
+  await page.goto('/#/learn/editor')
+  await button(page, 'ここから手を試す').click()
+  await page.locator('button[data-rank="5"]').click()
+  await page.locator('button[data-rank="7"]').click()
+  await button(page, '出す').click()
+  await expect(page.getByText('1 / 1手', { exact: true })).toBeVisible()
+  await page.locator('button[data-rank="3"]').click()
+  await button(page, '出す').click()
+  await expect(page.getByText('2 / 2手', { exact: true })).toBeVisible()
+  await button(page, '手順').click()
+  await page.getByText('複数の手をルール比較へ').click()
+  await button(page, 'すべて選ぶ').click()
+  await button(page, '選んだ2件を確認').click()
+  await page.getByLabel('元の受理・誤宣言・拒否を期待結果にする').uncheck()
+  await button(page, '保存せずに2件を比較').click()
+  const first = page.getByRole('region', { name: '1件目' })
+  const last = page.getByRole('region', { name: '2件目' })
+  await expect(first).toContainText('手札3枚')
+  await expect(first).toContainText('場流し')
+  await expect(last).toContainText('手札1枚')
+  await expect(first.getByLabel('期待結果')).toHaveValue('')
+  await expect(last.getByLabel('期待結果')).toHaveValue('')
+  await last.getByLabel('期待結果').selectOption('accept')
+  await expect(last).toContainText('期待どおり')
+  await button(page, 'ルールを編集').click()
+  await expect(page.getByLabel('配札枚数', { exact: true })).toHaveValue('11')
+})
+
 test('verifies the editor, solves as a human and saves unverified drafts', async ({ page }) => {
   requireFeatures('learn')
   await page.setViewportSize({ width: 360, height: 800 })

@@ -24,8 +24,6 @@
   export let initial: Selection
   export let startOnJoker = false
   export let room: Active
-  export let now: number
-  export let syncing: boolean
   export let order: number[]
   export let accept: (value: Selection) => void
   export let dismiss: () => void
@@ -170,7 +168,7 @@
     }
   }
   function keydown(event: KeyboardEvent) {
-    if (!dialog?.open || event.defaultPrevented || event.isComposing || syncing) return
+    if (!dialog?.open || event.defaultPrevented || event.isComposing) return
     if ((event.target as HTMLElement)?.closest('select,input')) return
     const key = event.key.toLowerCase()
     if (key === 'escape' && (replacing || declaring)) {
@@ -234,7 +232,7 @@
         <X size={20} />
       </button>
     </div>
-    <TableLine {room} {now} {syncing} />
+    <TableLine {room} />
     <div class="summary" aria-live="polite">
       <div class="scroll num" bind:this={expression}>
         {#if tokens.length}<Expression text={made.text} />
@@ -429,7 +427,6 @@
       </div>
       <button
         class="primary"
-        disabled={syncing}
         on:click={() => {
           accept({ tokens, declared: current.declared })
           dialog.close()

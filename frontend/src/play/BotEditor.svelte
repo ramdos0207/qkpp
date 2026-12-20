@@ -74,7 +74,7 @@
       issues = []
       source = work?.project.bot ?? (selected === 'draft' ? draft?.source : item?.source()) ?? ''
       if (selected === 'draft' && draft) level = draft.level
-      buildId = entry?.botTarget && entry.botTarget !== target ? '' : (work?.buildId ?? '')
+      buildId = entry && entry.botTarget !== target ? '' : (work?.buildId ?? '')
       built = buildId ? source : ''
       if (entry?.botLevel) level = entry.botLevel
       opened = entry
@@ -170,9 +170,9 @@
           <option value={item.id}>{item.name}</option>
         {/each}
         {#if draft}<option value="draft">この端末のbot下書き</option>{/if}
-        {#each list.filter((item) => !item.botTarget || item.botTarget === target || item.own) as item}
+        {#each list.filter((item) => item.botTarget === target || item.own) as item}
           <option value={item.id}>
-            {item.name}（{item.author}）v{item.version}{item.botTarget && item.botTarget !== target
+            {item.name}（{item.author}）v{item.version}{item.botTarget !== target
               ? '・別のプリセット用'
               : ''}
           </option>

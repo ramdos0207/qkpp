@@ -53,14 +53,14 @@ export function prepareLayout(
     return whole.splice(0, count)
   }
   const hands = Array.from({ length: players }, (_, i) =>
-    i === (test?.turn ?? 0) && test
+    i === 0 && test
       ? [...fixed, ...take(test.hand - fixed.length)].join('')
       : take(settings.handSize).join(''),
   )
   return {
     hands,
-    turn: test?.turn ?? 0,
-    fieldSeat: test?.field?.seat ?? (test?.turn ? 0 : 1),
+    turn: 0,
+    fieldSeat: 1,
     field: entry?.field ?? '',
     deck: take(
       test?.remaining ?? (hasRule(settings, 'dealAll') ? 0 : Math.min(1024, whole.length)),

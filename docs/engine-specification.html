@@ -1387,7 +1387,7 @@ try {
                   <li><code>events.validate</code>：<code>bundle</code> の構文・Wasm 検証</li>
                   <li><code>events.start</code>：<code>bundle</code>, <code>players</code>(2..16), <code>seed</code> で開局</li>
                   <li><code>events.act</code>：<code>seat</code>, <code>revision</code>, <code>input</code> で着手</li>
-                  <li><code>events.validateBot</code> で単体の bot の SDK の版と関数の型を検証します。</li>
+                  <li><code>rules.build</code> で単体の bot の SDK の版と関数の型を検証します。</li>
                   <li><code>events.reference</code> で比較用戦略を検証して保持。<code>events.bot</code> は <code>level</code> と <code>reference</code> で強さと戦略を選んで1手進行</li>
                   <li><code>events.restart</code> で同じルールと戦略のまま独立した初局を開始。連戦の集計用に <code>batch</code> を指定すると手番・局面番号・順位だけを返す</li>
                   <li><code>events.view</code> で視点と入力途中の <code>input</code> に応じた表示を取得します。</li>
@@ -1399,7 +1399,6 @@ try {
               <div class="card">
                 <div class="card-title">公式卓・ルール比較コマンド（<code>trial.rs</code>）</div>
                 <ul style="font-size:13px;">
-                  <li><code>validate</code>：<code>Settings</code> の検証</li>
                   <li><code>compare</code>：公式既定と変更後設定を最大 12 局面で比較（トレース対応）</li>
                   <li><code>position</code> / <code>start</code> / <code>next</code>：編集局面・通常配札・次局開始</li>
                   <li><code>action</code> / <code>auto</code>：手動着手 / Bot 自動進行（1 局最大 512 手）</li>

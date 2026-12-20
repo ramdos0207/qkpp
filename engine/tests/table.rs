@@ -25,8 +25,8 @@ fn bots(t: &mut Table, limit: usize) {
             return;
         }
         let seat = t.turn();
-        match t.sandbox().bot_input(seat, 3, n as u64) {
-            Ok(input) => t.act(seat, t.revision(), input, 0).unwrap(),
+        match t.sandbox().bot_turn(seat, 3, n as u64, &Policy::Auto) {
+            Ok((input, _)) => t.act(seat, t.revision(), input, 0).unwrap(),
             Err(e) => panic!("unexpected timeout at {n}: {e}"),
         }
     }
@@ -132,7 +132,7 @@ fn the_wasm_bot_finishes_standard_and_custom_presets() {
     assert!(t.finished());
     // A bot only acts on its own turn.
     let (_, fresh) = standard("standard", 3);
-    assert!(fresh.sandbox().bot_input(1, 3, 0).is_err());
+    assert!(fresh.sandbox().bot_turn(1, 3, 0, &Policy::Auto).is_err());
 }
 
 #[test]
@@ -210,7 +210,14 @@ fn doubt_bots_finish_after_the_human_leaves_without_timeouts() {
     assert!(t.play_count() >= 52);
     // In a mixed room, a bot can still challenge this last card.
     let mut check = t.branch(t.revision() - 1).unwrap();
-    assert_eq!(check.bot_input(check.turn(), 3, 0).unwrap().id, "doubt");
+    assert_eq!(
+        check
+            .bot_turn(check.turn(), 3, 0, &Policy::Auto)
+            .unwrap()
+            .0
+            .id,
+        "doubt"
+    );
 }
 
 #[test]

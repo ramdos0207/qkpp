@@ -36,7 +36,7 @@ try {
     assert.equal(begin.eventView.turn, seat)
     assert.equal(begin.eventView.revision, index)
     assert.deepEqual(begin.timer, previous)
-    await actor.request('play.action', { id, index: index++, action: { type: 'draw' } })
+    await actor.request('play.action', { id, index: index++, action: { id: 'draw' } })
     const drawn = await read(actor, id)
     assert.deepEqual(drawn.timer, previous)
     assert.equal(drawn.eventView.hands[seat].length, 12 + Math.floor(i / 2))
@@ -45,7 +45,7 @@ try {
     const current = await read(actor, id)
     assert.deepEqual(current.eventView, drawn.eventView)
     assert.deepEqual(current.timer, previous)
-    await actor.request('play.action', { id, index: index++, action: { type: 'pass' } })
+    await actor.request('play.action', { id, index: index++, action: { id: 'pass' } })
     const next = await read(a, id)
     assert.equal(next.eventView.turn, 1 - seat)
     assert.equal(
@@ -56,7 +56,7 @@ try {
     assert.equal(next.timer.deadline, next.timer.since + next.timer.bank[1 - seat])
     previous = next.timer
     const audience = await read(watch, id)
-    assert.equal(audience.delay, 0)
+    assert(!('delay' in audience))
     assert.equal(audience.eventView.revision, index)
     assert(audience.eventView.hands.flat().every((c) => c.card === '?' && c.id === null))
     assert.equal(audience.eventView.log[index - 2].text, 'D(?)')

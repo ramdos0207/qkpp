@@ -34,7 +34,7 @@ export interface Verification {
   parts: { base: string; exponent: number }[]
 }
 export type Request = {
-  op: 'number' | 'info' | 'check' | 'hand' | 'handRange' | 'prime' | 'permutation'
+  op: 'number' | 'info' | 'check' | 'handRange' | 'prime' | 'permutation'
   input: string
   offset?: number
   count?: number

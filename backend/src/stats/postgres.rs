@@ -21,35 +21,6 @@ fn cutoff(db: &Db, uid: &str) -> i64 {
     start(day(if u.registered() { u.created } else { now() }))
 }
 
-// One-time upgrade. Bound replay memory and use the same committed frames
-// and one-based step numbers as a newly finished match.
-pub(crate) async fn backfill_field_plays(tx: &Transaction<'_>) -> Result {
-    let rooms = tx.bind("SELECT DISTINCT room FROM qk_hands", &[]).await?;
-    let update = tx
-        .prepare(
-            "UPDATE qk_hands SET field_play=p.value FROM json_each($2) p
-         WHERE room=$1 AND step=p.key::bigint",
-        )
-        .await?;
-    loop {
-        let chunk = tx.query_portal(&rooms, 8).await?;
-        if chunk.is_empty() {
-            break;
-        }
-        let ids = chunk.iter().map(|r| r.get(0)).collect::<Vec<String>>();
-        let mut db = Db::default();
-        play::postgres::rooms(tx, &mut db, &ids).await?;
-        for id in ids {
-            if let Some(game) = db.play.finished_score_sheet(&id) {
-                let plays = super::tactics::classify(&game);
-                tx.execute(&update, &[&id, &storage::document(plays)])
-                    .await?;
-            }
-        }
-    }
-    Ok(())
-}
-
 pub(crate) async fn ratings(tx: &Transaction<'_>, db: &mut Db, ids: &[String]) -> Result {
     for r in tx
         .query(
@@ -162,7 +133,7 @@ async fn games(tx: &Transaction<'_>, db: &mut Db, ids: &[String], hands: Hands<'
             deltas: HashMap::new(),
             points: HashMap::new(),
             hands: vec![],
-            plays: r.get::<_, Option<i64>>("plays").map(|v| v as usize),
+            plays: r.get::<_, i64>("plays") as usize,
             left: vec![],
         });
     }
@@ -189,56 +160,39 @@ async fn games(tx: &Transaction<'_>, db: &mut Db, ids: &[String], hands: Hands<'
         }
         g.players.push(p);
     }
-    // History falls back to counting hands for older summaries without a play count.
-    let legacy;
-    let (rooms, number) = match hands {
-        Hands::All => (ids, None),
-        Hands::Number(n) => (ids, Some(n)),
-        Hands::Summary => {
-            legacy = games
-                .iter()
-                .filter(|g| g.plays.is_none())
-                .map(|g| g.id.clone())
-                .collect::<Vec<_>>();
-            (legacy.as_slice(), None)
-        }
-    };
-    if !rooms.is_empty() {
-        let rows = match number {
-            Some(value) => {
-                tx.query(
-                    "SELECT * FROM qk_hands WHERE room=ANY($1) AND number=$2 AND NOT
+    let rows = match hands {
+        Hands::Summary => Vec::new(),
+        Hands::Number(value) => {
+            tx.query(
+                "SELECT * FROM qk_hands WHERE room=ANY($1) AND number=$2 AND NOT
                         penalty
                     ORDER BY room,step",
-                    &[&rooms, &value],
-                )
-                .await?
-            }
-            None => {
-                tx.query(
-                    "SELECT * FROM qk_hands WHERE room=ANY($1) ORDER BY room,step",
-                    &[&rooms],
-                )
-                .await?
-            }
-        };
-        for r in rows {
-            games[index[r.get::<_, &str>("room")]].hands.push(Hand {
-                uid: r.get("actor"),
-                number: r.get("number"),
-                prime: r.get("prime"),
-                cards: r.get("cards"),
-                penalty: r.get("penalty"),
-                out: r.get("went_out"),
-                factors: r.get("factors"),
-                used_joker: r.get("used_joker"),
-                revolution: r.get("revolution"),
-                cut: r.get("cut"),
-                after_draw: r.get("after_draw"),
-                step: r.get::<_, i64>("step") as usize,
-                field_play: r.try_get::<_, Option<Json<_>>>("field_play")?.map(|x| x.0),
-            });
+                &[&ids, &value],
+            )
+            .await?
         }
+        Hands::All => {
+            tx.query(
+                "SELECT * FROM qk_hands WHERE room=ANY($1) ORDER BY room,step",
+                &[&ids],
+            )
+            .await?
+        }
+    };
+    for r in rows {
+        games[index[r.get::<_, &str>("room")]].hands.push(Hand {
+            uid: r.get("actor"),
+            number: r.get("number"),
+            prime: r.get("prime"),
+            cards: r.get("cards"),
+            penalty: r.get("penalty"),
+            out: r.get("went_out"),
+            factors: r.get("factors"),
+            used_joker: r.get("used_joker"),
+            cut: r.get("cut"),
+            step: r.get::<_, i64>("step") as usize,
+            field_play: r.try_get::<_, Option<Json<_>>>("field_play")?.map(|x| x.0),
+        });
     }
     db.stats
         .games

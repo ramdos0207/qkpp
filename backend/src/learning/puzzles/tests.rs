@@ -99,7 +99,10 @@ fn only_the_playable_cards_count_in_a_single_turn_puzzle() {
         .unwrap()
         .remove("single_turn");
     let mut db = serde_json::from_value(saved).unwrap();
-    assert_eq!(read(&db, &uid, "learn.puzzle", &puzzle).unwrap(), start);
+    assert_eq!(
+        write(&mut db, &uid, "learn.start", &puzzle).unwrap(),
+        start
+    );
     let shown = write(&mut db, &uid, "learn.reveal", &start).unwrap();
     assert_eq!(shown["position"]["hands"], start["hands"]);
     assert_eq!(shown["hands"], start["hands"]);
@@ -136,7 +139,7 @@ fn handoff_loss_survives_reload_and_retry_without_a_cpu_move() {
     assert!(write(&mut db, uid, "learn.reveal", &loss).is_err());
 
     let mut db: Db = serde_json::from_slice(&serde_json::to_vec(&db).unwrap()).unwrap();
-    assert_eq!(read(&db, uid, "learn.puzzle", &puzzle).unwrap(), loss);
+    assert_eq!(write(&mut db, uid, "learn.start", &puzzle).unwrap(), loss);
     let restart = json!({"id":puzzle["id"],"restart":true});
     let retry = write(&mut db, uid, "learn.start", &restart).unwrap();
     let cut = step(
@@ -225,7 +228,7 @@ fn a_slow_reply_does_not_commit_a_failed_move_or_score_a_loss() {
         .expect("large continuation exceeded the test budget");
     assert!(failure.contains("必勝を証明できません"), "{failure}");
     assert!(write(&mut db, &uid, "learn.apply", &job).is_err());
-    assert_eq!(read(&db, &uid, "learn.puzzle", &puzzle).unwrap(), run);
+    assert_eq!(write(&mut db, &uid, "learn.start", &puzzle).unwrap(), run);
     let win = step(&mut db, &uid, &run, json!({"type":"play","cards":["J"]}));
     assert_eq!(win["won"], true);
     assert_eq!(win["puzzle"]["attempts"], 1);
@@ -246,10 +249,13 @@ fn verification_in_another_tab_preserves_ready_moves_but_a_restart_invalidates_t
     let stale = move_ticket(&db, &run);
     let retry = write(&mut db, &uid, "learn.start", &start).unwrap();
     assert!(write(&mut db, &uid, "learn.apply", &stale).is_err());
-    assert_eq!(read(&db, &uid, "learn.puzzle", &start).unwrap(), retry);
+    assert_eq!(
+        write(&mut db, &uid, "learn.start", &json!({"id":"single"})).unwrap(),
+        retry
+    );
     let ready = move_ticket(&db, &retry);
     assert!(read(&db, "someone", "learn.poll", &ready).is_err());
-    assert!(read(&db, "someone", "learn.puzzle", &start).is_err());
+    assert!(!db.learning.puzzles.attempts.contains_key("someone"));
     let prompt = position(json!([["2", "3", "5"], ["6"]]));
     let proof = read(&db, &uid, "learn.verify", &prompt).unwrap();
     let answer = poll(&db, &uid, &proof);
@@ -263,19 +269,9 @@ fn verification_in_another_tab_preserves_ready_moves_but_a_restart_invalidates_t
     // lists single-turn finishes.
     let puzzle = write(&mut db, &uid, "learn.publish", &submission(&proof)).unwrap();
     let first = write(&mut db, &uid, "learn.start", &puzzle).unwrap();
-    // Existing works and in-progress attempts predate the optional rule.
-    let mut saved = serde_json::to_value(&db).unwrap();
-    let store = &mut saved["learning"]["puzzles"];
-    store["items"][puzzle["id"].as_str().unwrap()]["position"]
-        .as_object_mut()
-        .unwrap()
-        .remove("noCpuTurn");
-    store["attempts"][&uid]
-        .as_object_mut()
-        .unwrap()
-        .remove("no_cpu_turn");
+    let saved = json!(db);
     let mut db: Db = serde_json::from_value(saved).unwrap();
-    assert_eq!(read(&db, &uid, "learn.puzzle", &puzzle).unwrap(), first);
+    assert_eq!(write(&mut db, &uid, "learn.start", &puzzle).unwrap(), first);
     let next = step(
         &mut db,
         &uid,
@@ -339,20 +335,19 @@ fn registration_drops_stale_guest_puzzles_and_keeps_new_results() {
         .get_mut(&uid)
         .unwrap()
         .guest_day = Some(crate::day(now()) - 1);
-    assert!(read(&db, &uid, "learn.puzzle", &yesterday).is_err());
     let fresh = read(&db, &uid, "learn.catalog", &json!({})).unwrap();
     assert_eq!(fresh["rating"], 1200);
     let mut immediately = db.clone();
     immediately.users.get_mut(&uid).unwrap().handle = "member".into();
     crate::learning::transfer(&mut immediately, &uid);
-    assert!(read(&immediately, &uid, "learn.puzzle", &yesterday).is_err());
+    assert!(!immediately.learning.puzzles.attempts.contains_key(&uid));
     assert_eq!(crate::learning::ranking(&immediately), json!([]));
 
     let today = write(&mut db, &uid, "learn.start", &json!({"id":"single"})).unwrap();
     let new = write(&mut db, &uid, "learn.reveal", &today).unwrap();
     db.users.get_mut(&uid).unwrap().handle = "member".into();
     crate::learning::transfer(&mut db, &uid);
-    assert!(read(&db, &uid, "learn.puzzle", &yesterday).is_err());
+    assert_eq!(db.learning.puzzles.attempts[&uid].puzzle, "single");
     let catalog = read(&db, &uid, "learn.catalog", &json!({})).unwrap();
     assert_eq!(catalog["rating"], 1200 + new["delta"].as_i64().unwrap());
     assert_eq!(db.learning.puzzles.items["cut"].attempts, 0);
@@ -398,15 +393,12 @@ fn restart_after_a_loss_without_rating_again() {
 }
 
 #[test]
-fn old_progress_preserves_the_current_attempt_and_rating_without_archived_answers() {
+fn saved_progress_preserves_the_current_attempt_and_rating() {
     let (mut db, uid) = setup();
     let puzzle = json!({"id":"single"});
     let start = write(&mut db, &uid, "learn.start", &puzzle).unwrap();
     let result = write(&mut db, &uid, "learn.reveal", &start).unwrap();
-    let mut old = serde_json::to_value(&db.learning.puzzles).unwrap();
-    old["attempts"][&uid]["study"] = json!([{"index":0,"marked":true,"ms":1200}]);
-    old["students"][&uid]["history"] = json!([{"record":result["nonce"]}]);
-    db.learning.puzzles = serde_json::from_value(old).unwrap();
+    db.learning.puzzles = serde_json::from_value(json!(db.learning.puzzles)).unwrap();
     assert!(result.get("study").is_none());
     assert_eq!(
         write(&mut db, &uid, "learn.start", &puzzle).unwrap(),

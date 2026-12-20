@@ -20,7 +20,7 @@ docker compose up -d --build --wait
 
 `docker compose down` で停止してもデータは残ります。**`docker compose down -v` はデータも削除します。**
 
-旧版のデータは起動時に自動移行されます。更新前に対局を終えてバックアップを取り、[移行・復元手順](docs/dev.md#postgresql-での保存と移行)を確認してください。
+保存形式をバージョン8に更新しました。旧版のデータは引き継ぎません。初回は[新しい DB または開発用ファイル](docs/dev.md#postgresql-での保存と初期化)を用意してください。更新前に対局を終えてバックアップを取ってください。
 
 ```sh
 umask 077

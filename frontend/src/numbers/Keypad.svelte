@@ -8,7 +8,7 @@
   export let placeholder = ''
   export let title = '調べる数'
   export let disabled = false
-  export let maxlength = 128
+  const maxlength = 128
   let field: HTMLInputElement
   function press(key: string) {
     sound('tap')

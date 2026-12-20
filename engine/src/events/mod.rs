@@ -37,6 +37,9 @@ pub struct Bundle {
     pub wasm: String,
     #[serde(rename = "botWasm", default, skip_serializing_if = "Option::is_none")]
     pub bot_wasm: Option<String>,
+    /// Indices of the original Wasm exports when a preset disables some onPlay hooks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_play_slots: Vec<usize>,
 }
 
 // Only retained in memory when reviewing a table built with older rules.
@@ -166,6 +169,7 @@ enum Phase {
 struct Run<'a> {
     module: &'a Module,
     preset: &'a Value,
+    on_play_slots: &'a [usize],
     names: &'a [String],
     games: &'a [Position],
     p: Position,
@@ -355,6 +359,7 @@ impl Table {
         Ok(Run {
             module: self.module.as_ref().ok_or("Wasmが未読込です。")?,
             preset: &self.bundle.preset,
+            on_play_slots: &self.bundle.on_play_slots,
             names: &self.names,
             games: &self.games,
             p,
@@ -683,7 +688,12 @@ impl Run<'_> {
                     self.generations.clone(),
                 )
             });
-            self.call(&format!("{key}_{i}"), self.pending.actor)?;
+            let slot = if phase == Phase::Play {
+                self.on_play_slots.get(i).copied().unwrap_or(i)
+            } else {
+                i
+            };
+            self.call(&format!("{key}_{slot}"), self.pending.actor)?;
             if let Some((p, record, next, generations)) = before {
                 self.play_steps = i + 1;
                 if self.verdict.is_some() {
@@ -767,10 +777,6 @@ impl Trial {
             let bundle: Bundle =
                 serde_json::from_value(cmd["bundle"].clone()).map_err(|e| e.to_string())?;
             bundle.validate()?;
-            return Ok(json!(true));
-        }
-        if op == "events.validateBot" {
-            bot::validate(string(&cmd["wasm"]))?;
             return Ok(json!(true));
         }
         if op == "events.start" {

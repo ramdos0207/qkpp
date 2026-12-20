@@ -45,20 +45,8 @@ struct Template {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     bot_hashes: Vec<Option<String>>,
     bots: Vec<u8>,
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        deserialize_with = "saved_policies"
-    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     policies: Vec<Policy>,
-}
-
-fn saved_policies<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Policy>, D::Error> {
-    Vec::<Value>::deserialize(d)?
-        .into_iter()
-        .map(room::saved_policy)
-        .collect::<Result<_, _>>()
-        .map_err(serde::de::Error::custom)
 }
 
 #[derive(Deserialize)]
@@ -105,13 +93,6 @@ pub fn public(db: &Db, room: &str) -> bool {
         .rooms
         .get(room)
         .is_some_and(|r| r.config.access == Access::Public)
-}
-
-impl Play {
-    /// Internal source for migrating statistics. Never send this to a viewer.
-    pub(crate) fn finished_score_sheet(&self, id: &str) -> Option<Arc<Game>> {
-        self.rooms.get(id).filter(|room| room.done())?.record()
-    }
 }
 
 pub(crate) const HISTORY_FIELDS: usize = 3;
@@ -205,29 +186,10 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             out["now"] = json!(now());
             Ok(out)
         }
-        "play.hint" => {
-            let room = find(db, uid, data)?;
-            let index: usize = parse(&data["index"])?;
-            let game = room
-                .record()
-                .filter(|game| {
-                    room.practice
-                        && !game.finished()
-                        && room.seat(uid) == Some(game.turn)
-                        && game.log.len() == index
-                })
-                .ok_or(
-                    "指し直しの自分の手番でだけ、候補を調べられます。手番を確認してください。",
-                )?;
-            // Even in a practice game do not send the rest of Review: it
-            // contains the exact draw order and all the bots' hands.
-            Ok(json!(game.hints()))
-        }
         "play.decisions" => {
             let room = find(db, uid, data)?;
             let game = room
                 .record()
-                .filter(|g| g.finished())
                 .ok_or("まだ対局中です。終局後に検討できます。")?;
             let indices: Vec<usize> = parse(&data["indices"])?;
             let limit = 8;
@@ -249,8 +211,8 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
                 .as_ref()
                 .filter(|t| t.finished())
                 .ok_or("まだ対局中です。終局後に検討できます。")?;
-            if let Some(game) = room.record() {
-                return Ok(json!(game.win_estimates()));
+            if room.record().is_some() {
+                return Err("公式卓の推定勝率は局後検討で確認してください。".into());
             }
             // A custom table may only have a strategy on a bot seat. Never
             // take a program from the viewer or return a seat's private view.
@@ -494,7 +456,6 @@ fn branch(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
     let (game, table) = original
         .record()
         .zip(original.event_game.as_ref())
-        .filter(|(game, _)| game.finished())
         .ok_or("まだ終局していません。対局終了後に指し直してください。")?;
     // Check the line against the score sheet first for its precise message,
     // then continue the authoritative table from the same committed frame.
@@ -946,17 +907,7 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                     return Err("手番が終了しています。".into());
                 }
                 let index = parse(&data["index"])?;
-                // Standard tables still accept a score-sheet operation, for
-                // example from older clients; the table decides its legality.
-                let input = if room.standard() && data["action"].get("type").is_some() {
-                    let action: Action = parse(&data["action"])?;
-                    if matches!(action, Action::Timeout | Action::Leave) {
-                        return Err("無効な操作です。卓を開き直してください。".into());
-                    }
-                    room.event_game.as_ref().unwrap().action_input(me, action)?
-                } else {
-                    parse(&data["action"])?
-                };
+                let input = parse(&data["action"])?;
                 room.event_step(db, me, Some((index, input)), false, now)?;
             }
             "play.rematch" => answer = room.rematch(db, uid, now)?,

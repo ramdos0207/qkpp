@@ -8,7 +8,7 @@
 
   export let hand: string[]
   export let handVersion: number
-  export let syncing: boolean
+  export let syncing = false
   export let indices: number[]
   export let reserved: Map<number, number[]>
   export let classic: boolean

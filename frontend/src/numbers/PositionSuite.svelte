@@ -91,7 +91,7 @@
     if (busy || analysis || !frozen.length || frozen.length !== picked.length) return
     try {
       if (keep) save?.()
-      const suite = frozen.map((s) => (includeResult ? s : { ...s, expect: '' }))
+      const suite: Scenario[] = frozen.map((s) => (includeResult ? s : { ...s, expect: '' }))
       openRuleEditor(setup.settings, 'edit', '', setup.hands.length, suite)
     } catch (e) {
       error = (e as Error).message

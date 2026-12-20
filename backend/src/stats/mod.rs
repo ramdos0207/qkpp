@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
-pub(crate) use tactics::restore_field_plays;
 pub use views::read;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -42,8 +41,7 @@ struct Match {
     points: HashMap<String, i64>,
     hands: Vec<Hand>,
     // Includes nonnumeric plays (single jokers and classic Daifugo).
-    #[serde(default)]
-    plays: Option<usize>,
+    plays: usize,
     left: Vec<String>,
 }
 impl Match {
@@ -72,11 +70,8 @@ struct Hand {
     factors: bool,
     #[serde(default)]
     used_joker: bool,
-    revolution: bool,
     #[serde(default)]
     cut: bool,
-    #[serde(default)]
-    after_draw: bool,
     step: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     field_play: Option<tactics::FieldPlay>,
@@ -84,13 +79,6 @@ struct Hand {
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Stats {
-    // Preserve retired fields when rewriting a local snapshot or importing a legacy store.
-    #[serde(rename = "notes")]
-    legacy_notes: Shared<HashMap<String, Vec<Value>>>,
-    #[serde(rename = "stars")]
-    legacy_stars: Shared<HashMap<String, HashSet<String>>>,
-    #[serde(rename = "hall", skip_serializing_if = "HashSet::is_empty")]
-    legacy_hall: Shared<HashSet<String>>,
     logs: Shared<HashMap<String, Shared<Vec<Encounter>>>>,
     first: Shared<HashMap<String, String>>,
     games: Shared<Vec<Shared<Match>>>,
@@ -266,11 +254,7 @@ pub fn profile(db: &Db, uid: &str) -> Value {
                 logs.iter().filter(|e| e.discovery).count() as i64,
             ]
         });
-    let awards = db.stats.awards.get(uid).map(|held| {
-        held.iter()
-            .filter(|(name, _)| awards::active(name))
-            .collect::<HashMap<_, _>>()
-    });
+    let awards = db.stats.awards.get(uid);
     json!({"games":games,"wins":wins,"count":count,
         "discoveries":discoveries,"rank":rank,"ratedGames":total,
         "awards":awards,"ratings":ratings,"standard":club_rating(db,uid)})
@@ -310,7 +294,7 @@ pub(crate) fn finish_events(
         deltas: HashMap::new(),
         points: HashMap::new(),
         hands: vec![],
-        plays: Some(table.play_count()),
+        plays: table.play_count(),
         left: table.left().iter().map(|&i| players[i].clone()).collect(),
     }));
     json!({})
@@ -417,11 +401,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
             out: m.out,
             factors: !factors.is_empty(),
             used_joker: !jokers.is_empty() || m.value == "X",
-            revolution: m.revolution_changed && m.value == "1729",
             cut: m.clear && m.value == "57" && factors.is_empty() && game.settings.cut57,
-            after_draw: i > 0
-                && game.log[i - 1].seat == m.seat
-                && matches!(game.log[i - 1].action, Action::Draw),
             step,
             field_play: field_plays.remove(&step),
         });
@@ -465,7 +445,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
         deltas: deltas.clone(),
         points,
         hands,
-        plays: Some(plays),
+        plays,
         left: game.left.iter().map(|&i| players[i].clone()).collect(),
     }));
     let prefix = format!("/replay/{room}/");
@@ -485,11 +465,6 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
     }
     events::completed(db, room, &ordered[0]);
     outcomes
-}
-
-pub fn withdraw(db: &mut Db, uid: &str) {
-    db.stats.legacy_notes.remove(uid);
-    db.stats.legacy_stars.remove(uid);
 }
 
 #[cfg(test)]

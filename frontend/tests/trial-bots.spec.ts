@@ -206,10 +206,7 @@ test('a published version supplies only the opponent strategy', async ({ page })
               ...entry,
               ...history[previous ? 1 : 0],
               history,
-              project:
-                request.data.id === 'preset'
-                  ? { toml: '[bot]\nsource = "old"', sources: { old: '// preset' } }
-                  : { bot: previous ? oneCard : '// latest' },
+              project: { bot: previous ? oneCard : '// latest' },
             }
       client.send(JSON.stringify({ id: request.id, ok: true, data }))
     })
@@ -220,11 +217,11 @@ test('a published version supplies only the opponent strategy', async ({ page })
   expect(requests).toEqual([])
   await button('公開作品から選ぶ').click()
   const list = page.getByLabel('比較する公開作品')
-  await list.selectOption('preset')
+  await list.selectOption('latest')
+  await expect(list.locator('option[value="preset"]')).toHaveCount(0)
   await button('この版の戦略を使う').click()
   await page.getByText('コードを確認・貼り付け').click()
-  await expect(page.getByLabel('比較用botのコード')).toHaveValue('// preset')
-  await list.selectOption('latest')
+  await expect(page.getByLabel('比較用botのコード')).toHaveValue('// latest')
   await page.getByLabel('比較する版').selectOption('previous')
   await button('この版の戦略を使う').click()
   await expect(page.getByLabel('比較用botのコード')).toHaveValue(oneCard)

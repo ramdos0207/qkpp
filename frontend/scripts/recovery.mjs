@@ -26,15 +26,15 @@ try {
   await b.request('play.join', { id })
   await b.request('play.ready', { id, ready: true })
   await a.request('play.start', { id })
-  const draw = { id, index: 0, action: { type: 'draw' } }
+  const draw = { id, index: 0, action: { id: 'draw' } }
   await a.request('play.action', draw)
   const before = await a.request('play.room', { id })
-  assert.equal(before.view.hands[0].length, 12)
+  assert.equal(before.eventView.hands[0].length, 12)
   assert(before.timer.deadline > Date.now())
   log('Active table saved.')
   await pause()
   const after = await a.request('play.room', { id })
-  assert.deepEqual(after.view, before.view)
+  assert.deepEqual(after.eventView, before.eventView)
   assert.equal(after.timer.deadline, before.timer.deadline)
   assert.deepEqual(await a.request('stats.detail', { number: '1213' }), book)
   await assert.rejects(a.request('play.action', draw))

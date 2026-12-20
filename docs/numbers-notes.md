@@ -68,7 +68,7 @@
 - 数譜で照合できた範囲と局面エディタの「手順」でも、対局結果と同じ手札枚数の推移からその手の直前・直後を検討できる。集計は再現できた最後の手の直後の枚数を基準にする。ルールを変えて照合するときは追加ドローの対象と枚数、札を渡した相手の変化も確認する。
 - 局後検討で席が全員残っているとき、解答済みの詰め、手順付き下書きの配置やルールを変えたときは、元の手順を先頭から最大32手試せる。編集中の局面で手番が変わる、受理できない手がある、時間切れや途中退出に出会うと止める。照合した手順は止まる直前まで検討の卓で指し直せる。照合に必要な配置と操作をサーバーに送る。対局者名や元の数譜ファイルは送らない。
 - 検討で出した札や照合で差が出た手は、指す直前の場・手札枚数・山札枚数・ドローと革命の状態を取り出し、ルール作成の比較に送れる。判定例は第1席として試し、未指定スートはスペードとして扱う。出していない札の中身・対局のURL・招待キーは渡さない。比較に移る前に現在の検討手順を別の下書きに保存できる。
-- 「手順」と並べ方の確認結果からは最大12件を選び、比較例をまとめてルール作成へ渡せる。手順では過去のドローやパスも含め直前の局面を復元し、比較画面で1件ずつ独立に判定する。元の受理・誤宣言・拒否を期待結果にできる。席順・パス状況等で異なりうる場流しや上がりは自動で設定しない。
+- 「手順」と並べ方の確認結果からは最大12件を選び、比較例をまとめてルール作成へ渡せる。手順では過去のドローやパスも含め直前の局面を復元し、比較画面で1件ずつ独立に判定する。元の受理・誤宣言・拒否を期待結果にできる。公式の設定と現在の設定の判定を並べて表示する。場流し・革命の期待結果は手動で指定できる。設定を調整したら全件を再比較でき、各手から個別に試し対局を開ける。
 - 検討の候補手では、手番の人の1〜5枚を選んで式なしの並べ方を調べられる。スートを区別し、同一の札順とXの値をまとめる。Xは0〜13か指定値。先頭0の候補は除く。336通りを超えると条件の絞り込みを求める。サーバーの別の一時卓で現在までの手順を再現し、最大20件ずつ同じ局面から候補を判定する。12秒で一時停止して続きから再開でき、実際の検討には選んだ手だけを反映する。
 - 下書きは端末の利用者別に50件まで。上限で自動削除せず、他のタブで更新した下書きに古い編集を保存しようとすると別件に分ける。編集中の局面は同じタブに戻ったとき復元する。配置の受け渡しは2〜16席、リンクは2048文字、JSONは32KBまで。
 
@@ -90,16 +90,19 @@
 
 ### 数の計算
 
-`POST /api/math` には `{op,input,offset?,count?}` を送る。数はすべて10進文字列。応答の data は次の通り。
+端末の Web Worker が `{op,input,offset?,count?}` を受け取り、`qk_math.wasm` で計算する。数はすべて10進文字列。計算結果の data は次の通り。
 
 | op | 用途 | data |
 | --- | --- | --- |
 | number | 数字・札を調べる | number, prime, probable, index, tags, recipes, total, factors, previous, next。Xを含む場合は matches の各項に number と values |
 | info | 図鑑、作り方のページ取得 | number と同じ、factors, previous, next は省略。offset は0始まり |
 | prime | 簡易判定 | prime |
-| permutation | 並べ替えで作れる素数 | primes（大きい順に最大10件、各項に number, cards, probable）、hasMore（11件以上確認）、total（数え切れたときの総数、それ以外は null）、reason（multipleOf2Or5 / multipleOf3 / null）、partial（探索上限）。従来の number, cards, probable は先頭の結果を示し、0件なら number は null |
+| permutation | 並べ替えで作れる素数 | primes（大きい順に最大10件、各項に number, cards, probable）、hasMore（11件以上確認）、total（数え切れたときの総数、それ以外は null）、reason（multipleOf2Or5 / multipleOf3 / null）、partial（探索上限） |
 | check | 合成数出しの式を検算 | number, product, valid, parts, invalid |
-| hand | 手札から count 枚ちょうどで出す候補（1〜11枚、同じ値には代表例1つ） | moves, joker, partial |
+| handRange | 手札から左辺が1〜count 枚の候補を探す（上限32枚） | moves, joker, partial |
+| permutationCount | 並べ替えの総数を追加で調べる | permutation と同じ形式。探索上限では total は null |
+| book | 65〜512桁の数の作り方を取得。offset は10進文字列 | recipes。初回は number、prime、probable、index、tags、total（10進文字列）も返す |
+| factors | 素因数分解を個別に実行 | factors（上限に達した場合は null） |
 
 ### 図鑑・ミラーリング・学習の WebSocket 操作
 
@@ -110,8 +113,7 @@
 | math.screen | key でミラー情報を取得 |
 | learn.catalog | items（作品一覧）、today（本日の問題ID）、rating、solved |
 | learn.start | id, restart? で詰めに挑戦または再開 |
-| learn.puzzle | id で挑戦中の状態を取得 |
-| learn.move | nonce, action（対局と共通）で手を提出し、必要な場合だけCPUの応手を計算する。ticketを返す |
+| learn.move | nonce, action（詰めと局面検討で使う Action）で手を提出し、必要な場合だけCPUの応手を計算する。ticketを返す |
 | learn.verify | position を検証し、ticketを返す。position.noCpuTurn が true なら第2席の手札は空配列にし、CPUに手番を渡したら負け。省略時は false |
 | learn.poll | ticket で計算結果を確認、完了時に ready=true、検証なら proof を返す |
 | learn.apply | ticket で手と応手を反映。局面のリビジョンが変化している場合は拒否 |

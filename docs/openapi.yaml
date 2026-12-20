@@ -158,46 +158,6 @@ paths:
             Set-Cookie:
               description: 成功時のみ新しい qk_session。退会時は全セッションを失効させてゲストを発行します。
               schema: {type: string}
-  /api/math:
-    post:
-      summary: 数・札・式を調べる
-      operationId: calculate
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/MathRequest'}
-            examples:
-              prime:
-                value:
-                  op: number
-                  input: QK
-              wildcards:
-                value:
-                  op: number
-                  input: QX
-              verify:
-                value:
-                  op: check
-                  input: Q=2^2*3
-              hand:
-                value:
-                  op: hand
-                  input: Q223
-                  count: 1
-      responses:
-        '200':
-          description: ok で成功・失敗を判別します。
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/MathResponse'}
-        '400':
-          description: JSONを読み取れません。
-        '413':
-          description: リクエスト本文が32 KiBを超えています。
-        '415':
-          description: Content-Type が application/json ではありません。
-      description: 端末のWasmと共通の計算です。セッション不要で、このHTTP操作だけでは図鑑に記録されません。
   /api/ws:
     get:
       summary: WebSocketでアプリの操作を送受信する
@@ -312,7 +272,7 @@ paths:
               type: array
               items: {$ref: '#/components/schemas/Template'}
           play.estimates:
-            summary: 終局後、再生可能な全局面の席別推定勝率を取得する
+            summary: 終局後、局後検討のない卓で再生可能な全局面の席別推定勝率を取得する
             access: 対局を閲覧できる人
             effect: read
             request:
@@ -370,19 +330,6 @@ paths:
                     anyOf:
                       - {$ref: '#/components/schemas/Candidate'}
                       - {type: 'null'}
-          play.hint:
-            summary: 指し直しで現在の手数を送って自分の候補手を取得する
-            access: 練習卓で自分の手番
-            effect: read
-            request:
-              type: object
-              required: [id, index]
-              properties:
-                id: {type: string}
-                index: {type: integer, minimum: 0}
-            result:
-              type: array
-              items: {$ref: '#/components/schemas/Candidate'}
           play.create:
             summary: 標準設定、保存済みテンプレート、または組み立てたルールで部屋を作る
             access: 全員
@@ -499,7 +446,7 @@ paths:
             request: {$ref: '#/components/schemas/RoomId'}
             result: {$ref: '#/components/schemas/Id'}
           play.action:
-            summary: 現在のログ件数と操作を送信する。古い手数の操作は拒否
+            summary: eventView.revision を index とし、操作IDと札IDを送信する。古い局面への操作は拒否
             access: 参加者
             effect: write
             request:
@@ -509,10 +456,7 @@ paths:
                 id: {type: string}
                 key: {type: string}
                 index: {type: integer, minimum: 0}
-                action:
-                  oneOf:
-                    - {$ref: '#/components/schemas/Action'}
-                    - {$ref: '#/components/schemas/EventInput'}
+                action: {$ref: '#/components/schemas/EventInput'}
             result: {$ref: '#/components/schemas/Id'}
           play.rematch:
             summary: 終了した対局の参加者で再戦の部屋を作る
@@ -1255,16 +1199,6 @@ paths:
                 id: {type: string}
                 restart: {type: boolean}
             result: {$ref: '#/components/schemas/Attempt'}
-          learn.puzzle:
-            summary: 挑戦中の問題を取得する
-            access: 全員
-            effect: read
-            request:
-              type: object
-              required: [id]
-              properties:
-                id: {type: string}
-            result: {$ref: '#/components/schemas/Attempt'}
           learn.verify:
             summary: 公式プリセットで第1席が先手の2人局面と詰めの条件を検証する。合計16枚まで
             access: 全員
@@ -1411,7 +1345,6 @@ components:
             - play.review
             - play.estimates
             - play.decisions
-            - play.hint
             - play.create
             - play.solo
             - play.practice
@@ -1481,7 +1414,6 @@ components:
             - math.screen
             - learn.catalog
             - learn.start
-            - learn.puzzle
             - learn.verify
             - learn.move
             - learn.poll
@@ -1697,172 +1629,6 @@ components:
             - {$ref: '#/components/schemas/Notice'}
             - {type: 'null'}
     Decimal: {type: string, pattern: '^[0-9]+$'}
-    MathRequest:
-      oneOf:
-        - type: object
-          description: 最大64桁、Xは3枚まで。op省略時はnumber。offsetは作り方の先頭番号、1回64件です。
-          required: [input]
-          properties:
-            op: {type: string, enum: [number, info]}
-            input: {type: string}
-            offset: {type: integer, minimum: 0}
-        - type: object
-          required: [op, input]
-          properties:
-            op: {const: prime}
-            input: {type: string}
-        - type: object
-          description: 入力の各文字を分けずに並べ替える。展開後64桁以内、Xは対象外。
-          required: [op, input]
-          properties:
-            op: {const: permutation}
-            input: {type: string}
-        - type: object
-          description: 例は6=2*3、16=2^4、256=2^2^3。指数は各段が2以上で、右から計算した値は256以下。
-          required: [op, input]
-          properties:
-            op: {const: check}
-            input: {type: string}
-        - type: object
-          description: 手札は32枚まで。場の枚数countの既定値は2。
-          required: [op, input]
-          properties:
-            op: {const: hand}
-            input: {type: string}
-            count: {type: integer, minimum: 1, maximum: 11}
-    MathNumber:
-      type: object
-      description: info は factors、previous、next を省略。probable は確定範囲外で検査を通過した場合に真。
-      required: [number, prime, probable, index, tags, recipes, total]
-      properties:
-        number: {$ref: '#/components/schemas/Decimal'}
-        prime: {type: boolean}
-        probable: {type: boolean}
-        index:
-          anyOf:
-            - {type: integer, minimum: 0}
-            - {type: 'null'}
-        tags:
-          type: array
-          items: {type: string}
-        recipes:
-          type: array
-          items: {type: string}
-        total: {type: integer, minimum: 0}
-        factors:
-          anyOf:
-            - type: array
-              items: {$ref: '#/components/schemas/Decimal'}
-            - {type: 'null'}
-        previous:
-          anyOf:
-            - {$ref: '#/components/schemas/Decimal'}
-            - {type: 'null'}
-        next:
-          anyOf:
-            - {$ref: '#/components/schemas/Decimal'}
-            - {type: 'null'}
-    JokerValue:
-      type: object
-      required: [number, values]
-      properties:
-        number: {$ref: '#/components/schemas/Decimal'}
-        values:
-          type: array
-          items: {type: integer, minimum: 0}
-    MathFactor:
-      type: object
-      required: [base, exponent]
-      properties:
-        base: {$ref: '#/components/schemas/Decimal'}
-        exponent: {type: integer, minimum: 0}
-    MathCheck:
-      type: object
-      required: [number, product, valid, invalid, parts]
-      properties:
-        number: {$ref: '#/components/schemas/Decimal'}
-        product: {$ref: '#/components/schemas/Decimal'}
-        valid: {type: boolean}
-        invalid:
-          type: array
-          items: {$ref: '#/components/schemas/Decimal'}
-        parts:
-          type: array
-          items: {$ref: '#/components/schemas/MathFactor'}
-    HandOption:
-      type: object
-      required: [number, text, prime, special, values]
-      properties:
-        number: {$ref: '#/components/schemas/Decimal'}
-        text: {type: string}
-        prime: {type: boolean}
-        special: {type: boolean}
-        values:
-          type: array
-          items: {type: integer, minimum: 0}
-    MathHand:
-      type: object
-      description: 探索上限に達した場合はpartialが真です。
-      required: [moves, joker, partial]
-      properties:
-        moves:
-          type: array
-          items: {$ref: '#/components/schemas/HandOption'}
-        joker: {type: boolean}
-        partial: {type: boolean}
-    MathData:
-      oneOf:
-        - {$ref: '#/components/schemas/MathNumber'}
-        - type: object
-          required: [matches]
-          properties:
-            matches:
-              type: array
-              items: {$ref: '#/components/schemas/JokerValue'}
-        - {type: object, required: [prime], properties: {prime: {type: boolean}}, maxProperties: 1}
-        - type: object
-          description: 並べ替えて作れる素数を大きい順に最大10件返します。number、cards、probableは先頭の結果です。見つからないときはnumberがnull、探索上限に達したときはpartialが真です。
-          required: [number, cards, probable, primes, reason, partial, hasMore, total]
-          properties:
-            number:
-              anyOf:
-                - {$ref: '#/components/schemas/Decimal'}
-                - {type: 'null'}
-            cards: {type: string}
-            probable: {type: boolean}
-            primes:
-              type: array
-              maxItems: 10
-              items:
-                type: object
-                required: [number, cards, probable]
-                properties:
-                  number: {$ref: '#/components/schemas/Decimal'}
-                  cards: {type: string}
-                  probable: {type: boolean}
-            hasMore:
-              type: boolean
-              description: 異なる素数が11件以上見つかった場合に真です。
-            total:
-              description: 探索が完了した場合の異なる素数の総数。11件目で打ち切った場合や探索上限に達した場合はnullです。
-              anyOf:
-                - {type: integer, minimum: 0}
-                - {type: 'null'}
-            reason:
-              description: どの並びでも2または5の倍数、または3の倍数になるため素数を作れない場合の理由。それ以外はnullです。
-              enum: [multipleOf2Or5, multipleOf3, null]
-            partial: {type: boolean}
-        - {$ref: '#/components/schemas/MathCheck'}
-        - {$ref: '#/components/schemas/MathHand'}
-    MathResponse:
-      oneOf:
-        - type: object
-          required: [id, ok, data]
-          properties:
-            id: {type: integer, minimum: 0}
-            ok: {const: true}
-            data: {$ref: '#/components/schemas/MathData'}
-        - {$ref: '#/components/schemas/Failure'}
     Preset: {type: string, enum: [standard, beginner, composite, semiprime, classic]}
     BuildId:
       type: string
@@ -1960,10 +1726,10 @@ components:
         botLevel: {$ref: '#/components/schemas/Level'}
         format: {enum: [toml, bot], description: 作品の一覧に付く。編集用の内容はrules.getで取得}
         project: {$ref: '#/components/schemas/RuleProject'}
-        buildId: {$ref: '#/components/schemas/BuildId', description: rules.getで生成物が保存済みの版に付く。旧版はソースを再ビルドする}
+        buildId: {$ref: '#/components/schemas/BuildId', description: rules.getで取得した公開版のビルドID}
         author: {type: string}
         own: {type: boolean}
-        at: {type: integer, minimum: 0, description: 公開日時。記録がない旧データは0}
+        at: {type: integer, minimum: 0, description: 公開日時}
         latest: {type: string}
         versions: {type: integer, minimum: 1, maximum: 10}
         version: {type: integer, minimum: 1}
@@ -2116,6 +1882,7 @@ components:
           maxItems: 12
           items:
             type: object
+            additionalProperties: false
             required: [action, revolution, drew, hand, remaining]
             properties:
               action: {$ref: '#/components/schemas/PlayCards'}
@@ -2123,7 +1890,10 @@ components:
               remaining: {type: integer, minimum: 0, maximum: 1024}
               drew: {type: boolean}
               revolution: {type: boolean}
-              history: {type: array, maxItems: 8, items: {type: object, required: [cards, seat]}}
+              field:
+                oneOf:
+                  - {$ref: '#/components/schemas/Field'}
+                  - {type: 'null'}
         buildId: {$ref: '#/components/schemas/BuildId'}
         botBuildId: {$ref: '#/components/schemas/BuildId', description: events.startの試し対局用の独立したbot}
         bots: {type: array, maxItems: 16, items: {type: boolean}, description: 手番に合わせた視点でbotの手番を観戦表示にする}
@@ -2134,8 +1904,6 @@ components:
         revision: {type: integer, minimum: 0}
         viewer: {type: integer, minimum: -2, description: -2で手番の席、-1で観戦、0以上で指定席}
       oneOf:
-        - properties: {op: {const: validate}}
-          required: [settings]
         - properties: {op: {const: compare}}
           required: [settings, players, samples]
         - properties: {op: {const: start}}
@@ -2158,7 +1926,7 @@ components:
         - properties: {op: {enum: [seek, inspectPlay]}}
           required: [index]
         - properties: {op: {enum: [spectate, hints, analyze]}}
-        - properties: {op: {enum: [events.validate, events.start, events.validateBot, events.reference]}}
+        - properties: {op: {enum: [events.validate, events.start, events.reference]}}
           required: [buildId]
         - properties: {op: {const: events.restart}}
           description: 同じルールと比較用botで、前局の結果を引き継がず配り直す。
@@ -2179,7 +1947,6 @@ components:
             turn: {type: integer}
             revision: {type: integer, minimum: 0}
             ranks: {type: array, items: {type: integer}}
-        - {$ref: '#/components/schemas/Settings'}
         - {$ref: '#/components/schemas/EventView'}
         - {$ref: '#/components/schemas/View'}
         - {$ref: '#/components/schemas/Review'}
@@ -2519,7 +2286,7 @@ components:
     Room:
       type: object
       description: me は自分の席、観戦者は null。key は参加者だけに返します。score と result は終局後のみです。観戦者にも現在の局面と時計を eventView と timer で返します。
-      required: [id, me, host, players, config, phase, official, custom, label, tournament, practice, round, rematch, delay, paused,
+      required: [id, me, host, players, config, phase, official, custom, label, tournament, practice, round, rematch, paused,
         view, now, timer, setupRevision, practiceFrom, previous]
       properties:
         id: {type: string}
@@ -2551,7 +2318,6 @@ components:
           anyOf:
             - {type: string}
             - {type: 'null'}
-        delay: {type: integer, const: 0, description: 互換性のため常に0です。}
         paused: {type: boolean}
         botTarget: {oneOf: [{$ref: '#/components/schemas/BotTarget'}, {type: 'null'}]}
         eventPreset: {type: object, description: TOMLの設定。Wasm・局面の内部状態を含まない}

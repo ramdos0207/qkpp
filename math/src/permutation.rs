@@ -159,19 +159,14 @@ pub(super) fn find(input: &str, length: usize, mut budget: usize, count_all: boo
             &mut matches,
         )
         .is_err();
-    // Keep the maximum available to existing clients.
-    let mut result = matches
-        .primes
-        .first()
-        .cloned()
-        .unwrap_or_else(|| json!({"number":null, "cards":"", "probable":false}));
-    result["primes"] = Value::Array(matches.primes);
-    result["hasMore"] = json!(matches.found > LIMIT);
     let complete = !partial && (count_all || matches.found <= LIMIT);
-    result["total"] = json!(complete.then_some(matches.found));
-    result["partial"] = json!(partial);
-    result["reason"] = json!(reason);
-    result
+    json!({
+        "primes": matches.primes,
+        "hasMore": matches.found > LIMIT,
+        "total": complete.then_some(matches.found),
+        "partial": partial,
+        "reason": reason,
+    })
 }
 
 #[cfg(test)]
@@ -192,9 +187,9 @@ mod tests {
             ("103", "103"),
         ] {
             let result = evaluate(&json!({"op":"permutation","input":input})).unwrap();
-            assert_eq!(result["number"], expected, "{input}");
+            assert!(result.get("number").is_none());
             assert!(result["reason"].is_null());
-            assert_eq!(result["primes"][0]["number"], expected);
+            assert_eq!(result["primes"][0]["number"], expected, "{input}");
             let sorted = |s: &str| {
                 let mut ranks = s.replace('1', "A").into_bytes();
                 ranks.sort_unstable();
@@ -267,7 +262,7 @@ mod tests {
     fn two_digit_tail_can_be_ruled_out_without_enumeration() {
         // T + Q + J + J = 44. All orders give multiples of 11.
         let result = largest("TQJJ", 8, 1);
-        assert!(result["number"].is_null());
+        assert_eq!(result["primes"], json!([]));
         assert_eq!(result["partial"], false);
     }
 
@@ -275,7 +270,6 @@ mod tests {
     fn exhaustion_is_distinct_from_no_permutation() {
         for input in ["49", "1", "0"] {
             let data = evaluate(&json!({"op":"permutation","input":input})).unwrap();
-            assert!(data["number"].is_null());
             assert!(data["reason"].is_null());
             assert_eq!(data["primes"], json!([]));
             assert_eq!(data["partial"], false);
@@ -286,7 +280,6 @@ mod tests {
         assert_eq!(empty["primes"], json!([]));
         let partial = largest("37", 2, 3);
         assert_eq!(partial["partial"], true);
-        assert_eq!(partial["number"], "73");
         assert_eq!(partial["primes"].as_array().unwrap().len(), 1);
         assert_eq!(partial["primes"][0]["number"], "73");
         for invalid in ["", "X", "01", &"K".repeat(33)] {

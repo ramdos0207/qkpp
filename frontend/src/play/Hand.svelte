@@ -4,7 +4,7 @@
   import { onMount, tick } from 'svelte'
   import { handleJokerKey, jokerTarget, rankKey } from './keys'
   import HandCards from './HandCards.svelte'
-  import { call, online, prefs, sound, toast } from '../app'
+  import { online, prefs, sound, toast } from '../app'
   import { hasRule, isClassic, type Action, type Candidate, type View } from '../rules/types'
   import { cardsOnly } from './mode'
   import { arrivals } from './arrivals'
@@ -35,8 +35,6 @@
   export let exercise: Exercise | undefined = undefined
   export let room: Active
   export let busy: boolean
-  export let syncing = false
-  export let now = 0
   export let send: Send
   export let localHints: (() => Promise<Candidate[]>) | undefined = undefined
 
@@ -61,17 +59,9 @@
   let options: HTMLDialogElement
   let editing = false
   let startOnJoker = false
-  let pinned = false
   function openEditor(jokers = false) {
     startOnJoker = jokers
     editing = true
-  }
-  function trackTable(marker: HTMLElement) {
-    const observer = new IntersectionObserver(([entry]) => {
-      pinned = !entry.isIntersecting && entry.boundingClientRect.top < 0
-    })
-    observer.observe(marker)
-    return { destroy: () => observer.disconnect() }
   }
   let typing = false
   let summary: HTMLDivElement
@@ -86,7 +76,6 @@
     if (summary) summary.scrollTo({ left: summary.scrollWidth })
   }
   function accept(selection: Selection) {
-    if (syncing) return
     remember()
     tokens = selection.tokens
     declared = selection.declared
@@ -97,7 +86,7 @@
     mistake = ''
     written = writePlay(tokens, hand, declared, symbolsOnly, false, numberInput)
     await tick()
-    if (!notation || syncing || version !== handVersion) return
+    if (!notation || version !== handVersion) return
     notation.showModal()
     typing = true
     manualInput.focus()
@@ -141,7 +130,7 @@
   }
   function declareInText(next: Declared) {
     const current = parsed?.selection
-    if (!current || syncing) return
+    if (!current) return
     // Changing only the declarations keeps explicit suit marks, spaces and
     // superscript notation in the typed expression intact.
     const body = written
@@ -152,7 +141,7 @@
     mistake = ''
   }
   function parseNotation() {
-    if (syncing || !parsed) return
+    if (!parsed) return
     if (!parsed.selection) {
       mistake = parsed.error
       return
@@ -208,18 +197,16 @@
     (unbeatableJoker ||
       !beatsField(made.text === 'X' ? 'X' : made.decimal, view.field.value, view.revolution))
   $: playable = made.complete && (exercise?.feedback || (!mismatched && !weak))
-  $: disabled = !mine || busy || syncing || (!exercise?.offline && !localHints && !$online)
+  $: disabled = !mine || busy || (!exercise?.offline && !localHints && !$online)
 
   async function hints() {
-    if (disabled || advising || !room.practice) return
+    if (disabled || advising || !localHints) return
     advising = true
     const index = view.log.length
     const version = handVersion
     try {
-      const next = await (localHints
-        ? localHints()
-        : call<Candidate[]>('play.hint', { id: room.id, index }))
-      if (syncing || version !== handVersion || index !== view.log.length) return
+      const next = await localHints()
+      if (version !== handVersion || index !== view.log.length) return
       advice = next
       advisedAt = index
     } catch (e) {
@@ -255,10 +242,7 @@
             )
     if (spent.length || index < lastIndex || !lastHand.every((c, i) => next[i] === c)) {
       saved =
-        !syncing &&
-        pending?.index === lastIndex &&
-        spent.length === 1 &&
-        spent[0] === state.log[lastIndex]
+        pending?.index === lastIndex && spent.length === 1 && spent[0] === state.log[lastIndex]
           ? afterPlay(saved, lastHand, next, spent[0], pending)
           : []
       handVersion++
@@ -298,7 +282,7 @@
   }
   function restoreEdit(redo = false) {
     const edit = (redo ? forward : back).at(-1)
-    if (!edit || syncing) return
+    if (!edit) return
     const previous = snapshot()
     back = redo ? [...back, previous] : back.slice(0, -1)
     forward = redo ? forward.slice(0, -1) : [...forward, previous]
@@ -388,7 +372,6 @@
     if (e.key === 'Tab' || e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End')
       keyboardNavigation = true
     if (
-      syncing ||
       !$prefs.keys ||
       e.defaultPrevented ||
       e.isComposing ||
@@ -457,19 +440,8 @@
   }}
 />
 
-<section
-  class="composer"
-  class:track={!exercise && !localHints}
-  aria-label="手札と操作"
-  inert={syncing}
->
-  {#if !exercise && !localHints}
-    <span class="marker" aria-hidden="true" use:trackTable></span>
-  {/if}
+<section class="composer" aria-label="手札と操作">
   <div class="bar">
-    {#if pinned}
-      <div class="context" aria-hidden="true"><TableLine {room} {now} {syncing} brief /></div>
-    {/if}
     <div class="preview">
       <div class="expression" aria-live="polite">
         {#if tokens.length}
@@ -579,7 +551,6 @@
   <HandCards
     {hand}
     {handVersion}
-    {syncing}
     {classic}
     {indices}
     {reserved}
@@ -660,7 +631,7 @@
       <small class="muted">1枚だけ表向きにします。続けて自分の手番です。</small>
     </div>
   {/if}
-  {#if room.practice && mine}
+  {#if localHints && room.practice && mine}
     <section class="panel stack">
       <div class="spread">
         <h3>練習のヒント</h3>
@@ -695,8 +666,6 @@
     {startOnJoker}
     initial={{ tokens, declared }}
     {room}
-    {now}
-    {syncing}
     order={preferred}
     {accept}
     dismiss={() => (editing = false)}
@@ -720,7 +689,7 @@
         </button>
       </div>
     </div>
-    {#if typing}<TableLine {room} {now} {syncing} />{/if}
+    {#if typing}<TableLine {room} />{/if}
     <label class="field">
       札の並び
       <input
@@ -788,7 +757,7 @@
       {/if}
     {/if}
     {#if mistake}<p class="error" role="alert">{mistake}</p>{/if}
-    <button class="primary" disabled={syncing}>札を選択</button>
+    <button class="primary">札を選択</button>
     <small>
       手札の選択だけを変更します。{#if room.timer?.deadline}入力中も時計は進みます。{/if}
     </small>
@@ -966,37 +935,6 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
-  }
-  .marker {
-    position: absolute;
-    top: -32px;
-    width: 1px;
-    height: 1px;
-    pointer-events: none;
-  }
-  .context {
-    display: none;
-  }
-  @media (min-height: 560px) {
-    .track .bar {
-      position: sticky;
-      top: 32px;
-      z-index: 2;
-    }
-    .track .context {
-      display: grid;
-      align-items: center;
-      grid-template-columns: minmax(0, 1fr);
-      position: absolute;
-      inset: auto 0 100%;
-      height: 32px;
-      background: var(--bg);
-    }
-    .track :global(.card-btn),
-    .track :global(select),
-    .track button {
-      scroll-margin-top: 148px;
-    }
   }
   .preview {
     display: flex;

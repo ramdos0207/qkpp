@@ -14,6 +14,7 @@
   import Workbench from './Workbench.svelte'
   import { takeLaunch } from '../launch'
   import Trial from '../Trial.svelte'
+  import Comparison from '../Comparison.svelte'
   import { buildProject, EventTrial } from './event-trial'
   import { configure } from './configure'
   import BotEditor from '../../play/BotEditor.svelte'
@@ -194,10 +195,12 @@
     if (mode === 'position') {
       const next = takeLaunch()
       if (!next) throw Error('局面が見つかりません。元の画面から開き直してください。')
-      loadExample(next.settings.preset)
       count = next.seats
-      project = configure(project, next.settings)
-      if (next.sample || next.match || next.mode === 'trial') launch = next
+      if (!next.samples) {
+        loadExample(next.settings.preset)
+        project = configure(project, next.settings)
+      }
+      if (next.samples || next.mode === 'trial') launch = next
     } else if (mode === 'current' && waiting) {
       if (attached) load(attached)
       else if (!waiting.eventPreset) {
@@ -421,14 +424,23 @@
     {/if}
     <Library {path} draft={!!draft} />
   </div>
+{:else if launch?.samples}
+  <Comparison
+    settings={launch.settings}
+    seats={launch.seats}
+    samples={launch.samples}
+    edit={(settings) => {
+      loadExample(settings.preset)
+      project = configure(project, settings)
+      launch = undefined
+    }}
+  />
 {:else if launch}
   <Trial
     settings={launch.settings}
     name={launch.title}
     seats={launch.seats}
     autoStart={true}
-    entry={Array.isArray(launch.sample) ? launch.sample[0] : launch.sample}
-    match={launch.match}
     close={() => (launch = undefined)}
   />
 {:else}

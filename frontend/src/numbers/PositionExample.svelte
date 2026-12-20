@@ -49,7 +49,7 @@
     if (!sample || busy) return
     try {
       if (keep) save?.()
-      openRuleEditor(setup.settings, 'edit', '', setup.hands.length, sample)
+      openRuleEditor(setup.settings, 'edit', '', setup.hands.length, [sample])
     } catch (e) {
       error = (e as Error).message
     }

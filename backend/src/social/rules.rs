@@ -15,24 +15,15 @@ pub(super) struct Rule {
     pub(super) earlier: Vec<Shared<Version>>,
 }
 
-fn initial_version() -> u32 {
-    1
-}
-
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Version {
     pub(super) id: String,
     #[serde(flatten)]
     pub(super) build: Build,
-    // Rules from the first storage format have no publication timestamp.
-    #[serde(default)]
     at: i64,
-    #[serde(default = "initial_version")]
     pub(super) version: u32,
-    #[serde(default)]
     summary: String,
-    // A preset key or an immutable published rule revision. Legacy bots
-    // without a target are still available as source.
+    // A preset key or an immutable published rule revision for standalone bots.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bot_target: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

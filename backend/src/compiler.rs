@@ -17,7 +17,7 @@ const TTL: Duration = Duration::from_secs(30 * 60);
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Build {
     pub project: Value,
-    // Older publications contain only editable source.
+    // PostgreSQL loads publication metadata separately from compiled artifacts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifact: Option<Artifact>,
 }
@@ -130,9 +130,7 @@ impl Db {
                     cmd["wasm"] = json!(self.build(uid, &json!({"buildId":key}))?.bot()?);
                 }
             }
-            "events.reference" | "events.validateBot" => {
-                cmd["wasm"] = json!(self.build(uid, cmd)?.bot()?)
-            }
+            "events.reference" => cmd["wasm"] = json!(self.build(uid, cmd)?.bot()?),
             _ => {}
         }
         Ok(())
@@ -270,18 +268,20 @@ mod tests {
     }
 
     #[test]
-    fn source_only_publications_remain_editable_without_issuing_a_build() {
-        let old = "a".repeat(32);
-        let project = json!({"bot":"old source"});
+    fn publication_metadata_cannot_be_used_as_a_build() {
+        let key = "a".repeat(32);
         let db: Db = serde_json::from_value(json!({
             "users":{"alice":{"id":"alice","name":"Alice","handle":"alice"}},
-            "social":{"rules":[{"owner":"alice","name":"v1","id":old,"project":project}]}
+            "social":{"rules":[{
+                "owner":"alice","name":"sample","id":key,"at":123,"version":1,"summary":"",
+                "project":{"bot":""},"bot_target":"standard","bot_level":3
+            }]}
         }))
         .unwrap();
-        let item = db.read("alice", "rules.get", &json!({"id":old})).unwrap();
-        assert_eq!(item["project"], project);
-        assert!(item.get("buildId").is_none());
-        assert!(db.build("alice", &json!({"buildId":old})).is_err());
+        let list = db.read("alice", "rules.list", &json!({})).unwrap();
+        assert_eq!(list[0]["format"], "bot");
+        assert!(list[0].get("buildId").is_none());
+        assert!(db.build("alice", &json!({"buildId":key})).is_err());
     }
 
     #[test]

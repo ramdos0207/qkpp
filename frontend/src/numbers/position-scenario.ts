@@ -24,7 +24,6 @@ export function example(view: View, move: Pick<MoveRecord, 'seat' | 'action'>): 
       ? declaration({ type: 'play', cards: view.field.cards, jokers: view.field.jokers })
       : '',
     hand,
-    all: false,
     revolution: view.revolution,
     drew: view.drew,
     remaining: view.remaining,

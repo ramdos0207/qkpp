@@ -11,18 +11,20 @@ assert(Number.isInteger(clients) && clients >= 1 && clients <= 5)
 
 // A small, independent client. Try a prime with up to three cards, keep
 // jokers for single-card plays and draw when stuck on an empty table.
-function move({ hands: [hand], field, drew, remaining, revolution }) {
-  const play = (cards) => ({ type: 'play', cards })
-  const wild = hand.find((c) => c.startsWith('X'))
-  const cards = hand.filter((c) => !c.startsWith('X')).slice(0, 18)
-  const goal = Number(field?.value || 0)
-  for (const size of field ? [field.cards.length] : [3, 2, 1]) {
+function move({ hands: [hand], field, displays, actions }) {
+  const play = (cards) => ({ id: 'play', cards: { cards: cards.map((c) => c.id) } })
+  const wild = hand.find((c) => c.card.startsWith('X'))
+  const cards = hand.filter((c) => !c.card.startsWith('X')).slice(0, 18)
+  const goal = Number(displays.find((d) => d.id === 'number')?.value || 0)
+  const revolution = displays.some((d) => d.id === 'revolution')
+  const last = field.at(-1)
+  for (const size of last ? [last.cards.length] : [3, 2, 1]) {
     if (size > 3) break
     let best
     function search(prefix, left, digits) {
       if (prefix.length === size) {
         const n = Number(digits)
-        if (field && !(revolution ? n < goal : n > goal)) return
+        if (last && !(revolution ? n < goal : n > goal)) return
         if (best && !(revolution ? n < best.n : n > best.n)) return
         if (n < 2) return
         for (let i = 2; i * i <= n; i++) if (n % i === 0) return
@@ -32,14 +34,14 @@ function move({ hands: [hand], field, drew, remaining, revolution }) {
       for (const card of left) {
         const rest = left.slice()
         rest.splice(rest.indexOf(card), 1)
-        search([...prefix, card], rest, digits + '_A23456789TJQK'.indexOf(card[0]))
+        search([...prefix, card], rest, digits + '_A23456789TJQK'.indexOf(card.card[0]))
       }
     }
     search([], cards, '')
     if (best) return play(best.cards)
     if (size === 1 && wild) return play([wild])
   }
-  return { type: !field && !drew && remaining ? 'draw' : 'pass' }
+  return { id: !last && actions.some((a) => a.id === 'draw' && a.enabled) ? 'draw' : 'pass' }
 }
 
 async function run(worker) {
@@ -56,27 +58,28 @@ async function run(worker) {
       let reconnect = true
       for (;;) {
         const state = await player.request('play.room', { id })
-        const { view } = state
-        if (view.finished) {
+        const { eventView, view } = state
+        if (state.phase === 'finished') {
+          assert(view.finished)
           assert.equal(view.rank.length, 2)
           assert(!view.hands.flat().includes('?'))
           wins += Number(view.rank[0] === 0)
           break
         }
         assert.equal(state.me, 0)
-        assert(view.hands[1].every((c) => c === '?'))
-        assert(!view.hands[0].includes('?'))
+        assert(eventView.hands[1].every((c) => c.card === '?' && c.id == null))
+        assert(eventView.hands[0].every((c) => c.id != null))
         assert(Date.now() - began < 600_000, 'game did not end within ten minutes')
-        if (view.turn === 0) {
-          if (reconnect && view.log.length > 1) {
+        if (eventView.turn === 0) {
+          if (reconnect && eventView.revision > 1) {
             reconnect = false
             player.disconnect()
             const next = await player.request('play.room', { id })
-            assert.deepEqual(next.view, view)
+            assert.deepEqual(next.eventView, eventView)
           }
-          const action = move(view)
+          const action = move(eventView)
           const t = performance.now()
-          await player.request('play.action', { id, index: view.log.length, action })
+          await player.request('play.action', { id, index: eventView.revision, action })
           latency.push(performance.now() - t)
           actions++
         }
@@ -85,7 +88,7 @@ async function run(worker) {
       const profile = await player.request('stats.profile')
       assert.equal(profile.games, round + 1)
       assert.equal(profile.wins, wins)
-      assert.equal(profile.ratedGames, 0)
+      assert.equal(profile.ratedGames, round + 1)
       if (round === 0 || (round + 1) % 10 === 0 || round + 1 === rounds) {
         const book = await player.request('stats.book')
         assert.equal(book.entries.filter((e) => e.hnp).length, profile.count)

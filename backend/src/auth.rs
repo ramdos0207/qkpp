@@ -227,7 +227,6 @@ async fn withdraw(
         .await
         .map_err(crate::storage::unavailable)?;
     crate::events::withdraw(db, uid);
-    stats::withdraw(db, uid);
     social::remove(db, uid);
     db.users.insert(
         uid.into(),

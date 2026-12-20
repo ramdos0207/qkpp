@@ -1,4 +1,5 @@
 //! Shared, deterministic calculations for QK++ (native and wasm32).
+#[cfg(any(target_arch = "wasm32", test))]
 mod hand;
 mod permutation;
 mod primes;
@@ -6,7 +7,7 @@ mod tools;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
-pub use primes::{check_semiprime, factor, is_prime, is_semiprime, prime_u64};
+pub use primes::{check_semiprime, factor, is_prime, prime_u64};
 pub use tools::evaluate;
 
 /// Evaluate the exponent of a factor from right to left. An omitted

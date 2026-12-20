@@ -6,8 +6,6 @@
   export let room: Active
   export let busy: boolean
   export let send: Send
-  export let syncing = false
-  export let now = 0
   export let showNames = false
   export let spectator: View | null | undefined = undefined
   export let inspect: ((value: string) => void) | undefined = undefined
@@ -17,7 +15,6 @@
   export let hideDeck = false
   export let singlePlayer = false
   export let label = ''
-  export let hint = ''
   export let wide = false
 
   $: view = spectator ?? room.view
@@ -25,9 +22,7 @@
   $: canDraw =
     !hideDeck &&
     !busy &&
-    !syncing &&
     !view.finished &&
-    !room.paused &&
     me === view.turn &&
     !view.drew &&
     view.remaining > 0 &&
@@ -46,17 +41,12 @@
       config={room.config}
       me={showNames ? null : me}
       draw={canDraw ? draw : undefined}
-      timer={room.timer}
-      {now}
-      {syncing}
       {inspect}
       {quiz}
       {stopwatch}
       {subtitle}
       {hideDeck}
       {singlePlayer}
-      {hint}
-      paused={room.paused}
     />
     <slot />
   </div>

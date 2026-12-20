@@ -11,7 +11,6 @@
   export let done = false
   export let singlePlayer = false
   export let stopwatch = ''
-  export let hint = ''
   export let subtitle = ''
   export let quiz: { title: string; cards: string[]; text: string } | undefined = undefined
   const send: Send = async (op, data) => {
@@ -29,7 +28,6 @@
   {send}
   busy={busy || done}
   {stopwatch}
-  {hint}
   {subtitle}
   {singlePlayer}
   {quiz}

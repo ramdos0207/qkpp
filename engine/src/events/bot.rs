@@ -83,10 +83,6 @@ impl Table {
         }
     }
 
-    pub fn bot_input(&mut self, seat: usize, level: u8, seed: u64) -> Result<Input> {
-        self.bot_turn(seat, level, seed, &Policy::Auto).map(|v| v.0)
-    }
-
     pub fn bot_turn(
         &mut self,
         seat: usize,

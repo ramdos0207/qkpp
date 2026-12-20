@@ -74,10 +74,6 @@ const BADGES: &[(Badge, &str, &str)] = &[
     (Asleep, "寝落ち", "1局で3回時間切れになってから勝つ"),
 ];
 
-pub(super) fn active(name: &str) -> bool {
-    BADGES.iter().any(|&(_, n, _)| n == name)
-}
-
 pub(super) fn list(total: i64, get: impl Fn(&str) -> (i64, Option<i64>)) -> Value {
     Value::Array(
         BADGES
