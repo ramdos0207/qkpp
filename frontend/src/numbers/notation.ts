@@ -57,6 +57,13 @@ export function thousandAndOne(number: string) {
   return { diff, formula }
 }
 
+/** For n = 1000a + b, 2n = 2001a + (2b − a). */
+export function twoThousandAndOne(number: string) {
+  const upper = BigInt(number.slice(0, -3) || '0')
+  const lower = BigInt(number.slice(-3))
+  return { diff: 2n * lower - upper, formula: `${lower} × 2 − ${upper}` }
+}
+
 export function sequence(cards: string[]) {
   return cards.map((c) => c[0]).join('')
 }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { digits, normalize, factors, verdict, thousandAndOne } from './notation'
+  import { digits, factors, verdict, thousandAndOne, twoThousandAndOne } from './notation'
   import { compute, type NumberResult } from './compute'
   import { mark } from './api'
 
@@ -7,11 +7,14 @@
   let error = ''
   let result: NumberResult | undefined
   let checking = false
-  $: value = digits(normalize(input))
+  $: value = digits(input)
   $: valid = /^[1-9][0-9]{1,21}$/.test(value)
+  $: multipleOf2Or5 = /[024568]$/.test(value)
   $: check1001 = thousandAndOne(valid ? value : '')
+  $: check2001 = twoThousandAndOne(valid ? value : '0')
   $: sum = valid ? Array.from(value, Number).reduce((a, b) => a + b, 0) : 0
-  $: divisors = [7, 11, 13].filter((d) => check1001.diff % d === 0 && value !== String(d))
+  $: divisors1001 = [7, 11, 13].filter((d) => check1001.diff % d === 0 && value !== String(d))
+  $: divisors2001 = [23, 29].filter((d) => check2001.diff % BigInt(d) === 0n && value !== String(d))
   async function check() {
     checking = true
     error = ''
@@ -27,17 +30,13 @@
 </script>
 
 <div class="stack">
-  <h2>1001チェックを試す</h2>
-  <p>
-    1001 = 7 × 11 × 13
-    です。右から3桁ずつ区切って交互に足し引きすると、元の数との差は1001の倍数になります。
-  </p>
+  <h2>1001チェックと2001チェック</h2>
   <div class="panel stack">
     <label class="field">
       2〜22桁の整数または札<input class="number" bind:value={input} maxlength="22" />
     </label>
     <div class="row">
-      {#each ['6727', 'QK', 'KTJ', '1729', '88663'] as sample}
+      {#each ['6727', '4117', 'QK', 'KTJ', '1729', '88663'] as sample}
         <button on:click={() => (input = sample)}>{sample}</button>
       {/each}
     </div>
@@ -45,7 +44,7 @@
       <p class="number">{value}</p>
       <div>
         <h3>1. 一の位</h3>
-        {#if /[024568]$/.test(value)}2または5で割れるので合成数です。
+        {#if multipleOf2Or5}2または5で割れるので合成数です。
         {:else}2でも5でも割り切れません。{/if}
       </div>
       <div>
@@ -54,15 +53,30 @@
         <p>{sum % 3 === 0 ? '3で割り切れるので合成数です。' : '3では割り切れません。'}</p>
       </div>
       <div>
-        <h3>3. 3桁ずつの差</h3>
+        <h3>3. 1001チェック</h3>
+        <p>
+          1001 = 7 × 11 × 13
+          です。右から3桁ずつ区切って交互に足し引きすると、元の数との差は1001の倍数になります。
+        </p>
         <p class="number">
           {check1001.formula} = {check1001.diff}
         </p>
-        {#if divisors.length}<p>{divisors.join('・')}で割り切れるので合成数です。</p>
-        {:else}<p>
-            7・11・13は元の数の真の約数ではありません。ほかの素因数が残っている場合もあります。
-          </p>{/if}
+        {#if divisors1001.length}<p>{divisors1001.join('・')}で割り切れるので合成数です。</p>
+        {:else}<p>7・11・13は元の数の真の約数ではありません。</p>{/if}
       </div>
+      <div>
+        <h3>4. 2001チェック</h3>
+        <p>2001 = 3 × 23 × 29 です。3の倍数は各桁の和で分かるので、ここでは23と29を調べます。</p>
+        <p>
+          下3桁の数を2倍して、左に残った数を引きます。差が23の倍数なら、元の数も23の倍数です。29でも同じです。
+        </p>
+        <p class="number">{check2001.formula} = {check2001.diff}</p>
+        {#if divisors2001.length}<p>{divisors2001.join('・')}で割り切れるので合成数です。</p>
+        {:else}<p>23・29は元の数の真の約数ではありません。</p>{/if}
+      </div>
+      {#if !multipleOf2Or5 && sum % 3 && !divisors1001.length && !divisors2001.length}
+        <p>ここまでのチェックを通っても、ほかの素因数があるかもしれません。</p>
+      {/if}
       <div><button class="primary" disabled={checking} on:click={check}>答えを確認</button></div>
       {#if result && result.number === value}
         <strong class:accent={result.prime}>{verdict(value, result.prime)}</strong>
@@ -72,16 +86,6 @@
       {/if}
       {#if error}<p class="error">{error}</p>{/if}
     {:else}<p class="error">2〜22桁の整数を指定してください。Xと先頭の0は使えません。</p>{/if}
-  </div>
-  <h2>何を残すか</h2>
-  <p>
-    2枚以上の素数では、最後に置ける札を先に数えると手が組みやすくなります。A・3・7・9・J・K・Xが候補です。QT7のように、偶数の札をまとめて使うこともできます。
-  </p>
-  <p>
-    場が83で、手札がQ・K・7なら、Q7（127）でもQK（1213）でも返せます。Q7で返すと、次の1枚出しにK（13）を残せます。
-  </p>
-  <div class="row">
-    <a href="#/learn/puzzles/detour">誤宣言を使う詰め</a>
   </div>
 </div>
 

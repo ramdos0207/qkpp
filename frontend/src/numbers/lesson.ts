@@ -1,7 +1,11 @@
 import type { Active } from '../play/api'
+import { beatsField } from '../play/draft'
 import { localTable } from '../play/local'
-import { hasRule, preset, type MoveRecord, type View } from '../rules/types'
-import { digits } from './notation'
+import { factorText } from '../rules/expression'
+import { hasRule, preset, type Action, type MoveRecord, type View } from '../rules/types'
+import { declared } from './board'
+import { compute, type Verification } from './compute'
+import { digits, formula, sequence } from './notation'
 import type { Attempt, Run } from './learn'
 
 function layout(hands: string[][]): View {
@@ -72,6 +76,59 @@ export function soloRoom(
       },
     ]
   return localTable(view, settings, ['あなた'], '遊び方')
+}
+
+export async function checkLessonPlay(room: Active, action: Action) {
+  const { field, revolution } = room.view
+  const { settings } = room.config
+  const cards = sequence(action.cards ?? [])
+  if (field && cards.length !== field.cards.length) {
+    const side = action.factors?.length ? '左辺の札' : '選んだ札'
+    return {
+      error: `${side}は${cards.length}枚です。場と同じ${field.cards.length}枚で返してください。`,
+    }
+  }
+
+  const terms = factorText(action.factors, sequence)
+  const play = cards + (terms ? '=' + terms : '')
+  const input = digits(declared(play, action.jokers ?? []).expression)
+  const number = input.split('=')[0]
+  if (field && !beatsField(number, field.value, revolution)) {
+    const order = revolution ? '小さい' : '大きい'
+    const target = settings.factors ? '数' : '素数'
+    return {
+      error: `${number}では返せません。場の${field.value}より${order}${target}を出す必要があります。`,
+    }
+  }
+
+  const special =
+    (settings.cut57 && number === '57') || (settings.revolution1729 && number === '1729')
+  if (terms) {
+    const check = await compute<Verification>({ op: 'check', input })
+    if (check.invalid.length)
+      return {
+        error: `${check.invalid.join('、')}は素数ではありません。因数には素数を使ってください。`,
+      }
+    if (check.product !== number)
+      return {
+        error: `右辺の積は${check.product}です。左辺の${number}と同じになるようにしてください。`,
+      }
+    if (!check.valid)
+      return { error: `${number}は素数です。合成数出しでは左辺に合成数を使ってください。` }
+  } else if (!special) {
+    if (number === '1')
+      return { error: '1は素数でも合成数でもありません。2以上の数を作ってください。' }
+    const { prime, factors } = await compute({ op: 'number', input })
+    if (!prime) {
+      const divisor = factors?.[0]
+      const reason = divisor ? `${divisor}で割り切れます。` : ''
+      const help = settings.factors
+        ? '合成数を出すには「分解する」で素因数分解の式を付けます。'
+        : ''
+      return { error: `${number}は素数ではありません。${reason}${help}` }
+    }
+  }
+  return { number, text: formula(input) }
 }
 
 export function raceRoom(run: Run, moves: MoveRecord[]) {

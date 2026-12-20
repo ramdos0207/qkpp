@@ -497,18 +497,105 @@ test('play a lesson, solve the alternate factorization and inspect the solution'
   await expect(page.getByText('勝てる初手')).toBeVisible()
 })
 
+async function submitLesson(page: Page, keys: string) {
+  await page.keyboard.type(keys)
+  await button(page, '出す').click()
+}
+
+test('tutorial explains the count, field value and divisor without giving away the answer', async ({
+  page,
+}) => {
+  requireFeatures('learn')
+  await page.goto('/#/learn/tutorial')
+  const feedback = page.locator('main p[role="status"]')
+  await button(page, '2. 同じ枚数で返す').click()
+  await submitLesson(page, '7')
+  await expect(feedback).toContainText('場と同じ2枚')
+  await submitLesson(page, '79')
+  await expect(feedback).toContainText('83より大きい素数を出す必要があります')
+  await expect(feedback).not.toContainText('97')
+  await button(page, 'ヒント').click()
+  await expect(page.getByText(/97になります/)).toBeVisible()
+  await button(page, '3. 絵札を使う').click()
+  await submitLesson(page, 'kq')
+  await expect(feedback).toHaveText('1312は素数ではありません。2で割り切れます。')
+  await submitLesson(page, 'qk')
+  await expect(page.getByLabel('お題の値')).toHaveText('1213')
+  await button(page, '次へ').click()
+  await button(page, 'パス').click()
+  await button(page, '次へ').click()
+  await button(page, '引く').click()
+  await submitLesson(page, '7')
+  await expect(page.getByText('正解です。')).toBeVisible()
+})
+
+test('tutorial compares the declared number and accepts different winning joker plays', async ({
+  page,
+}) => {
+  requireFeatures('learn')
+  await page.goto('/#/learn/tutorial')
+  await button(page, '6. ジョーカーを宣言する').click()
+  await submitLesson(page, 'x9v8')
+  await expect(page.getByText(/場の89より大きい素数/)).toBeVisible()
+  await submitLesson(page, '9xv1')
+  await expect(page.getByText('91は素数ではありません。7で割り切れます。')).toBeVisible()
+  for (const [keys, number] of [
+    ['9xvj', '911'],
+    ['x9vt', '109'],
+    ['x9vk', '139'],
+    ['9xv7', '97'],
+  ]) {
+    await submitLesson(page, keys)
+    await expect(page.getByText('正解です。')).toBeVisible()
+    await expect(page.getByLabel('お題の値')).toHaveText(number)
+    await expect(page.getByText(/進み具合.*1 \/ 10/)).toBeVisible()
+    await button(page, 'もう一度').click()
+  }
+})
+
 test('tutorial names the special plays for 57 and 1729', async ({ page }) => {
   requireFeatures('learn')
   await page.goto('/#/learn/tutorial')
   await button(page, '7. 57で場を流す').click()
+  for (const pair of ['25', '27', '52', '72', '75']) {
+    await submitLesson(page, pair)
+    await expect(page.locator('main p[role="status"]')).toContainText(
+      pair + 'は素数ではありません。',
+    )
+  }
   await select(page, '5')
   await select(page, '7')
   await button(page, '出す').click()
-  await expect(page.getByText(/グロタンカットです/)).toBeVisible()
+  await expect(page.getByText(/グロタンカットです/)).toContainText('続けて2を出せば上がれます')
   await button(page, '次へ').click()
+  await submitLesson(page, '1')
+  await expect(page.getByText(/1は素数でも合成数でもありません/)).toBeVisible()
+  await submitLesson(page, '17')
+  await expect(page.getByLabel('お題の値')).toHaveText('17')
+  await button(page, 'もう一度').click()
   for (const card of ['A', '7', '2', '9']) await select(page, card)
   await button(page, '出す').click()
   await expect(page.getByText(/ラマヌジャン革命です/)).toBeVisible()
+})
+
+test('tutorial checks the equation, including the order of factors and composite exponents', async ({
+  page,
+}) => {
+  requireFeatures('learn')
+  await page.goto('/#/learn/tutorial')
+  await button(page, '9. 合成数出し').click()
+  await submitLesson(page, '6')
+  await expect(page.getByText(/6は素数ではありません/)).toContainText('分解する')
+  await submitLesson(page, '6=3^2')
+  await expect(page.getByText(/右辺の積は9です/)).toBeVisible()
+  await submitLesson(page, '6=3*2')
+  await expect(page.getByLabel('お題の値')).toHaveText('6 = 3 × 2')
+  await button(page, '次へ').click()
+  await submitLesson(page, '16=4^2')
+  await expect(page.getByText(/4は素数ではありません。因数には素数/)).toBeVisible()
+  await submitLesson(page, '16=2^4')
+  await expect(page.getByLabel('お題の値')).toHaveText('16 = 2⁴')
+  await expect(page.getByText('正解です。')).toBeVisible()
 })
 
 test('solo explains both races and starts each in one step', async ({ page }) => {
@@ -1019,14 +1106,24 @@ test('reveal the solution after a draw and an incorrect declaration', async ({ p
   await expect(page.getByText('双方が最善を尽くすと')).toBeVisible()
 })
 
-test('runs an interactive 1001 check in the tutorial', async ({ page }) => {
+test('tutorial runs 1001 and 2001 checks on the same number', async ({ page }) => {
   requireFeatures('learn')
   await page.goto('/#/learn/tutorial')
   await button(page, '判定のコツ').click()
-  await expect(page.getByText(/Q7（127）でもQK（1213）でも/)).toContainText('K（13）を残せます')
+  await expect(page.getByText('何を残すか')).toHaveCount(0)
   await expect(page.getByText(/7で割り切れるので合成数/)).toBeVisible()
   await button(page, '答えを確認').click()
   await expect(page.getByText('合成数', { exact: true })).toBeVisible()
+  await button(page, '4117').press('Enter')
+  await expect(page.getByText('117 × 2 − 4 = 230')).toBeVisible()
+  await expect(page.getByText('23で割り切れるので合成数です。')).toBeVisible()
+  const input = page.getByLabel('2〜22桁の整数または札')
+  await input.fill('2117')
+  await expect(page.getByText('29で割り切れるので合成数です。')).toBeVisible()
+  await input.fill('23')
+  await expect(page.getByText(/割り切れるので合成数/)).toHaveCount(0)
+  await input.fill('1234567890123456789001')
+  await expect(page.getByText('1 × 2 − 1234567890123456789 = -1234567890123456787')).toBeVisible()
 })
 
 test('a joker can declare zero inside a number and a thirteen-card solution fits a phone', async ({
