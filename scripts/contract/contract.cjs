@@ -1241,9 +1241,11 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.deepEqual(await peer('stats.replies', { size: 2, term: '41' }), { total: 0, rows: [] })
   // Solve, check a new puzzle, publish and start a daily challenge.
   const puzzle = { id: 'cut' }
-  await owner('learn.catalog')
+  const { items } = await owner('learn.catalog')
   const attempt = await owner('learn.start', puzzle)
   assert.equal(attempt.puzzle.noCpuTurn, false)
+  assert.deepEqual(attempt.puzzle, items.find(p => p.id === puzzle.id))
+  for (const key of ['average', 'votes', 'vote']) assert(!(key in attempt.puzzle))
   await owner('learn.puzzle', puzzle)
   const poll = async (ticket) => {
     for (let i = 0; i < 50; i++) {
@@ -1266,7 +1268,6 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const retry = await owner('learn.start', { ...puzzle, restart: true })
   assert.equal(retry.finished, false)
   assert.deepEqual(retry.log, [])
-  await owner('learn.vote', { id: 'cut', score: 4 })
   const proof = await owner('learn.verify', { position })
   await poll(proof)
   await owner('learn.publish', { ...proof, title: 'example' })

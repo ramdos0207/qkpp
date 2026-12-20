@@ -153,6 +153,7 @@ test('the learning home links to each activity without a shared tab bar', async 
   await page.goto('/#/learn')
   const main = page.getByRole('main')
   const cards = main.getByRole('navigation', { name: '学習', exact: true })
+  const learn = page.getByRole('banner').getByRole('link', { name: '学習', exact: true })
   await expect(main.getByRole('heading', { name: '今日の学習' })).toBeVisible()
   await expect(main.getByRole('heading', { name: '今日の詰め' })).toBeVisible()
   await expect(cards.getByRole('link')).toHaveCount(4)
@@ -165,7 +166,8 @@ test('the learning home links to each activity without a shared tab bar', async 
     await cards.getByRole('link', { name }).click()
     await expect(page).toHaveURL(new RegExp('#/learn/' + path + '$'))
     await expect(cards).toHaveCount(0)
-    await main.getByRole('link', { name: '今日の学習へ' }).click()
+    await expect(main.getByRole('link', { name: '今日の学習へ' })).toHaveCount(0)
+    await learn.press('Enter')
     await expect(cards).toBeVisible()
   }
 })
@@ -193,7 +195,8 @@ test('the touch menu includes the same destinations with enlarged text', async (
       await menu.getByRole('link', { name: '一人で遊ぶ' }).tap()
       await expect(menu).toHaveCount(0)
       await expect(page.getByRole('heading', { name: 'botと対局' })).toBeVisible()
-      await page.getByRole('link', { name: '今日の学習へ' }).tap()
+      await page.getByRole('button', { name: 'メニューを開く' }).tap()
+      await menu.getByRole('link', { name: '学習', exact: true }).tap()
       await expect(page.getByRole('heading', { name: '今日の学習' })).toBeVisible()
     }
   } finally {

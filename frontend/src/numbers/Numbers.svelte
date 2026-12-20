@@ -32,9 +32,6 @@
         {#if $route[2]}<Puzzle />{:else}<Puzzles />{/if}
       {:else}<Hub />{/if}
     {/key}
-    {#if page}
-      <a href="#/learn">今日の学習へ</a>
-    {/if}
   </div>
 {:else if $route[1] === 'mirror'}
   {#key $route.join('/')}<Mirror />{/key}
@@ -61,9 +58,6 @@
 <style>
   .playing {
     gap: 12px;
-  }
-  .page > a {
-    align-self: flex-start;
   }
   .playing :global(.stack:not(.panel)) {
     gap: 12px;

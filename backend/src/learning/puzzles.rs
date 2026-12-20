@@ -31,7 +31,6 @@ pub(super) struct Puzzle {
     rating: i32,
     attempts: u32,
     solves: u32,
-    votes: HashMap<String, u8>,
     at: i64,
 }
 
@@ -255,11 +254,9 @@ fn info(db: &Db, uid: &str, p: &Puzzle, student: Option<&Student>) -> Value {
     } else {
         author.map_or("退会したユーザー", |u| u.name.as_str())
     };
-    let average = (!p.votes.is_empty())
-        .then(|| p.votes.values().map(|&x| x as u32).sum::<u32>() as f64 / p.votes.len() as f64);
     json!({"id":p.id,"title":p.title,"author":name,"handle":author.map(|u|&u.handle),"official":p.author.is_empty(),
         "mine":p.author==uid,"collection":p.collection,"preset":p.position.settings.preset,"noCpuTurn":p.position.no_cpu_turn,"rating":p.rating,
-        "attempts":p.attempts,"solves":p.solves,"average":average,"votes":p.votes.len(),"vote":p.votes.get(uid),
+        "attempts":p.attempts,"solves":p.solves,
         "attempted":student.is_some_and(|u|u.attempted.contains(&p.id)),"solved":student.is_some_and(|u|u.solved.contains(&p.id))})
 }
 
@@ -490,35 +487,11 @@ pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
                 rating: 1200,
                 attempts: 0,
                 solves: 0,
-                votes: Default::default(),
                 at: now(),
             };
             let response = json!({"id":p.id});
             db.learning.puzzles.items.insert(p.id.clone(), p);
             Ok(response)
-        }
-        "learn.vote" => {
-            registered(db, uid)?;
-            let pid = field(data, "id");
-            let store = &mut db.learning.puzzles;
-            let p = store
-                .items
-                .get_mut(pid)
-                .ok_or("作品が見つかりません。一覧から選んでください。")?;
-            if p.author == uid
-                || !store
-                    .students
-                    .get(uid)
-                    .is_some_and(|u| u.attempted.contains(pid))
-            {
-                return Err("評価できません。他の人の問題に挑戦してから評価してください。".into());
-            }
-            let n = data["score"]
-                .as_u64()
-                .filter(|n| (1..=5).contains(n))
-                .ok_or("評価は1〜5から選んでください。")?;
-            p.votes.insert(uid.to_string(), n as u8);
-            Ok(json!({}))
         }
         _ => Err("操作が見つかりません。ページを更新してください。".into()),
     }

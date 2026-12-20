@@ -65,13 +65,7 @@
         (!term ||
           (p.title + p.author + p.collection).normalize('NFKC').toLowerCase().includes(term)),
     )
-    .sort((a, b) =>
-      order === 'rating'
-        ? a.rating - b.rating
-        : order === 'stars'
-          ? (b.average ?? 0) - (a.average ?? 0)
-          : b.solves - a.solves,
-    )
+    .sort((a, b) => (order === 'rating' ? a.rating - b.rating : b.solves - a.solves))
 </script>
 
 {#if error}
@@ -154,7 +148,6 @@
         並び順
         <select bind:value={order}>
           <option value="rating">問題レートが低い順</option>
-          <option value="stars">評価が高い順</option>
           <option value="solved">正解者が多い順</option>
         </select>
       </label>
@@ -165,7 +158,7 @@
     </div>
     {#if rows.length}
       <table>
-        <thead><tr><th>作品</th><th>レート</th><th>正解者</th><th>評価</th></tr></thead>
+        <thead><tr><th>作品</th><th>レート</th><th>正解者</th></tr></thead>
         <tbody>
           {#each rows as p}
             <tr>
@@ -180,7 +173,7 @@
                     : ' ・ ' + presets[p.preset]}
                 </small>
               </td>
-              <td>{p.rating}</td><td>{p.solves}</td><td>{p.average?.toFixed(1) ?? '—'}</td>
+              <td>{p.rating}</td><td>{p.solves}</td>
             </tr>
           {/each}
         </tbody>

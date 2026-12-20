@@ -63,7 +63,6 @@ impl Lesson {
             author: String::new(),
             attempts: 0,
             solves: 0,
-            votes: Default::default(),
             at: 0,
         })
     }
@@ -100,7 +99,7 @@ pub(super) fn load<'de, D: Deserializer<'de>>(
 
 pub(in crate::learning) fn refresh(items: &mut BTreeMap<String, Puzzle>) {
     for (key, example) in OFFICIAL.iter() {
-        // Preserve rating, votes and results, including records made before
+        // Preserve rating and results, including records made before
         // the current set of lessons was shipped.
         if let Some(old) = items.get_mut(key) {
             if old.author.is_empty() {
@@ -169,13 +168,17 @@ mod tests {
         old.items.retain(|id, _| id == "cut");
         let p = old.items.get_mut("cut").unwrap();
         p.attempts = 42;
+        p.solves = 21;
         p.rating = 1149;
-        p.votes.insert("one".into(), 5);
-        let loaded: Puzzles = serde_json::from_value(serde_json::to_value(old).unwrap()).unwrap();
+        let mut saved = serde_json::to_value(old).unwrap();
+        saved["items"]["cut"]["votes"] = serde_json::json!({"one": 5});
+        let loaded: Puzzles = serde_json::from_value(saved).unwrap();
         assert_eq!(loaded.items.len(), 50);
         assert_eq!(loaded.items["cut"].attempts, 42);
+        assert_eq!(loaded.items["cut"].solves, 21);
         assert_eq!(loaded.items["cut"].rating, 1149);
-        assert_eq!(loaded.items["cut"].votes["one"], 5);
+        let saved = serde_json::to_value(loaded).unwrap();
+        assert!(saved["items"]["cut"].get("votes").is_none());
     }
 
     // The shortest engine line can differ from the example in an explanation.

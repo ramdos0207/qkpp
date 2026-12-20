@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { call, me, route, sound, toast } from '../app'
+  import { call, route, sound } from '../app'
   import Card from '../Card.svelte'
   import LearningTable from './LearningTable.svelte'
   import { puzzleRoom } from './lesson'
@@ -19,8 +19,6 @@
   let busy = false
   let hintOpen = false
   let reveal = false
-  let score = 5
-  let rated = false
 
   async function recommend(puzzle: Puzzle) {
     try {
@@ -50,7 +48,6 @@
     try {
       attempt = await call<Attempt>('learn.start', { id, restart })
       hintOpen = false
-      score = attempt.puzzle.vote || 5
       if (restart) {
         await tick()
         heading.focus()
@@ -82,15 +79,6 @@
       error = (e as Error).message
     } finally {
       busy = false
-    }
-  }
-  async function vote() {
-    try {
-      await call('learn.vote', { id, score })
-      rated = true
-      toast('作品を評価しました。')
-    } catch (e) {
-      toast((e as Error).message, true)
     }
   }
 </script>
@@ -236,17 +224,6 @@
         {classic}
         noCpuTurn={p.noCpuTurn}
       />
-      {#if !$me.guest && !p.mine}
-        <div class="row">
-          <label class="field">
-            作品の評価
-            <select bind:value={score} on:change={() => (rated = false)}>
-              {#each [1, 2, 3, 4, 5] as n}<option value={n}>{n} / 5</option>{/each}
-            </select>
-          </label>
-          <button on:click={vote} disabled={rated}>{rated ? '評価済み' : '評価する'}</button>
-        </div>
-      {/if}
     {/if}
   </div>
 {:else if error}

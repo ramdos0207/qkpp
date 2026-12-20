@@ -1326,17 +1326,6 @@ paths:
                 collection: {type: string, maxLength: 40}
                 intended: {type: string, maxLength: 1000}
             result: {$ref: '#/components/schemas/Id'}
-          learn.vote:
-            summary: 挑戦を終えた他の作者の作品を評価する
-            access: 登録者
-            effect: write
-            request:
-              type: object
-              required: [id, score]
-              properties:
-                id: {type: string}
-                score: {type: integer, minimum: 1, maximum: 5}
-            result: {$ref: '#/components/schemas/Empty'}
           learn.scores:
             summary: タイムアタックの個人ベストを比較する。daily=true は日本時間の本日分
             access: 全員
@@ -1499,7 +1488,6 @@ components:
             - learn.apply
             - learn.reveal
             - learn.publish
-            - learn.vote
             - learn.scores
             - learn.race
             - learn.draw
@@ -3176,7 +3164,7 @@ components:
               description: true なら上がる前にCPUに手番が移った時点で負け。検証した条件がそのまま公開されます。
     Puzzle:
       type: object
-      required: [id, title, author, handle, official, mine, collection, preset, rating, attempts, solves, average, votes, vote,
+      required: [id, title, author, handle, official, mine, collection, preset, rating, attempts, solves,
         attempted, solved, noCpuTurn]
       properties:
         id: {type: string}
@@ -3194,15 +3182,6 @@ components:
         rating: {type: integer}
         attempts: {type: integer, minimum: 0}
         solves: {type: integer, minimum: 0}
-        average:
-          anyOf:
-            - {type: number}
-            - {type: 'null'}
-        votes: {type: integer, minimum: 0}
-        vote:
-          anyOf:
-            - {type: integer, minimum: 0}
-            - {type: 'null'}
         attempted: {type: boolean}
         solved: {type: boolean}
     Solution:

@@ -650,10 +650,15 @@ test('filter the official lessons by book or rule and see a hint on a phone', as
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/learn/puzzles')
   await button(page, '公式').click()
+  await expect(page.getByRole('columnheader')).toHaveText(['作品', 'レート', '正解者'])
   await expect(page.locator('main tbody tr')).toHaveCount(50)
   await expect(page.getByText('今日の問題', { exact: true })).toHaveCount(1)
   await mobileSize(page)
   await button(page, '検索・並べ替え').click()
+  await expect(page.getByRole('combobox', { name: '並び順' }).locator('option')).toHaveText([
+    '問題レートが低い順',
+    '正解者が多い順',
+  ])
   const books = page.getByRole('combobox', { name: '作品集' })
   await books.selectOption('official/6　1001チェック')
   await expect(page.locator('main tbody tr')).toHaveCount(4)
@@ -854,7 +859,10 @@ test('broadcasts only the verdict and clocks to a second browser', async ({ page
   }
 })
 
-test('registered players can publish and rate verified puzzles', async ({ page, browser }) => {
+test('registered players can publish puzzles and reveal another author’s solution', async ({
+  page,
+  browser,
+}) => {
   requireFeatures('learn')
   const other = await browser.newPage()
   const session = Math.random().toString(36).slice(-8)
@@ -885,8 +893,8 @@ test('registered players can publish and rate verified puzzles', async ({ page, 
     await button(other, '解答を見る').click()
     await button(other, '解答を見る').click()
     await expect(other.getByText('57を使ってください。')).toBeVisible()
-    await button(other, '評価する').click()
-    await expect(button(other, '評価済み')).toBeVisible()
+    await expect(other.getByLabel('作品の評価')).toHaveCount(0)
+    await expect(button(other, '評価する')).toHaveCount(0)
   } finally {
     await other.close()
   }

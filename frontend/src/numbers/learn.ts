@@ -16,9 +16,6 @@ export type Puzzle = {
   rating: number
   attempts: number
   solves: number
-  average: number | null
-  votes: number
-  vote: number | null
   attempted: boolean
   solved: boolean
 }
