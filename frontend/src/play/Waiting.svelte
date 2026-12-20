@@ -192,6 +192,7 @@
               bind:value={kind}
               target={room.botTarget ?? null}
               standard={!room.custom}
+              showRating={room.official}
               ranked={cfg.ranked}
               edit
               disabled={busy}
@@ -335,6 +336,7 @@
                       bind:value={replacement}
                       target={room.botTarget ?? null}
                       standard={!room.custom}
+                      showRating={room.official}
                       disabled={busy}
                     />
                   {:else}

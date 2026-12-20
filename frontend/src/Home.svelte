@@ -630,11 +630,10 @@
     .robot .row {
       flex: 1 1 220px;
       justify-content: flex-end;
-      flex-wrap: nowrap;
     }
     .robot .row :global(select),
     .robot button {
-      flex: 1;
+      flex-grow: 1;
     }
     .headline .row {
       width: min(100%, 200px);

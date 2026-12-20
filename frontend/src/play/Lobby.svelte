@@ -23,7 +23,7 @@
     roomEnabled,
     create,
     quickBot,
-    levels,
+    botLevels,
     templateBot,
     type Lobby,
     type Room,
@@ -213,10 +213,10 @@
       </div>
       <div class="row strengths" role="group" aria-label="対局する公式bot">
         <small>公式bot</small>
-        {#each levels.slice(1) as level, i}
+        {#each botLevels() as level, i}
           <button
             disabled={busy || !$online}
-            aria-label={level + 'botと対局'}
+            aria-label={level + 'のbotと対局'}
             on:click={() => run(() => quickBot(i + 1))}
           >
             {level}

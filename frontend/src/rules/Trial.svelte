@@ -13,7 +13,7 @@
   import { features } from '../features'
   import { onMount, tick } from 'svelte'
   import { ArrowLeft, CornerUpLeft, CornerUpRight } from 'lucide-svelte'
-  import { levels, type Active, type Send } from '../play/api'
+  import { botLevels, levels, type Active, type Send } from '../play/api'
   import { localTable } from '../play/local'
   import { seating } from '../play/setup'
   import { editPosition } from '../numbers/api'
@@ -642,7 +642,9 @@
           {#if !view.finished}
             <div class="row">
               <select aria-label="botの強さ" value={level} on:change={selectLevel} disabled={busy}>
-                {#each levels.slice(1) as title, i}<option value={i + 1}>{title}</option>{/each}
+                {#each botLevels(activeSettings) as title, i}
+                  <option value={i + 1}>{title}</option>
+                {/each}
               </select>
               <button disabled={busy} on:click={() => send('auto', { level, count: 1 })}>
                 botで1手

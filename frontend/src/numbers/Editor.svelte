@@ -13,7 +13,7 @@
   import Rules from '../rules/Rules.svelte'
   import { openRuleEditor } from '../rules/launch'
   import RuleDetails from '../play/RuleDetails.svelte'
-  import { practiceBot, levels, type Position } from '../play/api'
+  import { practiceBot, botLevels, type Position } from '../play/api'
   import { cardsOnly } from '../play/mode'
   import { solver, type Proof } from './learn'
   import PositionCards from './PositionCards.svelte'
@@ -485,7 +485,9 @@
             </label>
             <label class="field">
               強さ<select bind:value={current.level}>
-                {#each levels.slice(1) as name, i}<option value={i + 1}>{name}</option>{/each}
+                {#each botLevels(current.settings) as name, i}
+                  <option value={i + 1}>{name}</option>
+                {/each}
               </select>
             </label>
           </div>

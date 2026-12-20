@@ -11,7 +11,7 @@ COPY math/src ./math/src
 FROM rust AS server-build
 COPY engine/src ./engine/src
 COPY rules/events.json rules/bots.json ./rules/
-COPY rules/bots/patterns.json ./rules/bots/
+COPY rules/bots/patterns.json rules/bots/ratings.json ./rules/bots/
 COPY backend/src ./backend/src
 # An archive or a checkout of an earlier commit can have older mtimes than
 # the previous build in the shared target cache. Refresh local dependencies

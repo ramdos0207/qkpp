@@ -1,11 +1,12 @@
 <script lang="ts">
   import { online } from '../app'
-  import { profiles, publicBots, type PublishedBot } from './bots'
+  import { botLabel, profiles, publicBots, type PublishedBot } from './bots'
 
   export let label = '対局するbot'
   export let value: string
   export let target: string | null
   export let standard = true
+  export let showRating = true
   export let ranked = false
   export let edit = false
   export let disabled = false
@@ -40,7 +41,7 @@
   {#if standard}
     <optgroup label="公式bot">
       {#each profiles as bot}
-        <option value={bot.id}>{bot.name}</option>
+        <option value={bot.id}>{botLabel(bot.name, bot.level, showRating ? target : null)}</option>
       {/each}
     </optgroup>
   {:else}

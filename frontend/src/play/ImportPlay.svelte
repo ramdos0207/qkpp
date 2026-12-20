@@ -1,7 +1,7 @@
 <script lang="ts">
   import { X } from 'lucide-svelte'
   import { me, online } from '../app'
-  import { presetLabel, validateDraft } from '../rules/types'
+  import { modified, presetLabel, validateDraft } from '../rules/types'
   import {
     accessOptions,
     clockLabel,
@@ -114,7 +114,11 @@
       </label>
       <label class="field">
         対局するbot
-        <BotSelect target={settings.preset} bind:value={opponent} />
+        <BotSelect
+          target={settings.preset}
+          showRating={!modified(settings)}
+          bind:value={opponent}
+        />
       </label>
     </div>
     <small>

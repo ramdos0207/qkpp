@@ -9,6 +9,7 @@ use rating::{INITIAL_RATING, Rating};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 pub use views::read;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -313,17 +314,16 @@ pub(crate) fn finish_events(
 
 // Cumulative two-seat differences from level 2, rounded to 25 (docs/bot.md).
 pub(crate) fn bot_rating(preset: &str, level: u8) -> i32 {
+    static RATINGS: LazyLock<HashMap<String, [i32; 5]>> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../../rules/bots/ratings.json"))
+            .expect("Invalid official bot ratings")
+    });
     if !(1..=5).contains(&level) {
         return INITIAL_RATING;
     }
-    let offsets = match preset {
-        "standard" | "semiprime" => [-75, 0, 75, 150, 225],
-        "beginner" => [-75, 0, 75, 125, 200],
-        "composite" => [-75, 0, 50, 125, 175],
-        "classic" => [-100, 0, 100, 175, 250],
-        _ => return INITIAL_RATING,
-    };
-    INITIAL_RATING + offsets[usize::from(level - 1)]
+    RATINGS
+        .get(preset)
+        .map_or(INITIAL_RATING, |ratings| ratings[usize::from(level - 1)])
 }
 
 // The suffix identifies the lower bound of the group (2 or 3+).

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { me, online, jstDay, cached, call, remember, route, toast } from '../app'
   import { soloMode } from '../play/bots'
-  import { quickBot, levels } from '../play/api'
+  import { quickBot, botLevels } from '../play/api'
   import type { Catalog } from './learn'
   import { learnCards } from '../destinations'
   import PageCards from '../PageCards.svelte'
@@ -78,7 +78,7 @@
         <label class="field">
           相手の強さ
           <select bind:value={level}>
-            {#each levels.slice(1) as name, i}<option value={i + 1}>{name}</option>{/each}
+            {#each botLevels() as name, i}<option value={i + 1}>{name}</option>{/each}
           </select>
         </label>
         <button class="primary" on:click={bot} disabled={busy}>対局開始</button>

@@ -1,10 +1,24 @@
-import { botRequest, profiles } from './bots'
+import { botLabel, botRequest, profiles } from './bots'
 import { get } from 'svelte/store'
 import { call, go, me, identityVersion } from '../app'
 import { features } from '../features'
-import { presetLabel, type Action, type Field, type Settings, type View } from '../rules/types'
+import {
+  modified,
+  presetLabel,
+  type Action,
+  type Field,
+  type Settings,
+  type View,
+} from '../rules/types'
 
 export const levels = ['', '入門', '初級', '中級', '上級', '達人']
+
+export function botLevels(settings?: Settings) {
+  const names = levels.slice(1)
+  if (settings && modified(settings)) return names
+  return names.map((name, i) => botLabel(name, i + 1, settings?.preset ?? 'standard'))
+}
+
 export const accessLabels = { public: '公開', private: '招待制', club: 'クラブ限定' }
 export const accessOptions = Object.entries(accessLabels).filter(
   ([key]) => features.clubs || key !== 'club',

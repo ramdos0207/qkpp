@@ -1,8 +1,16 @@
 import { profiles } from '../../../rules/bots/catalog.json'
+import ratings from '../../../rules/bots/ratings.json'
 import { call } from '../app'
 import { modified, type Settings } from '../rules/types'
 
 export { profiles }
+
+const botRatings: Partial<Record<string, number[]>> = ratings
+
+export function botLabel(name: string, level: number, preset: string | null) {
+  const rating = preset ? botRatings[preset]?.[level - 1] : undefined
+  return rating == null ? name : `${name}（${rating}）`
+}
 
 export interface PublishedBot {
   id: string

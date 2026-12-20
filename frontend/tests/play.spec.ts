@@ -875,9 +875,39 @@ test('Jokers can form a complete factorization, replay and share the result', as
   await noOverflow(page)
 })
 
+test('Official bot choices follow the preset and match the seated bot rating', async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem('qk.prefs', JSON.stringify({ botPreset: 'classic' })),
+  )
+  await page.goto('/')
+  const pick = page.getByLabel('対局するbot')
+  const normal = pick.locator('option[value=normal]')
+  await expect(normal).toHaveText('中級bot（1600）')
+
+  const config = await room(page)
+  await config.getByLabel('公式プリセット').selectOption('composite')
+  await button(page, '設定を保存').click()
+  await expect(normal).toHaveText('中級bot（1550）')
+  await pick.selectOption('normal')
+  await button(page, 'botを追加').press('Enter')
+  const seat = page.getByRole('listitem').filter({ hasText: '中級bot 1' })
+  await expect(seat).toContainText('レート 1550')
+  await button(page, '中級bot 1を交代').click()
+  const replacement = page.getByLabel('中級bot 1の交代相手')
+  await expect(replacement.locator('option[value=expert]')).toHaveText('達人bot（1675）')
+  await button(page, '取消').click()
+
+  await button(page, '設定を変更').click()
+  await config.getByLabel('公式プリセット').selectOption('standard')
+  await button(page, '設定を保存').click()
+  await expect(normal).toHaveText('中級bot（1575）')
+  await expect(pick).toHaveValue('normal')
+  await expect(seat).toContainText('レート 1575')
+})
+
 test('A bot acts after a pass and the hand remains playable', async ({ page }) => {
   await page.goto('/#/play')
-  await button(page, '入門botと対局').click()
+  await button(page, '入門（1425）のbotと対局').click()
   await expect(page.getByText(/第1局.*非レート/)).toBeVisible()
   await button(page, 'パス').click()
   await expect(button(page, 'パス')).toBeEnabled({ timeout: 15000 })
@@ -916,7 +946,7 @@ test('A player can save a finished table and relaunch only the reviewed bot line
   await page.getByRole('link', { name: '部屋テンプレートを見る' }).click()
   await expect(page).toHaveURL(/#\/play\/templates$/)
   await page.getByRole('link', { name: '対局ロビーへ' }).click()
-  await expect(button(page, '入門botと対局')).toBeEnabled()
+  await expect(button(page, '入門（1425）のbotと対局')).toBeEnabled()
   await expect(page.getByText('練習用', { exact: true })).toHaveCount(0)
   await page.getByRole('link', { name: '部屋テンプレート', exact: true }).click()
   await expect(page.getByText('練習用', { exact: true })).toBeVisible()
@@ -1004,7 +1034,11 @@ test('Signed-in players start rated official bot games from home, lobby and lear
   await registerPlayer(page)
   for (const path of ['', 'play', ...(flags.learn ? ['learn/solo'] : [])]) {
     await page.goto('/#/' + path)
-    const start = button(page, path === 'play' ? '入門botと対局' : '対局開始')
+    const start = button(page, path === 'play' ? '入門（1425）のbotと対局' : '対局開始')
+    if (path === 'learn/solo')
+      await expect(page.getByLabel('相手の強さ').locator('option[value="3"]')).toHaveText(
+        '中級（1575）',
+      )
     await expect(start).toBeEnabled()
     await expect(page.getByText(/(時間無制限・|持ち時間なし・|2人戦（)レート戦/)).toBeVisible()
     await start.click()
@@ -1142,7 +1176,7 @@ test('A full lobby table offers live watching instead of an invalid join', async
     await button(page, '先手を変更').click()
     await expect(other.getByRole('listitem').filter({ hasText: '初級bot 1' })).toContainText('先手')
     await button(page, '初級bot 1を交代').click()
-    await page.getByLabel('初級bot 1の交代相手').selectOption({ label: '中級bot' })
+    await page.getByLabel('初級bot 1の交代相手').selectOption({ label: '中級bot（1575）' })
     await noOverflow(page)
     await button(page, '変更する').click()
     await expect(other.getByRole('listitem').filter({ hasText: '中級bot 1' })).toContainText('先手')
@@ -1436,6 +1470,10 @@ test('Review keeps the board, comparisons and record tools accessible at differe
   const hands = page.getByRole('heading', { name: '全員の手札' })
   const actual = page.getByRole('heading', { name: '本譜の次の手' })
   const record = page.getByRole('region', { name: '対局の流れ' })
+  await expect(page.getByLabel('相手の強さ').locator('option:checked')).toHaveText('中級（1575）')
+  await expect(page.getByLabel('候補手の知識の範囲').locator('option[value="3"]')).toHaveText(
+    '中級',
+  )
   for (const label of [
     '数譜・勝率へ',
     '指し直しへ',
@@ -1737,7 +1775,7 @@ test('A host builds a custom bot and edits invalidate the previous build', async
   await room(page)
   await button(page, '設定を保存').click()
   await expect(page.getByLabel('対局するbot').locator('optgroup[label=公式bot] option')).toHaveText(
-    ['入門bot', '初級bot', '中級bot', '上級bot', '達人bot'],
+    ['入門bot（1425）', '初級bot（1500）', '中級bot（1575）', '上級bot（1650）', '達人bot（1725）'],
   )
   await page.getByLabel('対局するbot').selectOption('custom')
   const source = page.getByLabel('AssemblyScript', { exact: true })
@@ -1833,6 +1871,7 @@ test('room rule options can be reset and reviewed against the official preset', 
   await config.getByLabel('誤宣言で引く枚数').selectOption('fixed')
   await config.getByLabel('誤宣言の指定枚数').fill('2')
   await button(page, '設定を保存').click()
+  await expect(page.getByLabel('対局するbot').locator('option[value=normal]')).toHaveText('中級bot')
   await button(page, '素数・半素数・誤宣言で2枚').click()
   const guide = page.getByRole('dialog', { name: 'ルールを確認' })
   await expect(guide.getByText(/出した枚数 → 2枚/)).toBeVisible()

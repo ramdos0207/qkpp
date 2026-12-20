@@ -8,7 +8,7 @@
   import Surface from '../play/Surface.svelte'
   import RuleDetails from '../play/RuleDetails.svelte'
   import Played from '../play/Played.svelte'
-  import { levels, type Position, type Send } from '../play/api'
+  import { botLevels, type Position, type Send } from '../play/api'
   import { eventLabel } from '../play/draft'
   import { hasRule, presetLabel, type Review } from '../rules/types'
   import { puzzleNotation } from './learn'
@@ -297,7 +297,7 @@
           <h3>{zoneName(view.turn)}の手札</h3>
           <div class="row">
             <select aria-label="botの強さ" bind:value={level} disabled={busy}>
-              {#each levels.slice(1) as title, i}<option value={i + 1}>{title}</option>{/each}
+              {#each botLevels(settings) as title, i}<option value={i + 1}>{title}</option>{/each}
             </select>
             <button disabled={busy} on:click={() => send('auto', { level, count: 1 })}>
               botで1手

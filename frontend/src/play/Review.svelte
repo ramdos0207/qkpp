@@ -16,7 +16,7 @@
   import { practiceParts } from '../numbers/practice-parts'
   import { editPosition } from '../numbers/api'
   import type { Review, Action } from '../rules/types'
-  import { branch, levels, type Active } from './api'
+  import { branch, botLevels, levels, type Active } from './api'
   import Variation from './Variation.svelte'
   import Share from './Share.svelte'
   import RuleLink from './RuleLink.svelte'
@@ -618,7 +618,7 @@
               <label class="field">
                 相手の強さ
                 <select bind:value={level}>
-                  {#each levels.slice(1) as name, i}
+                  {#each botLevels(room.config.settings) as name, i}
                     <option value={i + 1}>{name}</option>
                   {/each}
                 </select>
@@ -758,7 +758,7 @@
     align-items: end;
   }
   .restart label {
-    flex: 1 1 128px;
+    flex: 1 1 9rem;
     min-width: 0;
   }
   .restart select {
