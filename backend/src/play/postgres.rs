@@ -7,6 +7,24 @@ use crate::{
 };
 use tokio_postgres::{Transaction, types::Json};
 
+pub(crate) async fn seed(tx: &Transaction<'_>, db: &mut Db, players: bool) -> Result {
+    if players {
+        storage::handles(tx, db, &seed::HANDLES.map(String::from)).await?;
+    }
+    // Only the existence of a match is needed, never the replay payload.
+    let ids: Vec<_> = seed::SCHEDULE.iter().map(|game| &game.id).collect();
+    for row in tx
+        .query(
+            "SELECT room,finished_ms FROM qk_matches WHERE room=ANY($1)",
+            &[&ids],
+        )
+        .await?
+    {
+        db.stats.completed(row.get(0), row.get(1));
+    }
+    Ok(())
+}
+
 pub(crate) async fn live(tx: &Transaction<'_>, db: &mut Db) -> Result {
     let ids = tx
         .query("SELECT id FROM qk_rooms WHERE NOT finished", &[])

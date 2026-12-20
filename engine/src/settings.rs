@@ -34,6 +34,10 @@ const PRESETS: [(&str, &str); 5] = [
 ];
 
 impl Settings {
+    pub fn preset_ids() -> impl Iterator<Item = &'static str> {
+        PRESETS.into_iter().map(|(id, _)| id)
+    }
+
     pub fn preset(id: &str) -> Self {
         let beginner = id == "beginner";
         let classic = id == "classic";
@@ -86,7 +90,7 @@ impl Settings {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if !PRESETS.iter().any(|p| p.0 == self.preset) {
+        if !Self::preset_ids().any(|id| id == self.preset) {
             return Err("プリセットが不明です。公式プリセットから選んでください。".into());
         }
         if !(2..=36).contains(&self.base)

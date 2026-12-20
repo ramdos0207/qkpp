@@ -86,6 +86,12 @@ pub struct Db {
 }
 
 impl Db {
+    fn refresh_user(&self, uid: &str) {
+        if let Some(peer) = self.peers.get(uid) {
+            peer.send_modify(|n| *n = n.wrapping_add(1));
+        }
+    }
+
     fn revoke(&mut self, uid: &str) {
         self.sessions.retain(|_, s| s.uid != uid);
         if let Some(batch) = &mut self.pending {
@@ -127,6 +133,7 @@ struct Server {
     changed: watch::Sender<u64>,
     revocations: tokio::sync::broadcast::Sender<transport::Revocation>,
     compute: Arc<Semaphore>,
+    seed: std::sync::Mutex<play::seed::Progress>,
     passwords: Arc<Semaphore>,
     limiter: transport::Limiter,
     compiler: Semaphore,
@@ -142,6 +149,7 @@ impl Server {
             changed,
             revocations: tokio::sync::broadcast::channel(64).0,
             compute: Arc::new(Semaphore::new(4)),
+            seed: Default::default(),
             passwords: Arc::new(Semaphore::new(2)),
             limiter: Default::default(),
             compiler: Semaphore::new(1),
@@ -180,9 +188,7 @@ impl Server {
             let _ = self.revocations.send((revoked, invalidated));
         }
         if let Some(uid) = private {
-            if let Some(peer) = current.peers.get(uid) {
-                peer.send_modify(|n| *n = n.wrapping_add(1));
-            }
+            current.refresh_user(uid);
         } else {
             self.refresh();
         }

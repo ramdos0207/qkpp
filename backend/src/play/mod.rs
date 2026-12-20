@@ -4,6 +4,7 @@ mod bot;
 mod clock;
 pub(crate) mod postgres;
 mod room;
+pub(crate) mod seed;
 mod turns;
 
 use crate::{Db, Shared, id, notify, now, social::rules};

@@ -140,7 +140,10 @@ export function userTabs(admin: boolean): PageLink[] {
     { path: 'user/settings', name: 'アカウント' },
     ...links('clubs'),
   ]
-  if (admin) tabs.push({ path: 'feedback/admin', name: 'フィードバック一覧' })
+  if (admin) {
+    tabs.push({ path: 'feedback/admin', name: 'フィードバック一覧' })
+    tabs.push({ path: 'user/admin', name: '初期データ' })
+  }
   return tabs
 }
 

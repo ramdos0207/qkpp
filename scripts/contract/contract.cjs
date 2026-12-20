@@ -284,6 +284,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const auth = (data, cookie) => post('/api/session', data, cookie)
   const start = await auth({ action: 'start' })
   const guest = await connect(start.cookie)
+  await guest('admin.seed', {}, false)
+  await guest('admin.seedStatus', {}, false)
   await guest('guest.name', { name: '例' })
   const iconRgba = Buffer.alloc(128 * 128 * 4, 255).toString('base64')
   await guest('users.edit', { name: '例', iconRgba }, false)
@@ -1393,7 +1395,78 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await back('play.leave', short)
   await back('users.edit', { ...profileEdit, iconRgba })
   const lastIcon = (await back('me')).iconUrl
+  const handles = ['alpha', 'beta', 'gamma', 'delta', 'epsilon']
+  const alpha = await account('alpha')
+  await t.test('only the admin can start a single batch of official games', async () => {
+    const member = await connect(alpha.cookie)
+    await member('users.edit', { name: '既存の参加者', icon: 'A' })
+    await member('admin.seed', {}, false)
+    await member('admin.seedStatus', {}, false)
+    const idle = await back('admin.seedStatus')
+    assert.deepEqual(idle, { running: false, completed: 0, total: 55, error: null })
+    const another = await connect(host.cookie)
+    const jobs = await Promise.all([back('admin.seed'), another('admin.seed')])
+    assert(jobs.every(job => job.running && job.total === 55))
+    assert.equal((await member('stats.profile')).games, 0)
+    await another.close()
+    let status = jobs[0]
+    while (status.running) {
+      await wait(500)
+      const next = await back('admin.seedStatus')
+      assert.equal(next.error, null)
+      assert(next.completed >= status.completed && next.completed <= next.total)
+      status = next
+    }
+    assert.equal(status.completed, 55)
+    assert.equal((await member('stats.profile')).ratedGames, 25)
+    await member.close()
+  })
   await back.close()
+  await stopServer()
+  await startServer(host.me.id)
+  await t.test('seeded games have replays, ratings, encounters and awards after restart', async () => {
+    const admin = await connect(host.cookie)
+    const complete = { running: false, completed: 55, total: 55, error: null }
+    assert.deepEqual(await admin('admin.seedStatus'), complete)
+    assert.deepEqual(await admin('admin.seed'), complete)
+    const matches = new Map()
+    for (const handle of handles) {
+      const user = await admin('users.profile', { handle })
+      if (handle === 'alpha') {
+        assert.equal(user.id, alpha.me.id)
+        assert.equal(user.name, '既存の参加者')
+        const loggedIn = await auth({ action: 'login', email: alpha.email, password: alpha.password })
+        assert.equal(loggedIn.me.id, alpha.me.id)
+      } else assert.equal(user.name, handle)
+      assert.equal(user.profile.games, 25)
+      assert.equal(user.profile.ratedGames, 25)
+      assert(Object.keys(user.profile.awards).length > 0)
+      const book = await admin('stats.book', { handle })
+      assert(book.entries.some(e => e.hnp && e.prime && e.kinds.includes('play')))
+      const history = await admin('stats.history', { handle })
+      assert.equal(history.length, 25)
+      for (const game of history) {
+        assert(game.official && game.ranked && game.public && game.moves > 0 && !game.left)
+        matches.set(game.id, game)
+      }
+    }
+    assert.equal(matches.size, 55)
+    const combinations = [handles, ...handles.flatMap((a, i) => handles.slice(i + 1).map(b => [a, b]))]
+    const lineup = group => [...group].sort().join(',')
+    for (const preset of schemas.Preset.enum) {
+      const games = [...matches.values()].filter(game => game.preset === preset)
+      assert.deepEqual(games.map(g => lineup(g.players.map(p => p.handle))).sort(),
+        combinations.map(lineup).sort())
+      const { id } = games.find(game => game.players.length === 5)
+      const room = await admin('play.room', { id, spectator: true })
+      assert.equal(room.phase, 'finished')
+      assert.equal(room.view.rank.length, 5)
+      assert(room.view.log.length && room.score)
+      assert(!('key' in room))
+      assert(Object.values(room.result).every(entry => !('hnp' in entry)))
+    }
+    await admin.close()
+  })
   // Account lifecycle.
   const logout = await auth({ action: 'logout' }, host.cookie)
   const login = await auth(

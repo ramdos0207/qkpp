@@ -19,6 +19,7 @@
   import Avatar from './Avatar.svelte'
   import { iconTypes, prepareIcon } from './icon'
   import UserHeader from './UserHeader.svelte'
+  import AdminSeed from './AdminSeed.svelte'
   import { create } from './play/api'
   import { presets, type Preset } from './rules/types'
   import { Search } from 'lucide-svelte'
@@ -55,7 +56,7 @@
     ['history', '対局履歴'],
     ['online', 'オンライン状態'],
   ].filter(([key]) => key !== 'book' || features.stats)
-  const pages = ['login', 'register', 'edit', 'privacy', 'settings', 'search', 'friends']
+  const pages = ['login', 'register', 'edit', 'privacy', 'settings', 'search', 'friends', 'admin']
   $: section = $route[1] || ''
   $: registering = section === 'register'
   $: emailLogin = section === 'login' && $route[2] === 'email'
@@ -266,7 +267,13 @@
   <div class="page">
     <UserHeader {mine} active={browsing ? 'user' : 'user/' + section} />
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    {#if section === 'edit'}
+    {#if section === 'admin'}
+      {#if $me.admin}
+        <section class="form stack"><AdminSeed /></section>
+      {:else}
+        <p>このページは管理者だけが利用できます。</p>
+      {/if}
+    {:else if section === 'edit'}
       <form class="form stack" on:submit|preventDefault={edit}>
         <fieldset>
           <legend>アイコン</legend>

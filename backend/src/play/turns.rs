@@ -11,6 +11,15 @@ use qk_engine::{
 
 impl Room {
     pub fn start(&mut self, db: &mut Db, now: i64) -> Result<(), String> {
+        self.start_with_seed(db, now, rand::random())
+    }
+
+    pub(super) fn start_with_seed(
+        &mut self,
+        db: &mut Db,
+        now: i64,
+        seed: u64,
+    ) -> Result<(), String> {
         if self.players.len() < 2 || self.players.iter().any(|p| !p.ready) {
             return Err("2人以上で全員の準備が整ってから開始してください。".into());
         }
@@ -42,10 +51,10 @@ impl Room {
             if self.standard() {
                 game.use_builtin_bot(&settings.preset)?;
             }
-            game.rematch(rand::random(), self.config.first)?;
+            game.rematch(seed, self.config.first)?;
             game
         } else {
-            let mut game = Table::new(bundle, names.clone(), rand::random(), self.config.first)?;
+            let mut game = Table::new(bundle, names.clone(), seed, self.config.first)?;
             if self.standard() {
                 game.use_builtin_bot(&settings.preset)?;
             }
@@ -96,11 +105,7 @@ impl Room {
             if finished {
                 self.timer.deadline = None;
                 self.paused = false;
-                if let Some(batch) = &mut db.pending {
-                    batch.finished.push(self.id.clone());
-                } else {
-                    self.conclude(db);
-                }
+                self.finish(db);
             } else {
                 let to = game.turn();
                 self.timer
@@ -136,6 +141,14 @@ impl Room {
             &format!("{label}であなたの手番です。"),
             &path,
         );
+    }
+
+    pub(super) fn finish(&mut self, db: &mut Db) {
+        if let Some(batch) = &mut db.pending {
+            batch.finished.push(self.id.clone());
+        } else {
+            self.conclude(db);
+        }
     }
 
     pub(super) fn conclude(&mut self, db: &mut Db) {

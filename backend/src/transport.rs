@@ -214,6 +214,9 @@ async fn process(
         return Err("操作を確認できません。再読み込みしてください。".into());
     }
     let Request { op, mut data, .. } = request;
+    if matches!(op.as_str(), "admin.seed" | "admin.seedStatus") {
+        return crate::play::seed::request(server, uid, token, &op).await;
+    }
     if op == "users.edit" && !data["iconRgba"].is_null() && !server.limiter.allow(uid, "icon", 15) {
         return Err(
             "アイコン画像の変更回数が上限に達しました。1分待ってからお試しください。".into(),

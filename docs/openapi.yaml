@@ -1005,6 +1005,23 @@ paths:
                 id: {type: string}
                 uid: {type: string}
             result: {$ref: '#/components/schemas/Empty'}
+          admin.seed:
+            summary: 初期データ用の公開レート戦を開始する
+            access: 管理者
+            effect: write
+            description: |
+              alpha、beta、gamma、delta、epsilon の順に強さ1〜5の公式botが指します。
+              各公式プリセットで全10組の2人戦と全員の5人戦を1局ずつ生成します。
+              ユーザーIDが既存の場合はその登録者に記録し、未登録ならログイン情報なしで作成します。
+              処理は非同期で、全局の生成後に一括保存します。実行中や保存済みなら重複して作成しません。
+            request: {$ref: '#/components/schemas/Empty'}
+            result: {$ref: '#/components/schemas/SeedProgress'}
+          admin.seedStatus:
+            summary: 初期データの生成と保存の進捗を取得する
+            access: 管理者
+            effect: read
+            request: {$ref: '#/components/schemas/Empty'}
+            result: {$ref: '#/components/schemas/SeedProgress'}
           feedback.add:
             summary: 管理者にフィードバックを送る
             access: 全員
@@ -1458,6 +1475,8 @@ components:
             - clubs.leave
             - clubs.transfer
             - clubs.decide
+            - admin.seed
+            - admin.seedStatus
             - feedback.add
             - feedback.list
             - stats.profile
@@ -2812,6 +2831,14 @@ components:
           description: 管理者だけに返す未処理の申請者
           type: array
           items: {$ref: '#/components/schemas/Identity'}
+    SeedProgress:
+      type: object
+      required: [running, completed, total, error]
+      properties:
+        running: {type: boolean, description: 生成中または保存中}
+        completed: {type: integer, minimum: 0, description: 実行中は生成済みの局数を含み、停止中は保存済みの局数}
+        total: {type: integer, minimum: 1, description: 対象の総局数}
+        error: {type: [string, 'null'], description: 直近の実行が失敗した場合のエラー}
     Feedback:
       type: object
       additionalProperties: false

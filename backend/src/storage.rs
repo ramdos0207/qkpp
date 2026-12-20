@@ -245,6 +245,9 @@ async fn load(
         "feedback.list" if db.users[uid].admin() => {
             return Ok(Some(Ok(social::postgres::feedback(tx, data).await?)));
         }
+        "admin.seed" | "admin.seedStatus" if db.users[uid].admin() => {
+            play::postgres::seed(tx, db, op == "admin.seed").await?
+        }
         "users.profile" | "users.search" | "users.follow" | "notices.read" | "notices.list" => {
             social::postgres::load(tx, db, uid, op, data).await?
         }
