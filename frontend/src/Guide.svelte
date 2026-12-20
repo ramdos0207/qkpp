@@ -290,11 +290,8 @@
         ゲストの記録は同じブラウザでその日のうちに新規登録すると引き継げます。区切りは日本時間の午前0時です。既存アカウントへのログインでは統合されません。
       </p>
       <div class="row">
-        <a href="#/stats/book">素数図鑑</a><a href="#/stats/pairs">2枚素数表</a><a
-          href="#/stats/goals"
-        >
-          覚えたい数
-        </a>
+        <a href="#/stats/book">素数図鑑</a>
+        <a href="#/stats/pairs">2枚素数表</a>
       </div>
     </section>
   {/if}

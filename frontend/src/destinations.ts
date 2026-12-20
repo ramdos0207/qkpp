@@ -51,7 +51,6 @@ const sections: Record<string, string[][]> = {
   ],
   統計: [
     ['stats/book', '素数図鑑', 'HNP 出会い 新種発見 すれ違い'],
-    ['stats/goals', '覚えたい数', '暗記 図鑑 リスト'],
     ['stats/pairs', '2枚素数表', '2枚出し 図鑑 達成率'],
     ['stats/sky', '夜空ビュー', 'ウラム 螺旋 星 図鑑'],
     ['stats/numbers', '成績・戦術', '戦術エクスプローラー 勝率 枚数 誤宣言'],

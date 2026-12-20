@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { features } from '../features'
   import { me, online, jstDay, cached, call, remember, route, toast } from '../app'
   import { soloMode } from '../play/bots'
   import { quickBot, levels } from '../play/api'
@@ -96,7 +95,6 @@
     <div class="stack">
       <h2>知っている素数を増やす</h2>
       <a href="#/learn/drill">暗記練習</a>
-      {#if features.stats}<a href="#/stats/goals">図鑑から覚えたい数を選ぶ</a>{/if}
       <a href="#/learn/families">1枚ずつ変えて覚える</a>
       <a href="#/learn/arrange">同じ札を並べ替える</a>
       <a href="#/learn/recall">手札から出す練習</a>

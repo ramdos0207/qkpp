@@ -5,8 +5,8 @@
   import { practiceToken } from './practice'
   import { planLink } from '../plans/model'
   import { download } from './board'
-  import { shortToken } from '../stats/goals'
-  import GoalAdd from '../stats/GoalAdd.svelte'
+  import { shortToken } from './drill-range'
+  import DrillRange from './DrillRange.svelte'
   import Card from '../Card.svelte'
 
   type Move = { number: string; text: string; values: number[]; special: boolean; prime: boolean }
@@ -200,7 +200,7 @@
     </tbody>
   </table>
   {#if expanded < shown.length}<button on:click={() => (expanded += 32)}>続きを表示</button>{/if}
-  {#if tokens.length}<GoalAdd tokens={tokens.slice(0, 200)} name="手札から見つけた数" />{/if}
+  <DrillRange tokens={tokens.slice(0, 200)} name="手札から見つけた数" />
 {:else if !bad && !soloX}<p>候補が見つかりません。枚数や手札、条件を変えてください。</p>{/if}
 {#if shown.length || soloX}<div><button on:click={save}>候補と残りの札を保存</button></div>{/if}
 

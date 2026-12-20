@@ -7,8 +7,6 @@
   import { modalNumber, modalOwner, dateText } from './app'
   import { query } from './query'
   import Card from './Card.svelte'
-  import GoalAdd from './stats/GoalAdd.svelte'
-  import { shortToken } from './stats/goals'
   export let number: string
   let dialog: HTMLDialogElement
   let info: Info | LongInfo | undefined
@@ -89,16 +87,6 @@
       {#if info.tags.length}<div class="row">
           {#each info.tags as tag}<span class="tag">{tag}</span>{/each}
         </div>{/if}
-    {/if}
-    {#if info && number.length <= 16 && number !== '0' && number !== '1'}
-      {#key offset}
-        <GoalAdd
-          choices
-          name={number}
-          tokens={[...new Set([shortToken(number), ...info.recipes])].filter(Boolean)}
-          close={() => dialog.close()}
-        />
-      {/key}
     {/if}
     {#if detail?.first}<small>新種発見　{detail.first.name}</small>{/if}
     {#if first && !showSite}

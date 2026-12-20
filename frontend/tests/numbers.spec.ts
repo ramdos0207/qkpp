@@ -220,7 +220,30 @@ test('long book entries keep exact counts, quick navigation and the encounter ta
   await close()
   await open('1213')
   await expect(modal.getByText('札での作り方　4通り')).toBeVisible()
+  await expect(modal).not.toContainText('覚えたい数')
   await expect(lookup).toBeVisible()
+})
+
+test('an old list bookmark opens the book and filtered practice lasts one visit', async ({
+  page,
+}) => {
+  requireFeatures('stats', 'learn')
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/#/math/lookup/QK')
+  await expect(page.getByText('No.198', { exact: true })).toBeVisible()
+  await page.goto('/#/stats/goals')
+  await expect(page.getByRole('heading', { name: '自分の図鑑' })).toBeVisible()
+  await page.getByLabel('数で絞り込み').fill('1213')
+  await page.getByText('この範囲で練習　1件', { exact: true }).press('Enter')
+  await expect(page.getByLabel('新しいリスト名')).toHaveCount(0)
+  await page.getByLabel('1か所変えた数を混ぜる').uncheck()
+  await button(page, '暗記練習を始める').press('Enter')
+  await expect(page.locator('main .large')).toHaveText('1213')
+  await mobileSize(page)
+  await page.reload()
+  await expect(page.getByText(/図鑑の出題範囲を選び直してください/)).toBeVisible()
+  await page.getByRole('link', { name: '素数図鑑へ' }).click()
+  await expect(page).toHaveURL(/#\/stats\/book$/)
 })
 
 test('play a lesson, solve the alternate factorization and inspect the solution', async ({

@@ -1,12 +1,13 @@
 <script lang="ts">
   import { route, me, numberInfo, dateText, toast } from '../app'
+  import { features } from '../features'
+  import DrillRange from '../numbers/DrillRange.svelte'
+  import { shortToken } from '../numbers/drill-range'
   import { verdict } from '../numbers/notation'
   import { query } from '../query'
   import { numeric, sources, type Book } from './model'
   import Sky from './Sky.svelte'
   import Pairs from './Pairs.svelte'
-  import GoalAdd from './GoalAdd.svelte'
-  import { shortToken } from './goals'
   import { Search } from 'lucide-svelte'
 
   export let sky = false
@@ -101,7 +102,6 @@
       {#if pairs || sky}<a class="button" href={'#/stats/book' + suffix}>図鑑</a>{/if}
       {#if !pairs}<a class="button" href={'#/stats/pairs' + suffix}>2枚素数表</a>{/if}
       {#if !sky}<a class="button" href={'#/stats/sky' + suffix}>夜空ビュー</a>{/if}
-      <a class="button" href="#/stats/goals">覚えたい数</a>
     </div>
   </div>
   {#if $request.error}
@@ -231,8 +231,8 @@
         </div>
       </details>
       {#if visible.length}
-        <GoalAdd tokens={targets} name="図鑑の検索結果" />
-        {#if targets.length && targets.length < visible.length}
+        <DrillRange tokens={targets} name="図鑑の検索結果" />
+        {#if features.learn && targets.length && targets.length < visible.length}
           <small>暗記練習には2以上16桁以内の数を上から200件まで使えます。</small>
         {/if}
         <div class="grid">

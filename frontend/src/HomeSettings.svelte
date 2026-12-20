@@ -11,7 +11,7 @@
       'ルール作成',
       'rules,rules/compose/empty,rules/compose/standard,rules/compose/classic,rules/named,learn/editor',
     ],
-    ['素数を覚える', 'stats/goals,stats/pairs,learn/drill,learn/arrange,learn/families,learn/plan'],
+    ['素数を覚える', 'stats/book,stats/pairs,learn/drill,learn/arrange,learn/families,learn/plan'],
     ['対面で遊ぶ', 'math,math/live,events,clubs,stats/book'],
   ].filter(([, paths]) => selectedLinks(paths).length)
   let filter = ''

@@ -13,7 +13,7 @@
   import { arrangeHand, arrangeLink } from './arrange'
 
   import { drillSets, weakCards, type Review } from './drill-cards'
-  import { takeGoal } from '../stats/goals'
+  import { takeDrillRange } from './drill-range'
 
   const uid = $me.id
   let sets = drillSets(uid)
@@ -26,7 +26,7 @@
     list: [],
     about: 'すべての範囲から間違えた数を出題します。3回連続で正解すると復習から外れます。',
   })
-  const incoming = features.stats && $route[2] === 'book' ? takeGoal() : undefined
+  const incoming = features.stats && $route[2] === 'book' ? takeDrillRange() : undefined
   const fromBook = sets.length
   if (incoming) sets.push({ name: incoming.name, list: incoming.list, about: incoming.about })
   let mode = incoming
@@ -181,7 +181,7 @@
       <small>
         {incoming
           ? 'この出題範囲は画面を離れると解除されます。'
-          : '図鑑の出題範囲を選び直してください。'} <a href="#/stats/goals">覚えたい数へ</a>
+          : '図鑑の出題範囲を選び直してください。'} <a href="#/stats/book">素数図鑑へ</a>
       </small>
     {/if}
     {#if mode === personal}

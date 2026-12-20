@@ -16,6 +16,7 @@ test('feature names are opt-in and matched individually', () => {
 })
 
 async function checkLinks(page: Page) {
+  await expect(page.locator('a[href="#/stats/goals"]')).toHaveCount(0)
   for (const key of disabled) {
     await expect(page.locator(`a[href="#/${key}"], a[href^="#/${key}/"]`)).toHaveCount(0)
   }
@@ -35,7 +36,7 @@ test('navigation, stored shortcuts, finder and app shortcuts follow the build', 
     localStorage.setItem(
       'qk.prefs',
       JSON.stringify({
-        homeLinks: 'stats/sky,learn/plan,clubs,events,history',
+        homeLinks: 'stats/goals,stats/sky,learn/plan,clubs,events,history',
         theme: 'dark',
         textSize: 140,
         cardSize: 140,
@@ -106,7 +107,7 @@ test('cross-links from guides, settings, profiles and other features respect the
     'guide/review',
     'settings/home',
     'settings/notices',
-    ...(flags.stats ? ['stats/goals', 'stats/pairs', 'guide/book'] : []),
+    ...(flags.stats ? ['stats/book', 'stats/pairs', 'guide/book'] : []),
     ...(flags.learn ? ['learn/solo', 'learn/drill/book'] : []),
     ...(flags.events ? ['events'] : []),
   ]) {
@@ -120,6 +121,10 @@ test('cross-links from guides, settings, profiles and other features respect the
     if (path === 'settings/notices') {
       await expect(page.getByText('大会の開始・呼び出し')).toHaveCount(Number(flags.events))
       await expect(page.getByText('クラブの参加申請・承認')).toHaveCount(Number(flags.clubs))
+    }
+    if (path === 'stats/pairs') {
+      await expect(page.getByRole('heading', { name: '2枚素数の早見表' })).toBeVisible()
+      await expect(page.getByText(/^この範囲で練習/)).toHaveCount(Number(flags.learn))
     }
     await checkLinks(page)
   }

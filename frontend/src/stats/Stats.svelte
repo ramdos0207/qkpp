@@ -5,7 +5,6 @@
   import { ratingGroups } from './model'
   import { strategyLink } from './find'
   import Book from './Book.svelte'
-  import Goals from './Goals.svelte'
   import { certificate } from '../certificate'
   import { statsTabs } from '../destinations'
   let scope = 'me'
@@ -35,7 +34,8 @@
     ['counts', '出会った種類数'],
     ['puzzles', '詰め問題'],
   ]
-  $: page = $route[1] || 'book'
+  $: page =
+    $route[1] === 'pairs' || statsTabs.some(([slug]) => slug === $route[1]) ? $route[1] : 'book'
   $: owner = $route[2] || ''
   $: canInclude = scope === 'me' && !people && !preset && !matchType
   $: summary = query(
@@ -78,16 +78,14 @@
   <nav class="tabs" aria-label="統計">
     {#each statsTabs as [slug, label]}
       <a
-        class:active={slug === page || (slug === 'book' && ['pairs', 'goals'].includes(page))}
+        class:active={slug === page || (slug === 'book' && page === 'pairs')}
         href={'#/stats/' + slug + (owner && ['book', 'sky'].includes(slug) ? '/' + owner : '')}
       >
         {label}
       </a>
     {/each}
   </nav>
-  {#if page === 'goals'}
-    {#key $me.id}<Goals />{/key}
-  {:else if ['book', 'sky', 'pairs'].includes(page)}
+  {#if ['book', 'sky', 'pairs'].includes(page)}
     <Book sky={page === 'sky'} pairs={page === 'pairs'} />
   {:else if page === 'numbers'}
     <div class="row">

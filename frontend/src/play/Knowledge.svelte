@@ -7,7 +7,7 @@
   import { knowledge } from './scan'
   import type { Action, Candidate, Review } from '../rules/types'
   import { practiceParts } from '../numbers/practice-parts'
-  import GoalAdd from '../stats/GoalAdd.svelte'
+  import DrillRange from '../numbers/DrillRange.svelte'
   import SuggestedMove from './SuggestedMove.svelte'
   import { cardsOnly } from './mode'
 
@@ -193,9 +193,7 @@
             />
           </div>
         {/if}
-        {#if tokens.length}
-          <GoalAdd name="局後検討の候補と素因数" {tokens} />
-        {/if}
+        <DrillRange name="局後検討の候補と素因数" {tokens} />
       {:else}<small>条件に合う候補がありません。絞り込みを変えてください。</small>{/if}
     {/if}
   </div>

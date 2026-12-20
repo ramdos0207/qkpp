@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
-  import GoalAdd from '../stats/GoalAdd.svelte'
+  import DrillRange from './DrillRange.svelte'
   import Expression from '../play/Expression.svelte'
-  import { shortToken } from '../stats/goals'
+  import { shortToken } from './drill-range'
   import HandResults from './HandResults.svelte'
   import { cached, dateText, remember, sound, me, route } from '../app'
   import Keypad from './Keypad.svelte'
@@ -312,7 +312,7 @@
       <h2>素数になる宣言 <span class="muted">{wildcard.matches.length}通り</span></h2>
       <p class="number">{current}</p>
       {#if wildcard.matches.length}
-        <GoalAdd
+        <DrillRange
           name="Xを含む素数"
           tokens={[
             ...new Set(
