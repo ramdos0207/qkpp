@@ -20,7 +20,7 @@
   import { queueRefresh } from './play/refresh'
   import { ulam } from './stats/model'
   import BotSelect from './play/BotSelect.svelte'
-  import { profiles, soloMode } from './play/bots'
+  import { profiles, soloLabel } from './play/bots'
   import Card from './Card.svelte'
   import Updates from './Updates.svelte'
 
@@ -204,10 +204,7 @@
         <small class="muted">
           {$prefs.botPreset === 'standard'
             ? '標準ルール'
-            : presets[$prefs.botPreset]}・{$prefs.botSeats}人・時間無制限・{soloMode(
-            $me.guest,
-            opponent,
-          )}
+            : presets[$prefs.botPreset]}・{$prefs.botSeats}人・{soloLabel($me.guest, opponent)}
         </small>
       </div>
       <div class="row">

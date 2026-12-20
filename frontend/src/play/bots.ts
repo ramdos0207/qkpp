@@ -27,9 +27,10 @@ export async function publicBots() {
   return list.filter((item) => item.format === 'bot')
 }
 
-export function soloMode(guest: boolean, bot?: string, settings?: Settings) {
+export function soloLabel(guest: boolean, bot?: string, settings?: Settings) {
   const official = !bot || profiles.some((p) => p.id === bot)
-  return !guest && official && !(settings && modified(settings)) ? 'レート戦' : '非レート'
+  const ranked = !guest && official && !(settings && modified(settings))
+  return '公開・1手60秒・' + (ranked ? 'レート戦' : '非レート')
 }
 
 export function botRequest(id: string) {

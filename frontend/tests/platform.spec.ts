@@ -43,7 +43,7 @@ async function fits(page: Page) {
   )
 }
 
-test('a new guest joins a waiting host in one click from the home screen', async ({
+test('a guest can join from home after the host turns off the default rated setting', async ({
   page,
   browser,
 }) => {
@@ -52,9 +52,15 @@ test('a new guest joins a waiting host in one click from the home screen', async
     const { handle } = await register(page)
     await page.goto('/')
     await button(page, '部屋を作る').click()
-    await button(page, '設定を変更').waitFor()
+    await expect(page.getByText('レート戦', { exact: true })).toBeVisible()
     await other.goto('/')
     const row = other.locator('main .room').filter({ hasText: handle })
+    await expect(row.getByRole('button', { name: '観戦' })).toBeVisible()
+    await button(page, '設定を変更').click()
+    const ranked = page.getByRole('dialog').getByLabel('レート戦')
+    await expect(ranked).toBeChecked()
+    await ranked.uncheck()
+    await button(page, '設定を保存').click()
     await row.getByRole('button', { name: '参加', exact: true }).click()
     await expect(other).toHaveURL(page.url())
     await expect(button(other, '準備完了')).toBeVisible()
@@ -269,7 +275,7 @@ test('rated spectators see live clocks, read-only chat and optional hands', asyn
     const config = page.getByRole('dialog')
     await config.getByLabel('先手').selectOption({ index: 1 })
     await config.getByLabel('時計').selectOption('fischer')
-    await config.getByLabel('レート戦').check()
+    await expect(config.getByLabel('レート戦')).toBeChecked()
     const reveal = config.getByLabel('観戦者に手札を公開')
     await expect(reveal).not.toBeChecked()
     await reveal.press('Space')
@@ -360,6 +366,7 @@ test('online tournament publishes the organizer’s hand setting and live chat',
     await link(watch, '観戦').click()
     for (const p of [page, other]) {
       await link(p, '卓に入る').click()
+      await expect(p.getByText('レート戦', { exact: true })).toBeVisible()
       await button(p, '準備完了').click()
     }
     await expect(watch.getByRole('timer')).toBeVisible()
@@ -494,8 +501,9 @@ test('all games shows finished public tables and keeps filters after review', as
     await expect(filters.getByLabel('終了日', { exact: true })).toBeVisible()
     await expect(filters.getByRole('combobox', { name: '結果' })).toBeVisible()
     await filters.getByRole('combobox', { name: '対戦相手' }).selectOption('bot')
-    await expect(page.getByRole('article')).toHaveCount(1)
-    const personal = page.getByRole('article').filter({ hasText: '非公開' })
+    const personal = page.getByRole('article')
+    await expect(personal).toHaveCount(1)
+    await expect(personal.getByText('公開', { exact: true })).toBeVisible()
     await expect(personal).toContainText('2人戦')
     await expect(personal).not.toContainText('botあり')
     await expect(personal).toContainText('自分')
@@ -521,9 +529,10 @@ test('all games shows finished public tables and keeps filters after review', as
     await viewer.getByText('絞り込み', { exact: true }).press('Enter')
     await expect(viewer.getByRole('combobox', { name: '対戦相手' })).toBeVisible()
     await expect(viewer.getByRole('combobox', { name: '結果' })).toHaveCount(0)
-    const games = viewer.getByRole('article')
-    await expect(games.filter({ hasText: host.handle })).toHaveCount(1)
-    const game = games.filter({ hasText: host.handle })
+    const games = viewer.getByRole('article').filter({ hasText: host.handle })
+    await expect(games).toHaveCount(2)
+    await expect(games.locator(`a[href="#/replay/${solo.id}"]`)).toBeVisible()
+    const game = games.filter({ hasText: guest.handle })
     await expect(game).toContainText('2人戦')
     await expect(game).not.toContainText('対人')
     await expect(game).toContainText('1ターン')

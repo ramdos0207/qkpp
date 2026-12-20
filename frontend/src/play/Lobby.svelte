@@ -10,7 +10,7 @@
   import Templates from './Templates.svelte'
   import { openRuleEditor } from '../rules/launch'
   import { openHandsLabel, presetLabel, type Settings } from '../rules/types'
-  import { soloMode } from './bots'
+  import { soloLabel } from './bots'
   import { seating } from './setup'
   import ImportPlay from './ImportPlay.svelte'
   import RuleGuide from './RuleGuide.svelte'
@@ -204,9 +204,7 @@
       <div>
         <h2>ひとりで対局</h2>
         <small class="muted">
-          標準ルール・持ち時間なし・{soloMode($me.guest)}{#if features.learn}　<a
-              href="#/learn/tutorial"
-            >
+          標準ルール・{soloLabel($me.guest)}{#if features.learn}　<a href="#/learn/tutorial">
               遊び方を試す
             </a>{/if}
         </small>

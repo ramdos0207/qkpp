@@ -559,6 +559,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const otherBot = await first('rules.save', { name: 'bot2', botTarget: 'standard', botLevel: 4, ...strategy })
   const forDoubt = await first('rules.save', { name: 'doubt-bot', botTarget: pinned.id, ...reference })
   const custom = await second('play.create', { buildId: pinned.id })
+  assert.equal((await second('play.room', custom)).config.ranked, false)
   await second('play.saveTemplate', { ...custom, name: 'rules only' })
   const [ruleSnapshot] = await second('play.templates')
   const reuse = await second('play.create')
@@ -579,6 +580,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await second('play.bot', { ...custom, policy: { buildId: forDoubt.id } })
   await second('play.leave', custom)
   const mixed = await second('play.create')
+  await second('play.config', { ...mixed, config: { ranked: false } })
   await second('play.bot', { ...mixed, policy: { official: 'easy' } })
   await second('play.bot', { ...mixed, policy: { buildId: work.id } })
   await second('play.bot', { ...mixed, policy: { buildId: otherBot.id }, level: 1 }, false)
@@ -618,8 +620,11 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await second('play.solo', { policy: { buildId: work.id } }, false)
   const mine = await first('play.create')
   await first('play.bot', { ...mine, level: 3 })
-  assert.equal((await first('play.room', mine)).players[1].botKind, 'official')
+  const officialGame = await first('play.room', mine)
+  assert.equal(officialGame.config.ranked, true)
+  assert.equal(officialGame.players[1].botKind, 'official')
   await first('play.remove', { ...mine, seat: 1 })
+  await first('play.config', { ...mine, config: { ranked: false } })
   await first.invalid('play.bot', { ...mine, level: 2, policy: { custom: 'AA==' } })
   await first('play.bot', { ...mine, level: 2, policy: build }, false)
   await first('play.bot', { ...mine, level: 2, policy: strategy })
@@ -786,7 +791,9 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const [savedBots] = await peer('play.templates')
   assert.equal(savedBots.publications[1].id, work.id)
   const restored = await peer('play.create', { template: savedBots.id })
-  assert.deepEqual((await peer('play.room', restored)).players.slice(1).map(p => p.botId), ['easy', work.id, otherBot.id])
+  const savedGame = await peer('play.room', restored)
+  assert.equal(savedGame.config.ranked, false)
+  assert.deepEqual(savedGame.players.slice(1).map(p => p.botId), ['easy', work.id, otherBot.id])
   await peer('play.leave', restored)
   await peer('play.deleteTemplate', { template: savedBots.id })
   await owner('rules.delete', otherBot)
@@ -891,6 +898,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await owner('clubs.decide', { ...club, uid: other.me.id, approve: true })
   await peer('play.join', privateClubRoom)
   const clubSetup = await owner('play.room', privateClubRoom)
+  assert.equal(clubSetup.config.ranked, true)
   await peer('play.chat', { ...privateClubRoom, body: 'クラブ限定', setupRevision: clubSetup.setupRevision })
   await owner('play.config', { ...privateClubRoom, config: {}, setupRevision: clubSetup.setupRevision })
   await peer('play.chat', { ...privateClubRoom, body: '送信遅延', setupRevision: clubSetup.setupRevision }, false)
@@ -949,9 +957,10 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.equal((await owner('rules.get', revision)).version, 2)
   await owner('rules.delete', revision)
   const room = await owner('play.create')
+  assert.equal((await owner('play.room', room)).config.ranked, true)
   await owner('play.config', {
     ...room,
-    config: { clock: { mode: 'none', seconds: 0, increment: 0 }, first: 0 },
+    config: { ranked: false, clock: { mode: 'none', seconds: 0, increment: 0 }, first: 0 },
   })
   const botRevision = (await owner('play.room', room)).setupRevision
   const bots = { ...room, level: 1, count: 3, setupRevision: botRevision }
@@ -1044,8 +1053,15 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.equal((await owner('play.room', rematch)).previousId, room.id)
   const solo = await owner('play.solo', { level: 1 })
   const soloView = await owner('play.room', solo)
+  assert.equal(soloView.config.access, 'public')
+  assert.equal(soloView.config.clock.mode, 'perTurn')
+  assert.equal(soloView.config.clock.seconds, 60)
+  assert.equal(soloView.timer.deadline - soloView.timer.since, 60_000)
   assert.equal(soloView.config.ranked, true)
   assert.equal(soloView.players[1].botRating, 1425)
+  const spectator = await peer('play.room', { ...solo, spectator: true })
+  assert(spectator.eventView.hands.flat().every(c => c.card === '?'))
+  assert(spectator.eventView.deck.every(c => c === '?'))
   await owner('play.leave', solo)
   const position = {
     hands: [['5', '7', '3'], ['K']],
@@ -1055,6 +1071,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     revolution: false,
   }
   const practice = await owner('play.practice', { position, level: 2, seat: 0 })
+  assert.equal((await owner('play.room', practice)).config.ranked, false)
   assert.equal((await owner('play.room', practice)).practice, true)
   await owner('play.leave', practice)
   const composite = await owner('play.practice', {
@@ -1131,7 +1148,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await peer('play.join', ranked)
   const audience = await connect((await auth({ action: 'start' })).cookie)
   const publicGames = await audience('stats.history', { scope: 'all' })
-  assert(publicGames.every(g => g.public && ![solo.id, ranked.id, rematch.id].includes(g.id)))
+  assert(publicGames.every(g => g.public && ![practice.id, ranked.id, rematch.id].includes(g.id)))
+  assert(publicGames.some(g => g.id === solo.id))
   const sharedGame = publicGames.find(g => g.id === room.id)
   assert.equal(sharedGame.rank, null)
   assert.equal(sharedGame.players[0].id, '')
@@ -1172,8 +1190,10 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert(recent.players.every(p => Number.isInteger(p.rating) && Number.isInteger(p.delta)))
   assert.equal(recent.players.find(p => p.id === other.me.id).rating, recent.rating)
   const older = await peer('stats.history', { scope: 'all', before: recent.id })
-  assert.equal(older[0].id, room.id)
-  assert.deepEqual(await peer('stats.history', { scope: 'all', before: solo.id }), [])
+  assert.deepEqual(older.map(g => g.id), publicGames.map(g => g.id))
+  const beforeSolo = await peer('stats.history', { scope: 'all', before: solo.id })
+  assert.equal(beforeSolo[0].id, room.id)
+  assert.deepEqual(await peer('stats.history', { scope: 'all', before: practice.id }), [])
   const { ratings, rank } = await owner('stats.profile')
   assert.equal(rank, '未認定')
   assert.equal(ratings['standard:3'].games, 1)
@@ -1308,6 +1328,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     if (!onsite) {
       const waiting = await owner('play.room', { id: tables[0].room })
       assert(waiting.config.spectatorHands)
+      assert(waiting.config.ranked)
     }
     const table = { eventId: event.id, tableId: tables[0].id }
     await owner('events.table', table)

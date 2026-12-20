@@ -218,6 +218,15 @@ impl Room {
         }
     }
 
+    pub(super) fn default_ranked(&self, db: &Db) -> bool {
+        self.standard()
+            && self.config.settings.official()
+            && self
+                .players
+                .iter()
+                .all(|p| !p.guest(db) && p.policy == Policy::Auto)
+    }
+
     pub fn validate_players(&self, db: &Db) -> Result<(), String> {
         let cfg = &self.config;
         if cfg.capacity > 16 || self.players.len() > 16 {

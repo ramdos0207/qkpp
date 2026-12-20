@@ -332,6 +332,7 @@ paths:
                       - {type: 'null'}
           play.create:
             summary: 標準設定、保存済みテンプレート、または組み立てたルールで部屋を作る
+            description: 登録者が公式プリセットの既定構成で部屋を作るとレート戦、ゲストや自作・変更済みルールでは非レート戦になる。テンプレートを指定すると保存した設定を使う。
             access: 全員
             effect: write
             request:
@@ -348,7 +349,7 @@ paths:
                 title: {type: string}
             result: {$ref: '#/components/schemas/Id'}
           play.solo:
-            summary: 非公開のbot対局を開始する
+            summary: 公開卓で1手番60秒のbot対局を開始する
             description: ログイン済みの利用者が公式プリセットの既定構成で公式botと対局するときだけレート戦になる。
             access: 全員
             effect: write
@@ -768,6 +769,7 @@ paths:
             result: {$ref: '#/components/schemas/Empty'}
           events.advance:
             summary: 全卓の結果確定後に次の回戦を組む
+            description: オンライン大会の対局はレート戦で開始する。
             access: 主催者
             effect: write
             request: {$ref: '#/components/schemas/Id'}

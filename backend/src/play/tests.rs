@@ -29,6 +29,18 @@ fn setup() -> (Db, String) {
     (db, room["id"].as_str().unwrap().to_owned())
 }
 
+fn casual_room() -> (Db, String) {
+    let (mut db, id) = setup();
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":{"ranked":false}}),
+    )
+    .unwrap();
+    (db, id)
+}
+
 fn start(db: &mut Db, id: &str, ranked: bool) {
     let config = json!({"first":0,"ranked":ranked});
     write(
@@ -78,6 +90,7 @@ fn editor_settings_open_a_private_room_or_a_complete_bot_game_in_one_step() {
     let id = opened["id"].as_str().unwrap();
     let room = &db.play.rooms[id];
     assert!(room.config.access == Access::Private && room.config.title.is_empty());
+    assert!(!room.config.ranked);
     assert_eq!(room.config.settings.base, 8);
     assert!(read(&db, "eve", "play.room", &opened).is_err());
     let rows = read(&db, "alice", "play.lobby", &json!({})).unwrap();
@@ -113,7 +126,7 @@ fn editor_settings_open_a_private_room_or_a_complete_bot_game_in_one_step() {
     .unwrap();
     let solo = solo["id"].as_str().unwrap();
     let room = &db.play.rooms[solo];
-    assert!(room.config.access == Access::Private && !room.config.ranked && !room.practice);
+    assert!(room.config.access == Access::Public && !room.config.ranked && !room.practice);
     assert_eq!(room.players.len(), 4);
     assert!(room.players[1..].iter().all(|p| p.level == 2));
     assert!(game(&db, solo).hands.iter().all(|hand| hand.len() == 5));
@@ -143,8 +156,11 @@ fn solo_rates_only_registered_players_using_official_settings_and_bots() {
         let created = write(&mut db, uid, "play.solo", &data).unwrap();
         let room = read(&db, uid, "play.room", &created).unwrap();
         assert_eq!(room["config"]["ranked"], ranked);
-        assert_eq!(room["config"]["access"], "private");
-        assert_eq!(room["config"]["clock"]["mode"], "none");
+        assert_eq!(room["config"]["access"], "public");
+        assert_eq!(room["config"]["clock"]["mode"], "perTurn");
+        assert_eq!(room["config"]["clock"]["seconds"], 60);
+        let timer = &db.play.rooms[created["id"].as_str().unwrap()].timer;
+        assert_eq!(timer.deadline, Some(timer.since + 60_000));
         assert_eq!(room["config"]["first"], 0);
     }
 }
@@ -434,16 +450,35 @@ fn changing_audience_clears_chat_and_rejects_delayed_edits_and_messages() {
 }
 
 #[test]
-fn guest_ranked_rejected_and_custom_settings_downgrade_to_casual() {
+fn new_official_rooms_default_to_ranked_only_for_registered_hosts() {
     let (mut db, id) = setup();
-    let config = json!({"ranked":true,"capacity":2});
-    write(
+    let room = json!({"id":id});
+    assert!(db.play.rooms[&id].config.ranked);
+    write(&mut db, "bob", "play.join", &room).unwrap();
+    write(&mut db, "bob", "play.ready", &json!({"id":id,"ready":true})).unwrap();
+    write(&mut db, "alice", "play.start", &room).unwrap();
+    write(&mut db, "bob", "play.leave", &room).unwrap();
+    let result = read(&db, "alice", "play.room", &room).unwrap();
+    assert_eq!(result["config"]["ranked"], true);
+    assert!(result["result"]["alice"]["delta"].as_i64().unwrap() > 0);
+
+    let guest = write(&mut db, "guest", "play.create", &json!({})).unwrap();
+    let state = read(&db, "guest", "play.room", &guest).unwrap();
+    assert_eq!(state["config"]["ranked"], false);
+    let preset = write(
         &mut db,
         "alice",
-        "play.config",
-        &json!({"id":id,"config":config}),
+        "play.create",
+        &json!({"settings":Settings::preset("classic")}),
     )
     .unwrap();
+    let state = read(&db, "alice", "play.room", &preset).unwrap();
+    assert_eq!(state["config"]["ranked"], true);
+}
+
+#[test]
+fn guest_ranked_rejected_and_custom_settings_downgrade_to_casual() {
+    let (mut db, id) = setup();
     let lobby = read(&db, "guest", "play.lobby", &json!({})).unwrap();
     assert_eq!(lobby["rooms"][0]["restriction"], "rated");
     assert!(db.play.rooms[&id].restriction(&db, "bob").is_none());
@@ -747,6 +782,10 @@ fn practice_position_plays_through_the_server_with_declared_factors() {
         }
     });
     let room = write(&mut db, "alice", "play.practice", &data).unwrap();
+    let state = read(&db, "alice", "play.room", &room).unwrap();
+    assert_eq!(state["config"]["access"], "private");
+    assert_eq!(state["config"]["clock"]["mode"], "none");
+    assert!(state["timer"]["deadline"].is_null());
     let action =
         json!({"type":"play","cards":["6s"],"factors":[{"cards":["2h"]},{"cards":["3c"]}]});
     play(&mut db, room["id"].as_str().unwrap(), "alice", 0, action).unwrap();
@@ -782,7 +821,7 @@ fn a_restart_keeps_deadlines_and_two_missed_turns_pause_disconnected_tables() {
 
 #[test]
 fn template_is_personal_and_waiting_hosts_can_reconnect_during_grace_period() {
-    let (mut db, id) = setup();
+    let (mut db, id) = casual_room();
     write(&mut db, "alice", "play.bot", &json!({"id":id,"level":3})).unwrap();
     write(
         &mut db,
@@ -812,6 +851,7 @@ fn template_is_personal_and_waiting_hosts_can_reconnect_during_grace_period() {
     .unwrap();
     let state = read(&db, "alice", "play.room", &room).unwrap();
     assert_eq!(state["players"][1]["level"], 3);
+    assert_eq!(state["config"]["ranked"], false);
 }
 
 #[test]
@@ -970,7 +1010,7 @@ fn spectator_hands_preserve_ratings_and_require_fresh_consent() {
 
 #[test]
 fn switching_to_ranked_keeps_earlier_messages_private_after_reload() {
-    let (mut db, id) = setup();
+    let (mut db, id) = casual_room();
     let room = json!({"id":id});
     write(
         &mut db,
@@ -1021,6 +1061,7 @@ fn tournament_spectators_follow_the_first_draw_with_optional_hands() {
         .unwrap();
         let watch = read(&db, "eve", "play.room", &json!({"id":id,"spectator":true})).unwrap();
         assert!(watch.get("delay").is_none());
+        assert_eq!(watch["config"]["ranked"], true);
         assert!(watch["timer"]["deadline"].is_number());
         assert_eq!(watch["chat"][0]["body"], "よろしく");
         assert_eq!(watch["eventView"]["revision"], 1);
@@ -1724,7 +1765,7 @@ fn new_tables_require_build_provenance_even_for_valid_wasm() {
 #[test]
 fn custom_bot_builds_survive_a_level_change_and_template_reload() {
     use crate::compiler::{Artifact, Build, Output};
-    let (mut db, id) = setup();
+    let (mut db, id) = casual_room();
     let build = db.builds.insert(
         "alice",
         Build {

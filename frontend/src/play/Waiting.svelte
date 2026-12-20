@@ -120,7 +120,8 @@
       <div class="row">
         <small class="accent"><b>待合室</b></small><span class="tag">
           {accessLabels[cfg.access]}
-        </span>{#if room.round > 1}<span class="tag">第{room.round}局</span>{/if}
+        </span>{#if cfg.ranked}<span class="tag">レート戦</span>{/if}
+        {#if room.round > 1}<span class="tag">第{room.round}局</span>{/if}
         {#if room.previousId}
           <small>
             <a href={previousResult(room)} target="_blank" rel="noopener">

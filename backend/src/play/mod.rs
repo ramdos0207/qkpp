@@ -305,6 +305,7 @@ pub fn tournament(
         .iter()
         .map(|uid| Player::human(uid, false))
         .collect();
+    room.config.ranked = room.default_ranked(db);
     room.validate(db)?;
     let id = room.id.clone();
     insert(db, room)?;
@@ -379,9 +380,9 @@ fn add_selected(
 
 fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply {
     let mut room = Room::new(uid, now);
-    room.config.access = Access::Private;
-    room.config.clock.mode = Mode::None;
     if practice {
+        room.config.access = Access::Private;
+        room.config.clock.mode = Mode::None;
         let pos: Position = parse(&data["position"])?;
         let seat: usize = parse(&data["seat"])?;
         if seat >= pos.hands.len() {
@@ -412,9 +413,7 @@ fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply
             return Err("bot対局は自分を含めて2〜16人で始められます。".into());
         }
         add_selected(db, uid, &mut room, data, seats - 1)?;
-        room.config.ranked = !room.players[0].guest(db)
-            && room.config.settings.official()
-            && room.players[1..].iter().all(|p| p.policy == Policy::Auto);
+        room.config.ranked = room.default_ranked(db);
         room.config.first = Some(0);
         room.start(db, now)?;
     }
@@ -617,6 +616,8 @@ fn new_room(db: &mut Db, uid: &str, data: &Value, now: i64) -> Reply {
     }
     if !template.is_empty() {
         apply_template(db, uid, template, &mut room)?;
+    } else {
+        room.config.ranked = room.default_ranked(db);
     }
     if let Some(title) = data.get("title") {
         room.config.title = parse::<String>(title)?.trim().to_owned();
