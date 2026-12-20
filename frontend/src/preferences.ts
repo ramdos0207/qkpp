@@ -81,7 +81,7 @@ export const defaults: Preferences = {
   confirmPass: false,
   theme: 'light',
   accent: '#047d2a',
-  tertiary: '#a65c25',
+  tertiary: '#ff7f27',
   textSize: 100,
   volume: 25,
   music: 0,

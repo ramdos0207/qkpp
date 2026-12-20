@@ -15,8 +15,8 @@
   --accent-fill: #047d2a;
   --on-accent: #fff;
   --subtle: color-mix(in srgb, var(--accent-fill) 8%, var(--bg));
-  --tertiary: #a65c25;
-  --on-tertiary: #fff;
+  --tertiary: #ff7f27;
+  --on-tertiary: #000;
   --error: #af1f2b;
   --warning: #875f00;
   --yellow: #ffdb63;

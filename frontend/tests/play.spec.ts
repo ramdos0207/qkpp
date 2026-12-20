@@ -530,10 +530,9 @@ test('The current play, declarations, seats and revolution stay visible across t
     await expect(revolution).toHaveCSS('color', 'rgb(255, 255, 255)')
     const otherField = other.getByRole('region', { name: '場', exact: true })
     await expect(otherField).toHaveCSS('background-color', 'rgb(14, 71, 33)')
-    await expect(otherField.getByText('革命中', { exact: true })).toHaveCSS(
-      'background-color',
-      'rgb(166, 92, 37)',
-    )
+    const otherRevolution = otherField.getByText('革命中', { exact: true })
+    await expect(otherRevolution).toHaveCSS('background-color', 'rgb(255, 127, 39)')
+    await expect(otherRevolution).toHaveCSS('color', 'rgb(0, 0, 0)')
     await expect(field).toContainText('4枚で、これより小さい数')
     await expect(field.getByText('1729')).toBeVisible()
     await expect(field.getByRole('img', { name: 'ジョーカーを7として宣言' })).toContainText('X→7')
