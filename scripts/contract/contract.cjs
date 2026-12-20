@@ -719,7 +719,12 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     const edited = (await client('me')).iconUrl
     assert.notEqual(edited, member.me.iconUrl)
     await getIcon(edited)
-    assert((await client('stats.book')).entries.some((e) => e.number === '47'))
+    const book = await client('stats.book')
+    assert(book.entries.some((e) => e.number === '47'))
+    assert.equal(book.total, 42)
+    assert.equal(book.missing.length, book.total)
+    assert.deepEqual(book.missing.slice(0, 6), ['2', '3', '5', '7', '11', '13'])
+    assert(book.missing.includes('113'))
     const badges = await client('stats.awards')
     assert.equal(badges.length, 23)
     assert.equal(badges.filter((b) => b.name === '？？？').length, 2)
@@ -1104,6 +1109,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     number: '1001',
     factors: ['7', '11', '13'],
   })
+  await owner('math.mark', { kind: 'lookup', number: '1213' })
   const text = 'East:QK\nWest:6=2*3'
   await owner('math.preview', { text })
   const sheet = await owner('math.record', {

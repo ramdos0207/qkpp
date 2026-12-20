@@ -146,8 +146,8 @@ fn classic_and_guest_custom_wins_cannot_trigger_awards() {
 #[test]
 fn two_cards_needs_all_single_digit_primes_and_hundred_counts_distinct_values() {
     let mut collection = Collection::default();
-    for number in two_cards() {
-        collection.add(&number, true);
+    for number in SHORT_PRIMES.iter().filter(|n| n.len() > 1) {
+        collection.add(number, true);
     }
     assert_eq!(collection.short.len(), 38);
     for n in ["2", "3", "5"] {

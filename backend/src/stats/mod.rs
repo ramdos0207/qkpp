@@ -219,12 +219,18 @@ pub fn club_rating(db: &Db, uid: &str) -> i64 {
         .unwrap_or(i64::from(INITIAL_RATING))
 }
 
-fn two_cards() -> HashSet<String> {
+fn short_primes() -> HashSet<String> {
     (1..=13)
         .flat_map(|a| (1..=13).map(move |b| format!("{a}{b}")))
+        .chain((1..=13).map(|a| a.to_string()))
         .filter(|n| social::valid_prime(n))
         .collect()
 }
+
+fn short_play(cards: &str) -> bool {
+    (1..=2).contains(&cards.len()) && !cards.contains('X')
+}
+
 pub fn profile(db: &Db, uid: &str) -> Value {
     let games: Vec<_> = games(db, uid).collect();
     let wins = games.iter().filter(|g| g.won(uid)).count();
@@ -837,6 +843,39 @@ mod tests {
         assert!(!db.stats.first.contains_key("1213"));
         assert_eq!(profile(&db, "member")["ratedGames"], 0);
         assert!(!db.stats.logs.contains_key("bot:入門bot"));
+    }
+
+    #[test]
+    fn book_counts_distinct_primes_played_with_one_or_two_cards() {
+        let mut db = Db::default();
+        add(&mut db, "alice");
+        for (number, cards) in [
+            ("2", "2"),
+            ("11", "J"),
+            ("13", "K"),
+            ("113", "AK"),
+            ("113", "J3"),
+            ("47", "47"),
+            ("7", "X"),
+            ("17", "AX"),
+            ("1213", "A2K"),
+        ] {
+            encounter(&mut db, "alice", "play", number, cards, "/replay/1/1");
+        }
+        encounter(&mut db, "alice", "learn", "3", "3", "/learn");
+        encounter(&mut db, "alice", "import", "5", "5", "/math");
+        for data in [json!({}), json!({"scope":"all"})] {
+            let book = read(&db, "alice", "stats.book", &data).unwrap();
+            let missing = book["missing"].as_array().unwrap();
+            assert_eq!(book["total"], 42);
+            assert_eq!(missing.len(), 37);
+            for n in ["2", "11", "13", "113", "47"] {
+                assert!(!missing.contains(&json!(n)));
+            }
+            for n in ["3", "5", "7", "17", "1213"] {
+                assert!(missing.contains(&json!(n)));
+            }
+        }
     }
 
     #[test]

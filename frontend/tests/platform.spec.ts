@@ -87,7 +87,8 @@ test('numbers entered on home go to the book without HNP and survive registratio
   await expect(dialog).not.toContainText('HNP')
   await expect(dialog).toContainText('4通り')
   await page.keyboard.press('Escape')
-  await link(page, '夜空ビュー').click()
+  await expect(link(page, '夜空ビュー')).toHaveCount(0)
+  await link(page, '夜空').click()
   await expect(page.locator('canvas')).toBeVisible()
   await page.getByLabel('出会った数から探す').selectOption('1213')
   await expect(page.getByRole('region', { name: '星の詳細' })).toContainText('調べた')
@@ -753,6 +754,10 @@ test('withdrawing book access removes the previous encounter from an open dialog
     })
     await operation(page, 'math.decide', { id, approve: true })
     await visitor.goto('/#/stats/book/' + owner.handle)
+    await expect(visitor.getByRole('link', { name: /2枚以下の素数の達成率/ })).toHaveAttribute(
+      'href',
+      '#/stats/pairs/' + owner.handle,
+    )
     await visitor.locator('button.item').filter({ hasText: '1213' }).click()
     const dialog = visitor.getByRole('dialog')
     await expect(dialog).toContainText('最初の出会い')
@@ -810,14 +815,78 @@ test('credential changes invalidate open devices and withdrawal requires separat
   }
 })
 
+test('the book counts short primes once and keeps filters visible on the overview', async ({
+  page,
+}) => {
+  requireFeatures('stats')
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.routeWebSocket('**/api/ws', (client) => {
+    const server = client.connectToServer()
+    server.onMessage((frame) => {
+      if (typeof frame !== 'string') return client.send(frame)
+      const reply = JSON.parse(frame)
+      const book = reply.data
+      if (!book?.missing) return client.send(frame)
+      const played = new Map([
+        ['11', 'J'],
+        ['113', 'AK'],
+      ])
+      const at = Date.now()
+      book.entries = Array.from(played, ([number, recipe]) => ({
+        number,
+        prime: true,
+        count: 1,
+        first: at,
+        firstKind: 'play',
+        last: at,
+        hnp: true,
+        discovery: false,
+        kinds: ['play'],
+        recipes: [recipe],
+      }))
+      book.missing = book.missing.filter((n: string) => !played.has(n))
+      client.send(JSON.stringify(reply))
+    })
+  })
+  await page.goto('/#/stats/book')
+  const size = page.getByRole('combobox', { name: '十進数の桁数' })
+  const cards = page.getByRole('combobox', { name: '実戦で出した枚数' })
+  await expect(size).toBeVisible()
+  await expect(cards).toBeVisible()
+  await expect(page.locator('main')).not.toContainText('未達成')
+  const entries = page.locator('button.item')
+  await size.selectOption('3')
+  await expect(entries).toHaveCount(1)
+  await expect(entries).toContainText('113')
+  await cards.selectOption('1')
+  await expect(page.getByText('該当する数はありません。')).toBeVisible()
+  await button(page, '絞り込みを解除').click()
+  await expect(entries).toHaveCount(2)
+  await page.getByLabel('HNPを除く').check()
+  await expect(entries).toHaveCount(0)
+  const progress = page.getByRole('link', { name: /2枚以下の素数の達成率/ })
+  await expect(progress).toHaveAccessibleName('2枚以下の素数の達成率 4% （2/42）')
+  await progress.press('Enter')
+  await expect(page).toHaveURL(/#\/stats\/pairs$/)
+  for (const name of ['Jで11', 'AとAで11', 'AとKで113', 'Jと3で113']) {
+    await expect(button(page, name + ' 達成')).toBeVisible()
+  }
+  await expect(page.getByRole('progressbar')).toHaveAttribute('value', '2')
+  const remaining = page.getByRole('region', { name: '未達成の素数' })
+  await expect(remaining.getByRole('button')).toHaveCount(40)
+  await expect(remaining.getByRole('button', { name: /^(11|113)$/ })).toHaveCount(0)
+  await fits(page)
+})
+
 test('a custom AA deck against a bot stays self-reported after guest registration', async ({
   page,
 }) => {
   requireFeatures('stats')
   await page.setViewportSize({ width: 360, height: 760 })
   await page.goto('/#/stats')
-  await link(page, '2枚素数表').click()
-  const chart = page.getByRole('table', { name: '先頭と末尾の札で引く2枚素数' })
+  await expect(link(page, '2枚素数表')).toHaveCount(0)
+  await page.getByRole('link', { name: /2枚以下の素数の達成率/ }).click()
+  const chart = page.getByRole('table', { name: /先頭と末尾の札/ })
   await expect(chart.getByRole('button')).toHaveCount(39)
   await expect(chart.getByText('113', { exact: true })).toHaveCount(2)
   const room = await operation(page, 'play.create')
@@ -864,15 +933,25 @@ test('a custom AA deck against a bot stays self-reported after guest registratio
     action: { type: 'play', cards: ['A', 'K'] },
   })
   await page.goto('/#/stats/pairs')
-  await expect(page.getByText(/42種類が対象/)).toBeVisible()
+  const remaining = page.getByRole('region', { name: '未達成の素数' })
+  await expect(remaining.getByRole('button')).toHaveCount(42)
+  await expect(remaining.getByRole('button', { name: '113', exact: true })).toHaveCount(1)
+  await expect(button(page, 'Jで11 未達成')).toBeVisible()
+  await expect(button(page, 'Kで13 未達成')).toBeVisible()
   await expect(chart.getByRole('button', { name: 'AとAで11 未達成' })).toBeVisible()
   await expect(chart.getByRole('button', { name: 'AとKで113 未達成' })).toBeVisible()
-  await expect(page.getByRole('progressbar', { name: '数の種類' })).toHaveAttribute('max', '38')
+  await expect(page.getByRole('progressbar', { name: '数の種類' })).toHaveAttribute('max', '42')
   await expect(page.getByRole('progressbar', { name: '数の種類' })).toHaveAttribute('value', '0')
-  await expect(page.getByRole('progressbar', { name: '札の並び' })).toHaveAttribute('value', '0')
-  await page.getByRole('combobox', { name: '使う札で絞り込み' }).selectOption('Q')
-  await expect(button(page, 'Q・K')).toBeVisible()
-  await expect(button(page, 'J・3')).not.toBeVisible()
+  await expect(page.getByRole('progressbar', { name: '札の並び' })).toHaveCount(0)
+  const rank = page.getByRole('combobox', { name: '使う札で絞り込み' })
+  for (const card of ['A', 'J']) {
+    await rank.selectOption(card)
+    await expect(button(page, '113')).toBeVisible()
+    await expect(button(page, '11')).toBeVisible()
+  }
+  await rank.selectOption('Q')
+  await expect(button(page, '1213')).toBeVisible()
+  await expect(button(page, '113')).not.toBeVisible()
   await chart.getByRole('button', { name: 'AとAで11 未達成' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await expect(page.getByRole('dialog')).not.toContainText('HNP')

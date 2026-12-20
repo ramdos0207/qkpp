@@ -296,7 +296,7 @@
       </p>
       <div class="row">
         <a href="#/stats/book">素数図鑑</a>
-        <a href="#/stats/pairs">2枚素数表</a>
+        <a href="#/stats/pairs">2枚以下の素数</a>
       </div>
     </section>
   {/if}

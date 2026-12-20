@@ -157,7 +157,7 @@ pub(super) async fn book(tx: &Transaction<'_>, db: &Db, uid: &str, data: &Value)
     } else {
         cutoff(db, person)
     };
-    let mut pairs = stats::two_cards();
+    let mut pairs = stats::short_primes();
     let total = pairs.len();
     let mut entries = vec![];
     for r in tx
@@ -166,7 +166,7 @@ pub(super) async fn book(tx: &Transaction<'_>, db: &Db, uid: &str, data: &Value)
                 number,bool_or(prime),max(at_ms),count(*),bool_or(hnp),bool_or(discovery),
             array_agg(DISTINCT kind),array_agg(DISTINCT cards) FILTER(WHERE kind='play'
                 AND cards<>''),
-            bool_or(kind='play' AND prime AND octet_length(cards)=2 AND
+            bool_or(kind='play' AND prime AND octet_length(cards) BETWEEN 1 AND 2 AND
                 strpos(cards,'X')=0),
             min(at_ms) AS first_at, (array_agg(kind ORDER BY at_ms,seq))[1] AS first_kind
             FROM qk_encounters e JOIN qk_users u ON id=e.uid

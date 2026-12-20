@@ -37,6 +37,7 @@ fn fixture() -> (Db, Value, Value) {
     )
     .unwrap();
     encounter(&mut db, "alice", "play", "47", "47", "/math");
+    encounter(&mut db, "alice", "play", "11", "J", "/math");
     encounter(&mut db, "bob", "lookup", "1213", "QK", "/math");
     db.write("alice", "users.follow", &json!({"id":"bob","follow":true}))
         .unwrap();
@@ -354,13 +355,9 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
             json!(Db::default())["stats"]
         );
         assert_eq!(read(&app, "stats.profile", &json!({})).await["games"], 2);
-        assert_eq!(
-            read(&app, "stats.book", &json!({})).await["entries"]
-                .as_array()
-                .unwrap()
-                .len(),
-            2
-        );
+        let book = read(&app, "stats.book", &json!({})).await;
+        assert_eq!(book["entries"].as_array().unwrap().len(), 3);
+        assert!(!book["missing"].as_array().unwrap().contains(&json!("11")));
         assert_eq!(
             read(&app, "play.lobby", &json!({})).await["rooms"],
             json!([])

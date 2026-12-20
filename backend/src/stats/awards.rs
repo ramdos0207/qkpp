@@ -1,4 +1,4 @@
-use super::{Db, Game, Hand, Match, User, day, games, now, play, two_cards};
+use super::{Db, Game, Hand, Match, User, day, games, now, play, short_play, short_primes};
 use num_bigint::BigUint;
 use qk_engine::Action;
 use serde_json::{Value, json};
@@ -95,11 +95,8 @@ pub(super) fn list(total: i64, get: impl Fn(&str) -> (i64, Option<i64>)) -> Valu
     )
 }
 
-pub(super) static SHORT_PRIMES: LazyLock<Vec<String>> = LazyLock::new(|| {
-    let mut numbers: Vec<_> = two_cards().into_iter().collect();
-    numbers.extend(["2", "3", "5", "7"].map(String::from));
-    numbers
-});
+pub(super) static SHORT_PRIMES: LazyLock<Vec<String>> =
+    LazyLock::new(|| short_primes().into_iter().collect());
 
 // Only the first 100 distinct values and the short recipes matter for progress.
 // The book's HNP and discovery records deliberately have stricter requirements.
@@ -178,7 +175,7 @@ impl History {
                         .collections
                         .entry(h.uid.clone())
                         .or_default()
-                        .add(&h.number, short(h));
+                        .add(&h.number, short_play(&h.cards));
                 }
             }
         }
@@ -206,7 +203,7 @@ impl History {
             self.collections
                 .entry(h.uid.clone())
                 .or_default()
-                .add(&h.number, short(h));
+                .add(&h.number, short_play(&h.cards));
             badges.insert(Encounter);
             if self.seen.insert(h.number.clone()) {
                 badges.insert(Discovery);
@@ -226,10 +223,6 @@ impl History {
             }
         }
     }
-}
-
-fn short(hand: &Hand) -> bool {
-    (1..=2).contains(&hand.cards.len()) && !hand.cards.contains('X')
 }
 
 fn round(game: &Game, seat: usize, favorite: &str, earned: &mut HashSet<Badge>) {

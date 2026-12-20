@@ -8,7 +8,7 @@
   import { numeric, sources, type Book } from './model'
   import Sky from './Sky.svelte'
   import Pairs from './Pairs.svelte'
-  import { Search } from 'lucide-svelte'
+  import { ChevronRight, Search } from 'lucide-svelte'
 
   export let sky = false
   export let pairs = false
@@ -90,7 +90,7 @@
     <div class="spread">
       <h2>
         {scope === 'all' ? 'サイト全体' : own ? '自分' : (book?.owner.name || '') + 'さん'}の{pairs
-          ? '2枚素数'
+          ? '2枚以下の素数'
           : '図鑑'}
       </h2>
       <div class="row">
@@ -99,8 +99,6 @@
           <option value="all">サイト全体</option>
         </select>
         {#if pairs}<a class="button" href={'#/stats/book' + suffix}>図鑑</a>{/if}
-        {#if !pairs}<a class="button" href={'#/stats/pairs' + suffix}>2枚素数表</a>{/if}
-        <a class="button" href={'#/stats/sky' + suffix}>夜空ビュー</a>
       </div>
     </div>
   {/if}
@@ -118,6 +116,7 @@
     {#if pairs}
       <Pairs {book} {subject} />
     {:else}
+      {@const collected = book.total - book.missing.length}
       <div class="panel overview">
         <div>
           <small>{scope === 'all' ? '発見された素数' : 'HNP'}</small><b class="num">
@@ -129,18 +128,21 @@
             {book.entries.filter((e) => e.discovery).length}<small> 種類</small>
           </b>
         </div>
-        <div>
-          <small>2枚素数の達成率</small>
-          <b class="num">
-            {Math.floor(((book.total - book.missing.length) * 100) / book.total)}%
-            <small>（{book.total - book.missing.length}/{book.total}）</small>
+        <a
+          class="button progress-link"
+          href={'#/stats/pairs' + suffix}
+          aria-labelledby="short-primes-label short-primes-count"
+        >
+          <span class="spread" id="short-primes-label">
+            2枚以下の素数の達成率<ChevronRight size={20} />
+          </span>
+          <b class="num" id="short-primes-count">
+            {Math.floor((collected * 100) / book.total)}%
+            <small>（{collected}/{book.total}）</small>
           </b>
-          <progress
-            aria-label="2枚素数の達成率"
-            max={book.total}
-            value={book.total - book.missing.length}
+          <progress aria-labelledby="short-primes-label" max={book.total} value={collected}
           ></progress>
-        </div>
+        </a>
       </div>
       {#if $me.guest && own}
         <div class="row">
@@ -149,17 +151,16 @@
           </a>
         </div>
       {/if}
-      <details>
-        <summary>未達成の2枚素数（{book.missing.length}種類）</summary>
-        <p class="muted">
-          ジョーカーなしで2枚の札から作れる素数です。登録後、素数大富豪系の公式プリセットを既定のルールで使って初めて出した素数はHNP、サイト初なら新種発見になります。bot戦も対象です。ルールを調整した卓や自作卓の記録は自己申告として扱います。
-        </p>
-        <div class="row">
-          {#each book.missing as n}<button class="num" on:click={() => numberInfo(n, subject)}>
-              {n}
-            </button>{/each}
-        </div>
-      </details>
+      {#if !own}
+        <details>
+          <summary>2枚以下の素数（未達成{book.missing.length}種類）</summary>
+          <div class="row">
+            {#each book.missing as n}
+              <button class="num" on:click={() => numberInfo(n, subject)}>{n}</button>
+            {/each}
+          </div>
+        </details>
+      {/if}
       <div class="filters">
         <form class="row" on:submit|preventDefault={find}>
           <input
@@ -198,44 +199,38 @@
           </option>
         </select>
       </div>
-      <details>
-        <summary>
-          桁数・出した枚数で絞り込み　{visible.length}件{size ? '　' + size + '桁' : ''}{cards
-            ? '　' + cards + '枚'
-            : ''}{noHnp ? '　HNPを除く' : ''}
-        </summary>
-        <div class="row">
-          <label class="field">
-            十進数の桁数
-            <select bind:value={size}>
-              <option value={0}>すべて</option>
-              {#each [...new Set(book.entries.map((e) => e.number.length))].sort((a, b) => a - b) as n}
-                <option value={n}>{n}桁</option>
-              {/each}
-            </select>
-          </label>
-          <label class="field">
-            実戦で出した枚数
-            <select bind:value={cards}>
-              <option value={0}>すべて</option>
-              {#each [...new Set(book.entries.flatMap( (e) => e.recipes.map((t) => t.length) ))].sort((a, b) => a - b) as n}
-                <option value={n}>{n}枚</option>
-              {/each}
-            </select>
-          </label>
-          <label class="check"><input type="checkbox" bind:checked={noHnp} />HNPを除く</label>
-          <button
-            on:click={() => {
-              size = cards = 0
-              noHnp = false
-              search = ''
-              filter = 'all'
-            }}
-          >
-            絞り込みを解除
-          </button>
-        </div>
-      </details>
+      <div class="row refine">
+        <label class="field">
+          十進数の桁数
+          <select bind:value={size}>
+            <option value={0}>すべて</option>
+            {#each [...new Set(book.entries.map((e) => e.number.length))].sort((a, b) => a - b) as n}
+              <option value={n}>{n}桁</option>
+            {/each}
+          </select>
+        </label>
+        <label class="field">
+          実戦で出した枚数
+          <select bind:value={cards}>
+            <option value={0}>すべて</option>
+            {#each [...new Set(book.entries.flatMap( (e) => e.recipes.map((t) => t.length) ))].sort((a, b) => a - b) as n}
+              <option value={n}>{n}枚</option>
+            {/each}
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" bind:checked={noHnp} />HNPを除く</label>
+        <button
+          on:click={() => {
+            size = cards = 0
+            noHnp = false
+            search = ''
+            filter = 'all'
+          }}
+        >
+          絞り込みを解除
+        </button>
+        <small class="muted num" aria-live="polite">{visible.length}件</small>
+      </div>
       {#if visible.length}
         <DrillRange tokens={targets} name="図鑑の検索結果" />
         {#if features.learn && targets.length && targets.length < visible.length}
@@ -268,7 +263,7 @@
           </div>{/if}
       {:else}
         <div class="panel empty">
-          {#if search || filter !== 'all'}<p>該当する数はありません。</p>
+          {#if search || filter !== 'all' || size || cards || noHnp}<p>該当する数はありません。</p>
           {:else}<p>記録はまだありません。対局や学習、素数判定で出会った数が並びます。</p>
             <div class="row"><a href="#/play">対局ロビー</a><a href="#/math">素数判定</a></div>
           {/if}
@@ -285,12 +280,24 @@
   .overview {
     display: grid;
     grid-template-columns: 1fr 1fr 1.4fr;
+    align-items: center;
     gap: 16px;
   }
-  .overview > div {
+  .overview > * {
     display: grid;
-    align-content: start;
     gap: 4px;
+  }
+  .overview .progress-link {
+    grid-template-columns: minmax(0, 1fr);
+    color: var(--accent);
+    padding: 12px 16px;
+  }
+  .progress-link .spread {
+    flex-wrap: nowrap;
+    text-align: left;
+  }
+  .progress-link b {
+    color: var(--text);
   }
   .overview b {
     font-size: var(--xl);
@@ -300,14 +307,21 @@
     accent-color: var(--accent);
     height: 8px;
   }
-  details p {
-    margin-block: 12px;
-    font-size: var(--sm);
+  details .row {
+    margin-top: 12px;
   }
   .filters {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+  .refine {
+    align-items: end;
+    gap: 12px;
+  }
+  .refine small {
+    margin-left: auto;
+    line-height: 44px;
   }
   select {
     width: auto;
@@ -354,12 +368,18 @@
     .overview {
       grid-template-columns: 1fr 1fr;
     }
-    .overview > div:last-child {
+    .progress-link {
       grid-column: span 2;
     }
+    form {
+      flex-basis: 100%;
+    }
     .filters select {
-      flex: 1;
-      min-width: 0;
+      flex: 1 1 9rem;
+      padding-inline: 8px;
+    }
+    .refine .field {
+      flex: 1 1 auto;
     }
   }
 </style>

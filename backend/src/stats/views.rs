@@ -122,7 +122,7 @@ fn book(db: &Db, uid: &str, data: &Value) -> Reply {
         recipes: HashSet<&'a str>,
     }
     let mut entries = HashMap::new();
-    let mut pairs = two_cards();
+    let mut pairs = short_primes();
     let total = pairs.len();
     for user in db.stats.logs.keys() {
         if !all && person != user {
@@ -160,7 +160,7 @@ fn book(db: &Db, uid: &str, data: &Value) -> Reply {
             entry.kinds.insert(e.kind.as_str());
             if !e.cards.is_empty() && e.kind == "play" {
                 entry.recipes.insert(e.cards.as_str());
-                if confirmed && e.cards.len() == 2 && !e.cards.contains('X') && e.prime {
+                if confirmed && e.prime && short_play(&e.cards) {
                     pairs.remove(&e.number);
                 }
             }

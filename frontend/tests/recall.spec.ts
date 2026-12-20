@@ -211,7 +211,7 @@ test('five short turns, feedback, replaying missed hands and learning-only disco
   await expect(entries).toHaveCount(5)
   for (const value of ['47', '57', '73', '103', '113'])
     await expect(entries.getByText(value, { exact: true })).toBeVisible()
-  await expect(page.getByRole('progressbar', { name: '2枚素数の達成率' })).toHaveAttribute(
+  await expect(page.getByRole('progressbar', { name: '2枚以下の素数の達成率' })).toHaveAttribute(
     'value',
     '0',
   )

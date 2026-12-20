@@ -123,8 +123,8 @@ test('cross-links from guides, settings, profiles and other features respect the
       await expect(page.getByText('クラブの参加申請・承認')).toHaveCount(Number(flags.clubs))
     }
     if (path === 'stats/pairs') {
-      await expect(page.getByRole('heading', { name: '2枚素数の早見表' })).toBeVisible()
-      await expect(page.getByText(/^この範囲で練習/)).toHaveCount(Number(flags.learn))
+      await expect(page.getByRole('heading', { name: '自分の2枚以下の素数' })).toBeVisible()
+      await expect(page.getByText('この範囲で練習　42件')).toHaveCount(Number(flags.learn))
     }
     await checkLinks(page)
   }
