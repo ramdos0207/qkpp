@@ -77,24 +77,6 @@ export function order(games: Sheet[], key: string) {
   return games
 }
 
-export function strategyLink(
-  n: string,
-  strategy: boolean,
-  preset: string,
-  people: number,
-  matchType: string,
-  days: number,
-) {
-  const query = new URLSearchParams({
-    [strategy ? 'kind' : 'cards']: n,
-    preset,
-    people: String(people),
-    matchType,
-    days: String(days),
-  })
-  return '#/history/find/' + encodeURIComponent(query.toString())
-}
-
 export function strategyFilter(path: string, day: number) {
   const p = new URLSearchParams(path)
   const f = initialFilters()

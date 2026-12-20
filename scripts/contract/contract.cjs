@@ -1225,6 +1225,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   }
   const filter = { people: 2, matchType: 'human', preset: 'standard', days: 7 }
   const lead = await owner('stats.numbers', filter)
+  assert.ok(!('tactic' in lead))
+  assert.ok(!('strategy' in lead))
   assert.deepEqual(lead.lists, [[['23', 1], ['41', 1]], [], []])
   assert.deepEqual(lead.leads, [
     { starter: true, opening: true, firstCards: 2, size: 2, outcome: 'other', count: 1, wins: 1 },

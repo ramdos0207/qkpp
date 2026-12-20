@@ -5,7 +5,6 @@
   import { percent, ratingGroups } from './model'
   import Leads from './Leads.svelte'
   import Replies from './Replies.svelte'
-  import { strategyLink } from './find'
   import Book from './Book.svelte'
   import { certificate } from '../certificate'
   import { primePages, statsTabs } from '../destinations'
@@ -14,24 +13,13 @@
   let preset = ''
   let matchType = ''
   let days = 0
-  const views = ['空の場に出す', '札のある場に出す', '枚数別', '戦術別']
+  const views = ['空の場に出す', '札のある場に出す']
   let view = views[0]
   let side = 'all'
   let timing = 'all'
   let first = -1
   let leadSize = 0
   let replySize = 0
-  $: strategyView = view === '戦術別'
-  const labels: Record<string, string> = {
-    cut57: '57で場を流す',
-    revolution: '1729で革命',
-    joker: 'ジョーカー使用',
-    factors: '合成数出し',
-    afterDraw: '引いてから出す',
-    long: '5枚以上の出し方',
-    faces: 'T・J・Q・Kだけで2枚以上',
-    out: '上がり',
-  }
   let rankedPreset = 'standard'
   let rankedGroup = '2'
   let board = 'ratings'
@@ -128,48 +116,8 @@
         </div>
         {#if view === '空の場に出す'}
           <Leads rows={s.leads} bind:side bind:timing bind:first bind:selected={leadSize} />
-        {:else if view === '札のある場に出す'}
-          <Replies rows={s.replySizes} {filters} bind:size={replySize} />
         {:else}
-          <small class="muted">
-            オンライン対局で{strategyView
-              ? 'その戦術を使った'
-              : '指定の枚数で出した'}人の勝率です。同じ局で何度成功しても1人につき1局と数えます。bot自身の手は除きます。
-          </small>
-          <div class="scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>{strategyView ? '戦術' : '枚数'}</th><th>対局数</th><th>勝率</th><th>
-                    {strategyView ? '回数' : '誤宣言 / 試行'}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each Object.entries((strategyView ? (s.strategy ?? {}) : s.tactic) as Record<string, number[]>) as [n, t]}
-                  <tr>
-                    <td>
-                      {#if scope === 'me' && t[0]}
-                        <a
-                          href={strategyLink(n, strategyView, preset, people, matchType, days)}
-                          title="この戦術を使った局面を探す"
-                        >
-                          {strategyView ? labels[n] : n + '枚'}
-                        </a>
-                      {:else}{strategyView ? labels[n] : n + '枚'}{/if}
-                    </td><td>{t[0]}</td><td>
-                      <div class="row">
-                        <progress value={t[1]} max={Math.max(1, t[0])}></progress>{percent(
-                          t[1],
-                          t[0],
-                        )}
-                      </div>
-                    </td><td>{strategyView ? t[2] : t[3] + ' / ' + t[2]}</td>
-                  </tr>
-                {:else}<tr><td colspan="4" class="empty">該当する対局はありません。</td></tr>{/each}
-              </tbody>
-            </table>
-          </div>
+          <Replies rows={s.replySizes} {filters} bind:size={replySize} />
         {/if}
       </section>
       <div class="lists">
@@ -298,11 +246,6 @@
   }
   input[type='number'] {
     width: 88px;
-  }
-  progress {
-    width: min(120px, 16vw);
-    accent-color: var(--accent);
-    height: 12px;
   }
   .lists {
     display: grid;

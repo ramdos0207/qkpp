@@ -174,8 +174,6 @@ fn numbers(db: &Db, uid: &str, data: &Value, replies: Option<tactics::ReplyQuery
     let preset = field(data, "preset");
     let people = data["people"].as_u64().unwrap_or_default() as usize;
     let mut freq: [HashMap<&str, usize>; 3] = Default::default();
-    let mut tactic: HashMap<usize, (usize, usize, usize, usize)> = HashMap::new();
-    let mut strategy: HashMap<&str, (usize, usize, usize)> = HashMap::new();
     let match_type = field(data, "matchType");
     let days = data["days"].as_i64().unwrap_or_default();
     if !matches!(days, 0 | 7 | 30 | 365)
@@ -211,8 +209,6 @@ fn numbers(db: &Db, uid: &str, data: &Value, replies: Option<tactics::ReplyQuery
         }
         count += 1;
         wins += usize::from(g.won(uid));
-        let mut counted = HashSet::new();
-        let mut applied = HashSet::new();
         for h in &g.hands {
             if !all && h.uid != uid || h.uid.starts_with("bot:") {
                 continue;
@@ -231,42 +227,6 @@ fn numbers(db: &Db, uid: &str, data: &Value, replies: Option<tactics::ReplyQuery
             if h.number != "X" && (h.penalty || !matches!(h.number.as_str(), "0" | "1")) {
                 *freq[group].entry(&h.number).or_default() += 1;
             }
-            let entry = tactic.entry(h.cards.len()).or_default();
-            entry.2 += 1;
-            if h.penalty {
-                entry.3 += 1;
-                continue;
-            }
-            for (kind, used) in [
-                ("cut57", h.cut),
-                ("revolution", h.revolution),
-                ("joker", h.used_joker || h.cards.contains('X')),
-                ("factors", h.factors),
-                ("afterDraw", h.after_draw),
-                ("out", h.out),
-                ("long", h.cards.len() >= 5),
-                (
-                    "faces",
-                    h.cards.len() >= 2
-                        && h.cards
-                            .bytes()
-                            .all(|c| matches!(c, b'T' | b'J' | b'Q' | b'K')),
-                ),
-            ] {
-                if !used {
-                    continue;
-                }
-                let group = strategy.entry(kind).or_default();
-                group.2 += 1;
-                if applied.insert((&h.uid, kind)) {
-                    group.0 += 1;
-                    group.1 += usize::from(g.won(&h.uid));
-                }
-            }
-            if counted.insert((&h.uid, h.cards.len())) {
-                entry.0 += 1;
-                entry.1 += usize::from(g.won(&h.uid))
-            }
         }
     }
     if let Some(query) = replies {
@@ -279,10 +239,10 @@ fn numbers(db: &Db, uid: &str, data: &Value, replies: Option<tactics::ReplyQuery
         sorted.truncate(30);
         sorted
     });
-    Ok(
-        json!({"games":count,"wins":wins,"lists":lists,"tactic":tactic,"strategy":strategy,
-            "leads":leads,"replySizes":reply_sizes}),
-    )
+    Ok(json!({
+        "games": count, "wins": wins, "lists": lists,
+        "leads": leads, "replySizes": reply_sizes
+    }))
 }
 pub(super) fn leaderboard_key(data: &Value) -> String {
     field(data, "key")

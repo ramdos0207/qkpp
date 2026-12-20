@@ -26,8 +26,6 @@ for (const enlarged of [false, true]) {
         games: 500,
         wins: 248,
         lists: [[], [], []],
-        tactic: { 6: [100, 53, 112, 12] },
-        strategy: { long: [122, 60, 144] },
         leads: [
           { ...lead, outcome: 'miss', count: 12, wins: 4 },
           { ...lead, outcome: 'unanswered', count: 23, wins: 16 },
@@ -83,6 +81,8 @@ for (const enlarged of [false, true]) {
         }
       }
       await page.goto('/#/stats/numbers')
+      const views = page.getByRole('group', { name: '戦術の集計方法' })
+      await expect(views.getByRole('button')).toHaveText(['空の場に出す', '札のある場に出す'])
       await page.getByLabel('対局の先手・後手').selectOption({ label: '先手' })
       await page.getByLabel('出すタイミング').selectOption({ label: '初手' })
       const six = page.getByRole('button', { name: /6枚.*25\.0%.*100手/ })
@@ -101,7 +101,7 @@ for (const enlarged of [false, true]) {
       await page.getByLabel('対局の先手・後手').selectOption({ label: '先手' })
       await page.getByLabel('出すタイミング').selectOption({ label: '初手以外' })
       await expect(panel).toContainText('50手 ・ 選択率 100.0%')
-      await page.getByRole('button', { name: '札のある場に出す' }).press('Enter')
+      await views.getByRole('button', { name: '札のある場に出す' }).press('Enter')
       await page.getByLabel('返しの枚数').selectOption({ label: '3枚' })
       const table = page.getByRole('table', { name: '札の並び別の返し' })
       const row = table.getByRole('row').filter({ hasText: '2TK' })
@@ -115,11 +115,7 @@ for (const enlarged of [false, true]) {
       await search.press('Enter')
       await expect(table.locator('tbody tr')).toHaveCount(1)
       await expect(row).toContainText('20.0%')
-      await page.getByRole('button', { name: '枚数別' }).click()
-      await expect(page.getByRole('link', { name: '6枚' })).toHaveAttribute('href', /history\/find/)
-      await page.getByRole('button', { name: '戦術別' }).click()
-      await expect(page.getByRole('link', { name: '5枚以上の出し方' })).toBeVisible()
-      await page.getByRole('button', { name: '空の場に出す' }).click()
+      await views.getByRole('button', { name: '空の場に出す' }).click()
       await expect(panel).toContainText('50手 ・ 選択率 100.0%')
     },
   )

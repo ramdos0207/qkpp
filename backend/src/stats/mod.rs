@@ -746,8 +746,9 @@ mod tests {
         game.act(0, single("X")).unwrap();
         finish(&mut db, "solo", &game, &players, false);
         let stats = read(&db, "alice", "stats.numbers", &json!({})).unwrap();
-        assert_eq!(stats["strategy"]["joker"], json!([2, 2, 2]));
-        assert_eq!(stats["strategy"]["out"], json!([2, 2, 2]));
+        assert_eq!(stats["games"], 2);
+        assert_eq!(stats["wins"], 2);
+        assert_eq!(stats["leads"].as_array().unwrap().len(), 1);
         assert_eq!(stats["lists"], json!([[], [["6", 1]], []]));
         assert_eq!(logs(&db, "alice").len(), 3);
     }
@@ -834,8 +835,9 @@ mod tests {
             &json!({"matchType":"bot","days":7}),
         )
         .unwrap();
-        assert_eq!(numbers["strategy"]["faces"], json!([1, 1, 1]));
-        assert_eq!(numbers["strategy"]["out"], json!([1, 1, 1]));
+        assert_eq!(numbers["lists"], json!([[["1213", 1]], [], []]));
+        assert_eq!(numbers["leads"][0]["size"], 2);
+        assert_eq!(numbers["leads"][0]["wins"], 1);
         for kind in ["rated", "human"] {
             let filtered =
                 read(&db, "member", "stats.numbers", &json!({"matchType":kind})).unwrap();

@@ -1119,7 +1119,7 @@ paths:
               type: array
               items: {$ref: '#/components/schemas/GameRecord'}
           stats.numbers:
-            summary: オンライン対局での数の使用頻度と戦術別成績を取得する。scope=all は全体、people=0 は人数指定なし
+            summary: オンライン対局での数の使用頻度、空の場に出した結果、返しの分布を取得する。scope=all は全体、people=0 は人数指定なし
             access: 全員
             effect: read
             request: {$ref: '#/components/schemas/StatsFilter'}
@@ -2997,8 +2997,8 @@ components:
     Frequency:
       type: object
       additionalProperties: false
-      description: lists は素数・合成数・誤宣言の順の頻度表です。tactic は主札枚数から対局者別の使用局数、勝局数、手数、誤宣言数へのマップです。
-      required: [games, wins, lists, tactic, strategy, leads, replySizes]
+      description: lists は素数・合成数・誤宣言の順の頻度表です。
+      required: [games, wins, lists, leads, replySizes]
       properties:
         leads:
           type: array
@@ -3027,14 +3027,6 @@ components:
               digits: {type: integer, minimum: 0, description: 10進の桁数。Xの1枚出しは0}
               count: {type: integer, minimum: 1}
               answered: {type: integer, minimum: 0, description: 同じ場でさらに返された回数}
-        strategy:
-          type: object
-          description: 戦術ごとの使用局数、勝局数、使用回数。cut57・revolution・joker・factors・afterDraw・out・long・faces のうち使用実績があるもの。
-          additionalProperties:
-            type: array
-            items: {type: integer, minimum: 0}
-            minItems: 3
-            maxItems: 3
         games: {type: integer, minimum: 0}
         wins: {type: integer, minimum: 0}
         lists:
@@ -3050,13 +3042,6 @@ components:
                 - {type: integer, minimum: 0}
           minItems: 3
           maxItems: 3
-        tactic:
-          type: object
-          additionalProperties:
-            type: array
-            items: {type: integer, minimum: 0}
-            minItems: 4
-            maxItems: 4
     PuzzleRank:
       type: object
       required: [id, name, handle, rating, solved]
