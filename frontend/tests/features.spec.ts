@@ -72,7 +72,7 @@ test('navigation, stored shortcuts, finder and app shortcuts follow the build', 
   await checkLinks(page)
   await finder.locator('[href="#/math/hand/467"]').press('Enter')
   await expect(page.getByRole('heading', { name: /出せる数/ })).toBeVisible()
-  await page.getByRole('button', { name: '67を出した後の手札' }).click()
+  await page.getByRole('button', { name: '67を出した後の手札', exact: true }).click()
   await expect(page.getByRole('button', { name: '残りで探す' })).toBeVisible()
   await checkLinks(page)
 })

@@ -15,20 +15,15 @@
   } from './compute'
   import { digits, normalize, formula, verdict } from './notation'
   import { mark } from './api'
+  import type { SetOfPlays as Hand } from '../plans/cover'
 
   type Mode = 'number' | 'check' | 'hand'
-  type Hand = {
-    moves: { number: string; text: string; values: number[]; special: boolean; prime: boolean }[]
-    partial: boolean
-    joker: boolean
-  }
   type Record = { mode: Mode; input: string; count: number; time: number; label: string }
   let input = ''
-  let count = 2
+  let manualLimit: number | undefined
   let recordKey = ''
   let history: Record[] = []
   let clear = false
-  let server = false
   let details = !cached('math.simple', false)
   let realtime = cached('math.realtime', true)
   let judgment: { prime: boolean; number: string; probable?: boolean } | undefined
@@ -37,7 +32,7 @@
   let wildcard: Wildcards | undefined
   let check: Verification | undefined
   let hand: Hand | undefined
-  let resultCount = 2
+  let resultCount = 0
   let expanded = 32
   let busy: 'preview' | 'submit' | undefined
   let previewTimer: number | undefined
@@ -50,15 +45,19 @@
     history = cached(recordKey, [])
   }
   $: isHand = $route[1] === 'hand'
-  $: inputMode = modeFor(normalize(input), isHand)
-  $: minimal = !details && !isHand
-  $: recent = history.filter((item) => (item.mode === 'hand') === isHand)
   $: if ($route[0] === 'math') {
     const query = ($route[2] ?? '').slice(0, 128)
-    if (isHand) setInput(query, query.length === 1 ? 1 : 2)
+    if (isHand) setInput(query)
     else if ($route[1] === 'lookup' || $route[1] === 'check') setInput(query)
     else if (!$route[1]) setInput('')
   }
+  $: cardCount = Math.min(32, normalize(input).length)
+  $: if (manualLimit !== undefined && manualLimit >= cardCount) manualLimit = undefined
+  $: count = manualLimit ?? cardCount
+  $: if (isHand && current && (current !== normalize(input) || count !== resultCount)) resetResult()
+  $: inputMode = modeFor(normalize(input), isHand)
+  $: minimal = !details && !isHand
+  $: recent = history.filter((item) => (item.mode === 'hand') === isHand)
   $: if (!isHand) schedulePreview(normalize(input), realtime)
   onDestroy(resetResult)
 
@@ -73,9 +72,9 @@
     error = ''
     current = ''
   }
-  function setInput(sample: string, size = 2) {
+  function setInput(sample: string, size?: number) {
     input = sample
-    count = size
+    manualLimit = size
     if (sample) void submit()
     else resetResult()
   }
@@ -98,7 +97,7 @@
     current = normalize(input)
     const mode = modeFor(current, isHand)
     expanded = 32
-    resultCount = count
+    resultCount = isHand ? Math.min(manualLimit ?? 32, current.length) : 0
     if (!current) {
       error = isHand ? '手札を入力してください。' : '数または式を入力してください。'
       return
@@ -113,19 +112,20 @@
       if (only && mode === 'number') {
         const number = digits(current)
         // Above 24 digits the shared library also reports whether the result is probabilistic.
-        const result = await compute<{ prime: boolean; probable?: boolean }>(
-          { op: number.length > 24 ? 'info' : 'prime', input: current },
-          server,
-        )
+        const result = await compute<{ prime: boolean; probable?: boolean }>({
+          op: number.length > 24 ? 'info' : 'prime',
+          input: current,
+        })
         if (request !== responseId) return
         judgment = { number, prime: result.prime, probable: result.probable }
         if (!preview) reveal()
         return
       }
-      const data = await compute<NumberResult | Wildcards | Verification | Hand>(
-        { op: mode, input: current, count },
-        server,
-      )
+      const data = await compute<NumberResult | Wildcards | Verification | Hand>({
+        op: mode === 'hand' ? 'handRange' : mode,
+        input: current,
+        count: resultCount,
+      })
       if (request !== responseId) return
       let label = ''
       if ('matches' in data) {
@@ -133,14 +133,14 @@
         label = data.matches.length + '通り'
       } else if ('moves' in data) {
         hand = data
-        label = data.moves.length + (data.partial ? '以上' : '') + '件'
+        label = data.moves.length + Number(data.joker) + (data.partial ? '以上' : '') + '件'
       } else if ('valid' in data) {
         check = data
         label = data.valid ? '正しい式' : '誤った式'
         if (!preview && !only) mark(data.number)
       } else {
         answer = data
-        permutations = compute<Permutation>({ op: 'permutation', input: current }, server)
+        permutations = compute<Permutation>({ op: 'permutation', input: current })
         label = verdict(data.number, data.prime)
         if (!preview) mark(data.number, 'lookup', data.prime ? [] : (data.factors ?? []))
       }
@@ -163,7 +163,7 @@
         error =
           e instanceof Error && /[ぁ-龠]/.test(e.message)
             ? e.message
-            : '計算できません。通信を確認するか端末での判定に切り替えてください。'
+            : '端末で計算できませんでした。再読み込みしてお試しください。'
     } finally {
       if (request === responseId) busy = undefined
     }
@@ -210,27 +210,27 @@
       <Keypad bind:value={input} handOnly={isHand} title={isHand ? '手札' : '数または式'} />
       {#if isHand}
         <label class="field">
-          場に出す枚数
-          <select bind:value={count}>
-            {#each Array(11) as _, i}<option value={i + 1}>{i + 1}枚</option>{/each}
+          1手の上限枚数
+          <select
+            value={count}
+            disabled={!cardCount}
+            on:change={(e) => (manualLimit = Number(e.currentTarget.value))}
+          >
+            {#if !cardCount}<option value={0}>手札と同じ</option>{/if}
+            {#each Array(cardCount) as _, i}<option value={i + 1}>{i + 1}枚まで</option>{/each}
           </select>
         </label>
+        <small class="muted">合成数出しは左辺の札だけを数えます。</small>
       {/if}
-      <div class="submit">
-        <select aria-label="計算する場所" bind:value={server}>
-          <option value={false}>端末で計算</option>
-          <option value={true}>サーバーで計算</option>
-        </select>
-        <button class="primary" disabled={busy === 'submit'}>
-          {busy === 'submit'
-            ? '計算中…'
-            : inputMode === 'number'
-              ? '判定する'
-              : inputMode === 'hand'
-                ? '探す'
-                : '検算する'}
-        </button>
-      </div>
+      <button class="primary" disabled={busy === 'submit'}>
+        {busy === 'submit'
+          ? '計算中…'
+          : inputMode === 'number'
+            ? '判定する'
+            : inputMode === 'hand'
+              ? '探す'
+              : '検算する'}
+      </button>
       {#if error}<p role="alert" class="error">{error}</p>{/if}
     </form>
   </div>
@@ -381,7 +381,7 @@
                 </button>
               </td>
               <td>
-                <small>{item.mode === 'hand' ? item.count + '枚 ・ ' : ''}{item.label}</small>
+                <small>{item.mode === 'hand' ? item.count + '枚まで ・ ' : ''}{item.label}</small>
               </td>
               <td class="muted"><small>{dateText(item.time, true)}</small></td>
             </tr>
@@ -429,18 +429,6 @@
   .permutation strong {
     font-size: var(--lg);
     white-space: normal;
-  }
-  .submit {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
-    gap: 8px;
-  }
-  .submit select {
-    font-size: var(--sm);
-    padding: 8px 4px;
-  }
-  .submit button {
-    font-size: var(--md);
   }
   .large {
     font-size: var(--xxl);

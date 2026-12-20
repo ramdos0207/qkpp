@@ -1,5 +1,6 @@
 import { requireFeatures } from './features'
-import { test, expect, type Page, type Route } from '@playwright/test'
+import { finish } from '../src/plans/finish'
+import { test, expect, type Page } from '@playwright/test'
 
 function button(page: Page, name: string) {
   return page.locator('main').getByRole('button', { name, exact: true })
@@ -91,33 +92,49 @@ test('realtime lookup waits for complete inputs and respects manual mode', async
   await expect(page.locator('main details tbody tr')).toHaveCount(1)
 })
 
-test('a slow server preview cannot replace a newer result', async ({ page }) => {
+test('a delayed local preview cannot replace a newer result', async ({ page }) => {
+  await page.addInitScript(() => {
+    const BrowserWorker = window.Worker
+    window.Worker = class extends BrowserWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options)
+        this.addEventListener('message', (event) => {
+          if (event.data.data?.number !== '57') return
+          event.stopImmediatePropagation()
+          const id = event.data.id
+          Object.assign(window, {
+            releasePreview: () =>
+              this.dispatchEvent(
+                new MessageEvent('message', { data: { id, error: '以前の計算です。' } }),
+              ),
+          })
+        })
+      }
+    }
+  })
   await page.goto('/#/math')
-  await page.getByLabel('計算する場所').selectOption({ label: 'サーバーで計算' })
   const input = page.getByLabel('数または式')
-  const delayed = Promise.withResolvers<Route>()
-  await page.route('**/api/math', (route) => delayed.resolve(route), { times: 1 })
   await input.fill('57')
-  const previous = await delayed.promise
+  await page.waitForFunction(() => 'releasePreview' in window)
   await input.fill('QK')
   await expect(page.getByText('No.198')).toBeVisible()
-  const response = page.waitForResponse((res) => res.request() === previous.request())
-  await previous.fulfill({ json: { ok: false, error: '以前の計算です。' } })
-  await (await response).finished()
+  await page.evaluate(() => (window as any).releasePreview())
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(page.getByText('No.198')).toBeVisible()
 })
 
-test('number lookup works locally, on the server, with wildcards and formulas', async ({
-  page,
-}) => {
+test('number lookup and hands use only the local calculator', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', (req) => {
+    if (new URL(req.url()).pathname === '/api/math') requests.push(req.url())
+  })
   await page.goto('/#/math/lookup/QK')
   await expect(page.getByRole('heading', { name: '素数', exact: true })).toBeVisible()
   await expect(page.getByText('No.198', { exact: true })).toBeVisible()
   await expect(page.locator('main')).not.toContainText(
     /札での作り方|図鑑で見る|暗記リストに追加|前の素数|次の素数|入力した1文字|X は3枚/,
   )
-  await page.getByLabel('計算する場所').selectOption({ label: 'サーバーで計算' })
+  await expect(page.getByLabel('計算する場所')).toHaveCount(0)
   const input = page.locator('main form input[type="text"]')
   await input.fill('1729')
   await button(page, '判定する').click()
@@ -137,7 +154,7 @@ test('number lookup works locally, on the server, with wildcards and formulas', 
   await expect(hand).toHaveJSProperty('placeholder', '')
   await expect(page.locator('main .output')).toBeEmpty()
   await hand.fill('Q223')
-  await page.getByLabel('場に出す枚数').selectOption('1')
+  await page.getByLabel('1手の上限枚数').selectOption('1')
   await button(page, '探す').click()
   await expect(page.getByRole('cell', { name: 'Q = 2² × 3' })).toBeVisible()
   await expect(page.getByText('履歴', { exact: true })).toBeVisible()
@@ -145,22 +162,144 @@ test('number lookup works locally, on the server, with wildcards and formulas', 
   await hand.press('Enter')
   await expect(page.getByRole('heading', { name: /Xの1枚出し.*場流し/ })).toBeVisible()
   await expect(page.locator('main .output')).not.toContainText('ジョーカー1枚でも出せます')
+  await expect(page.getByLabel('計算する場所')).toHaveCount(0)
+  expect(requests).toEqual([])
 })
 
-test('Exponent towers are checked right to left on the device and the server', async ({ page }) => {
+test('plans follow the revolution, reject three solo jokers and mark unfinished searches', () => {
+  const moves = [
+    { text: 'A729', number: '1729', special: true, prime: false, values: [] },
+    { text: 'QK', number: '1213', special: false, prime: true, values: [] },
+    { text: 'AA', number: '11', special: false, prime: true, values: [] },
+  ]
+  const input = {
+    cards: 'A729QKAA',
+    hand: { moves, joker: false, partial: false },
+    first: [0],
+    soloX: false,
+    reverse: false,
+  }
+  expect(finish(input).options[0].plays.map((p) => p.text)).toEqual(['A729', 'AA', 'QK'])
+  expect(finish({ ...input, reverse: true }).options[0].plays.map((p) => p.text)).toEqual([
+    'A729',
+    'QK',
+    'AA',
+  ])
+  expect(finish(input, 0)).toMatchObject({ partial: true, options: [] })
+  expect(
+    finish({
+      ...input,
+      cards: 'XXX',
+      hand: { moves: [], joker: true, partial: false },
+      first: [],
+      soloX: true,
+    }).options,
+  ).toEqual([])
+})
+
+test('hand limits follow input, apply to every play and survive history', async ({ page }) => {
+  await page.goto('/#/math/hand')
+  const input = page.getByRole('textbox', { name: '手札' })
+  const limit = page.getByLabel('1手の上限枚数')
+  const plans = page.getByRole('region', { name: '組み切りの候補' })
+  const best = plans.locator('.best strong.number')
+  await expect(limit).toBeDisabled()
+  await input.fill('４ ５７')
+  await expect(limit).toHaveValue('3')
+  await input.fill('457QK')
+  await expect(limit).toHaveValue('5')
+  await input.press('Enter')
+  await expect(plans).toContainText('1手で上がり')
+  await limit.selectOption('3')
+  await expect(plans).toHaveCount(0)
+  await button(page, '探す').click()
+  await expect(best).toHaveText(['57', '4QK'])
+  await expect(plans).not.toContainText('1手で上がり')
+  await page.getByLabel('場の数').fill('73')
+  await expect(best).toHaveText(['QK', '547'])
+  await page.getByLabel('場の数').fill('')
+  await input.fill('578QK')
+  await input.press('Enter')
+  await expect(best).toHaveText(['QK', '857'])
+  await input.fill('8QK')
+  await input.press('Enter')
+  await expect(plans).toContainText('手札を使い切る組み方が見つかりません')
+  await page.getByText('履歴', { exact: true }).click()
+  await button(page, '457QK').first().click()
+  await expect(limit).toHaveValue('3')
+  await expect(best).toHaveText(['57', '4QK'])
+  await button(page, 'クリア').click()
+  await expect(limit).toBeDisabled()
+  await input.fill('2345557789J')
+  await expect(limit).toHaveValue('11')
+  await limit.selectOption('4')
+  await input.press('Enter')
+  await expect(best).toHaveText(['57', '4785 = 3 × 5 × J × 29'])
+})
+
+test('completed hands include cuts, duplicate cards, X and reversed leads', async ({ page }) => {
+  await page.goto('/#/math/hand/AAQK')
+  const limit = page.getByLabel('1手の上限枚数')
+  const input = page.getByRole('textbox', { name: '手札' })
+  const plans = page.getByRole('region', { name: '組み切りの候補' })
+  const best = plans.locator('.best strong.number')
+  await expect(limit).toHaveValue('4')
+  await expect(best).toHaveText(['QK', 'AA'])
+  await page.getByLabel('革命中').check()
+  await expect(best).toHaveText(['AA', 'QK'])
+  await input.fill('2357QK')
+  await limit.selectOption('2')
+  await input.press('Enter')
+  await expect(best).toHaveText(['57', 'QK', '23'])
+  await input.fill('XX')
+  await limit.selectOption('1')
+  await input.press('Enter')
+  await expect(best).toHaveText(['X', 'X'])
+  await input.fill('Q223')
+  await input.press('Enter')
+  await expect(plans.locator('.finish strong')).toHaveText('Q = 2² × 3')
+  await input.fill('2222')
+  await input.press('Enter')
+  await expect(best).toHaveText(['2', '2', '2', '2'])
+  await input.fill('22222222222222222222222222222222')
+  await input.press('Enter')
+  await expect(best).toHaveCount(32)
+  await button(page, 'クリア').click()
+  await input.fill('A23456789TJK')
+  await expect(limit).toHaveValue('12')
+  await input.press('Enter')
+  await expect(plans).toContainText('探索の上限')
+  await expect(plans.locator('.finish strong')).toHaveText(/^[A2-9TJK]{12}$/)
+})
+
+test('hand plans fit small screens with large text and keyboard input', async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'qk.prefs',
+      JSON.stringify({ theme: 'dark', textSize: 140, cardSize: 140 }),
+    ),
+  )
+  await page.goto('/#/math/hand/2345557789J')
+  await page.getByLabel('1手の上限枚数').selectOption('4')
+  await button(page, '探す').press('Enter')
+  await expect(page.locator('.best strong.number')).toHaveText(['57', '4785 = 3 × 5 × J × 29'])
+  for (const width of [360, 767, 768, 769, 1280]) {
+    await page.setViewportSize({ width, height: 880 })
+    await mobileSize(page)
+  }
+})
+
+test('Exponent towers are checked right to left on the device', async ({ page }) => {
   await page.goto('/#/math/check')
   const input = page.locator('main form input[type="text"]')
-  for (const mode of ['端末で計算', 'サーバーで計算']) {
-    await page.getByLabel('計算する場所').selectOption({ label: mode })
-    await input.fill('256=2^2^3')
-    await button(page, '検算する').click()
-    await expect(page.getByText('正しい合成数出しです')).toBeVisible()
-    await expect(page.locator('strong.expression sup sup')).toHaveText('3')
-    await input.fill('64=2^2^3')
-    await button(page, '検算する').click()
-    await expect(page.getByText('式が正しくありません')).toBeVisible()
-    await expect(page.getByText('右辺の積　256')).toBeVisible()
-  }
+  await input.fill('256=2^2^3')
+  await button(page, '検算する').click()
+  await expect(page.getByText('正しい合成数出しです')).toBeVisible()
+  await expect(page.locator('strong.expression sup sup')).toHaveText('3')
+  await input.fill('64=2^2^3')
+  await button(page, '検算する').click()
+  await expect(page.getByText('式が正しくありません')).toBeVisible()
+  await expect(page.getByText('右辺の積　256')).toBeVisible()
 })
 
 test('live judging and score entry at 360px', async ({ page }) => {
@@ -272,6 +411,7 @@ test('play a lesson, solve the alternate factorization and inspect the solution'
 })
 
 test('tutorial names the special plays for 57 and 1729', async ({ page }) => {
+  requireFeatures('learn')
   await page.goto('/#/learn/tutorial')
   await button(page, '7. 57で場を流す').click()
   await select(page, '5')
@@ -730,6 +870,12 @@ test('local judging and score entry work without connectivity', async ({ context
     await expect(page.getByText('正しい合成数出し')).toBeVisible()
     await button(page, '記録する').click()
     await expect(page.locator('main pre')).toContainText('先手:6=2*3')
+    if (installed) {
+      await page.goto('/#/math/lookup/QK')
+      await expect(page.getByText('No.198')).toBeVisible()
+      await page.goto('/#/math/hand/2357')
+      await expect(page.locator('.best strong.number')).toHaveText(['57', '23'])
+    }
   } finally {
     await context.setOffline(false)
   }
@@ -764,42 +910,39 @@ test('permutations show the ten largest distinct primes and explain empty result
   const input = page.getByLabel('数または式')
   const results = page.locator('main .permutation')
   const values = results.locator('button, strong')
-  for (const mode of ['端末で計算', 'サーバーで計算']) {
-    await page.getByLabel('計算する場所').selectOption({ label: mode })
-    await input.fill('1779K')
+  await input.fill('1779K')
+  await input.press('Enter')
+  await expect(values).toHaveText([
+    '971713',
+    '971371',
+    '917713',
+    '913771',
+    '913177',
+    '797131',
+    '791317',
+    '791137',
+    '779131',
+    '719713',
+  ])
+  await expect(results).toContainText('97A7K')
+  await values.first().press('Enter')
+  await expect(input).toHaveValue('97A7K')
+  await expect(results.locator('strong')).toHaveText('971713')
+  await expect(values).toHaveCount(10)
+  await input.fill('1J37')
+  await input.press('Enter')
+  await expect(values).toHaveText(['13711', '11731', '11317', '11173'])
+  for (const [number, reason] of [
+    ['25Q', '2または5の倍数です'],
+    ['57', '3の倍数です'],
+    ['49', '素数になりません'],
+  ]) {
+    await input.fill(number)
     await input.press('Enter')
-    await expect(values).toHaveText([
-      '971713',
-      '971371',
-      '917713',
-      '913771',
-      '913177',
-      '797131',
-      '791317',
-      '791137',
-      '779131',
-      '719713',
-    ])
-    await expect(results).toContainText('97A7K')
-    await values.first().press('Enter')
-    await expect(input).toHaveValue('97A7K')
-    await expect(results.locator('strong')).toHaveText('971713')
-    await expect(values).toHaveCount(10)
-    await input.fill('1J37')
-    await input.press('Enter')
-    await expect(values).toHaveText(['13711', '11731', '11317', '11173'])
-    for (const [number, reason] of [
-      ['25Q', '2または5の倍数です'],
-      ['57', '3の倍数です'],
-      ['49', '素数になりません'],
-    ]) {
-      await input.fill(number)
-      await input.press('Enter')
-      await expect(results.locator('p')).toHaveText(reason)
-      await expect(values).toHaveCount(0)
-    }
-    await mobileSize(page)
+    await expect(results.locator('p')).toHaveText(reason)
+    await expect(values).toHaveCount(0)
   }
+  await mobileSize(page)
 })
 
 test('four calculator tabs and tournament-only verdicts', async ({ page }) => {

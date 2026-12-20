@@ -2,6 +2,7 @@ export interface Play {
   number: string
   text: string
   prime: boolean
+  probable?: boolean
   special: boolean
   values: number[]
 }

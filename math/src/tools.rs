@@ -342,6 +342,8 @@ pub fn evaluate(data: &Value) -> Result<Value, String> {
             50_000,
         )),
         "check" => check(&input),
+        #[cfg(any(target_arch = "wasm32", test))]
+        "handRange" => crate::hand::range(&input, data["count"].as_u64().unwrap_or(0)),
         "hand" => crate::hand::search(&input, data["count"].as_u64().unwrap_or(2)),
         "prime" => Ok(json!({"prime":is_prime(&parse(&input)?)})),
         _ => Err("計算方法が見つかりません。項目を選び直してください。".into()),

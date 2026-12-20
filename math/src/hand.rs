@@ -45,10 +45,13 @@ fn append(n: u128, r: usize) -> u128 {
 }
 
 struct Search {
-    examples: BTreeMap<u128, Value>,
+    // For a plan, equal numbers can consume different cards (AA vs J,
+    // or different right sides). Keep the remaining multiset in the key.
+    examples: BTreeMap<(u128, [u8; 15], bool), Value>,
+    variants: bool,
+    number: u128,
     fuel: usize,
     partial: bool,
-    count: usize,
 }
 
 impl Search {
@@ -71,56 +74,60 @@ impl Search {
                     break;
                 }
                 if let Some(rest) = hand.take(r) {
-                    // A joker played alone has no numeric declaration.
-                    if self.count == 1 && rest.text == "X" {
-                        continue;
-                    }
                     self.build(&rest, append(n, r), needed - 1);
                 }
             }
             return;
         }
-        if n < 2 || self.examples.contains_key(&n) {
+        let solo_x = hand.text == "X";
+        if n < 2 || (!self.variants && (solo_x || self.examples.contains_key(&(n, [0; 15], false))))
+        {
             return;
         }
-        let is_prime = prime(n);
-        let mut declaration = hand.clone();
-        let mut special = false;
-        if !is_prime {
-            if matches!(n, 57 | 1729) {
-                special = true
-            } else {
-                if hand.hand.iter().sum::<u8>() < 2 {
-                    return;
-                }
-                declaration.text.push('=');
-                let Some(found) = self.rhs(&declaration, n, 2, 0) else {
-                    return;
-                };
-                declaration = found;
+        self.number = n;
+        if prime(n) {
+            if !solo_x {
+                self.record(hand, true, false);
+            }
+            return;
+        }
+        if matches!(n, 57 | 1729) {
+            self.record(hand, false, true);
+            if !self.variants {
+                return;
             }
         }
-        self.examples.insert(
-            n,
-            json!({
-                "number":n.to_string(),"text":declaration.text,"prime":is_prime,
-                "special":special,"values":declaration.values,
-            }),
-        );
+        if hand.hand.iter().sum::<u8>() >= 2 {
+            let mut declaration = hand.clone();
+            declaration.text.push('=');
+            self.rhs(&declaration, n, 2, 0);
+        }
+    }
+
+    fn record(&mut self, hand: &Partial, prime: bool, special: bool) {
+        let rest = if self.variants { hand.hand } else { [0; 15] };
+        self.examples
+            .entry((self.number, rest, self.variants && special))
+            .or_insert_with(|| {
+                json!({
+                    "number":self.number.to_string(),"text":hand.text,"prime":prime,
+                    "special":special,"values":hand.values,
+                })
+            });
     }
 
     // Take factors in increasing order. The smallest remaining prime factor
     // is <= sqrt(rest), unless rest is itself prime. In the latter case we
     // only need to match its literal decimal spelling.
-    fn rhs(&mut self, hand: &Partial, rest: u128, min: u128, prefix: u128) -> Option<Partial> {
+    fn rhs(&mut self, hand: &Partial, rest: u128, min: u128, prefix: u128) -> bool {
         if !self.visit() {
-            return None;
+            return false;
         }
         if prefix == 0 && prime(rest) {
             return if rest >= min {
                 self.literal(hand, &rest.to_string(), 1, 0)
             } else {
-                None
+                false
             };
         }
         let limit = rest.isqrt();
@@ -142,51 +149,45 @@ impl Search {
                     if e == 1 {
                         let mut more = next.clone();
                         more.text.push('*');
-                        if let Some(answer) = self.rhs(&more, remain, p, 0) {
-                            return Some(answer);
+                        if self.rhs(&more, remain, p, 0) {
+                            return true;
                         }
                     } else {
                         let mut more = next.clone();
                         more.text.push('^');
                         for spelling in crate::exponent_spellings(e) {
-                            if let Some(answer) = self.literal(&more, spelling, remain, p) {
-                                return Some(answer);
+                            if self.literal(&more, spelling, remain, p) {
+                                return true;
                             }
                         }
                     }
                     power /= p;
                     if self.partial {
-                        return None;
+                        return false;
                     }
                 }
             }
-            if p * 10 <= limit
-                && let Some(answer) = self.rhs(&next, rest, min, p)
-            {
-                return Some(answer);
+            if p * 10 <= limit && self.rhs(&next, rest, min, p) {
+                return true;
             }
             if self.partial {
-                return None;
+                return false;
             }
         }
-        None
+        false
     }
 
-    fn literal(
-        &mut self,
-        hand: &Partial,
-        digits: &str,
-        remaining: u128,
-        min: u128,
-    ) -> Option<Partial> {
+    fn literal(&mut self, hand: &Partial, digits: &str, remaining: u128, min: u128) -> bool {
         if !self.visit() {
-            return None;
+            return false;
         }
         if digits.is_empty() {
-            let mut copy = hand.clone();
             if remaining == 1 {
-                return Some(copy);
+                self.record(hand, false, false);
+                // Stop at the first spelling only for the single-width API.
+                return !self.variants;
             }
+            let mut copy = hand.clone();
             copy.text.push('*');
             return self.rhs(&copy, remaining, min, 0);
         }
@@ -204,25 +205,17 @@ impl Search {
                 continue;
             }
             if let Some(next) = hand.take(rank)
-                && let Some(answer) = self.literal(&next, &digits[width..], remaining, min)
+                && self.literal(&next, &digits[width..], remaining, min)
             {
-                return Some(answer);
+                return true;
             }
         }
-        None
+        false
     }
 }
 
-pub(crate) fn search(input: &str, count: u64) -> Result<Value, String> {
+fn parse(input: &str) -> Result<Partial, String> {
     let mut hand = Partial::default();
-    if input.is_empty()
-        || input.len() > 32
-        || count > 11
-        || count == 0
-        || count as usize > input.len()
-    {
-        return Err("手札または出す枚数が範囲外です。手札は1〜32枚、出す枚数は手札の範囲内で1〜11枚にしてください。".into());
-    }
     for b in input.bytes() {
         let rank = if b == b'1' {
             1
@@ -240,17 +233,96 @@ pub(crate) fn search(input: &str, count: u64) -> Result<Value, String> {
     if hand.hand[JOKER] > 3 {
         return Err("ジョーカーが多すぎます。Xは3枚までにしてください。".into());
     }
+    Ok(hand)
+}
+
+fn candidates(hand: &Partial, count: usize, variants: bool) -> Search {
     let mut search = Search {
         examples: BTreeMap::new(),
-        fuel: 300_000,
+        variants,
+        number: 0,
+        fuel: if variants && count > 5 {
+            90_000
+        } else {
+            300_000
+        },
         partial: false,
-        count: count as usize,
     };
-    search.build(&hand, 0, search.count);
+    search.build(hand, 0, count);
+    search
+}
+
+pub(crate) fn search(input: &str, count: u64) -> Result<Value, String> {
+    if input.is_empty()
+        || input.len() > 32
+        || count > 11
+        || count == 0
+        || count as usize > input.len()
+    {
+        return Err("手札または出す枚数が範囲外です。手札は1〜32枚、出す枚数は手札の範囲内で1〜11枚にしてください。".into());
+    }
+    let hand = parse(input)?;
+    let search = candidates(&hand, count as usize, false);
     Ok(json!({
         "moves":search.examples.into_values().rev().collect::<Vec<_>>(),
         "partial":search.partial,"joker":count==1&&hand.hand[JOKER]>0,
     }))
+}
+
+// Above 11 cards the value can exceed u128. Bound each width separately
+// so that a large search never crowds out the smaller closing plays.
+#[cfg(any(target_arch = "wasm32", test))]
+fn long_primes(
+    hand: &Partial,
+    prefix: &str,
+    needed: usize,
+    fuel: &mut usize,
+    moves: &mut Vec<Value>,
+) {
+    if *fuel == 0 {
+        return;
+    }
+    *fuel -= 1;
+    if needed == 0 {
+        let n = prefix.parse::<num_bigint::BigUint>().unwrap();
+        if is_prime(&n) {
+            moves.push(json!({
+                "number":prefix,"text":hand.text,"prime":true,"special":false,"values":hand.values,
+                "probable":n >= crate::primes::DETERMINISTIC_BOUND.into(),
+            }));
+            *fuel = fuel.saturating_sub(150);
+        }
+        return;
+    }
+    for rank in (usize::from(prefix.is_empty())..=13).rev() {
+        if *fuel == 0 {
+            break;
+        }
+        if let Some(next) = hand.take(rank) {
+            long_primes(&next, &format!("{prefix}{rank}"), needed - 1, fuel, moves);
+        }
+    }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn range(input: &str, limit: u64) -> Result<Value, String> {
+    if input.is_empty() || input.len() > 32 || limit == 0 || limit > input.len() as u64 {
+        return Err("手札は1〜32枚、上限枚数は手札の枚数以内にしてください。".into());
+    }
+    let hand = parse(input)?;
+    let mut moves = Vec::new();
+    let mut partial = false;
+    for count in 1..=limit as usize {
+        if count <= 11 {
+            let result = candidates(&hand, count, true);
+            partial |= result.partial;
+            moves.extend(result.examples.into_values().rev());
+        } else {
+            partial = true;
+            long_primes(&hand, "", count, &mut 2_000, &mut moves);
+        }
+    }
+    Ok(json!({"moves":moves,"partial":partial,"joker":hand.hand[JOKER]>0}))
 }
 
 #[cfg(test)]
@@ -264,6 +336,71 @@ mod tests {
             .iter()
             .any(|m| m["text"] == expected)
     }
+    #[test]
+    fn range_keeps_distinct_uses_of_the_same_number() {
+        let result = range("57A93", 2).unwrap();
+        let moves = result["moves"].as_array().unwrap();
+        assert_eq!(result["partial"], false);
+        assert!(moves.iter().any(|m| m["text"] == "3"));
+        assert!(
+            moves
+                .iter()
+                .any(|m| m["text"] == "57" && m["special"] == true)
+        );
+        assert!(
+            moves
+                .iter()
+                .any(|m| m["text"] == "57=3*A9" && m["special"] == false)
+        );
+        assert!(
+            moves
+                .iter()
+                .all(|m| m["text"].as_str().unwrap().split('=').next().unwrap().len() <= 2)
+        );
+        let result = range("82223", 1).unwrap();
+        let moves = result["moves"].as_array().unwrap();
+        for text in ["8=2^3", "8=2^2*2"] {
+            assert!(moves.iter().any(|m| m["text"] == text));
+        }
+        assert_eq!(
+            search("57A93", 2).unwrap()["moves"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|m| m["number"] == "57")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn range_bounds_and_long_hands() {
+        for (cards, limit) in [("", 1), ("22", 0), ("23", 3), ("XXXX", 1), ("T0", 1)] {
+            assert!(range(cards, limit).is_err());
+        }
+        assert!(range(&"2".repeat(33), 32).is_err());
+        let result = range("QX", 2).unwrap();
+        assert_eq!(result["joker"], true);
+        assert!(
+            result["moves"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["text"] == "QX" && m["values"] == json!([13]))
+        );
+        let result = range("A23456789TJK", 12).unwrap();
+        assert_eq!(result["partial"], true);
+        let moves = result["moves"].as_array().unwrap();
+        assert!(moves.iter().any(|m| m["text"] == "57"));
+        assert!(
+            moves
+                .iter()
+                .any(|m| m["text"].as_str().unwrap().len() == 12 && m["prime"] == true)
+        );
+        let cards = "Q".repeat(32);
+        assert_eq!(range(&cards, 32).unwrap()["partial"], true);
+    }
+
     #[test]
     fn decompositions() {
         assert!(has("632", 1, "6=2*3"));

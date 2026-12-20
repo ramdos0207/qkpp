@@ -32,7 +32,7 @@ export interface Verification {
   parts: { base: string; exponent: number }[]
 }
 export type Request = {
-  op: 'number' | 'info' | 'check' | 'hand' | 'prime' | 'permutation'
+  op: 'number' | 'info' | 'check' | 'hand' | 'handRange' | 'prime' | 'permutation'
   input: string
   offset?: number
   count?: number
@@ -65,19 +65,7 @@ function calculator() {
   return worker
 }
 
-/** Use the same Rust calculations locally in a worker or explicitly via HTTP. */
-export async function compute<T = NumberResult>(request: Request, server = false): Promise<T> {
-  if (server) {
-    const res = await fetch('/api/math', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
-      signal: AbortSignal.timeout(15000),
-    })
-    const body = await res.json()
-    if (!body.ok) throw new Error(body.error || '判定に失敗しました。入力を確認してください。')
-    return body.data
-  }
+export function compute<T = NumberResult>(request: Request): Promise<T> {
   return local<T>(request)
 }
 

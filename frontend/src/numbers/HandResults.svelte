@@ -8,9 +8,10 @@
   import { shortToken } from './drill-range'
   import DrillRange from './DrillRange.svelte'
   import Card from '../Card.svelte'
+  import { face, type SetOfPlays } from '../plans/cover'
+  import HandPlans from './HandPlans.svelte'
 
-  type Move = { number: string; text: string; values: number[]; special: boolean; prime: boolean }
-  export let hand: { moves: Move[]; partial: boolean; joker: boolean }
+  export let hand: SetOfPlays
   export let current: string
   export let count: number
   export let openNumber: (n: string) => void
@@ -23,19 +24,25 @@
   let empty = false
   let order = 'strength'
   let expanded = 32
-  let selected = ''
+  let selected = -1
+  let width = 0
   function remaining(hand: string, text: string) {
     let result = hand.replaceAll('1', 'A')
     for (const card of text.replace(/[=*^]/g, '')) result = result.replace(card, '')
     return result
   }
-  $: plays = hand.moves.map((m) => ({ ...m, rest: remaining(current, m.text) }))
+  $: plays = hand.moves
+    .map((m, index) => ({ ...m, index, width: face(m).length, rest: remaining(current, m.text) }))
+    .sort((a, b) => b.number.length - a.number.length || b.number.localeCompare(a.number))
+
   $: value = digits(threshold)
   $: bad = !!value && !/^[1-9][0-9]{0,63}$/.test(value)
   $: limit = value && !bad ? BigInt(value) : undefined
+  $: firstWidth = width || (limit === undefined ? 0 : Math.min(normalize(threshold).length, count))
   $: eligible = plays.filter(
     (m) =>
       !bad &&
+      (!firstWidth || firstWidth === m.width) &&
       (filter === 'all' || (filter === 'prime' ? m.prime : !m.prime)) &&
       (limit === undefined || (reverse ? BigInt(m.number) < limit : BigInt(m.number) > limit)) &&
       (!saveX || !m.values.length) &&
@@ -44,8 +51,14 @@
   $: ranked = reverse ? [...eligible].reverse() : eligible
   $: shown = order === 'fewest' ? [...ranked].sort((a, b) => a.rest.length - b.rest.length) : ranked
   $: if (shown) expanded = 32
-  $: soloX = hand.joker && !saveX && !bad && filter !== 'prime' && (!empty || current.length === 1)
-  $: choice = shown.find((m) => m.number === selected)
+  $: soloX =
+    hand.joker &&
+    firstWidth <= 1 &&
+    !saveX &&
+    !bad &&
+    filter !== 'prime' &&
+    (!empty || current.length === 1)
+  $: choice = shown.find((m) => m.index === selected)
   $: plan = features.learn && planLink([...current], reverse)
   $: tokens = shown
     .slice(0, expanded)
@@ -60,7 +73,8 @@
     saveX = empty = false
     order = 'strength'
     filter = 'all'
-    selected = ''
+    selected = -1
+    width = 0
   }
   function save() {
     const lines = [
@@ -68,7 +82,8 @@
       current +
         '　' +
         count +
-        '枚出し' +
+        '枚まで' +
+        (firstWidth ? '　初手' + firstWidth + '枚' : '') +
         (reverse ? '　革命中' : '') +
         (limit !== undefined ? '　場 ' + value : '') +
         (hand.partial ? '　探索を一部で打ち切り' : ''),
@@ -80,14 +95,20 @@
   }
 </script>
 
+<div class="spread">
+  <h2>組み切り</h2>
+  <label class="check"><input type="checkbox" bind:checked={reverse} />革命中</label>
+</div>
+<div class="row">
+  <span class="number">調べた手札　{current}（1手{count}枚まで）</span>
+  {#if plan}<a href={plan}>組み切りを練習</a>{/if}
+</div>
+<HandPlans {current} {count} {hand} first={eligible.map((m) => m.index)} {soloX} {reverse} />
 <h2>
   出せる数 <span class="muted">{shown.length}件{soloX ? ' ＋ Xの1枚出し' : ''}</span>
   {#if soloX}<span class="tag">場流し</span>{/if}
 </h2>
-<div class="row">
-  <span class="number">調べた手札　{current}（{count}枚出し）</span>
-  {#if plan}<a href={plan}>組み切りを練習</a>{/if}
-</div>
+<small class="muted">絞り込みは組み切りの初手にも適用します。</small>
 <nav class="tabs" aria-label="出せる数の種類">
   {#each [['all', 'すべて'], ['prime', '素数'], ['other', '合成数・特殊役']] as [key, title]}
     <button class:active={filter === key} on:click={() => (filter = key)}>{title}</button>
@@ -106,6 +127,15 @@
       />
     </label>
     <label class="field">
+      初手の枚数
+      <select bind:value={width}>
+        <option value={0}>
+          {limit === undefined ? '指定なし' : '自動（' + firstWidth + '枚）'}
+        </option>
+        {#each Array(count) as _, i}<option value={i + 1}>{i + 1}枚</option>{/each}
+      </select>
+    </label>
+    <label class="field">
       表示順
       <select bind:value={order}>
         <option value="strength">強い順</option>
@@ -114,12 +144,11 @@
     </label>
   </div>
   <div class="row">
-    <label class="check"><input type="checkbox" bind:checked={reverse} />革命中</label>
     {#if current.includes('X')}<label class="check">
         <input type="checkbox" bind:checked={saveX} />Xを残す
       </label>{/if}
     <label class="check"><input type="checkbox" bind:checked={empty} />上がれる手</label>
-    {#if normalize(threshold) || saveX || empty || reverse || order !== 'strength' || filter !== 'all'}<button
+    {#if normalize(threshold) || width || saveX || empty || reverse || order !== 'strength' || filter !== 'all'}<button
         class="link"
         on:click={reset}
       >
@@ -131,9 +160,6 @@
     </small>
   {/if}
 </div>
-{#if hand.partial}<p class="warning">
-    探索の上限に達しました。大きい札から見つかった候補を表示しています。
-  </p>{/if}
 {#if features.learn && soloX}
   {@const left = remaining(current, 'X')}
   {@const continuation = planLink([...left], reverse)}
@@ -152,6 +178,7 @@
           </td>
           <td class="number">
             {formula(move.text)}
+            {#if move.probable}<small>確率的判定</small>{/if}
             {#if move.special}<span class="tag">
                 {move.number === '57' ? '場流し' : '革命'}
               </span>{/if}
@@ -162,7 +189,7 @@
               class="link left"
               aria-label={move.number + 'を出した後の手札'}
               aria-expanded={choice === move}
-              on:click={() => (selected = choice === move ? '' : move.number)}
+              on:click={() => (selected = choice === move ? -1 : move.index)}
             >
               {move.rest.length}枚
             </button>
@@ -190,7 +217,7 @@
                   </div>
                 {:else}<strong>手札をすべて使って上がれます。</strong>{/if}
                 {#if features.learn && arrangeHand(left)}<a href={arrangeLink(left)}>
-                    出した{count}枚の並べ替えを練習
+                    出した{move.width}枚の並べ替えを練習
                   </a>{/if}
               </div>
             </td>
@@ -239,6 +266,8 @@
     padding: 8px 4px;
   }
   .number {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
     overflow-wrap: anywhere;
     min-width: 0;
     max-width: 100%;
