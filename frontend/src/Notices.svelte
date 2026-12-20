@@ -10,7 +10,6 @@
     event: '大会',
     follow: 'フォロー',
     club: 'クラブ',
-    other: 'その他',
   }
   const options = Object.entries(kinds).filter(([key]) => noticeEnabled(key))
   let unreadOnly = false

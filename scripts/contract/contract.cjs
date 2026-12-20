@@ -1110,15 +1110,6 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     factors: ['7', '11', '13'],
   })
   await owner('math.mark', { kind: 'lookup', number: '1213' })
-  const text = 'East:QK\nWest:6=2*3'
-  await owner('math.preview', { text })
-  const sheet = await owner('math.record', {
-    text,
-    members: { West: 'other1' },
-  })
-  await peer('math.inbox')
-  await peer('math.decide', { id: sheet.id, approve: true })
-  await owner('math.records')
   const screen = await owner('math.cast', {
     frame: {
       audience: 'analysis',
@@ -1152,12 +1143,6 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const draws = await peer('stats.history', { search: { by: 'other', kind: 'draw' } })
   assert.equal(draws.find((g) => g.id === room.id).search.hits[0].step, 1)
   await owner('stats.numbers')
-  const personal = await owner('stats.numbers', {days: 7, imports: true})
-  assert.deepEqual(personal.supplemental, [0, 0])
-  const confirmed = await peer('stats.numbers', {onsite: true})
-  assert.deepEqual(confirmed.supplemental, [1, 0])
-  const competitive = await peer('stats.numbers', {onsite: true, matchType: 'rated'})
-  assert.deepEqual(competitive.supplemental, [0, 0])
   const configured = (await playThree(owner))[host.me.id]
   assert.deepEqual(configured.hnp, [])
   assert.deepEqual(configured.discoveries, [])
@@ -1238,6 +1223,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   }
   const filter = { people: 2, matchType: 'human', preset: 'standard', days: 7 }
   const lead = await owner('stats.numbers', filter)
+  assert.deepEqual(lead.lists, [[['23', 1], ['41', 1]], [], []])
   assert.deepEqual(lead.leads, [
     { starter: true, opening: true, firstCards: 2, size: 2, outcome: 'other', count: 1, wins: 1 },
   ])

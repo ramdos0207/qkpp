@@ -937,7 +937,7 @@ paths:
               type: object
               properties:
                 id: {type: string}
-                kind: {type: string, enum: [turn, async, invite, event, follow, club, other]}
+                kind: {type: string, enum: [turn, async, invite, event, follow, club]}
                 read: {type: boolean, default: true, description: falseの場合はidを指定して1件を未読に戻す}
             result: {$ref: '#/components/schemas/Empty'}
           clubs.list:
@@ -1102,16 +1102,10 @@ paths:
               type: array
               items: {$ref: '#/components/schemas/GameRecord'}
           stats.numbers:
-            summary: 数の使用頻度と戦術別成績を取得する。scope=all は全体、people=0 は人数指定なし
+            summary: オンライン対局での数の使用頻度と戦術別成績を取得する。scope=all は全体、people=0 は人数指定なし
             access: 全員
             effect: read
-            request:
-              allOf:
-                - {$ref: '#/components/schemas/StatsFilter'}
-                - type: object
-                  properties:
-                    onsite: {type: boolean, description: 承認した対面記録を個人の頻度に加える}
-                    imports: {type: boolean, description: 自己申告した数譜を個人の頻度に加える}
+            request: {$ref: '#/components/schemas/StatsFilter'}
             result: {$ref: '#/components/schemas/Frequency'}
           stats.replies:
             summary: 札がある場に正しく出した手を主札の並びと宣言値で集計する
@@ -1177,73 +1171,6 @@ paths:
                   type: array
                   items: {$ref: '#/components/schemas/Decimal'}
             result: {$ref: '#/components/schemas/Empty'}
-          math.preview:
-            summary: 数譜を検算して名前ごとに集計する
-            access: 全員
-            effect: read
-            request:
-              type: object
-              required: [text]
-              properties:
-                text: {$ref: '#/components/schemas/SheetText'}
-            result:
-              type: object
-              additionalProperties: {$ref: '#/components/schemas/SheetSummary'}
-          math.record:
-            summary: 記録係として対局者に承認を依頼する。membersは数譜の表示名から公開のユーザーIDへの対応
-            access: 登録者
-            effect: write
-            request:
-              type: object
-              required: [text, members]
-              properties:
-                text: {$ref: '#/components/schemas/SheetText'}
-                title: {type: string}
-                members:
-                  type: object
-                  additionalProperties: {type: string}
-            result:
-              type: object
-              required: [id, count]
-              properties:
-                id: {type: string}
-                count: {type: integer, minimum: 0}
-          math.inbox:
-            summary: 自分宛ての未承認記録を取得する
-            access: 全員
-            effect: read
-            request: {$ref: '#/components/schemas/Empty'}
-            result:
-              type: array
-              items: {$ref: '#/components/schemas/Sheet'}
-          math.records:
-            summary: 自分が関わった対面記録・自己申告の最新50件を取得する。ID指定時は過去の記録を含め該当する1件、閲覧できない場合は空配列
-            access: 全員
-            effect: read
-            request:
-              type: object
-              properties:
-                id: {type: string}
-              additionalProperties: false
-            result:
-              type: array
-              maxItems: 50
-              items: {$ref: '#/components/schemas/Sheet'}
-          math.decide:
-            summary: 本人が記録の承認または辞退を行う
-            access: 登録者
-            effect: write
-            request:
-              type: object
-              required: [id, approve]
-              properties:
-                id: {type: string}
-                approve: {type: boolean}
-            result:
-              type: object
-              required: [count]
-              properties:
-                count: {type: integer, minimum: 0}
           math.cast:
             summary: 時計と判定を共有する。初回に得たkeyで更新し、close=trueで終了する
             access: 全員
@@ -1580,11 +1507,6 @@ components:
             - stats.leaders
             - stats.awards
             - math.mark
-            - math.preview
-            - math.record
-            - math.inbox
-            - math.records
-            - math.decide
             - math.cast
             - math.screen
             - learn.catalog
@@ -1752,7 +1674,6 @@ components:
         event: {type: boolean}
         follow: {type: boolean}
         club: {type: boolean}
-        other: {type: boolean}
         desktop: {type: boolean}
         motion: {type: boolean}
         smartHints: {type: boolean}
@@ -3100,8 +3021,9 @@ components:
         matchType: {type: string, enum: ['', human, bot, rated, casual]}
     Frequency:
       type: object
+      additionalProperties: false
       description: lists は素数・合成数・誤宣言の順の頻度表です。tactic は主札枚数から対局者別の使用局数、勝局数、手数、誤宣言数へのマップです。
-      required: [games, wins, lists, tactic, strategy, supplemental, leads, replySizes]
+      required: [games, wins, lists, tactic, strategy, leads, replySizes]
       properties:
         leads:
           type: array
@@ -3138,12 +3060,6 @@ components:
             items: {type: integer, minimum: 0}
             minItems: 3
             maxItems: 3
-        supplemental:
-          type: array
-          description: 個人の頻度に加えた承認済み対面と自己申告の手の数。人数・対局区分・ルールの指定があるときは含めない。
-          items: {type: integer, minimum: 0}
-          minItems: 2
-          maxItems: 2
         games: {type: integer, minimum: 0}
         wins: {type: integer, minimum: 0}
         lists:
@@ -3262,40 +3178,6 @@ components:
               maxItems: 128
               uniqueItems: true
               items: {type: integer, minimum: 0, maximum: 127}
-    SheetSummary:
-      type: object
-      description: numbersは値と札の文字列の組です。
-      required: [moves, numbers]
-      properties:
-        moves: {type: integer, minimum: 0}
-        numbers:
-          type: array
-          items:
-            type: array
-            items: {type: string}
-    Sheet:
-      type: object
-      required: [id, at, title, offline, recorder, text, decisions, mine, participant]
-      properties:
-        id: {type: string}
-        at: {type: integer, minimum: 0}
-        title: {type: string}
-        offline: {type: boolean}
-        recorder: {type: string}
-        text: {type: string}
-        decisions:
-          type: object
-          additionalProperties: {type: string, enum: [approved, declined, pending]}
-        mine: {type: boolean}
-        participant:
-          anyOf:
-            - {type: string}
-            - {type: 'null'}
-    SheetText:
-      type: string
-      maxLength: 32768
-      minLength: 1
-      description: 1行を名前と半角コロン、数譜表記の手とします。最大512行、32 KiBです。
     Puzzle:
       type: object
       required: [id, title, author, handle, official, mine, collection, preset, rating, attempts, solves, average, votes, vote,

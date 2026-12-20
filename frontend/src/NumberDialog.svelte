@@ -29,8 +29,7 @@
     learn: '学習',
     miss: '誤宣言',
     lookup: '調べた',
-    offline: '対面',
-    import: '自己申告',
+    custom: '自己申告',
   }
   onMount(() => {
     dialog.showModal()

@@ -2,7 +2,8 @@
 // reminders for the standard rule. An organizer can still record a hand
 // from another ruleset without changing the independent primality verdict.
 import { beatsField } from '../play/draft'
-import { readScore, recoverHand, type Step } from './sheet'
+import { readTurn, recoverHand, type Score, type Step } from './sheet'
+import { normalize } from './notation'
 import type { Reading } from './board'
 
 export type Entry = {
@@ -16,26 +17,35 @@ export type Trick = { field?: Field; passed: number; revolution: boolean; cleare
 type Recorded = { draw: string; turn: Step; steps: Step[] }
 const parsed = new WeakMap<Entry, Recorded>()
 
-// An opening win can end the game before the other player has a turn.
-// Preserve seats for approval and reconstruction without inventing a pass.
-export function scoreText(
-  log: Entry[],
-  players: { name: string }[],
-  complete: boolean,
-  hands?: string[],
-) {
-  const moves = log.map((e) => e.line).join('\n')
-  if (hands)
-    return [...players.map((p, i) => p.name.trim() + ':(' + hands[i] + ')'), moves]
-      .join('\n')
-      .trimEnd()
-  if (!complete || new Set(log.map((e) => e.seat)).size === players.length) return moves
-  return [...players.map((p) => p.name.trim() + ':()'), moves].join('\n')
+export function liveSheet(log: Entry[], names: string[], complete: boolean, hands?: string[]) {
+  // An opening win can end the game before the other player has a turn.
+  if (!hands && complete && new Set(log.map((e) => e.seat)).size < names.length)
+    hands = names.map(() => '')
+  const deal = hands?.map((hand, i) => names[i] + ':(' + hand + ')') ?? []
+  const text = [...deal, ...log.map((e) => e.line)].join('\n')
+  return { log, names, hands, text }
+}
+
+export type LiveSheet = ReturnType<typeof liveSheet>
+
+export function recordedScore(log: Entry[], names: string[], hands?: string[]): Score {
+  const people = names.map((name, i) => ({ name, hand: hands?.[i] ?? '', out: false }))
+  const steps = log.flatMap((entry, i) => {
+    const line = (hands?.length ?? 0) + i + 1
+    try {
+      const { turn, steps: actions } = decode(entry)
+      if (turn.out) people[entry.seat].out = true
+      return actions.map((step) => ({ ...step, line }))
+    } catch (e) {
+      throw new Error(line + '行目　' + (e as Error).message)
+    }
+  })
+  return { people, steps, deck: steps.flatMap((s) => s.drawn).join('') }
 }
 
 export function recoverDeal(log: Entry[], names: string[], remaining: string) {
   try {
-    const score = readScore(log.map((e) => e.line).join('\n'), names)
+    const score = recordedScore(log, names)
     let error = ''
     const hands = score.people.map((p, seat) => {
       if (!p.out && !remaining) return ''
@@ -57,7 +67,7 @@ export function recoverDeal(log: Entry[], names: string[], remaining: string) {
 export function decode(entry: Entry): Recorded {
   const known = parsed.get(entry)
   if (known) return known
-  const { steps } = readScore(entry.line)
+  const steps = readTurn(entry.seat, normalize(entry.line.slice(entry.line.indexOf(':') + 1)))
   const turn = steps.at(-1)!
   const draw = steps[0].action.type === 'draw' ? steps[0].drawn.join('') : ''
   const row = { draw, turn, steps }

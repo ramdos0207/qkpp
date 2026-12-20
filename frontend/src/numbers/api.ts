@@ -24,7 +24,7 @@ export function inspectStudy(position: Position, best: Recording, alternative?: 
 }
 
 // A local reconstruction has a known prefix but an incomplete draw pile.
-// Do not carry the file name, account names or the unverified suffix over.
+// Only the verified moves and position go to the editor.
 export function inspectScore(position: Position, sheet: Recording) {
   sendToEditor({ ...position, reference: sheet.log.slice(0, 32), sheet })
 }

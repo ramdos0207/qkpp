@@ -110,7 +110,7 @@ fn configured_presets_award_without_changing_the_book_and_discovery_is_global() 
         assert_eq!(outcome["b"]["achievements"], json!(["沈黙"]));
         assert_eq!(outcome["a"]["hnp"], json!([]));
         assert_eq!(outcome["a"]["discoveries"], json!([]));
-        assert_eq!(db.stats.logs["a"][0].kind, "import");
+        assert_eq!(db.stats.logs["a"][0].kind, "custom");
         let mut db: Db = serde_json::from_value(json!(db)).unwrap();
         assert_eq!(result(&mut db, &game)["a"]["achievements"], json!([]));
         let mut standard = position("3", "");
@@ -348,7 +348,7 @@ fn shared_prime_goes_to_the_first_play_even_when_the_other_player_wins() {
 }
 
 #[test]
-fn short_primes_combine_across_tables_but_not_from_imports_or_jokers() {
+fn short_primes_combine_across_tables_but_not_from_custom_games_or_jokers() {
     let mut db = members();
     // Use J and K instead of AA and A3, and only one of AK and J3.
     let recipes = "J K A7 A9 J3 23 29 2J 3A 37 3J 3K 4A 43 47 53 59 6A 67
@@ -364,7 +364,7 @@ fn short_primes_combine_across_tables_but_not_from_imports_or_jokers() {
         game.act(0, play(n)).unwrap();
         result(&mut db, &game);
     }
-    crate::stats::encounter(&mut db, "a", "import", "7", "7", "/math");
+    crate::stats::encounter(&mut db, "a", "custom", "7", "7", "/math");
     let mut game = position("X3", "");
     game.settings.base = 2;
     game.act(

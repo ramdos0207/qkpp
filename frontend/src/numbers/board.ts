@@ -1,7 +1,4 @@
-import { get } from 'svelte/store'
-import { cached, me, remember } from '../app'
 import { normalize, ranks } from './notation'
-import { ownerOf } from './sheet-shelf'
 
 export type Reading = {
   number: string
@@ -24,19 +21,13 @@ export type Frame = {
   reading: Reading
   score?: PublicScore
 }
-export type Seat = { name: string; handle: string; hand?: string }
+export type Seat = { name: string; uid?: string; hand?: string }
 export type Setup = {
   players: Seat[]
   minutes: number
   increment: number
   mode: 'turn' | 'total'
   signal?: number
-}
-export type Sheet = {
-  title: string
-  text: string
-  members: Record<string, string>
-  offline: boolean
 }
 export const blank: Reading = {
   number: '',
@@ -45,10 +36,7 @@ export const blank: Reading = {
   prime: false,
   mistake: false,
 }
-export const initials: Seat[] = [
-  { name: '先手', handle: '' },
-  { name: '後手', handle: '' },
-]
+export const initials: Seat[] = [{ name: '先手' }, { name: '後手' }]
 
 export function clock(ms: number) {
   const seconds = Math.ceil(Math.max(0, ms) / 1000)
@@ -171,21 +159,4 @@ export function download(text: string, title: string) {
   link.href = href
   link.click()
   setTimeout(() => URL.revokeObjectURL(href), 1000)
-}
-
-// If browser storage is full or blocked, still let a scorekeeper transfer
-// and download the current sheet without leaving the running SPA.
-const unsaved = new Map<string, Sheet>()
-const keyFor = (owner: string) => (owner === 'guest' ? 'sheet' : 'sheet.work.' + owner)
-export function draft(owner = ownerOf(get(me))): Sheet {
-  return (
-    unsaved.get(owner) ??
-    cached(keyFor(owner), { title: '', text: '', members: {}, offline: false })
-  )
-}
-export function saveDraft(sheet: Sheet, owner = ownerOf(get(me))) {
-  const stored = remember(keyFor(owner), sheet)
-  if (stored) unsaved.delete(owner)
-  else unsaved.set(owner, sheet)
-  return stored
 }

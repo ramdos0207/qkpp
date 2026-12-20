@@ -4,8 +4,7 @@
   import { presets } from '../rules/types'
   import HandFlow from '../play/HandFlow.svelte'
   import { inspectScore } from './api'
-  import { download, type Sheet } from './board'
-  import { keepCopy } from './sheet-shelf'
+  import { download } from './board'
   import { PositionLab } from './position-lab'
   import {
     defaultHands,
@@ -20,7 +19,6 @@
   import type { ReplaySelection } from './sheet-navigation'
 
   export let score: Score
-  export let source: Sheet | undefined
   export let text: string
   export let title: string
   export let index: number | undefined
@@ -190,17 +188,6 @@
         >
           配札つきで数譜を保存
         </button>
-        {#if source && text !== withDeal(text, score, setup.value)}
-          <button
-            class="link"
-            on:click={() =>
-              source &&
-              setup.value &&
-              keepCopy({ ...source, text: withDeal(text, score, setup.value) })}
-          >
-            配札つきの控えを残す
-          </button>
-        {/if}
       {/if}
     </div>
   {/if}

@@ -6,8 +6,7 @@ export const sources: Record<string, string> = {
   factor: '素因数',
   lookup: '調べた',
   miss: '誤宣言',
-  offline: '対面',
-  import: '自己申告',
+  custom: '自己申告',
 }
 export type Entry = {
   number: string

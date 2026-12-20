@@ -5,53 +5,6 @@ use crate::{
 };
 use tokio_postgres::{Transaction, types::Json};
 
-async fn sheets(tx: &Transaction<'_>, db: &mut Db, uid: &str, op: &str, data: &Value) -> Result {
-    let rows = match op {
-        "math.decide" => {
-            tx.query(
-                "SELECT sheet FROM qk_sheets WHERE id=$1",
-                &[&field(data, "id")],
-            )
-            .await?
-        }
-        "math.inbox" | "math.records" => {
-            let requested =
-                (op == "math.records" && data.get("id").is_some()).then(|| field(data, "id"));
-            tx.query(
-                "SELECT sheet FROM qk_sheets s WHERE ($2::text IS NULL OR id=$2) AND
-                ((NOT $3 AND recorder=$1) OR id IN (SELECT p.sheet FROM qk_parties p
-                WHERE p.uid=$1 AND (NOT $3 OR p.decision='pending'))) ORDER BY seq DESC
-                    LIMIT 50",
-                &[&uid, &requested, &(op == "math.inbox")],
-            )
-            .await?
-        }
-        _ => {
-            if let Some(members) = data["members"].as_object() {
-                let handles = members
-                    .values()
-                    .filter_map(Value::as_str)
-                    .map(|s| s.trim().trim_start_matches('@').to_ascii_lowercase())
-                    .collect::<Vec<_>>();
-                storage::handles(tx, db, &handles).await?;
-            }
-            tx.query(
-                "SELECT sheet FROM qk_sheets WHERE recorder=$1 AND offline AND
-                        md5(sheet->>'text')=md5($2::text) AND sheet->>'text'=$2 LIMIT 1",
-                &[&uid, &field(data, "text")],
-            )
-            .await?
-        }
-    };
-    let mut authors = vec![];
-    for r in rows.into_iter().rev() {
-        let sheet: records::Sheet = r.try_get::<_, Json<_>>(0)?.0;
-        authors.push(sheet.recorder.clone());
-        db.learning.records.sheets.push(sheet);
-    }
-    storage::users(tx, db, &authors).await
-}
-
 async fn race(tx: &Transaction<'_>, db: &mut Db, uid: &str, op: &str, data: &Value) -> Result {
     let key = race::key(data["daily"] == true, now());
     let rows = if op == "learn.scores" {
@@ -102,15 +55,11 @@ pub(crate) async fn load(
     data: &Value,
 ) -> Result {
     match op {
-        "math.record" | "math.decide" | "math.inbox" | "math.records" => {
-            return sheets(tx, db, uid, op, data).await;
-        }
         "learn.scores" | "learn.draw" | "learn.race" | "learn.play" => {
             return race(tx, db, uid, op, data).await;
         }
         "register" => race(tx, db, uid, op, data).await?,
         "learn.verify" | "learn.poll" => return Ok(()),
-        _ if !op.starts_with("learn.") => return Ok(()),
         _ => {}
     }
     let mut ids = vec![field(data, "id").to_string()];
@@ -167,24 +116,6 @@ pub(crate) async fn save(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
     }
     let prior = &before.learning;
     let next = &db.learning;
-    for s in &next.records.sheets {
-        if changed(prior.records.sheets.iter().find(|o| o.id == s.id), s)? {
-            tx.execute(
-                "INSERT INTO qk_sheets(id,recorder,offline,sheet) VALUES($1,$2,$3,$4)
-                ON CONFLICT(id) DO UPDATE SET sheet=$4",
-                &[&s.id, &s.recorder, &s.offline, &crate::storage::document(s)],
-            )
-            .await?;
-            for p in s.parties.values() {
-                tx.execute(
-                    "INSERT INTO qk_parties(sheet,uid,decision) VALUES($1,$2,$3)
-                    ON CONFLICT(sheet,uid) DO UPDATE SET decision=$3",
-                    &[&s.id, &p.uid, &p.decision],
-                )
-                .await?;
-            }
-        }
-    }
     for (key, p) in &next.puzzles.items {
         if changed(prior.puzzles.items.get(key), p)? {
             let author = (!p.author.is_empty()).then_some(&p.author);

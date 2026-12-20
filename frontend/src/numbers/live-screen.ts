@@ -47,9 +47,7 @@ export async function analyze(
   log: Entry[],
   seat: number,
 ): Promise<Analysis> {
-  const steps = log.flatMap((entry) =>
-    decode(entry).steps.map((step) => ({ ...step, seat: entry.seat })),
-  )
+  const steps = log.flatMap((entry) => decode(entry).steps)
   await session.ask('position', {
     settings: preset(),
     hands: hands.map((h) => Array.from(h)),

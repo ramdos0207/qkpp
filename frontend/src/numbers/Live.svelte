@@ -6,7 +6,7 @@
   import LiveClock from './LiveClock.svelte'
   import { vibrate } from '../play/alerts'
   import LiveRanks from './LiveRanks.svelte'
-  import { comparison, redraft, recoverDeal, scoreText, track, type Entry } from './live-trick'
+  import { comparison, redraft, recoverDeal, liveSheet, track, type Entry } from './live-trick'
   import SheetReview from './SheetReview.svelte'
   import OfflineReady from '../OfflineReady.svelte'
   import { onMount } from 'svelte'
@@ -24,8 +24,6 @@
     sound,
     type Identity,
   } from '../app'
-  import { keepCopy, replaceable } from './sheet-shelf'
-  import { leaveTable } from './sheet-navigation'
   import { compute, type Verification } from './compute'
   import { normalize, verdict, factors } from './notation'
   import {
@@ -41,8 +39,6 @@
     blank,
     initials,
     download,
-    draft,
-    saveDraft,
   } from './board'
   import { mark } from './api'
   import Keypad from './Keypad.svelte'
@@ -121,7 +117,6 @@
   let submitting = false
   let attached = true
   let winner = ''
-  let copyFailed = false
   let screen: HTMLElement
   let fullscreen = false
   let busy = false
@@ -148,10 +143,7 @@
   let savedOk = true
   $: places = log.filter((entry) => entry.line.endsWith('#')).map((entry) => entry.seat)
   $: complete = places.length >= setup.players.length - 1
-  $: firstHandle = setup.players[places[0]]?.handle.trim().replace(/^@+/, '').toLowerCase()
-  $: first = firstHandle
-    ? table?.players.find((p) => p.handle.toLowerCase() === firstHandle)
-    : undefined
+  $: first = table?.players.find((p) => p.id === setup.players[places[0]]?.uid)
   $: confirmed = table?.players.find((p) => p.id === table?.winner)
   $: if (eventId && tableId && $online) void loadTable()
   $: warningMs = (setup.signal ?? $prefs.countdown) * 1000
@@ -170,19 +162,14 @@
   $: snapshot = { setup, frame, log, title, recording, edit, options, configuring, remaining }
   $: savedOk = remember(localKey, snapshot)
   $: fullScore = recording && options.full
+  $: names = setup.players.map((p) => p.name.trim())
   $: recovered =
-    fullScore && options.later && complete
-      ? recoverDeal(
-          log,
-          setup.players.map((p) => p.name.trim()),
-          remaining,
-        )
-      : undefined
+    fullScore && options.later && complete ? recoverDeal(log, names, remaining) : undefined
   $: hands =
     fullScore && !options.later
       ? setup.players.map((p) => normalize(p.hand ?? '').replaceAll('1', 'A'))
       : recovered?.hands
-  $: text = scoreText(log, setup.players, complete, hands)
+  $: sheet = liveSheet(log, names, complete, hands)
   $: trick = track(log, setup.players.length)
   $: caution = comparison(trick, record, frame.reading.number)
   $: used = record.split('|')[0].replace(/[=*^]/g, '').length
@@ -268,7 +255,7 @@
         !record &&
         !frame.running &&
         setup.players.length === initials.length &&
-        setup.players.every((p, i) => p.name === initials[i].name && !p.handle && !p.hand) &&
+        setup.players.every((p, i) => p.name === initials[i].name && !p.uid && !p.hand) &&
         table.players.length >= 2
       ) {
         const labels = table.players.map((p) => p.name.replaceAll('：', '・').trim())
@@ -277,7 +264,7 @@
           name: distinguish
             ? i + 1 + '席 ' + Array.from(labels[i]).slice(0, 18).join('')
             : labels[i],
-          handle: p.handle,
+          uid: p.id,
         }))
         title = (table.name + ' 第' + table.round + '回戦 第' + table.table + '卓 ' + table.role)
           .trim()
@@ -308,24 +295,17 @@
           player.name +
           'さん（@' +
           player.handle +
-          '）の勝利で確定しますか？' +
-          (log.length
-            ? '\n数譜はこの端末に控えを残します。参加者への承認依頼は別の操作です。'
-            : ''),
+          '）の勝利で確定しますか？',
       )
     )
       return
     submitting = true
     freeze()
-    const copy = log.length ? sheet : undefined
     try {
       await call('events.result', { eventId, tableId, winner: player.id })
       if (!attached) return
       table.winner = player.id
-      // Completed tables have no scorekeeper link in the tournament list.
-      // Leave a local route back to the sheet and never send it implicitly.
-      if (copy) copyFailed = !keepCopy(copy)
-      else go('/events/' + eventId)
+      if (!log.length) go('/events/' + eventId)
     } catch (e) {
       if (!attached) return
       toast((e as Error).message, true)
@@ -451,10 +431,7 @@
     if (active) start()
   }
   function addSeat() {
-    setup.players = [
-      ...setup.players,
-      { name: '第' + (setup.players.length + 1) + '席', handle: '' },
-    ]
+    setup.players = [...setup.players, { name: '第' + (setup.players.length + 1) + '席' }]
     resetClock()
   }
   function rename(i: number, field: HTMLInputElement) {
@@ -695,7 +672,7 @@
     }
   }
   function forgetHands() {
-    setup.players = setup.players.map(({ name, handle }) => ({ name, handle }))
+    setup.players = setup.players.map(({ name, uid }) => ({ name, uid }))
   }
   function clearLog() {
     if (key) void share()
@@ -703,7 +680,6 @@
     configure()
     remaining = ''
     forgetHands()
-    copyFailed = false
     winner = ''
     log = []
     award = mistake = false
@@ -712,19 +688,6 @@
     resetClock()
     resetConfirm = false
     clearTurn()
-  }
-  $: sheet = {
-    title,
-    text,
-    offline: true,
-    members: Object.fromEntries(setup.players.map((p) => [p.name.trim(), p.handle.trim()])),
-  }
-  function review() {
-    freeze()
-    if (!replaceable(draft(), sheet)) return
-    leaveTable(path, text)
-    saveDraft(sheet)
-    go('/math/records')
   }
   async function updateAnalysis(
     enabled: boolean,
@@ -1027,17 +990,6 @@
             </small>{/if}
         {/if}
       {:else}<small class="muted">結果は大会の主催者が登録します。</small>{/if}
-      {#if log.length}
-        <small>
-          大会結果の登録と数譜の承認は別々です。図鑑に反映するには参加者本人の承認が必要です。
-        </small>
-        {#if copyFailed}
-          <p class="warning" role="alert">
-            数譜の控えを残せませんでした。大会に戻る前にファイルに保存してください。
-          </p>
-          <div><button on:click={() => download(text, title)}>数譜をファイルに保存</button></div>
-        {/if}
-      {/if}
       <div class="row">
         {#if table.host && !table.winner}<button
             disabled={!winner || busy || submitting || loadingTable || !$online || $me.guest}
@@ -1045,9 +997,6 @@
           >
             大会に結果を登録
           </button>{/if}
-        {#if log.length}
-          <button disabled={busy || submitting} on:click={review}>承認依頼の準備</button>
-        {/if}
         {#if submitting}
           <small role="status">結果を登録しています…</small>
         {:else}
@@ -1121,34 +1070,18 @@
       </div>
     {/if}
     {#if complete || options.detail}
-      <pre class="panel number">{text}</pre>
+      <pre class="panel number">{sheet.text}</pre>
     {/if}
     {#if complete}
-      <SheetReview {text} {title} names={setup.players.map((p) => p.name)} source={sheet} {path} />
+      <SheetReview {sheet} {title} {path} />
     {/if}
     <div class="row">
-      <button disabled={busy} on:click={review}>記録を確認</button>
-      <button on:click={() => download(text, title)}>数譜を保存</button>
-      <button disabled={busy} on:click={() => keepCopy(sheet)}>控えを保存</button>
+      <button on:click={() => download(sheet.text, title)}>数譜を保存</button>
       {#if resetConfirm}
-        <button
-          class="primary"
-          disabled={busy}
-          on:click={() => {
-            if (keepCopy(sheet)) clearLog()
-          }}
-        >
-          控えを残して次へ
-        </button>
         <button class="danger" disabled={busy} on:click={clearLog}>数譜を消して次の対局へ</button>
         <button on:click={() => (resetConfirm = false)}>戻る</button>
       {:else}<button disabled={busy} on:click={() => (resetConfirm = true)}>次の対局</button>{/if}
     </div>
-    <small>
-      控えは<a href="#/math/records">対面の記録</a>から開けます。{$me.guest
-        ? 'ゲストの控えはこのブラウザを使う人も開けます。'
-        : '控えはこのブラウザでアカウントごとに保存します。'}
-    </small>
   {/if}
   <section class="stack">
     <h2>卓と時計の設定</h2>
@@ -1164,7 +1097,6 @@
               on:change={(e) => rename(i, e.currentTarget)}
             />
           </label>
-          <label class="field">ID（任意）<input bind:value={setup.players[i].handle} /></label>
           <button
             disabled={busy ||
               editing ||
@@ -1207,7 +1139,6 @@
   {#if configuring}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <button class="primary" on:click={begin}>{log.length ? '対局に戻る' : '対局を始める'}</button>
-    <div><a href="#/math/records">対面の記録と承認依頼</a></div>
   {/if}
   <OfflineReady />
 </section>

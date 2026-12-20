@@ -1,13 +1,7 @@
-, extra AS (
-    SELECT number,prime,kind FROM qk_encounters WHERE uid=$1 AND at_ms >= $7
-      AND (($8 AND kind='offline') OR ($9 AND kind='import'))
-), freq AS (
-    SELECT category,number,count(*) AS n FROM (
-        SELECT CASE WHEN penalty THEN 2 WHEN prime THEN 0 ELSE 1 END category,number
-        FROM hands WHERE number<>'X' AND (penalty OR number NOT IN ('0','1'))
-        UNION ALL
-        SELECT CASE WHEN prime THEN 0 ELSE 1 END,number FROM extra WHERE number NOT IN ('0','1')
-    ) f GROUP BY category,number
+, freq AS (
+    SELECT CASE WHEN penalty THEN 2 WHEN prime THEN 0 ELSE 1 END AS category,number,count(*) AS n
+    FROM hands WHERE number<>'X' AND (penalty OR number NOT IN ('0','1'))
+    GROUP BY 1,number
 ), leads AS (
     SELECT (field_play->>'starter')::boolean AS starter, (field_play->>'opening')::boolean AS opening,
         (field_play->>'firstCards')::int AS "firstCards", size, field_play->>'outcome' AS outcome,
@@ -37,6 +31,5 @@ SELECT json_build_object(
     'leads',coalesce((SELECT json_agg(l ORDER BY starter,opening,"firstCards",size,outcome COLLATE "C") FROM leads l),'[]'),
     'replySizes',coalesce((SELECT json_agg(s ORDER BY size,digits) FROM reply_sizes s),'[]'),
     'tactic',coalesce((SELECT json_object_agg(size,stats) FROM tactics),'{}'),
-    'strategy',coalesce((SELECT json_object_agg(kind,stats) FROM strategy),'{}'),
-    'supplemental',(SELECT json_build_array(count(*) FILTER(WHERE kind='offline'),count(*) FILTER(WHERE kind='import')) FROM extra)
+    'strategy',coalesce((SELECT json_object_agg(kind,stats) FROM strategy),'{}')
 ) FROM matches

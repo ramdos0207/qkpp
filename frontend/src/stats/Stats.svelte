@@ -14,8 +14,6 @@
   let preset = ''
   let matchType = ''
   let days = 0
-  let onsite = false
-  let imports = false
   const views = ['空の場に出す', '札のある場に出す', '枚数別', '戦術別']
   let view = views[0]
   let side = 'all'
@@ -46,17 +44,8 @@
   $: page =
     $route[1] === 'pairs' || statsTabs.some(([slug]) => slug === $route[1]) ? $route[1] : 'book'
   $: owner = $route[2] || ''
-  $: canInclude = scope === 'me' && !people && !preset && !matchType
   $: filters = { scope, people, preset, matchType, days }
-  $: summary = query(
-    'stats.numbers',
-    {
-      ...filters,
-      onsite: canInclude && onsite,
-      imports: canInclude && imports,
-    },
-    page === 'numbers',
-  )
+  $: summary = query('stats.numbers', filters, page === 'numbers')
   $: leaders = query('stats.leaders', { key: rankedPreset + ':' + rankedGroup }, page === 'leaders')
   $: awards = query<any[]>('stats.awards', {}, page === 'awards')
   $: profile = query('stats.profile', {}, page === 'certificate')
@@ -183,29 +172,6 @@
           </div>
         {/if}
       </section>
-      {#if scope === 'me' && !$me.guest}
-        <fieldset class="stack">
-          <legend>出現頻度に含める記録</legend>
-          {#if canInclude}
-            <div class="row">
-              <label class="check">
-                <input type="checkbox" bind:checked={onsite} />承認済みの対面記録
-              </label>
-              <label class="check">
-                <input type="checkbox" bind:checked={imports} />自己申告の数譜
-              </label>
-            </div>
-            <small class="muted">
-              対面{s.supplemental?.[0] || 0}手、自己申告{s.supplemental?.[1] ||
-                0}手を含みます。対局数や勝率、実戦で出した素数の種類数には影響しません。
-            </small>
-          {:else}
-            <small class="muted">
-              対面や自己申告を含めるには、対局の種類・ルール・人数の絞り込みを解除してください。
-            </small>
-          {/if}
-        </fieldset>
-      {/if}
       <div class="lists">
         {#each ['よく出す素数', 'よく出す合成数', '誤宣言しやすい数'] as label, i}
           <section class="stack">

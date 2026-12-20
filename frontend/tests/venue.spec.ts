@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import type { Frame } from '../src/numbers/board'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -73,8 +74,7 @@ test('a score sheet stays downloadable when device storage is full', async ({ pa
   await page.addInitScript(() => {
     const original = Storage.prototype.setItem
     Storage.prototype.setItem = function (key, value) {
-      if (key === 'qk.sheet' || key.startsWith('qk.live.'))
-        throw new DOMException('Full', 'QuotaExceededError')
+      if (key.startsWith('qk.live.')) throw new DOMException('Full', 'QuotaExceededError')
       original.call(this, key, value)
     }
   })
@@ -83,12 +83,12 @@ test('a score sheet stays downloadable when device storage is full', async ({ pa
   await button(page, '対局を始める').click()
   await declare(page, 'QK')
   await expect(page.locator('main [role=alert]')).toContainText('端末に記録を保存できません')
-  await button(page, '記録を確認').click()
   await expect(page.locator('main pre')).toHaveText('先手:QK')
-  await expect(page.locator('main [role=alert]')).toContainText('下書きを保存できません')
   const pending = page.waitForEvent('download')
   await button(page, '数譜を保存').click()
-  expect((await pending).suggestedFilename()).toMatch(/\.txt$/)
+  const file = await pending
+  expect(file.suggestedFilename()).toMatch(/\.txt$/)
+  expect(await readFile(await file.path(), 'utf8')).toBe('先手:QK\n')
 })
 
 test('automatic clock switch keeps the pending declaration and only adds time once', async ({
@@ -165,8 +165,6 @@ test('full sheets recover initial hands using draws, penalties and the final han
   await page.getByLabel('先手の残った札').fill('4J')
   await expect(sheet).toHaveText('先手:(4)\n後手:(Q)\n先手:4,P(J)\n後手:D(K)QK#')
   await page.reload()
-  await expect(sheet).toContainText('先手:(4)')
-  await button(page, '記録を確認').click()
   await expect(page.locator('main pre')).toHaveText('先手:(4)\n後手:(Q)\n先手:4,P(J)\n後手:D(K)QK#')
 })
 
@@ -233,8 +231,8 @@ for (const audience of ['players', 'spectators', 'analysis']) {
       await button(page, '共有を停止').click()
       await button(page, '設定に戻る').click()
       await expect(page.getByLabel('先手の初期手札')).toHaveValue('QK57')
+      await page.getByLabel('この端末に表示する情報').selectOption({ label: '詳細も表示' })
       await button(page, '対局に戻る').click()
-      await button(page, '記録を確認').click()
       await expect(page.locator('main pre')).toHaveText(
         /^先手:\(QK57\)\n後手:\(A739\)\n先手:D\(T\)57/,
       )

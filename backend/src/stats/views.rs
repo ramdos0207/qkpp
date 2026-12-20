@@ -48,8 +48,7 @@ fn details(db: &Db, uid: &str, data: &Value) -> Reply {
         .rev()
         .filter(|e| {
             e.number == value
-                && (uid == subject
-                    || matches!(e.kind.as_str(), "play" | "offline" | "seen" | "miss"))
+                && (uid == subject || matches!(e.kind.as_str(), "play" | "seen" | "miss"))
         })
         .map(|e| {
             let mut row = json!(e);
@@ -136,10 +135,7 @@ fn book(db: &Db, uid: &str, data: &Value) -> Reply {
             if all && (!matches!(e.kind.as_str(), "play" | "miss") || !confirmed) {
                 continue;
             }
-            if !all
-                && person != uid
-                && !matches!(e.kind.as_str(), "play" | "offline" | "seen" | "miss")
-            {
+            if !all && person != uid && !matches!(e.kind.as_str(), "play" | "seen" | "miss") {
                 continue;
             }
             let entry = entries.entry(e.number.as_str()).or_insert_with(|| Item {
@@ -192,7 +188,6 @@ fn numbers(db: &Db, uid: &str, data: &Value, replies: Option<tactics::ReplyQuery
     } else {
         day(now()) + 1 - days
     };
-    let mut supplemental = [0_usize; 2];
     let (mut count, mut wins) = (0, 0);
     let limit = if db.users[uid].registered() {
         day(db.users[uid].created)
@@ -278,24 +273,6 @@ fn numbers(db: &Db, uid: &str, data: &Value, replies: Option<tactics::ReplyQuery
         return Ok(explorer.page(&query));
     }
     let (leads, reply_sizes) = explorer.summary();
-    // Approved physical records and self-reports affect personal
-    // frequencies only. Neither has server-verified finish order or rules.
-    if !all && preset.is_empty() && people == 0 && match_type.is_empty() {
-        for e in logs(db, uid) {
-            if day(e.at) < since {
-                continue;
-            }
-            let index = match e.kind.as_str() {
-                "offline" if data["onsite"] == true => 0,
-                "import" if data["imports"] == true => 1,
-                _ => continue,
-            };
-            supplemental[index] += 1;
-            if !matches!(e.number.as_str(), "0" | "1") {
-                *freq[usize::from(!e.prime)].entry(&e.number).or_default() += 1;
-            }
-        }
-    }
     let lists = freq.map(|f| {
         let mut sorted = f.into_iter().collect::<Vec<_>>();
         sorted.sort_by_key(|&(n, c)| (std::cmp::Reverse(c), n.len(), n));
@@ -303,7 +280,7 @@ fn numbers(db: &Db, uid: &str, data: &Value, replies: Option<tactics::ReplyQuery
         sorted
     });
     Ok(
-        json!({"games":count,"wins":wins,"lists":lists,"tactic":tactic,"strategy":strategy,"supplemental":supplemental,
+        json!({"games":count,"wins":wins,"lists":lists,"tactic":tactic,"strategy":strategy,
             "leads":leads,"replySizes":reply_sizes}),
     )
 }

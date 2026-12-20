@@ -172,7 +172,7 @@ pub(super) async fn book(tx: &Transaction<'_>, db: &Db, uid: &str, data: &Value)
             FROM qk_encounters e JOIN qk_users u ON id=e.uid
             WHERE CASE WHEN $1 THEN kind IN ('play','miss') AND (handle<>'' OR deleted)
                 ELSE uid=$2 AND at_ms>=$3 AND ($4 OR kind IN
-                    ('play','offline','seen','miss')) END
+                    ('play','seen','miss')) END
             GROUP BY number ORDER BY max(at_ms) DESC,length(number) DESC,number COLLATE
                 \"C\" DESC",
             &[&all, &person, &since, &(uid == person)],
@@ -338,26 +338,10 @@ pub(super) async fn numbers(
             .await?;
         return Ok(Ok(row.try_get(0)?));
     }
-    let logs_since = if db.users[uid].registered() {
-        since
-    } else {
-        games_since
-    };
-    let extra = !all && preset.is_empty() && people == 0 && kind.is_empty();
     let row = tx
         .query_one(
             concat!(include_str!("hands.sql"), include_str!("numbers.sql")),
-            &[
-                &uid,
-                &all,
-                &preset,
-                &people,
-                &kind,
-                &games_since,
-                &logs_since,
-                &(extra && data["onsite"] == true),
-                &(extra && data["imports"] == true),
-            ],
+            &[&uid, &all, &preset, &people, &kind, &games_since],
         )
         .await?;
     Ok(Ok(row.try_get(0)?))

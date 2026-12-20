@@ -140,17 +140,6 @@ CREATE TABLE qk_fixtures (
 CREATE INDEX ON qk_fixtures(event);
 CREATE INDEX ON qk_fixtures(room) WHERE room <> '';
 
-CREATE TABLE qk_sheets (
-    id text PRIMARY KEY, seq bigint GENERATED ALWAYS AS IDENTITY, recorder text NOT NULL REFERENCES qk_users,
-    offline boolean NOT NULL, sheet json NOT NULL
-);
-CREATE INDEX ON qk_sheets(recorder,seq);
-CREATE INDEX ON qk_sheets(recorder,offline,md5(sheet->>'text'));
-CREATE TABLE qk_parties (
-    sheet text REFERENCES qk_sheets, uid text REFERENCES qk_users, decision text NOT NULL,
-    PRIMARY KEY(sheet,uid)
-);
-CREATE INDEX ON qk_parties(uid,decision);
 CREATE TABLE qk_puzzles (id text PRIMARY KEY,author text REFERENCES qk_users,puzzle json NOT NULL);
 CREATE INDEX ON qk_puzzles(author);
 CREATE TABLE qk_students (

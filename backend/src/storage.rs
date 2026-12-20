@@ -251,9 +251,7 @@ async fn load(
         _ if op.starts_with("clubs.") => social::postgres::clubs(tx, db, uid, op, data).await?,
         _ if op.starts_with("events.") => events::postgres::load(tx, db, uid, op, data).await?,
         _ if op.starts_with("play.") => play::postgres::load(tx, db, uid, op, data).await?,
-        _ if op.starts_with("learn.") || op.starts_with("math.") => {
-            learning::postgres::load(tx, db, uid, op, data).await?
-        }
+        _ if op.starts_with("learn.") => learning::postgres::load(tx, db, uid, op, data).await?,
         _ if op.starts_with("stats.") => return stats::postgres::load(tx, db, uid, op, data).await,
         _ => {}
     }

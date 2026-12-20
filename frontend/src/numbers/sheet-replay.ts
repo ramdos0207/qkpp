@@ -14,8 +14,8 @@ export function mismatch(step: Step, actual: MoveRecord) {
   if (step.value !== actual.value) return '数が一致しません。Xの宣言を確認してください。'
   if (step.penalty !== actual.penalty)
     return actual.penalty
-      ? 'この宣言にはペナルティが必要です。ルールと,P(札)の記録を確認してください。'
-      : 'この宣言は受理されます。ルールと,P(札)の記録を確認してください。'
+      ? 'この宣言にはペナルティが必要です。ルールとペナルティの記録を確認してください。'
+      : 'この宣言は受理されます。ルールとペナルティの記録を確認してください。'
   if (step.drawn.join('') !== actual.drawn.join(''))
     return (
       '引いた札が異なります。数譜は' +
@@ -26,7 +26,7 @@ export function mismatch(step: Step, actual: MoveRecord) {
     )
   if (step.out !== actual.out)
     return actual.out
-      ? '手札がなくなりました。配札か、上がりの#が抜けていないか確認してください。'
+      ? '手札がなくなりました。配札と上がりの記録を確認してください。'
       : '上がりの記録がありますが、手札が残ります。配札を確認してください。'
   return ''
 }

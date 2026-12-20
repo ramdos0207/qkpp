@@ -57,7 +57,6 @@
       ['event', '大会の開始・呼び出し'],
       ['follow', 'フォロー・フレンド'],
       ['club', 'クラブの参加申請・承認'],
-      ['other', '記録の承認・その他'],
     ] as const
   ).filter(([key]) => noticeEnabled(key))
   const colors = [

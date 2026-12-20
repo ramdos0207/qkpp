@@ -258,9 +258,6 @@ async fn process(
             | "stats.book"
             | "stats.detail"
             | "stats.leaders"
-            | "math.inbox"
-            | "math.records"
-            | "math.preview"
             | "math.cast"
             | "math.screen"
             | "learn.catalog"
@@ -350,7 +347,6 @@ async fn process(
             | "stats.leaders"
             | "stats.numbers"
             | "stats.replies"
-            | "math.preview"
             | "learn.verify"
             | "learn.move"
     ) {

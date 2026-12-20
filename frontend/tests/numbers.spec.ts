@@ -400,9 +400,11 @@ test('live judging and score entry at 360px', async ({ page }) => {
   await button(page, 'パスを記録').click()
   await expect(page.locator('main pre')).toContainText('後手:%')
   await mobileSize(page)
-  await button(page, '記録を確認').click()
-  await button(page, '内容を確認').click()
-  await expect(page.locator('main table').getByText('1手', { exact: true })).toBeVisible()
+  await button(page, '次の対局').press('Enter')
+  await expect(page.locator('main')).not.toContainText(/承認|記録を確認|控え/)
+  await button(page, '数譜を消して次の対局へ').click()
+  await expect(button(page, '対局を始める')).toBeVisible()
+  await expect(page.locator('main')).not.toContainText(/承認|ID（任意）/)
 })
 
 test('long book entries keep exact counts, quick navigation and the encounter tabs at 360px', async ({
@@ -557,9 +559,22 @@ test('a score with a draw and penalty can be checked and reopened on a server ta
   page,
 }) => {
   requireFeatures('learn')
-  await page.goto('/#/math/records')
-  await page.getByText('数譜の書き方と検討例').click()
-  await page.getByText('例の手順を振り返る').click()
+  await page.goto('/#/math/live')
+  await button(page, '審判+記録').click()
+  await page.getByLabel('フル数譜モード').check()
+  await page.getByLabel('先手の初期手札').fill('4')
+  await page.getByLabel('後手の初期手札').fill('A')
+  await button(page, '対局を始める').click()
+  await page.getByLabel('引いた札').fill('2')
+  for (const value of ['24', '43', '2']) {
+    await page.getByLabel('宣言された数または式').fill(value)
+    await button(page, '判定する').click()
+    if (value === '24') await page.getByLabel('ペナルティの札').fill('3')
+    if (value === '2') await page.getByLabel('上がり', { exact: true }).check()
+    await button(page, '記録する').click()
+    if (value !== '2') await button(page, 'パスを記録').click()
+  }
+  await page.getByText('数譜から復習・検討').click()
   await button(page, '手順を再現').click()
   await expect(page.getByText('6 / 6手を再現しました。')).toBeVisible()
   await button(page, '1手目の後を検討').click()
@@ -877,16 +892,13 @@ test('broadcasts only the verdict and clocks to a second browser', async ({ page
   }
 })
 
-test('registered participants approve the record themselves and can publish verified puzzles', async ({
-  page,
-  browser,
-}) => {
+test('registered players can publish and rate verified puzzles', async ({ page, browser }) => {
   requireFeatures('learn')
   const other = await browser.newPage()
   const session = Math.random().toString(36).slice(-8)
   try {
     for (const [p, name] of [
-      [page, 'record'],
+      [page, 'author'],
       [other, 'guest'],
     ] as const) {
       const handle = name + session
@@ -899,27 +911,6 @@ test('registered participants approve the record themselves and can publish veri
       await expect(p).toHaveURL(/#\/user$/)
       await expect(p.locator('header')).toContainText(handle)
     }
-    await page.goto('/#/math/live')
-    await button(page, '審判+記録').click()
-    await page.getByLabel('第1席の名前').fill('東')
-    await page.getByLabel('第2席の名前').fill('西')
-    await button(page, '対局を始める').click()
-    await page.getByLabel('宣言された数または式').fill('QK')
-    await button(page, '判定する').click()
-    await button(page, '記録する').click()
-    await button(page, 'パスを記録').click()
-    await button(page, '記録を確認').click()
-    await button(page, '内容を確認').click()
-    await page.getByLabel('東 のID').fill('guest' + session)
-    await button(page, '承認を依頼').click()
-    await expect(page).toHaveURL(/#\/math\/records\/[a-z0-9]+/)
-    await expect(page.locator('main pre')).toContainText('東:QK')
-    await expect(button(page, '東 として承認')).toHaveCount(0)
-    // Links in previously saved notifications retain access to their record.
-    await other.goto(page.url().replace('/math/records/', '/math/import/'))
-    await button(other, '東 として承認').click()
-    await expect(other.locator('main')).toContainText('承認済み')
-    await expect(page.locator('main')).toContainText('承認済み')
     await page.goto('/#/learn/editor')
     await page.getByLabel('題名').fill('公開テスト' + session)
     await page.getByLabel('想定手順・解説').fill('57を使ってください。')

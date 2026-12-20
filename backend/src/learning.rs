@@ -1,9 +1,8 @@
-//! Learning and in-person games are intentionally isolated from ranked rooms.
-//! In-person scores never become verified online achievements.
+//! Number lookups, live mirrors and learning activities.
+mod mirror;
 pub(crate) mod postgres;
 mod puzzles;
 mod race;
-mod records;
 
 use crate::{Db, Reply, encounter, field};
 use serde::{Deserialize, Serialize};
@@ -12,7 +11,6 @@ use serde_json::{Value, json};
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Learning {
-    records: records::Records,
     puzzles: puzzles::Puzzles,
     race: race::Races,
 }
@@ -22,7 +20,7 @@ pub fn ranking(db: &Db) -> Value {
 }
 
 /// Registration reuses the guest's UID. Only the current JST day's results
-/// may acquire a public name. On-site records already require an account.
+/// may acquire a public name.
 pub fn transfer(db: &mut Db, uid: &str) {
     let today = crate::day(crate::now());
     db.learning.puzzles.transfer(uid, today);
@@ -31,9 +29,7 @@ pub fn transfer(db: &mut Db, uid: &str) {
 
 pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
     match op {
-        "math.inbox" | "math.records" | "math.preview" | "math.cast" | "math.screen" => {
-            records::read(db, uid, op, data)
-        }
+        "math.cast" | "math.screen" => mirror::cast(uid, op == "math.cast", data),
         "learn.scores" => race::scores(db, data),
         "learn.catalog" | "learn.puzzle" | "learn.verify" | "learn.analyze" | "learn.poll"
         | "learn.move" => puzzles::read(db, uid, op, data),
@@ -84,7 +80,6 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
             encounter(db, uid, kind, n, "", path);
             Ok(json!({}))
         }
-        "math.record" | "math.decide" => records::write(db, uid, op, data),
         "learn.race" | "learn.play" | "learn.draw" => race::write(db, uid, op, data),
         _ => puzzles::write(db, uid, op, data),
     }

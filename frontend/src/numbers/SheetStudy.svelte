@@ -6,22 +6,18 @@
   import PracticeMove from './PracticeMove.svelte'
   import SheetReplay from './SheetReplay.svelte'
   import type { Score, Step } from './sheet'
-  import type { Sheet } from './board'
   import { onMount } from 'svelte'
   import type { SheetSelection } from './sheet-navigation'
 
   export let text: string
   export let title: string
-  export let participant: string | null
   export let score: Score
-  export let source: Sheet | undefined
   export let resume: SheetSelection | undefined
   export let remember: (selection: SheetSelection) => void
   const kinds = ['すべての手', '出した札', '誤宣言', '合成数出し', 'ジョーカー', 'ドロー', '上がり']
   const seats = score.people
   const steps = score.steps
-  const mine = seats.findIndex((p) => p.name === participant)
-  let who = resume?.who ?? (steps.some((s) => s.seat === mine) ? mine : -1)
+  let who = resume?.who ?? -1
   let kind = resume?.kind ?? 0
   let cursor = resume?.cursor ?? 0
   let picker: HTMLSelectElement
@@ -59,14 +55,8 @@
         return 'パス'
       case 'timeout':
         return '時間切れ'
-      case 'leave':
-        return '途中退出'
       case 'draw':
         return s.drawn.join('') + 'を引く'
-      case 'give':
-        return s.action.cards?.join('') + 'を渡す'
-      case 'discard':
-        return s.action.cards?.join('') + 'を捨てる'
       default:
         return s.text
     }
@@ -88,7 +78,7 @@
       <select bind:value={who}>
         <option value={-1}>全員</option>
         {#each seats as p, i}<option value={i}>
-            {p.name}{i === mine ? '（自分）' : ''}
+            {p.name}
           </option>{/each}
       </select>
     </label>
@@ -167,14 +157,11 @@
       {score}
       {index}
       {select}
-      {source}
       resume={resume?.replay}
       remember={(replay) => remember({ who, kind, cursor: index ?? cursor, replay })}
     />
   {:else}
-    <p>
-      卓で検討するには2〜16人分の札が必要です。手番が来なかった人は、先頭に「後手:()」のように席だけ記録して、残った札を入力してください。
-    </p>
+    <p>卓で検討できるのは2〜16人の対局です。</p>
   {/if}
 </div>
 

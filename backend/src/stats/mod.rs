@@ -291,7 +291,7 @@ pub(crate) fn finish_events(
         encounter(
             db,
             &players[seat],
-            "import",
+            "custom",
             &n,
             &cards,
             &format!("/replay/{room}/{step}"),
@@ -434,7 +434,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
         let link = format!("/replay/{room}/{}", h.step);
         if !official {
             if !h.penalty {
-                encounter(db, &h.uid, "import", &h.number, &h.cards, &link);
+                encounter(db, &h.uid, "custom", &h.number, &h.cards, &link);
             }
             continue;
         }
@@ -649,9 +649,7 @@ mod tests {
         let mut db = Db::default();
         add(&mut db, "alice");
         add(&mut db, "bob");
-        for kind in [
-            "lookup", "learn", "seen", "factor", "miss", "import", "offline",
-        ] {
+        for kind in ["lookup", "learn", "seen", "factor", "miss", "custom"] {
             encounter(&mut db, "alice", kind, "1213", "QK", "/math");
         }
         assert_eq!(profile(&db, "alice")["count"], 0);
@@ -845,7 +843,7 @@ mod tests {
         }
         assert_eq!(result["member"]["hnp"], json!([]));
         assert_eq!(result["member"]["discoveries"], json!([]));
-        assert_eq!(db.stats.logs["member"][0].kind, "import");
+        assert_eq!(db.stats.logs["member"][0].kind, "custom");
         assert!(!db.stats.first.contains_key("1213"));
         assert_eq!(profile(&db, "member")["ratedGames"], 0);
         assert!(!db.stats.logs.contains_key("bot:入門bot"));
@@ -869,7 +867,7 @@ mod tests {
             encounter(&mut db, "alice", "play", number, cards, "/replay/1/1");
         }
         encounter(&mut db, "alice", "learn", "3", "3", "/learn");
-        encounter(&mut db, "alice", "import", "5", "5", "/math");
+        encounter(&mut db, "alice", "custom", "5", "5", "/math");
         for data in [json!({}), json!({"scope":"all"})] {
             let book = read(&db, "alice", "stats.book", &data).unwrap();
             let missing = book["missing"].as_array().unwrap();

@@ -395,13 +395,22 @@ test('in-person event runs from enrollment to a PDF award', async ({ page, brows
     await button(page, '大会開始').click()
     await expect(link(other, '審判・記録')).toBeVisible()
     await fits(other)
-    await page.getByText('結果入力', { exact: true }).click()
-    await page
-      .getByRole('combobox', { name: '勝者', exact: true })
-      .selectOption({ label: host.handle })
-    await button(page, '結果を確定').click()
+    await link(page, '審判・記録').click()
+    await expect(button(page, '審判+記録')).toHaveAttribute('aria-pressed', 'true')
+    const winner = await page.getByLabel('第1席の名前').inputValue()
+    await button(page, '対局を始める').click()
+    await page.getByLabel('宣言された数または式').fill('QK')
+    await button(page, '判定する').click()
+    await page.getByLabel('上がり', { exact: true }).check()
+    await button(page, '記録する').click()
+    await button(page, '1位を選ぶ').click()
+    await button(page, '大会に結果を登録').click()
+    await expect(page.locator('main')).toContainText('大会結果は登録済みです。')
+    await expect(page.locator('main')).not.toContainText(/承認|控え/)
+    await expect(button(page, '数譜を保存')).toBeVisible()
+    await link(page, '大会に戻る').click()
     await expect(other.getByRole('heading', { name: '最終順位' })).toBeVisible()
-    await expect(other.locator('tbody tr').first()).toContainText(host.handle)
+    await expect(other.locator('tbody tr').first()).toContainText(winner)
     await fits(other)
     const pending = page.waitForEvent('download')
     await button(page, 'PDF').first().click()
@@ -519,9 +528,11 @@ test('all games shows finished public tables and keeps filters after review', as
     await expect(game).toBeVisible()
     await viewer.goto('/#/math')
     await expect(viewer.getByRole('navigation', { name: '素数判定' })).not.toContainText('取り込む')
-    await viewer.goto('/#/math/import')
-    await expect(viewer.getByLabel('数または式')).toBeVisible()
-    await expect(viewer.locator('main textarea, main input[type=file]')).toHaveCount(0)
+    for (const path of ['import', 'import/example', 'records', 'records/example']) {
+      await viewer.goto('/#/math/' + path)
+      await expect(viewer.getByLabel('数または式')).toBeVisible()
+      await expect(viewer.locator('main textarea, main input[type=file]')).toHaveCount(0)
+    }
   } finally {
     await viewer.close()
     await other.close()
@@ -720,31 +731,33 @@ test('three- and four-player games share one rating, trend and leaderboard', asy
   }
 })
 
-test('confirmed scores affect frequencies but not the count of primes played in games', async ({
-  page,
-}) => {
+test('personal frequencies count only moves in matches', async ({ page }) => {
   requireFeatures('stats')
   await page.setViewportSize({ width: 360, height: 800 })
-  const account = await register(page)
-  const text = 'east:QK\nwest:6=2*3'
-  const { id } = await operation(page, 'math.record', { text, members: { east: account.handle } })
-  await operation(page, 'math.decide', { id, approve: true })
-  await expect(operation(page, 'math.import', { text, name: 'west' })).rejects.toThrow(
-    /math.import/,
-  )
+  await register(page)
+  await operation(page, 'math.mark', { kind: 'lookup', number: '1213' })
+  const room = await operation(page, 'play.solo', {
+    level: 1,
+    settings: { handSize: 1, deck: '2*3', jokers: 0 },
+  })
+  const { eventView } = await operation(page, 'play.room', room)
+  await operation(page, 'play.action', {
+    ...room,
+    index: 0,
+    action: { type: 'play', cards: [eventView.hands[0][0].card] },
+  })
   await page.goto('/#/stats/numbers')
-  await page.getByRole('checkbox', { name: '承認済みの対面記録' }).check()
-  await page.getByRole('checkbox', { name: '自己申告の数譜' }).check()
-  await expect(button(page, '1213')).toBeVisible()
-  await expect(button(page, '6')).toHaveCount(0)
-  await expect(page.locator('main')).toContainText('0局')
-  await expect(page.locator('main')).toContainText('実戦で出した素数の種類数には影響しません')
+  await expect(page.getByRole('heading', { name: 'よく出す素数' })).toBeVisible()
+  await expect(page.locator('main')).not.toContainText(/出現頻度に含める記録|対面|自己申告/)
+  await expect(button(page, '1213')).toHaveCount(0)
+  await expect(button(page, '3')).toBeVisible()
+  await expect(page.locator('main')).toContainText('1局')
   await fits(page)
   await page.getByRole('combobox', { name: '対局の種類' }).selectOption('rated')
-  await expect(button(page, '1213')).not.toBeVisible()
-  const profile = await operation(page, 'stats.profile')
-  expect(profile.count).toBe(0)
-  expect(profile.discoveries).toBe(0)
+  await expect(page.locator('main')).toContainText('0局')
+  await expect(button(page, '3')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'よく出す素数' })).toBeVisible()
+  await expect(page.locator('main')).not.toContainText(/対面|自己申告/)
 })
 
 test('withdrawing book access removes the previous encounter from an open dialog', async ({
@@ -755,17 +768,24 @@ test('withdrawing book access removes the previous encounter from an open dialog
   const visitor = await browser.newPage()
   try {
     const owner = await register(page)
-    const { id } = await operation(page, 'math.record', {
-      text: 'east:QK\nwest:6=2*3',
-      members: { east: owner.handle },
+    const room = await operation(page, 'play.create')
+    await operation(page, 'play.config', { ...room, config: { first: 0 } })
+    await operation(page, 'play.bot', { ...room, level: 1 })
+    await operation(page, 'play.start', room)
+    const { eventView } = await operation(page, 'play.room', room)
+    const { card } = eventView.hands[0].find((c: { card: string }) => !/^[AX]/.test(c.card))
+    await operation(page, 'play.action', {
+      ...room,
+      index: 0,
+      action: { type: 'play', cards: [card] },
     })
-    await operation(page, 'math.decide', { id, approve: true })
+    await operation(page, 'play.leave', room)
     await visitor.goto('/#/stats/book/' + owner.handle)
     await expect(visitor.getByRole('link', { name: /2枚以下の素数の達成率/ })).toHaveAttribute(
       'href',
       '#/stats/pairs/' + owner.handle,
     )
-    await visitor.locator('button.item').filter({ hasText: '1213' }).click()
+    await visitor.locator('button.item').first().click()
     const dialog = visitor.getByRole('dialog')
     await expect(dialog).toContainText('最初の出会い')
     await page.goto('/#/user/privacy')
@@ -773,7 +793,7 @@ test('withdrawing book access removes the previous encounter from an open dialog
     await button(page, '保存').click()
     await expect(dialog).toContainText('非公開です')
     await expect(dialog).not.toContainText('最初の出会い')
-    await expect(dialog).not.toContainText('対面')
+    await expect(dialog).not.toContainText(/対局で出した|誤宣言|相手が出した/)
     await visitor.keyboard.press('Escape')
     await expect(visitor.locator('main')).toContainText('非公開です')
     await expect(visitor.locator('button.item')).toHaveCount(0)
@@ -923,7 +943,7 @@ test('a custom AA deck against a bot stays self-reported after guest registratio
   expect(guestAwards.every((a: { at: number | null }) => a.at === null)).toBe(true)
   await register(page)
   const registered = await operation(page, 'stats.book')
-  expect(registered.entries[0]).toMatchObject({ number: '11', hnp: false })
+  expect(registered.entries[0]).toMatchObject({ number: '11', hnp: false, kinds: ['custom'] })
   expect(registered.missing).toContain('11')
   await page.goto('/#/stats/awards')
   await expect(page.getByRole('heading', { name: /実績.*\/ 23/ })).toBeVisible()
