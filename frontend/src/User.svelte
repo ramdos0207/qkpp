@@ -194,6 +194,11 @@
           ? 'メールアドレスでログイン'
           : 'ログイン'}
     </h1>
+    {#if !registering}
+      <p class="warning">
+        QK++はベータ版です。ベータ版のデータは正式版に引き継がれない可能性があります
+      </p>
+    {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if !emailLogin && !registering}
       <div class="stack methods">

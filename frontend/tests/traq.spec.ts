@@ -39,12 +39,17 @@ test('traQ consent, retry, login, logout and withdrawal', async ({ page }) => {
       })
       await page.goto(origin + '/#/user/login')
       const main = page.getByRole('main')
+      const betaNotice = main.getByText(
+        'QK++はベータ版です。ベータ版のデータは正式版に引き継がれない可能性があります',
+        { exact: true },
+      )
       await expect(main.getByRole('button')).toHaveText(['traQでログイン', ...emailOptions])
       await expect(main.locator('form')).toHaveCount(0)
       await expect(main).not.toContainText('初回はtraQのID')
       await login.locator('img').evaluate((img: HTMLImageElement) => img.decode())
       for (const width of [1280, 769, 768, 767, 360]) {
         await page.setViewportSize({ width, height: 820 })
+        await expect(betaNotice).toBeVisible()
         await expect(login).toBeVisible()
         await fits()
       }
@@ -55,6 +60,7 @@ test('traQ consent, retry, login, logout and withdrawal', async ({ page }) => {
       await fits()
       await main.getByRole('button', { name: 'メールアドレスでログイン' }).press('Enter')
       await expect(page.getByLabel('メールアドレス')).toBeVisible()
+      await expect(betaNotice).toBeVisible()
       await expect(page.getByRole('alert')).toHaveCount(0)
       await expect(main).not.toContainText('今日のゲスト対局')
       await expect(login).toHaveCount(0)
