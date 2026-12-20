@@ -9,7 +9,7 @@
     ['対局と検討', 'history,history/all,stats/numbers,events'],
     [
       'ルール作成',
-      'rules,rules/compose/empty,rules/compose/standard,rules/compose/classic,learn/editor',
+      'rules,rules/compose/minimal,rules/compose/standard,rules/compose/classic,learn/editor',
     ],
     ['対面で遊ぶ', 'math,math/live,events,clubs,stats/book'],
   ].filter(([, paths]) => selectedLinks(paths).length)

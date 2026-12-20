@@ -66,9 +66,9 @@
   $: key = cfg.access === 'private' ? room.key || secret : ''
   $: path = '/room/' + room.id + (key ? '/' + key : '')
   $: settings = cfg.settings
-  $: plan = seating(settings, room.players.length, room.previous, cfg.capacity)
+  $: plan = seating(settings, room.players.length)
   $: openSeats = Math.max(0, (cfg.capacity || 16) - room.players.length)
-  $: batch = Math.min(15, openSeats, plan.team ? Math.max(0, 4 - room.players.length) : 15)
+  $: batch = Math.min(15, openSeats)
   $: if (count > Math.max(batch, 1) || !count) count = 1
   $: prior = new Map(room.previous.map((seat, i) => [seat, i + 1]))
   async function addBots() {
@@ -233,7 +233,7 @@
         {#key room.setupRevision}<FirstSeat {room} {busy} {send} />{/key}
       {/if}
       {#if owner && room.players.length > 2}
-        <SwapSeats {room} {busy} {send} team={plan.team} />
+        <SwapSeats {room} {busy} {send} />
       {/if}
       <ol>
         {#each room.players as p, i (p.uid)}
@@ -274,11 +274,8 @@
               {#if cfg.first === i && !hasRule(settings, 'diamondStart')}<span class="tag">
                   先手
                 </span>{/if}
-              {#if plan.team}<span class="tag">{i % 2 ? 'B組' : 'A組'}</span>{/if}
-              {#if plan.extra.get(i)}<small>配札＋{plan.extra.get(i)}枚</small>{/if}
-              {#if plan.noX.has(i)}<small>Xなし</small>{/if}
               {#if room.round > 1}
-                {#if prior.has(i) && !plan.team}<small class="muted num">
+                {#if prior.has(i)}<small class="muted num">
                     前局{prior.get(i)}位
                   </small>{/if}
                 <small class="muted num">通算{p.wins}勝</small>
@@ -465,7 +462,7 @@
             {#if hasRule(settings, 'dealAll')}
               <dd>{featureDescriptions.dealAll.name}</dd>
             {:else}
-              <dd>{settings.handSize}枚{plan.uncertain || plan.extra.size ? '（基本）' : ''}</dd>
+              <dd>{settings.handSize}枚</dd>
             {/if}
             {#if hasRule(settings, 'penalty')}
               <dt>誤宣言</dt>
@@ -475,7 +472,7 @@
               <dt>札交換</dt>
               <dd>{exchangeLabel(settings)}</dd>
             {/if}
-            {#if !plan.uncertain && room.players.length >= 2 && !plan.warning && (!room.official || room.round > 1)}
+            {#if room.players.length >= 2 && !plan.warning && (!room.official || room.round > 1)}
               <dt>使用する札</dt>
               <dd>{plan.perDeck}枚 × {plan.copies}組</dd>
               {#if !hasRule(settings, 'dealAll') && usesDeck(settings)}

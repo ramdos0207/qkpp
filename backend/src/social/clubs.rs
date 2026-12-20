@@ -17,9 +17,7 @@ pub(super) struct Club {
     pub(super) description: String,
     pub(super) owner: String,
     pub(super) members: Vec<String>,
-    #[serde(default)]
     pub(super) admission: Admission,
-    #[serde(default)]
     pub(super) pending: Vec<String>,
 }
 

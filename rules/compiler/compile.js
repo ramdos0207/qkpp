@@ -1,4 +1,7 @@
 import { parse } from 'smol-toml'
+import { versionedWasm } from './wasm.js'
+
+export const RULE_SDK_VERSION = 1
 
 // Each placement is an AssemblyScript module. Let asc resolve signatures,
 // imports and type errors, including between common functions.
@@ -32,7 +35,7 @@ export async function compile(toml, sources, sdk) {
     }
   }
   if (preset.bot !== undefined)
-    throw Error('[bot] の source は廃止されました。戦略はbotとして個別にビルドしてください。')
+    throw Error('[bot] の source は指定できません。戦略はbotとして個別にビルドしてください。')
   const functions = Object.entries(preset.functions ?? {})
   for (const [key, id] of functions)
     if (!valid(key) || !exports.get(key)?.includes(id))
@@ -155,7 +158,5 @@ export async function compile(toml, sources, sdk) {
       .join('\n\n')
     throw Error(message.slice(0, 3000))
   }
-  let data = ''
-  for (const byte of bytes) data += String.fromCharCode(byte)
-  return { preset, wasm: btoa(data) }
+  return { preset, wasm: versionedWasm(bytes, 'qk.rule.sdk', RULE_SDK_VERSION) }
 }

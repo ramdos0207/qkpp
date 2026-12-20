@@ -23,7 +23,7 @@ openHands = false
 [[rules]]
 id = "stock"
 rule = "配札と古い順の補充"
-version = "v3"
+version = "v1"
 
 [[rules]]
 id = "table"
@@ -43,27 +43,27 @@ version = "v1"
 [[rules]]
 id = "numbers"
 rule = "十進数の宣言と場の制約"
-version = "v2"
+version = "v1"
 
 [[rules]]
 id = "joker"
 rule = "Xの1枚出しで場を流す・3回連続で失格"
-version = "v2"
+version = "v1"
 
 [[rules]]
 id = "cut"
 rule = "グロタンカット"
-version = "v2"
+version = "v1"
 
 [[rules]]
 id = "revolution"
 rule = "ラマヌジャン革命"
-version = "v2"
+version = "v1"
 
 [[rules]]
 id = "factors"
 rule = "合成数出し"
-version = "v2"
+version = "v1"
 
 [[rules]]
 id = "prime"
@@ -73,7 +73,7 @@ version = "v1"
 [[rules]]
 id = "notation"
 rule = "素数大富豪の数譜"
-version = "v2"
+version = "v1"
 
 [events]
 onStart = ["stock"]

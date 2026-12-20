@@ -1,3 +1,4 @@
+import { presetVersion } from '../rules/events/catalog.js'
 import { hasRule, modified, preset, presets } from '../rules/types'
 import { defaults, parse, position, type Content } from './position'
 
@@ -11,6 +12,7 @@ export function portable(value: Content) {
   return {
     format: 'QK++/position/1',
     preset: pos.settings.preset,
+    presetVersion: pos.settings.presetVersion,
     base: pos.settings.base === 10 ? undefined : pos.settings.base,
     modified: modified(pos.settings),
     hands: pos.hands.map((h) => h.join('')),
@@ -58,6 +60,7 @@ export function importSetup(text: string, level: number): Incoming {
 
   if (
     item?.format !== 'QK++/position/1' ||
+    item.presetVersion !== presetVersion ||
     typeof item.preset !== 'string' ||
     !Object.hasOwn(presets, item.preset) ||
     (item.base !== undefined &&
@@ -72,6 +75,7 @@ export function importSetup(text: string, level: number): Incoming {
     !item.jokers.every((x) => Number.isInteger(x) && x >= 0 && x <= 13) ||
     typeof item.revolution !== 'boolean' ||
     (item.noCpuTurn !== undefined && typeof item.noCpuTurn !== 'boolean') ||
+    (item.noCpuTurn && item.hands[1] !== '') ||
     typeof item.modified !== 'boolean' ||
     !Number.isInteger(item.turn) ||
     (item.field ? !Number.isInteger(item.fieldSeat) : item.fieldSeat !== null)
@@ -94,7 +98,6 @@ export function importSetup(text: string, level: number): Incoming {
   }
   if (item.base !== undefined) data.settings.base = item.base
   const checked = position(data)
-  if (data.noCpuTurn) data.hands[1] = ''
   if ((checked.field?.jokers?.length || 0) !== item.jokers.length) throw new Error(invalid)
   return { data, custom: item.modified || modified(data.settings) }
 }

@@ -35,9 +35,8 @@ const paths = [
   'guide/bot-sdk',
   'bots',
   'rules',
-  'presets',
-  'rules/named',
-  'rules/compose/empty',
+  'rules/compose/standard/v1',
+  'rules/compose/minimal',
   'history',
   'history/all',
   'events',
@@ -60,7 +59,7 @@ for (const [width, textSize, theme] of [
   test(`site-wide accessibility at ${width}px and ${textSize}% (${theme})`, async ({ page }) => {
     test.setTimeout(180000)
     await page.setViewportSize({ width, height: 820 })
-    await page.addInitScript((data) => localStorage.setItem('qk.prefs', JSON.stringify(data)), {
+    await page.addInitScript((data) => localStorage.setItem('qk.v1.prefs', JSON.stringify(data)), {
       textSize,
       theme,
     })

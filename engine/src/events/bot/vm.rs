@@ -5,7 +5,7 @@ use wasmi::{
     StoreLimitsBuilder, Val,
 };
 type Vm<T> = std::result::Result<T, Error>;
-const SDK_VERSION: u8 = 2;
+const SDK_VERSION: u8 = 1;
 fn bad() -> Error {
     Error::new("botのWasm、入力または処理量を確認してください。")
 }
@@ -21,14 +21,7 @@ fn compile(wasm: &str) -> Result<Module> {
     config.consume_fuel(true);
     let module =
         Module::new(&Engine::new(&config), bytes.as_slice()).map_err(|_| bad().to_string())?;
-    let mut versions = module
-        .custom_sections()
-        .filter(|s| s.name() == "qk.bot.sdk");
-    if versions.next().is_none_or(|s| s.data() != [SDK_VERSION]) || versions.next().is_some() {
-        return Err(format!(
-            "このbotはSDK v{SDK_VERSION}に対応していません。ソースを開いて再ビルドしてください。"
-        ));
-    }
+    check_sdk(&module, "qk.bot.sdk", SDK_VERSION, "bot")?;
     Ok(module)
 }
 struct Host {
@@ -122,7 +115,7 @@ pub fn strategy(preset: &str) -> Option<&'static str> {
 }
 
 pub(crate) fn patterns(name: &str) -> Option<&'static [(u8, String)]> {
-    // Review and SDK v2 loadBook use the same tables as the compiled bots.
+    // Review and SDK loadBook use the same tables as the compiled bots.
     type Books = BTreeMap<String, Vec<(u8, String)>>;
     static BOOKS: OnceLock<Books> = OnceLock::new();
     BOOKS
@@ -150,7 +143,7 @@ fn packaged(wasm: &str) -> Option<&'static OnceLock<Module>> {
         .get(wasm)
 }
 
-pub(super) fn is_packaged(wasm: &str) -> bool {
+fn is_packaged(wasm: &str) -> bool {
     packaged(wasm).is_some()
 }
 

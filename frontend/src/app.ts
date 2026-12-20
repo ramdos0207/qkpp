@@ -101,16 +101,21 @@ window.addEventListener('hashchange', (event) => {
   route.set(parts())
   window.scrollTo(0, 0)
 })
+// Keep the version in the key so an open tab cannot overwrite a newer format.
+export function storageKey(key: string) {
+  return 'qk.v1.' + key
+}
+
 export function cached<T>(key: string, fallback: T): T {
   try {
-    return JSON.parse(localStorage.getItem('qk.' + key) || 'null') ?? fallback
+    return JSON.parse(localStorage.getItem(storageKey(key)) || 'null') ?? fallback
   } catch {
     return fallback
   }
 }
 export function remember(key: string, data: unknown) {
   try {
-    localStorage.setItem('qk.' + key, JSON.stringify(data))
+    localStorage.setItem(storageKey(key), JSON.stringify(data))
     return true
   } catch {
     return false

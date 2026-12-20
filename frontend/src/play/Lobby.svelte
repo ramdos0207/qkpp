@@ -108,7 +108,7 @@
         .filter(Boolean)
         .join(' ・ '),
       settings: room.config.settings,
-      seats: seating(room.config.settings, room.players.length, [], room.config.capacity).seats,
+      seats: seating(room.config.settings, room.players.length).seats,
     }
   }
   function inspectTemplate(t: Template) {
@@ -129,7 +129,7 @@
         .filter(Boolean)
         .join(' ・ '),
       settings: t.config.settings,
-      seats: seating(t.config.settings, t.bots.length + 1, [], t.config.capacity).seats,
+      seats: seating(t.config.settings, t.bots.length + 1).seats,
     }
   }
   async function reuse(item: Preview) {

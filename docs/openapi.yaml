@@ -1103,7 +1103,7 @@ paths:
                   additionalProperties: false
                   properties:
                     term: {type: string, maxLength: 512, description: 10進の値、主札の並び、または宣言式に完全一致}
-                    kind: {enum: ['', play, prime, cut57, revolution, out, joker, factors, afterDraw, miss, pass, draw, timeout, transfer, clear, faces, long]}
+                    kind: {enum: ['', play, prime, cut57, revolution, out, joker, factors, afterDraw, miss, pass, draw, timeout, clear, faces, long]}
                     by: {enum: ['', self, other, winner, bot], description: selfは履歴の本人。scope=allでは閲覧者}
                     minCards: {type: integer, minimum: 0, maximum: 512}
                     cards: {type: integer, minimum: 0, maximum: 512, description: 主札の枚数。0は指定なし}
@@ -1734,6 +1734,7 @@ components:
           factors: {const: true}
       properties:
         preset: {$ref: '#/components/schemas/Preset'}
+        presetVersion: {const: v1, default: v1, description: 公式プリセットの版。部屋テンプレートや詰めでも参照する版を保存します。}
         base: {type: integer, minimum: 2, maximum: 36}
         handSize: {type: integer, minimum: 1, maximum: 54}
         decks:
@@ -2064,16 +2065,6 @@ components:
           properties:
             type: {type: string, enum: [draw, pass]}
         - {$ref: '#/components/schemas/PlayCards'}
-        - type: object
-          description: 自作ルールで許可された場合の追加操作。give は giveTo の席に札を1枚渡し、discard は1枚捨てます。
-          required: [type, cards]
-          properties:
-            type: {type: string, enum: [give, discard]}
-            cards:
-              type: array
-              items: {$ref: '#/components/schemas/Card'}
-              minItems: 1
-              maxItems: 1
     LoggedAction:
       oneOf:
         - {$ref: '#/components/schemas/Action'}
@@ -2121,11 +2112,6 @@ components:
       properties:
         seat: {type: integer, minimum: 0}
         action: {$ref: '#/components/schemas/LoggedAction'}
-        giveTo: {type: integer, minimum: 0, description: 渡す操作で実際に受け取った席番号。0始まり}
-        leadTo: {type: integer, minimum: 0, description: 場が流れた後に通常と違う席から始める場合の席番号。0始まり}
-        drawTo: {type: integer, minimum: 0, description: 出した札の効果で追加ドローをする人の席番号。0始まり}
-        drawRequested: {type: integer, minimum: 1, maximum: 4, description: ルールで指定された追加ドロー枚数}
-        drawCount: {type: integer, minimum: 1, maximum: 4, description: 実際に引いた枚数。0枚なら省略。引いた札の内容は含めない}
         value: {type: string}
         penalty: {type: boolean}
         drawn:
@@ -2139,7 +2125,7 @@ components:
     View:
       type: object
       description: 非公開の札は ? に置き換えます。rank は順位順に並べた席番号です。
-      required: [turn, rank, left, passed, hands, field, revolution, drew, remaining, finished, log, giveTo, canDiscard]
+      required: [turn, rank, left, passed, hands, field, revolution, drew, remaining, finished, log, noDraw, singleJokers]
       properties:
         turn: {type: integer, minimum: 0}
         rank:
@@ -2167,14 +2153,7 @@ components:
         log:
           type: array
           items: {$ref: '#/components/schemas/MoveRecord'}
-        team: {type: boolean}
         noDraw: {type: boolean}
-        reverse: {type: boolean}
-        giveTo:
-          anyOf:
-            - {type: integer, minimum: 0}
-            - {type: 'null'}
-        canDiscard: {type: boolean}
         singleJokers:
           type: integer
           minimum: 0
@@ -2774,13 +2753,13 @@ components:
         - type: object
           required: [rank, left, rating, delta]
           properties:
-            rank: {type: integer, minimum: 0, description: 同順位を含む。チーム戦では先頭2人が勝利}
+            rank: {type: integer, minimum: 0, description: 同順位を含み、1位の参加者は全員勝利}
             left: {type: boolean, description: 途中退出}
             rating: {type: [integer, 'null'], description: 終局後のレート}
             delta: {type: [integer, 'null'], description: この対局でのレート増減}
     GameRecord:
       type: object
-      required: [id, at, rank, team, won, players, label, preset, ranked, official, delta, rating, public, moves, turns, fields, moreFields, left, bot, search]
+      required: [id, at, rank, won, players, label, preset, ranked, official, delta, rating, public, moves, turns, fields, moreFields, left, bot, search]
       properties:
         id: {type: string}
         at: {type: integer, minimum: 0}
@@ -2788,7 +2767,6 @@ components:
           anyOf:
             - {type: integer, minimum: 0}
             - {type: 'null'}
-        team: {type: boolean}
         won: {type: boolean}
         players:
           type: array
@@ -3003,7 +2981,17 @@ components:
             noCpuTurn:
               type: boolean
               default: false
-              description: true の場合は2席で第1席の手番から始め、上がる前に第2席に手番が移った時点で負けです。CPUの手札 hands[1] は空配列にします。旧形式で指定した札は無視し、詰めの合計16枚にも数えません。
+              description: true の場合は2席で第1席の手番から始め、上がる前に第2席に手番が移った時点で負けです。CPUの手札 hands[1] は空配列にします。
+          if:
+            required: [noCpuTurn]
+            properties: {noCpuTurn: {const: true}}
+          then:
+            properties:
+              turn: {const: 0}
+              hands:
+                minItems: 2
+                maxItems: 2
+                prefixItems: [{}, {maxItems: 0}]
     Puzzle:
       type: object
       required: [id, title, author, handle, official, mine, collection, preset, rating, attempts, solves,

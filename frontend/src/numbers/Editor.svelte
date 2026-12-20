@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { cached, go, route, toast, me, call } from '../app'
+  import { cached, go, route, toast, me, call, storageKey } from '../app'
   import {
     presets,
     preset,
@@ -39,7 +39,6 @@
   import {
     attached,
     drafts,
-    normalizeDraft,
     preserve,
     removeDraft,
     resume,
@@ -52,7 +51,7 @@
   const key = 'drafts.' + owner
   let saved = drafts(key)
   const level = cached('level', 2)
-  const restored = resume(owner, level)
+  const restored = resume(owner)
   let source = restored?.source
   let reference = restored?.reference
   let previous: Editing | undefined
@@ -108,7 +107,7 @@
   }
   onMount(() => {
     function refresh(event: StorageEvent) {
-      if (event.key === 'qk.' + key || event.key === null) saved = drafts(key)
+      if (event.key === storageKey(key) || event.key === null) saved = drafts(key)
     }
     window.addEventListener('storage', refresh)
     window.addEventListener('pagehide', checkpoint)
@@ -168,11 +167,10 @@
     plan = undefined
   }
   function saveTrial(value: Position, index: number) {
-    const data = fromReplay(value, current.level)
+    const data = fromReplay({ ...value, noCpuTurn: current.noCpuTurn }, current.level)
     const suffix = '　' + index + '手目'
     data.title = (current.title || '検討').slice(0, 60 - suffix.length) + suffix
     data.collection = current.collection
-    data.noCpuTurn = current.noCpuTurn
     saved = saveDraft(key, data).entries
   }
   function saveRecording(line: Recording, name: string) {
@@ -201,7 +199,7 @@
   }
   function setWorking(next: Editing, message = '') {
     previous = { data: structuredClone(current), source, reference }
-    current = normalizeDraft(structuredClone(next.data), level)
+    current = structuredClone(next.data)
     source = next.source
     reference = next.reference
     info = message
@@ -224,7 +222,7 @@
     window.scrollTo(0, 0)
   }
   function duplicate(item?: Draft) {
-    const data = normalizeDraft(structuredClone(item?.data ?? current), level)
+    const data = structuredClone(item?.data ?? current)
     data.title = (data.title || '無題').slice(0, 56) + 'の複製'
     try {
       const result = saveDraft(key, data, undefined, item ? item.recording : recording)

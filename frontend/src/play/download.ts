@@ -75,18 +75,16 @@ export async function renderImage(room: Active, anonymous: boolean, index?: numb
     32,
     'muted',
   )
-  const team = room.view.team
   for (const [i, seat] of room.view.rank.slice(0, 4).entries()) {
     const player = room.players[seat]
-    const winner = team ? i < 2 : i === 0
+    const winner = i === 0
     const duel = room.players.length === 2
     const y = duel ? 312 + i * 168 : 296 + i * 72
-    const place = (team ? Math.floor(i / 2) : i) + 1 + '位'
-    const side = team ? '　' + (seat % 2 ? 'B' : 'A') + '組' : ''
-    text(place + side, 48, y, team || !winner ? 32 : 48, winner ? 'accent' : 'muted')
-    const x = team ? 224 : 160
+    const place = i + 1 + '位'
+    text(place, 48, y, !winner ? 32 : 48, winner ? 'accent' : 'muted')
+    const x = 160
     const name = displayName(player, seat, anonymous)
-    text(name, x, y, !team && winner ? 56 : 40, 'text', (spotlight ? 608 : 1152) - x)
+    text(name, x, y, winner ? 56 : 40, 'text', (spotlight ? 608 : 1152) - x)
     if (duel) {
       const moves = room.view.log.slice(room.practiceFrom || 0).filter((m) => m.seat === seat)
       const plays = moves.filter((m) => !m.penalty && m.action.type === 'play').length

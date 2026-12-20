@@ -19,7 +19,6 @@ export const moveLabels: Record<string, string> = {
   timeout: '時間切れ',
   clear: '場を流す',
   draw: 'ドロー',
-  transfer: '渡す・捨てる',
 }
 
 const initialSearch = () => ({

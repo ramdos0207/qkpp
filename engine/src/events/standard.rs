@@ -24,7 +24,9 @@ impl Bundle {
     /// Convert the room's standard options to data for the packaged modules.
     /// Never use a display name or client-supplied Wasm as official code.
     pub fn configured(s: &Settings) -> Result<Self> {
-        let mut b = Self::builtin(&s.preset)?;
+        let mut b = match s.preset_version {
+            crate::PresetVersion::V1 => Self::builtin(&s.preset)?,
+        };
         if !s.official() {
             let p = &mut b.preset;
             let deck = s.make_deck()?;
@@ -86,8 +88,7 @@ impl Table {
     /// recorded rules and position but run the current packaged strategy.
     pub fn use_builtin_bot(&mut self, id: &str) -> Result<()> {
         bot::strategy(id).ok_or("公式botがありません。")?;
-        self.bundle.bot_wasm = None;
-        self.strategy = Some(id.to_owned());
+        self.strategy = Some(bot::Strategy::V1(id.to_owned()));
         Ok(())
     }
 
@@ -210,11 +211,11 @@ impl Table {
     pub fn record(&self, settings: Settings) -> Result<Game> {
         let n = self.revision();
         let mut t = Self {
+            format: self.format,
             strategy: None,
             bundle: Bundle {
                 preset: Value::Null,
                 wasm: String::new(),
-                bot_wasm: None,
                 on_play_slots: vec![],
             },
             names: self.names.clone(),
@@ -399,14 +400,6 @@ impl Table {
         g.deck = names(&p.deck).into();
         g.discard = names(&p.discard).into();
         g.hands = p.seats.iter().map(|s| names(&s.hand)).collect();
-        g.revealed = p
-            .seats
-            .iter()
-            .map(|s| s.state.get("revealed").cloned().unwrap_or_default())
-            .collect();
-        if g.revealed.iter().all(String::is_empty) {
-            g.revealed.clear()
-        }
         g.pile = p
             .field
             .iter()
@@ -441,11 +434,6 @@ impl Table {
             emptied_deck: !drawn.is_empty() && p.deck.is_empty(),
             revolution_changed,
             next_turn: (!self.finished()).then_some(p.turn),
-            give_to: None,
-            lead_to: None,
-            draw_to: None,
-            draw_requested: None,
-            draw_count: None,
             action,
             value,
             penalty,
@@ -547,7 +535,8 @@ impl Table {
             Ok((b.clone(), Some(m.clone())))
         })?;
         Ok(Self {
-            strategy: Some(settings.preset.clone()),
+            format: TableFormat::V1,
+            strategy: Some(bot::Strategy::V1(settings.preset.clone())),
             bundle,
             module,
             names: (1..=n).map(|i| format!("席{i}")).collect(),
@@ -610,15 +599,12 @@ impl Table {
             (start..p.cards.len()).collect::<Vec<_>>()
         };
         for (i, h) in g.hands.iter().enumerate() {
-            let mut seat = Seat {
+            let seat = Seat {
                 hand: add(h),
                 place: g.rank.iter().position(|&v| v == i).map_or(0, |j| j + 1),
                 left: g.left.contains(&i),
                 ..Default::default()
             };
-            if let Some(mask) = g.revealed.get(i).filter(|m| !m.is_empty()) {
-                seat.state.insert("revealed".into(), mask.clone());
-            }
             p.seats.push(seat);
         }
         if !g.settings.is_classic() && g.single_jokers > 0 {
@@ -714,7 +700,7 @@ fn restore_bottom_places(seats: &mut [Seat], latest_first: impl Iterator<Item = 
 }
 
 // Rebuild only effects encoded by the public notation and displays.
-pub(super) fn restore_public_state(p: &mut Position, v: &Value, classic: bool, open_hands: bool) {
+pub(super) fn restore_public_state(p: &mut Position, v: &Value, classic: bool) {
     let shown = |id: &str| items(&v["displays"]).iter().any(|d| d["id"] == id);
     restore_bottom_places(
         &mut p.seats,
@@ -723,20 +709,6 @@ pub(super) fn restore_public_state(p: &mut Position, v: &Value, classic: bool, o
             .rev()
             .filter_map(|row| row["seat"].as_u64().map(|i| i as usize)),
     );
-    if !classic && !open_hands {
-        for (i, hand) in items(&v["hands"]).iter().enumerate() {
-            if i == p.turn {
-                continue;
-            }
-            let marks: String = items(hand)
-                .iter()
-                .map(|c| if c["card"] == "?" { '0' } else { '1' })
-                .collect();
-            if marks.contains('1') {
-                p.seats[i].state.insert("revealed".into(), marks);
-            }
-        }
-    }
     if shown("drawn") {
         p.turn_state.insert("drawn".into(), "1".into());
     }

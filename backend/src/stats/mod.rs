@@ -31,14 +31,11 @@ struct Match {
     id: String,
     at: i64,
     players: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     places: Vec<usize>,
     preset: String,
     label: String,
     ranked: bool,
     official: bool,
-    #[serde(default)]
-    team: bool,
     deltas: HashMap<String, i64>,
     points: HashMap<String, i64>,
     hands: Vec<Hand>,
@@ -48,17 +45,10 @@ struct Match {
 }
 impl Match {
     fn won(&self, uid: &str) -> bool {
-        if !self.places.is_empty() {
-            return self
-                .players
-                .iter()
-                .zip(&self.places)
-                .any(|(u, &p)| u == uid && p == 1);
-        }
         self.players
             .iter()
-            .take(if self.team { 2 } else { 1 })
-            .any(|p| p == uid)
+            .zip(&self.places)
+            .any(|(u, &p)| u == uid && p == 1)
     }
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -70,16 +60,13 @@ struct Hand {
     penalty: bool,
     out: bool,
     factors: bool,
-    #[serde(default)]
     used_joker: bool,
-    #[serde(default)]
     cut: bool,
     step: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     field_play: Option<tactics::FieldPlay>,
 }
 #[derive(Default, Clone, Serialize, Deserialize)]
-#[serde(default)]
 pub struct Stats {
     logs: Shared<HashMap<String, Shared<Vec<Encounter>>>>,
     first: Shared<HashMap<String, String>>,
@@ -292,7 +279,6 @@ pub(crate) fn finish_events(
         label: table.preset()["name"].as_str().unwrap_or_default().into(),
         ranked: false,
         official: false,
-        team: false,
         deltas: HashMap::new(),
         points: HashMap::new(),
         hands: vec![],
@@ -438,12 +424,11 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
         id: room.into(),
         at: now(),
         players: ordered.clone(),
-        places: vec![],
+        places: (1..=ordered.len()).collect(),
         preset: game.settings.preset.clone(),
         label: game.settings.preset_label(),
         ranked,
         official,
-        team: game.team(),
         deltas: deltas.clone(),
         points,
         hands,

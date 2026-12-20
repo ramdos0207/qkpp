@@ -4,8 +4,8 @@
   import CodeEditor from '../../editor/CodeEditor.svelte'
   import { offsetAt, type Issue } from '../../editor/diagnostics'
   import { levels } from '../../play/api'
-  import { strategy, type TrialSeat } from './trial-bots'
-  import type { Project, Publication, Revision } from './types'
+  import type { TrialSeat } from './trial-bots'
+  import type { Publication, Revision } from './types'
 
   export let count: number
   export let seats: TrialSeat[]
@@ -89,14 +89,12 @@
     reading = true
     try {
       if (source.size > 512 * 1024) throw Error('512KiB以内のファイルを選んでください。')
-      const text = await source.text()
-      const code = source.name.endsWith('.json') ? strategy(JSON.parse(text) as Project) : text
-      if (typeof code !== 'string' || !code.trim()) throw Error()
+      if (!source.name.endsWith('.ts')) throw Error('botの.tsファイルを選んでください。')
+      const code = await source.text()
+      if (!code.trim()) throw Error('戦略が空です。別のファイルを選んでください。')
       if (dialog.open) useSource(code, source.name)
     } catch (e) {
-      error =
-        (e instanceof SyntaxError ? '' : (e as Error).message) ||
-        '戦略を読み込めません。botの.tsか戦略を含む一式の.jsonを選んでください。'
+      error = (e as Error).message
     } finally {
       reading = false
       file.value = ''
@@ -186,7 +184,7 @@
         <input
           hidden
           type="file"
-          accept=".ts,.json"
+          accept=".ts"
           aria-label="比較用botのファイル"
           bind:this={file}
           on:change={read}

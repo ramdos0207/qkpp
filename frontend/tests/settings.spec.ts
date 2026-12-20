@@ -93,7 +93,7 @@ test('analysis uses a deep green table and readable text on a light revolution l
 }) => {
   requireFeatures('learn')
   await page.addInitScript(() =>
-    localStorage.setItem('qk.prefs', JSON.stringify({ theme: 'dark', tertiary: '#ffeeaa' })),
+    localStorage.setItem('qk.v1.prefs', JSON.stringify({ theme: 'dark', tertiary: '#ffeeaa' })),
   )
   await page.goto('/#/learn/editor')
   await page.getByRole('checkbox', { name: '革命中', exact: true }).check()
@@ -104,6 +104,26 @@ test('analysis uses a deep green table and readable text on a light revolution l
   await expect(label).toHaveCSS('background-color', 'rgb(255, 238, 170)')
   await expect(label).toHaveCSS('color', 'rgb(0, 0, 0)')
 })
+test('guest settings only read and write their own storage version', async ({ page }) => {
+  await page.addInitScript(() => {
+    for (const key of ['qk.prefs', 'qk.v2.prefs']) {
+      localStorage.setItem(key, JSON.stringify({ quietStart: '23:45' }))
+    }
+  })
+  await page.goto('/#/settings')
+  await page.getByRole('button', { name: '通知', exact: true }).click()
+  await page.getByRole('checkbox', { name: /音・振動を休止/ }).check()
+  await expect(page.getByLabel('開始', { exact: true })).toHaveValue(defaults.quietStart)
+  await page.getByRole('button', { name: '設定を保存' }).click()
+  expect(
+    await page.evaluate(() =>
+      ['qk.prefs', 'qk.v1.prefs', 'qk.v2.prefs'].map(
+        (key) => JSON.parse(localStorage.getItem(key)!).quietStart,
+      ),
+    ),
+  ).toEqual(['23:45', defaults.quietStart, '23:45'])
+})
+
 test('guest settings preview, file round trip and 360px at enlarged size', async ({ page }) => {
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await page.setViewportSize({ width: 360, height: 800 })
@@ -154,7 +174,7 @@ test('a blocked guest store does not claim settings were saved', async ({ page }
   await page.addInitScript(() => {
     const original = Storage.prototype.setItem
     Storage.prototype.setItem = function (key, value) {
-      if (key === 'qk.prefs') throw new DOMException('Quota', 'QuotaExceededError')
+      if (key === 'qk.v1.prefs') throw new DOMException('Quota', 'QuotaExceededError')
       original.call(this, key, value)
     }
   })

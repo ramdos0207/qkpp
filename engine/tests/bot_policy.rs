@@ -224,46 +224,26 @@ fn each_policy_is_independent_of_the_real_hidden_cards() {
 }
 
 fn custom(wat: &str) -> Policy {
-    let versioned = wat.replacen("(module", r#"(module (@custom "qk.bot.sdk" "\02")"#, 1);
+    let versioned = wat.replacen("(module", r#"(module (@custom "qk.bot.sdk" "\01")"#, 1);
     Policy::Custom(STANDARD.encode(wat::parse_str(versioned).unwrap()))
 }
 
 #[test]
-fn obsolete_or_ambiguous_sdks_fail_before_play_but_do_not_block_replays() {
+fn missing_unknown_and_ambiguous_bot_sdks_fail_before_play() {
     let mut t = edited("Ks", "Qd");
-    let mut saved = serde_json::to_value(&t).unwrap();
-    let mut finished = t.sandbox();
-    finished.leave(1).unwrap();
-    let expected = finished.replay(Some(0), 0).unwrap();
     for marker in [
         "",
-        r#"(@custom "qk.bot.sdk" "\01")"#,
-        r#"(@custom "qk.bot.sdk" "\02") (@custom "qk.bot.sdk" "\02")"#,
+        r#"(@custom "qk.rule.sdk" "\01")"#,
+        r#"(@custom "qk.bot.sdk" "\02")"#,
+        r#"(@custom "qk.bot.sdk" "\01") (@custom "qk.bot.sdk" "\01")"#,
     ] {
         let wat = format!(
             r#"(module {marker} (func (export "choose") (param i32 i32) (result i32) i32.const 0))"#
         );
         let wasm = STANDARD.encode(wat::parse_str(wat).unwrap());
-        let policy = Policy::Custom(wasm.clone());
+        let policy = Policy::Custom(wasm);
         assert!(policy.validate().unwrap_err().contains("SDK"));
         assert!(t.bot_turn(0, 3, 57, &policy).is_err());
-        saved["bundle"]["botWasm"] = wasm.clone().into();
-        let mut restored: Table = serde_json::from_value(saved.clone()).unwrap();
-        restored.restore().unwrap();
-        assert!(restored.bot_turn(0, 3, 57, &Policy::Auto).is_err());
-
-        let mut record = serde_json::to_value(&finished).unwrap();
-        record["bundle"]["botWasm"] = wasm.into();
-        let mut restored: Table = serde_json::from_value(record).unwrap();
-        restored.restore().unwrap();
-        assert_eq!(restored.replay(Some(0), 0).unwrap(), expected);
-        assert!(restored.rematch(22, None).unwrap_err().contains("SDK"));
-        let mut branch = restored.branch(0).unwrap();
-        branch.use_builtin_bot("standard").unwrap();
-        branch.bot_turn(0, 3, 57, &Policy::Auto).unwrap();
-        restored.use_builtin_bot("standard").unwrap();
-        restored.rematch(22, Some(0)).unwrap();
-        restored.bot_turn(0, 3, 57, &Policy::Auto).unwrap();
     }
 }
 
@@ -318,23 +298,16 @@ fn retired_bot_queries_are_rejected_even_during_generation() {
 }
 
 #[test]
-fn only_automatic_seats_use_a_presets_strategy_after_restore() {
-    let mut bundle = Bundle::builtin("standard").unwrap();
-    let Policy::Custom(wasm) = custom(
-        r#"(module
-        (import "bot" "query" (func $query (param i32 i32 i32) (result i32)))
-        (func (export "choose") (param i32 i32) (result i32)
-            i32.const 14 i32.const 4217 i32.const 0 call $query drop
-            i32.const 0))"#,
-    ) else {
-        unreachable!()
-    };
-    bundle.bot_wasm = Some(wasm);
+fn custom_seats_stay_independent_of_the_versioned_default_after_restore() {
+    let bundle = Bundle::builtin("standard").unwrap();
     let original = Table::new(bundle, vec!["A".into(), "B".into()], 57, Some(0)).unwrap();
-    let mut t: Table = serde_json::from_value(serde_json::to_value(original).unwrap()).unwrap();
-    assert!(t.uses_custom_bot(&Policy::Auto));
-    let (input, delay) = t.bot_turn(0, 3, 57, &Policy::Auto).unwrap();
-    assert_eq!(delay, 4217);
+    let mut saved = serde_json::to_value(original).unwrap();
+    assert_eq!(saved["strategy"]["v1"], "standard");
+    let mut t: Table = serde_json::from_value(saved.clone()).unwrap();
+    assert!(t.has_bot());
+    let (input, _) = t.bot_turn(0, 3, 57, &Policy::Auto).unwrap();
+    saved["bundle"]["botWasm"] = "embedded".into();
+    assert!(serde_json::from_value::<Table>(saved).is_err());
     let other =
         custom(r#"(module (func (export "choose") (param i32 i32) (result i32) i32.const 0))"#);
     assert_eq!(t.bot_turn(0, 3, 57, &other).unwrap().1, 750);
@@ -354,13 +327,12 @@ fn an_independent_strategy_plays_identically_on_a_renamed_copy() {
     ] {
         let mut bundle = Bundle::builtin(id).unwrap();
         assert!(bundle.preset.get("bot").is_none(), "{id}");
-        assert!(bundle.bot_wasm.is_none(), "{id}");
         let new_table = |b| Table::new(b, vec!["A".into(), "B".into()], 11, Some(0)).unwrap();
         let mut original = new_table(bundle.clone());
         bundle.preset["name"] = "コピー".into();
         let mut copy = new_table(bundle);
         copy.use_builtin_bot(id).unwrap();
-        assert!(!copy.uses_custom_bot(&Policy::Auto));
+        assert!(copy.has_bot());
         for seed in 0..8 {
             if original.finished() {
                 break;
@@ -416,7 +388,6 @@ fn preset_strategies_find_finishes_from_the_seat_view_alone() {
 #[test]
 fn missing_strategy_uses_form_candidates() {
     let mut bundle = Bundle::builtin("minimal").unwrap();
-    bundle.bot_wasm = None;
     bundle.preset["name"] = "unrelated".into();
     assert!(serde_json::to_value(&bundle)
         .unwrap()

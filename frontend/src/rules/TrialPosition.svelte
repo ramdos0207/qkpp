@@ -13,7 +13,7 @@
   let error = ''
   let saved: Stored[] = []
   let sure = false
-  $: key = 'rules.positions.v1.' + $me.id
+  $: key = 'rules.positions.' + $me.id
   $: saved = cached<Stored[]>(key, [])
   $: exists = saved.some((item) => item.name === title.trim())
   $: if (layout.turn >= players) layout.turn = 0

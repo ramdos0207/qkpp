@@ -109,7 +109,7 @@ test('bot SDK help includes callbacks and defaults, and build errors clear on ed
 }) => {
   await page.addInitScript(() =>
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({
         theme: 'dark',
         textSize: 140,

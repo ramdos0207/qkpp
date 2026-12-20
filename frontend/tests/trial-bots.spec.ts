@@ -6,7 +6,7 @@ const controls = (page: Page) => (name: string) => page.getByRole('button', { na
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({
         theme: 'dark',
         textSize: 140,

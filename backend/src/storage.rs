@@ -85,7 +85,7 @@ impl Postgres {
             return Err("Another QK++ instance is already running on this database".into());
         }
         let tx = writer.transaction().await?;
-        initialize(&tx).await?;
+        initialize(&tx, SQL_MIGRATIONS).await?;
         let mut live = Db::default();
         play::postgres::live(&tx, &mut live).await?;
         live.pending = Some(Pending::default());
@@ -276,7 +276,7 @@ impl Store {
         }
         let path = PathBuf::from(env::var_os("QK_DATA").unwrap_or_else(|| "data/qk.json".into()));
         let db = match fs::read(&path).await {
-            Ok(bytes) => read_snapshot(&bytes)?,
+            Ok(bytes) => read_snapshot(&bytes, FILE_MIGRATIONS)?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Db::default(),
             Err(e) => return Err(e.into()),
         };
@@ -316,7 +316,8 @@ impl Store {
                 options.mode(0o600);
                 let mut file = options.open(&temp).await?;
                 file.write_all(&serde_json::to_vec(&Snapshot {
-                    version: VERSION,
+                    format: SNAPSHOT_FORMAT,
+                    version: 1 + FILE_MIGRATIONS.len() as i32,
                     data: &db,
                 })?)
                 .await?;
@@ -405,26 +406,48 @@ async fn persist(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
     learning::postgres::save(tx, before, db).await
 }
 
-const VERSION: i32 = 8;
+// Append only. Entry 0 upgrades v1 to v2, entry 1 upgrades v2 to v3, etc.
+// SQL steps also migrate JSON columns. File steps run before typed decoding.
+const SQL_MIGRATIONS: &[&str] = &[];
+type FileMigration = fn(&mut Value) -> Result;
+const FILE_MIGRATIONS: &[FileMigration] = &[];
+
+fn pending<T>(version: i32, steps: &[T]) -> Result<&[T]> {
+    if version < 1 || version as usize > steps.len() + 1 {
+        return Err(format!("Unsupported QK++ storage version {version}").into());
+    }
+    Ok(&steps[version as usize - 1..])
+}
+
+const SNAPSHOT_FORMAT: &str = "QK++/snapshot";
 
 #[derive(serde::Serialize, serde::Deserialize)]
-struct Snapshot<T> {
+struct Snapshot<'a, T> {
+    format: &'a str,
     version: i32,
     data: T,
 }
 
-fn read_snapshot(bytes: &[u8]) -> Result<Db> {
-    let snapshot: Snapshot<Db> = serde_json::from_slice(bytes).map_err(|err| {
-        format!("Invalid QK++ data file ({err}). For a fresh store, set QK_DATA to a new path.")
-    })?;
-    if snapshot.version != VERSION {
-        return Err("Unsupported QK++ file version. Set QK_DATA to a new path.".into());
+fn read_snapshot(bytes: &[u8], steps: &[FileMigration]) -> Result<Db> {
+    let snapshot: Snapshot<&serde_json::value::RawValue> =
+        serde_json::from_slice(bytes).map_err(|err| format!("Invalid QK++ data file ({err})"))?;
+    if snapshot.format != SNAPSHOT_FORMAT {
+        return Err("Unsupported QK++ file format".into());
     }
-    Ok(snapshot.data)
+    let steps = pending(snapshot.version, steps)?;
+    if steps.is_empty() {
+        return Ok(serde_json::from_str(snapshot.data.get())?);
+    }
+    let mut data = serde_json::from_str(snapshot.data.get())?;
+    for step in steps {
+        step(&mut data)?;
+    }
+    // The original file stays intact until the next successful atomic save.
+    Ok(serde_json::from_value(data)?)
 }
 
-// Only initialize an empty QK++ schema. Never silently mix or overwrite formats.
-async fn initialize(tx: &Transaction<'_>) -> Result {
+// The writer holds the database lock and one transaction through live-room loading.
+async fn initialize(tx: &Transaction<'_>, steps: &[&str]) -> Result {
     let tables = tx
         .query_one(
             "SELECT to_regclass('qk_schema') IS NOT NULL,
@@ -433,20 +456,30 @@ async fn initialize(tx: &Transaction<'_>) -> Result {
             &[],
         )
         .await?;
-    if tables.get::<_, bool>(0) {
-        if tx
-            .query_one("SELECT version FROM qk_schema", &[])
-            .await?
-            .get::<_, i32>(0)
-            == VERSION
-        {
-            return Ok(());
+    if !tables.get::<_, bool>(0) {
+        if tables.get::<_, bool>(1) {
+            return Err("Unversioned QK++ schema".into());
         }
-    } else if !tables.get::<_, bool>(1) {
         tx.batch_execute(include_str!("storage/schema.sql")).await?;
-        return Ok(());
     }
-    Err("Unsupported QK++ schema. Use an empty database or schema.".into())
+    // Pre-release builds used overlapping version numbers without a format ID.
+    let schema = tx
+        .query_one("SELECT * FROM qk_schema FOR UPDATE", &[])
+        .await?;
+    if schema.try_get::<_, &str>("format").ok() != Some("QK++/postgres") {
+        return Err("Unsupported QK++ database format".into());
+    }
+    let mut version: i32 = schema.try_get("version")?;
+    for sql in pending(version, steps)? {
+        tx.batch_execute(sql).await?;
+        version += 1;
+        tx.query_one(
+            "UPDATE qk_schema SET version=$1 RETURNING version",
+            &[&version],
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -1,5 +1,4 @@
-import { parse } from 'smol-toml'
-import type { EventView, Project } from './types'
+import type { EventView } from './types'
 
 export type TrialSeat = { kind: 'human' | 'current' | 'reference'; level: number }
 export type SeriesPlan = { seats: TrialSeat[]; seed: number; deals: number; limit: number }
@@ -9,17 +8,6 @@ export type GameResult = {
   moves: number
   // Ordered by entrant, regardless of which physical seat they played.
   ranks: number[]
-}
-
-export function strategy(project: Project) {
-  try {
-    const bot = parse(project.toml).bot as { source?: string } | undefined
-    if (bot?.source && typeof project.sources[bot.source] === 'string')
-      return project.sources[bot.source]
-  } catch {
-    // The editor reports incomplete TOML when the user builds the project.
-  }
-  return ''
 }
 
 export function botOptions(seat: TrialSeat, botsOnly: boolean) {

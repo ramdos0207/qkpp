@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { strategySource } from '../../rules/bots/source.js'
 import { parse, stringify } from 'smol-toml'
 import { playSeries, summarize } from '../src/rules/events/trial-bots.ts'
-import { example as project, titles, versions, placedFiles } from '../src/rules/events/catalog.js'
+import { example as project, titles, presetVersion, placedFiles } from '../src/rules/events/catalog.js'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const dir = '../../rules/presets/'
@@ -75,24 +75,22 @@ function example(id) {
   const { toml, sources } = project(id === 'prime' ? 'standard' : id, files)
   return fixture(toml, sources, strategy(id === 'prime' ? 'standard' : id))
 }
-test('every preset version accepts a separate strategy that can play a renamed copy', async () => {
+test('every preset accepts a separate strategy that can play a renamed copy', async () => {
   for (const id of Object.keys(titles)) {
-    for (const version of versions(id)) {
-      const { toml, sources } = project(id, files, version)
-      const bundle = fixture(toml, sources, strategy(id))
-      assert.equal(bundle.preset.bot, undefined)
-      assert.match(bundle.bot, /export function choose/)
-      bundle.preset.name = 'コピー'
-      const start = await request('start', { bundle, players: 2, seed: 11 })
-      assert.equal(start.hasBot, true, id)
-      const turn = await request('bot', { revision: start.revision })
-      assert.equal(turn.revision, 1, id)
-      if (id === 'minimal') assert.equal(turn.hands[0].length, 0)
-      const undo = await request('undo')
-      const retry = await request('bot', { revision: undo.revision })
-      assert.deepEqual(retry.hands, turn.hands, id)
-      assert.deepEqual(retry.field, turn.field, id)
-    }
+    const { toml, sources } = project(id, files, presetVersion)
+    const bundle = fixture(toml, sources, strategy(id))
+    assert.equal(bundle.preset.bot, undefined)
+    assert.match(bundle.bot, /export function choose/)
+    bundle.preset.name = 'コピー'
+    const start = await request('start', { bundle, players: 2, seed: 11 })
+    assert.equal(start.hasBot, true, id)
+    const turn = await request('bot', { revision: start.revision })
+    assert.equal(turn.revision, 1, id)
+    if (id === 'minimal') assert.equal(turn.hands[0].length, 0)
+    const undo = await request('undo')
+    const retry = await request('bot', { revision: undo.revision })
+    assert.deepEqual(retry.hands, turn.hands, id)
+    assert.deepEqual(retry.field, turn.field, id)
   }
 
   // Changing the strategy's scoring produces new bytecode. The trial

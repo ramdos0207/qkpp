@@ -18,7 +18,6 @@ struct Opening {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     single_turn: bool,
     seed: u64,
-    #[serde(default)]
     previous: Vec<usize>,
 }
 
@@ -40,11 +39,6 @@ pub struct Game {
     pub log: Vec<MoveRecord>,
     pub(crate) single_jokers: usize,
     pub(crate) pile: Vec<String>,
-    // Mirror the numeric preset's per-seat public hand mask across projections.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) revealed: Vec<String>,
-    pub(crate) reverse: bool,
-    #[serde(default)]
     pub(crate) seed: u64,
     opening: Opening,
 }
@@ -111,7 +105,7 @@ impl Game {
     /// In a single-turn puzzle the other seat can own the field but never plays.
     pub fn position_with_turn_limit(
         settings: Settings,
-        mut hands: Vec<Hand>,
+        hands: Vec<Hand>,
         deck: Hand,
         field: Option<Field>,
         turn: usize,
@@ -123,8 +117,9 @@ impl Game {
             if hands.len() != 2 || turn != 0 {
                 return Err("手番を渡せない詰めは2人用です。第1席を手番にしてください。".into());
             }
-            // Older positions may still include the unused hand.
-            hands[1].clear();
+            if !hands[1].is_empty() {
+                return Err("手番を渡せない詰めではCPUの手札を空にしてください。".into());
+            }
             &hands[..1]
         } else {
             &hands[..]
@@ -182,7 +177,6 @@ impl Game {
             field: opening.field.clone(),
             turn: opening.turn,
             revolution: opening.revolution,
-            reverse: false,
             seed: opening.seed,
             drew: false,
             discard: VecDeque::new(),
@@ -193,13 +187,9 @@ impl Game {
             single_jokers: 0,
             opening,
             pile: vec![],
-            revealed: vec![],
         }
     }
 
-    pub fn team(&self) -> bool {
-        false
-    }
     pub fn no_draw(&self) -> bool {
         self.settings.is_classic()
     }
@@ -314,18 +304,11 @@ impl Game {
                 .chain(&view.left)
                 .any(|&i| i >= n || i == seat)
             || view.passed.iter().any(|&i| i >= n)
-            || view.give_to.is_some_and(|i| {
-                i >= n || i == seat || view.left.contains(&i) || view.rank.contains(&i)
-            })
-            || view.team && n != 4
             || !previous.is_empty() && !complete_ranking(n, previous)
-            || view.log.iter().any(|r| {
-                r.seat >= n
-                    || r.disqualified && (r.seat == seat || view.give_to == Some(r.seat))
-                    || r.give_to.is_some_and(|i| i >= n || i == r.seat)
-                    || r.lead_to.is_some_and(|i| i >= n || !r.clear)
-                    || r.draw_to.is_some_and(|i| i >= n)
-            })
+            || view
+                .log
+                .iter()
+                .any(|r| r.seat >= n || r.disqualified && r.seat == seat)
             || view.field.as_ref().is_some_and(|f| {
                 f.seat >= n
                     || f.cards.is_empty()
@@ -350,30 +333,9 @@ impl Game {
                 row.text = row.notation();
             }
         }
-        // Older views have only the log. Draws and another seat's departure
-        // do not interrupt the current player's consecutive turns.
-        let logged = view
-            .log
-            .iter()
-            .rev()
-            .filter(|r| !matches!(r.action, Action::Draw | Action::Leave))
-            .take_while(|r| r.seat == seat && r.value == "X" && !r.penalty && !r.disqualified)
-            .count();
-        let single_jokers = if settings.is_classic() { 0 } else { logged };
-
-        Ok(Self::policy_input(
-            settings,
-            view,
-            previous.to_vec(),
-            single_jokers,
-        ))
+        Ok(Self::policy_input(settings, view, previous.to_vec()))
     }
-    fn policy_input(
-        settings: Settings,
-        view: View,
-        previous: Vec<usize>,
-        single_jokers: usize,
-    ) -> Self {
+    fn policy_input(settings: Settings, view: View, previous: Vec<usize>) -> Self {
         let mut game = Self::open(
             settings,
             Opening {
@@ -387,29 +349,12 @@ impl Game {
                 previous,
             },
         );
-        if !game.settings.open_hands {
-            game.revealed = game
-                .hands
-                .iter()
-                .enumerate()
-                .map(|(i, hand)| {
-                    if i == game.turn || hand.iter().all(|c| c == "?") {
-                        String::new()
-                    } else {
-                        hand.iter()
-                            .map(|c| if c == "?" { '0' } else { '1' })
-                            .collect()
-                    }
-                })
-                .collect();
-        }
         game.rank = view.rank;
         game.left = view.left;
         game.passed = view.passed;
         game.drew = view.drew;
-        game.reverse = view.reverse;
         game.log = view.log;
-        game.single_jokers = single_jokers;
+        game.single_jokers = view.single_jokers;
         game
     }
 
@@ -419,7 +364,6 @@ impl Game {
             self.settings.clone(),
             self.redact(Some(self.turn), false),
             self.opening.previous.clone(),
-            self.single_jokers,
         );
         game.archived_rules.clone_from(&self.archived_rules);
         game
@@ -443,17 +387,7 @@ impl Game {
                 if reveal || open || Some(i) == seat {
                     h.clone()
                 } else {
-                    let marks = self.revealed.get(i).map_or(&[][..], |s| s.as_bytes());
-                    h.iter()
-                        .enumerate()
-                        .map(|(j, c)| {
-                            if marks.get(j) == Some(&b'1') {
-                                c.clone()
-                            } else {
-                                "?".into()
-                            }
-                        })
-                        .collect()
+                    vec!["?".into(); h.len()]
                 }
             })
             .collect();
@@ -466,13 +400,8 @@ impl Game {
                 }
             }
         }
-        let (give_to, can_discard) = (None, false);
         View {
             single_jokers: self.single_jokers,
-            give_to,
-            can_discard,
-            team: self.team(),
-            reverse: self.reverse,
             no_draw: self.no_draw(),
             turn: self.turn,
             rank: self.rank.clone(),

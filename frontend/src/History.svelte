@@ -158,7 +158,6 @@
         won,
         left,
         players,
-        team,
         label,
         official,
         ranked,
@@ -176,7 +175,6 @@
         won,
         left,
         players: players.map((p) => p.name),
-        team,
         label,
         official,
         ranked,
@@ -360,7 +358,7 @@
             </div>
             <small class="row">
               <span>{game.ranked ? 'レート戦' : '非レート戦'}</span>
-              <span>{game.players.length}人{game.team ? 'チーム戦' : '戦'}</span>
+              <span>{game.players.length}人戦</span>
               <span class="num">{game.turns}ターン</span>
             </small>
             <time class="number muted" datetime={new Date(game.at).toISOString()}>
@@ -386,11 +384,11 @@
             </small>
           </div>
           <ol class="players">
-            {#each game.players as player, i}
-              {@const won = game.team ? i < 2 : player.rank === 1}
+            {#each game.players as player}
+              {@const won = player.rank === 1}
               <li>
                 <b class="num" class:accent={won}>
-                  {game.team ? (won ? '勝利' : '敗北') : player.rank + '位'}
+                  {player.rank}位
                 </b>
                 <div class="row">
                   <span>{player.name}</span>

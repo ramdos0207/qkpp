@@ -1,5 +1,7 @@
 // The catalog build and the compiler service use the same single-file ABI.
-export const BOT_SDK_VERSION = 2
+import { versionedWasm } from './wasm.js'
+
+export const BOT_SDK_VERSION = 1
 
 export async function compileBot(source, sdk) {
   const { default: asc } = await import('assemblyscript/asc')
@@ -26,14 +28,5 @@ export async function compileBot(source, sdk) {
     },
   )
   if (result.error || !bytes) throw Error(result.stderr.toString().slice(0, 3000))
-  let data = ''
-  for (const byte of bytes) data += String.fromCharCode(byte)
-  // Custom section: id, payload length, ASCII name length, name, one version byte.
-  // All three lengths fit in one unsigned LEB128 byte.
-  const name = 'qk.bot.sdk'
-  data +=
-    String.fromCharCode(0, name.length + 2, name.length) +
-    name +
-    String.fromCharCode(BOT_SDK_VERSION)
-  return btoa(data)
+  return versionedWasm(bytes, 'qk.bot.sdk', BOT_SDK_VERSION)
 }

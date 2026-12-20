@@ -102,7 +102,7 @@
             </button>
           {/each}
         </div>
-        {#if flow.biggest || flow.penalty || flow.extra}
+        {#if flow.biggest || flow.penalty}
           <div class="row">
             {#if flow.biggest}
               <button class="link" on:click={() => seek(flow!.biggestIndex)}>
@@ -111,9 +111,6 @@
             {/if}
             {#if flow.penalty}
               <span class="num">誤宣言で引いた札 {flow.penalty}枚</span>
-            {/if}
-            {#if flow.extra}
-              <span class="num">追加ドローで引いた札 {flow.extra}枚</span>
             {/if}
           </div>
         {/if}
@@ -146,7 +143,7 @@
             </div>
           </div>
         {:else}
-          <small class="muted">渡し先が記録されていないため、枚数の推移は表示できません。</small>
+          <small class="muted">手札の枚数と記録が一致しないため、推移を表示できません。</small>
         {/if}
         {#if selected}
           <div class="row pager">
@@ -183,7 +180,7 @@
           {#if move}
             <div class="row">
               <span>{players[move.seat].name}</span>
-              <span class:error={move.penalty}>{eventLabel(move, players)}</span>
+              <span class:error={move.penalty}>{eventLabel(move)}</span>
             </div>
             {#if move.action.type === 'play'}
               <Played action={move.action} classic={cardsOnly(settings)} base={settings.base} />

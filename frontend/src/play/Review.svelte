@@ -510,11 +510,7 @@
               {#if pos.comment}<p>{pos.comment}</p>{/if}
             {:else}
               <strong>
-                {room.view.team
-                  ? room.view.rank[0] % 2
-                    ? 'B組'
-                    : 'A組'
-                  : room.players[room.view.rank[0]].name}の勝ち
+                {room.players[room.view.rank[0]].name}の勝ち
               </strong>
             {/if}
           </section>

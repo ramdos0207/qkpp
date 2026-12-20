@@ -148,7 +148,6 @@ async fn games(tx: &Transaction<'_>, db: &mut Db, ids: &[String], hands: Hands<'
             label: r.try_get::<_, Json<_>>("label")?.0,
             ranked: r.get("ranked"),
             official: r.get("official"),
-            team: r.get("team"),
             deltas: HashMap::new(),
             points: HashMap::new(),
             hands: vec![],
@@ -165,9 +164,7 @@ async fn games(tx: &Transaction<'_>, db: &mut Db, ids: &[String], hands: Hands<'
     {
         let g = &mut games[index[r.get::<_, &str>("room")]];
         let p: String = r.get("actor");
-        if let Some(place) = r.get::<_, Option<i32>>("place") {
-            g.places.push(place as usize);
-        }
+        g.places.push(r.get::<_, i32>("place") as usize);
         if let Some(delta) = r.get("delta") {
             g.deltas.insert(p.clone(), delta);
         }

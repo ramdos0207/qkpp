@@ -66,7 +66,6 @@ fn registered(db: &Db, uid: &str) -> Result<(), String> {
 }
 
 #[derive(Default, Clone, Serialize, Deserialize)]
-#[serde(default)]
 pub struct Db {
     #[serde(skip)]
     builds: compiler::Builds,

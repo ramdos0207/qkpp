@@ -7,6 +7,7 @@
   export let saveDraft: () => void
   export let load: (next: Project) => void
 
+  const format = 'QK++/preset/1'
   let modal: HTMLDialogElement
   let input: HTMLInputElement
   let error = ''
@@ -28,6 +29,8 @@
         if (f.size > 512 * 1024) throw Error('1ファイル512KiB以内にしてください。')
         if (f.name.endsWith('.json')) {
           const data = JSON.parse(await f.text())
+          if (data?.format !== format)
+            throw Error('対応していない形式です。QK++で書き出したプリセット一式を選んでください。')
           if (
             typeof data?.toml !== 'string' ||
             !data.sources ||
@@ -92,7 +95,13 @@
     <small class="muted">この端末の下書き1件を更新します。ほかの人には公開されません。</small>
     <h3>書き出し</h3>
     <div class="row">
-      <button on:click={() => download('preset.qk.json', JSON.stringify(project, null, 2))}>
+      <button
+        on:click={() =>
+          download(
+            'preset.qk.json',
+            JSON.stringify({ format, toml: project.toml, sources: project.sources }, null, 2),
+          )}
+      >
         <Download size={16} />一式を書き出す
       </button>
       <small class="muted">preset.qk.json</small>

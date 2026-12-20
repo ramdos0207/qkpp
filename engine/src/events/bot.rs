@@ -10,7 +10,6 @@ use crate::{cards, Action, Candidate, Game};
 pub(crate) use estimate::Model;
 use simulation::Simulation;
 pub(crate) use vm::patterns;
-pub(super) use vm::validate;
 pub use vm::{profiles, strategy, Thinking};
 
 const MAX_CHOICES: usize = 200;
@@ -40,7 +39,18 @@ pub enum Policy {
     Custom(String),
 }
 
+// The strategy revision is independent of the Wasm SDK version.
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) enum Strategy {
+    #[serde(rename = "v1")]
+    V1(String),
+}
+
 impl Policy {
+    pub fn is_custom(&self) -> bool {
+        matches!(self, Self::Custom(_))
+    }
+
     pub fn validate(&self) -> Result<()> {
         match self {
             Self::Auto => Ok(()),
@@ -72,6 +82,7 @@ struct Search {
 impl Table {
     pub fn sandbox(&self) -> Self {
         Self {
+            format: self.format,
             bundle: self.bundle.clone(),
             strategy: self.strategy.clone(),
             names: self.names.clone(),
@@ -144,23 +155,13 @@ impl Table {
     }
 
     fn default_bot(&self) -> Option<&str> {
-        self.bundle
-            .bot_wasm
-            .as_deref()
-            .or_else(|| self.strategy.as_deref().and_then(strategy))
+        match self.strategy.as_ref()? {
+            Strategy::V1(id) => strategy(id),
+        }
     }
 
     pub fn has_bot(&self) -> bool {
         self.default_bot().is_some()
-    }
-
-    pub fn uses_custom_bot(&self, policy: &Policy) -> bool {
-        matches!(policy, Policy::Custom(_))
-            || self
-                .bundle
-                .bot_wasm
-                .as_deref()
-                .is_some_and(|wasm| !vm::is_packaged(wasm))
     }
 
     /// Prepare a server-side turn that can be paused and resumed off the room lock.
@@ -172,7 +173,7 @@ impl Table {
         built_in_bots_only: bool,
         deadline: std::time::Instant,
     ) -> Result<Thinking> {
-        if !self.uses_custom_bot(policy) {
+        if !policy.is_custom() {
             return Err("自作botを指定してください。".into());
         }
         let program = vm::Program::new(self.bot_wasm(policy), false)?;

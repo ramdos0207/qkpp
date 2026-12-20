@@ -1,4 +1,6 @@
 import { requireFeatures } from './features'
+import { defaults } from '../src/numbers/position'
+import { importSetup, portable } from '../src/numbers/position-share'
 import { finish } from '../src/plans/finish'
 import { test, expect, type Page } from '@playwright/test'
 
@@ -367,7 +369,7 @@ test('completed hands include cuts, duplicate cards, X and reversed leads', asyn
 test('hand plans fit small screens with large text and keyboard input', async ({ page }) => {
   await page.addInitScript(() =>
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({ theme: 'dark', textSize: 140, cardSize: 140 }),
     ),
   )
@@ -761,7 +763,7 @@ test('rule comparison keeps both orders, checks expectations and opens the chose
   requireFeatures('learn')
   await page.addInitScript(() =>
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({ theme: 'dark', textSize: 140, cardSize: 140 }),
     ),
   )
@@ -919,13 +921,35 @@ async function registerAuthor(page: Page, user: string) {
   await expect(page.locator('header')).toContainText(user)
 }
 
+test('copying official rules opens the named preset version with the current seat count', async ({
+  page,
+}) => {
+  requireFeatures('learn')
+  await page.goto('/#/learn/editor')
+  await button(page, '配札・判定を変更').click()
+  await button(page, 'ルールだけを複製して編集').click()
+  await expect(page).toHaveURL(/#\/rules\/compose\/standard\/v1\/2$/)
+  await expect(page.getByRole('heading', { name: '素数大富豪（標準） v1' })).toBeVisible()
+  await expect(page.getByRole('spinbutton', { name: '人数', exact: true })).toHaveValue('2')
+})
+
+test('shared positions pin the preset version and reject invalid CPU hands', () => {
+  const original = portable(defaults(2))
+  const read = (data: unknown) => importSetup(JSON.stringify(data), 2)
+  expect(read(original).data.settings.presetVersion).toBe('v1')
+  for (const presetVersion of [undefined, 'v2']) {
+    expect(() => read({ ...original, presetVersion })).toThrow()
+  }
+  expect(() => read({ ...original, noCpuTurn: true })).toThrow()
+})
+
 test('the editor excludes the CPU hand from card placement, the limit and shared positions', async ({
   page,
 }) => {
   requireFeatures('learn')
   await page.addInitScript(() =>
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({ textSize: 140, cardSize: 140, theme: 'dark' }),
     ),
   )
@@ -949,6 +973,7 @@ test('the editor excludes the CPU hand from card placement, the limit and shared
   const link = await page.getByLabel('配置のリンク', { exact: true }).inputValue()
   const data = JSON.parse(Buffer.from(link.split('/').at(-1)!, 'base64url').toString())
   expect(data.hands).toEqual(['3', ''])
+  expect(data.presetVersion).toBe('v1')
   expect(data.noCpuTurn).toBe(true)
   for (const width of [360, 767, 768, 769, 1280]) {
     await page.setViewportSize({ width, height: 860 })

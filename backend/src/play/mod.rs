@@ -19,7 +19,6 @@ use std::{collections::HashMap, sync::Arc};
 type Reply = Result<Value, String>;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
 pub struct Play {
     rooms: Shared<HashMap<String, Shared<Room>>>,
     templates: Shared<HashMap<String, Vec<Template>>>,
@@ -887,7 +886,7 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
             .ok_or("参加者だけが操作できます。待合室で参加してください。")?;
         // A leave request sent from the lobby may arrive just after another
         // client starts the game. Never turn that request into a resignation.
-        // Older clients and account withdrawal intentionally omit this guard.
+        // Account withdrawal can leave a room in either phase.
         if op == "play.leave"
             && let Some(expected) = data.get("expectedPhase")
         {

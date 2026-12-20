@@ -188,7 +188,7 @@
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if view.finished}
       <h2>
-        {view.team ? (view.rank[0] % 2 ? 'B組' : 'A組') : room.players[view.rank[0]].name}の勝ち
+        {room.players[view.rank[0]].name}の勝ち
       </h2>
     {:else if end}
       <p>検討の上限に達しました。続きをbotと指すか、前の手順に戻れます。</p>

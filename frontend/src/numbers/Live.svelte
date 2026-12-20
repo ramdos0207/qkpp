@@ -77,9 +77,9 @@
     log: Entry[]
     title: string
     recording: boolean
-    configuring?: boolean
-    options?: LiveOptions
-    remaining?: string
+    configuring: boolean
+    options: LiveOptions
+    remaining: string
     edit?: Pending
   } | null>(localKey, null)
   let setup: Setup = saved?.setup ?? {
@@ -96,16 +96,14 @@
   }
   let log: Entry[] = saved?.log ?? []
   let recording = saved?.recording ?? false
-  let configuring =
-    saved?.configuring ?? !(log.length || saved?.edit?.record || frame.reading.number)
+  let configuring = saved?.configuring ?? true
   let remaining = saved?.remaining ?? ''
-  let options: LiveOptions = {
+  let options: LiveOptions = saved?.options ?? {
     detail: true,
     auto: true,
-    full: !!saved?.recording,
-    later: !!saved?.recording,
+    full: false,
+    later: false,
     audience: 'players',
-    ...saved?.options,
   }
   let before = saved?.edit?.before
   let analysis: Analysis | undefined

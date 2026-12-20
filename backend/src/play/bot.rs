@@ -150,7 +150,7 @@ pub fn start(room: &Room, now: i64) -> Option<Job> {
     let table = room.event_game.as_ref()?;
     let seat = table.turn();
     let player = &room.players[seat];
-    let custom = table.uses_custom_bot(&player.policy);
+    let custom = player.policy.is_custom();
     let limit = custom.then(|| budget(room.timer.deadline, now));
     let deadline = limit.map(|duration| Instant::now() + duration);
     let job = Job {
@@ -219,7 +219,7 @@ mod tests {
             deadline: Some(Instant::now() + Duration::from_secs(10)),
         };
         let spin = wat::parse_str(
-            r#"(module (@custom "qk.bot.sdk" "\02") (func (export "choose") (param i32 i32) (result i32)
+            r#"(module (@custom "qk.bot.sdk" "\01") (func (export "choose") (param i32 i32) (result i32)
                 (loop br 0) unreachable))"#,
         )
         .unwrap();

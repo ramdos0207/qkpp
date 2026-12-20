@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 #[derive(Default, Clone, Serialize, Deserialize)]
-#[serde(default)]
 pub struct Learning {
     puzzles: puzzles::Puzzles,
     race: race::Races,

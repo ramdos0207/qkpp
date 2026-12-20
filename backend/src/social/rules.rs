@@ -156,10 +156,8 @@ pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
             .ok_or("botのlevelは1〜5で指定してください。")?;
         (Some(target.to_owned()), Some(level as u8))
     } else {
-        if data.get("botTarget").is_some()
-            || data.get("botLevel").is_some()
-            || build.rules()?.bot_wasm.is_some()
-        {
+        build.rules()?;
+        if data.get("botTarget").is_some() || data.get("botLevel").is_some() {
             return Err("ルールとbotは個別にビルドして公開してください。".into());
         }
         (None, None)

@@ -210,6 +210,7 @@ impl Table {
     fn train(&self, wasm: Option<&str>, level: u8) -> Result<Model> {
         let program = vm::Program::new(wasm, true)?;
         let mut table = Self {
+            format: self.format,
             bundle: self.bundle.clone(),
             strategy: self.strategy.clone(),
             names: (1..=self.names.len()).map(|i| format!("席{i}")).collect(),

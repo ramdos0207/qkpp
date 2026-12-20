@@ -145,6 +145,7 @@ impl Simulation {
         }
         restore_public_state(&mut p, v, table.preset());
         let root = Table {
+            format: table.format,
             strategy: None,
             bundle: table.bundle.clone(),
             names: table.names.clone(),
@@ -305,16 +306,9 @@ fn restore_public_state(p: &mut Position, v: &Value, preset: &Value) {
         };
         state.insert(string(&src["key"]).into(), string(&d["value"]).into());
     }
-    let mode = preset["simulation"]
-        .as_str()
-        .unwrap_or_else(|| string(&preset["bot"]["simulation"]));
+    let mode = string(&preset["simulation"]);
     if matches!(mode, "numbers" | "classic") {
-        standard::restore_public_state(
-            p,
-            v,
-            mode == "classic",
-            preset["params"]["openHands"] == true,
-        );
+        standard::restore_public_state(p, v, mode == "classic");
     }
 }
 

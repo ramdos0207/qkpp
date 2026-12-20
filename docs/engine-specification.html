@@ -1041,6 +1041,7 @@
 
         <h3>ホスト関数 <code>events.call(key, a, b, d)</code> の機能分類</h3>
         <p>
+          ルール SDK v1 の Wasm は <code>qk.rule.sdk</code> カスタムセクションを 1 つ持ち、内容は <code>0x01</code> の 1 バイトです。
           AssemblyScript の SDK は単一のインポート関数 <code>events.call</code> を通じてエンジンと通信します。
           文字列の受け渡しは Wasm リニアメモリ上の UTF-16LE（先頭 4 バイト長ヘッダ）とホスト側バッファからの <code>"copy"</code> で行い、呼び出し 1 回につき 100 fuel を課金します。
         </p>
@@ -1255,7 +1256,7 @@
         <div class="callout">
           <strong>自作 Bot（<code>Policy::Custom(wasm)</code>）のインターフェースと保護</strong>
           <ul>
-            <li>SDK v2 の Wasm は <code>qk.bot.sdk</code> カスタムセクションを 1 つ持ち、内容は <code>0x02</code> の 1 バイトです。</li>
+            <li>bot SDK v1 の Wasm は <code>qk.bot.sdk</code> カスタムセクションを 1 つ持ち、内容は <code>0x01</code> の 1 バイトです。</li>
             <li>任意の <code>export function generate(level: i32, seed: i32): void</code> で最大 200 件の候補を用意できます。省略時は操作欄から候補を生成します。</li>
             <li>必須エクスポート：<code>export function choose(level: i32, seed: i32): i32</code>（候補インデックス <code>0..N-1</code>、または <code>submit(json)</code> 後に <code>-2</code> を返す）。</li>
             <li>インポート：<code>bot.query(key, a, b)</code>（候補数・手札・場・戦術評価値・<code>sample(i, depth)</code>・JSON 取得・思考時間 500〜4500ms 設定）と <code>bot.submit(ptr)</code>。</li>

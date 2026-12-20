@@ -17,7 +17,7 @@ test('large lists keep a bounded page and reset after filtering', async ({ page 
   page.on('pageerror', (error) => errors.push(error.message))
   await page.addInitScript(() =>
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({ textSize: 140, cardSize: 140, theme: 'dark' }),
     ),
   )

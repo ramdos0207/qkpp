@@ -4,7 +4,7 @@ const assert = require('node:assert/strict')
 const { execFileSync, spawn } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const { on, once } = require('node:events')
-const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
+const { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { test } = require('node:test')
@@ -61,8 +61,11 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     ajv.compile(op.request)
     ajv.compile(op.result)
   }
-  const binary = buildServer()
+  const built = buildServer()
   const dir = mkdtempSync(join(tmpdir(), 'qk-contract-'))
+  // Concurrent Cargo builds may replace the executable between restarts.
+  const binary = join(dir, 'qk-server')
+  copyFileSync(built, binary)
   const traq = await mockTraq()
   writeFileSync(join(dir, '.env'), Object.entries(traq.env)
     .filter(([key]) => key.startsWith('QK_TRAQ_'))
@@ -291,6 +294,14 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
       settings: {}, revolution: false, seed: 57,
     }
     await trial(guest, 2, position)
+    await guest.invalid('trial.run', {
+      slot: 2, command: { ...position, settings: { presetVersion: 'v2' } },
+    })
+    for (const type of ['give', 'discard']) {
+      await guest.invalid('trial.run', {
+        slot: 2, command: { op: 'action', index: 0, action: { type, cards: ['5'] } },
+      })
+    }
     const play = { type: 'play', cards: ['5', '7'] }
     const probes = await trial(guest, 2, {
       op: 'probe', index: 0, actions: [play, { type: 'play', cards: ['2'] }],
@@ -677,6 +688,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
       (_, value, context) =>
         Number.isInteger(value) && !Number.isSafeInteger(value) ? JSON.rawJSON(context.source) : value,
     )
+    assert.equal(snapshot.format, 'QK++/snapshot')
+    assert.equal(snapshot.version, 1)
     snapshot.data.users[suspended.me.id].suspended = true
     writeFileSync(storage.QK_DATA, JSON.stringify(snapshot))
     stored = snapshot.data.social.rules.find((r) => r.id === pinned.id)
@@ -1091,6 +1104,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   })
   const setup = await owner('play.room', composite)
   assert.equal(setup.config.settings.preset, 'composite')
+  assert.equal(setup.config.settings.presetVersion, 'v1')
   assert.deepEqual(setup.config.settings.allow, [])
   const cardId = (card) => setup.eventView.hands[0].find(c => c.card === card).id
   await owner('play.action', {
@@ -1298,6 +1312,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const proof = await owner('learn.verify', { position })
   await poll(proof)
   await owner('learn.publish', { ...proof, title: 'example' })
+  await owner.invalid('learn.verify', { position: { ...position, noCpuTurn: true } })
   const restricted = { ...position, hands: [position.hands[0], []], noCpuTurn: true }
   await owner('learn.verify', { position: { ...restricted, noCpuTurn: 'true' } }, false, true)
   const restrictedProof = await owner('learn.verify', { position: restricted })

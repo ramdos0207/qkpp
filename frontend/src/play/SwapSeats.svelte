@@ -3,7 +3,6 @@
   import { hasRule } from '../rules/types'
 
   export let room: Room
-  export let team: boolean
   export let send: Send
   export let busy: boolean
 
@@ -22,8 +21,8 @@
     }
   }
 
-  function seat(i: number, group: boolean) {
-    return i + 1 + '席' + (group ? '・' + (i % 2 ? 'B組' : 'A組') : '')
+  function seat(i: number) {
+    return i + 1 + '席'
   }
 </script>
 
@@ -36,7 +35,7 @@
           交換元
           <select bind:value={source}>
             {#each room.players as p, i (p.uid)}
-              <option value={p.uid}>{seat(i, team)}　{p.name}</option>
+              <option value={p.uid}>{seat(i)}　{p.name}</option>
             {/each}
           </select>
         </label>
@@ -45,15 +44,15 @@
           <select bind:value={destination}>
             <option value="" disabled>席を選択</option>
             {#each room.players as p, i (p.uid)}
-              <option value={p.uid} disabled={i === from}>{seat(i, team)}　{p.name}</option>
+              <option value={p.uid} disabled={i === from}>{seat(i)}　{p.name}</option>
             {/each}
           </select>
         </label>
       </div>
       {#if ready}
         <div aria-live="polite">
-          <p>{room.players[from].name} → <b>{seat(to, team)}</b></p>
-          <p>{room.players[to].name} → <b>{seat(from, team)}</b></p>
+          <p>{room.players[from].name} → <b>{seat(to)}</b></p>
+          <p>{room.players[to].name} → <b>{seat(from)}</b></p>
           {#if opener === from || opener === to}
             <p class="muted">先手は引き続き{room.players[opener].name}です。</p>
           {/if}

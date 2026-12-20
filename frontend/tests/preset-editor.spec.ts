@@ -86,7 +86,7 @@ test('declarations, repeated fields, options and conditional inputs work without
 }) => {
   await page.addInitScript(() =>
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({
         textSize: 140,
         cardSize: 140,
@@ -197,7 +197,7 @@ test('group membership, order and IDs stay linked with actions and displays', as
 test('new repeated input, function options and player-specific displays compile together', async ({
   page,
 }) => {
-  await page.goto('/#/rules/compose/empty')
+  await page.goto('/#/rules/compose/minimal')
   const controls = button(page, 'ボタン・表示')
   await controls.click()
   await button(page, '＋ 繰り返し').click()
@@ -238,7 +238,7 @@ test('new repeated input, function options and player-specific displays compile 
 })
 
 test('imported rules are placed independently of unassigned sources', async ({ page }) => {
-  await page.goto('/#/rules/compose/empty')
+  await page.goto('/#/rules/compose/minimal')
   await button(page, 'ファイル').click()
   const picker = page.waitForEvent('filechooser')
   await button(page, 'ファイルを読み込む').click()

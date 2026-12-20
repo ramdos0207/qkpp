@@ -1,10 +1,19 @@
 use crate::cards::letter;
 use serde::{Deserialize, Serialize};
 
+/// Immutable reference for settings saved without the compiled rule bundle
+/// (e.g. published puzzles, attempts, and room templates).
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub enum PresetVersion {
+    #[serde(rename = "v1")]
+    V1,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
     pub preset: String,
+    pub preset_version: PresetVersion,
     pub base: u32,
     pub hand_size: usize,
     pub decks: usize,
@@ -61,6 +70,7 @@ impl Settings {
                 .unwrap_or(&PRESETS[0])
                 .0
                 .into(),
+            preset_version: PresetVersion::V1,
             base: 10,
             hand_size: 11,
             decks: 0,

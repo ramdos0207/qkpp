@@ -1,5 +1,5 @@
 import { get } from 'svelte/store'
-import { call, go, online, me } from '../app'
+import { call, go, online, me, storageKey } from '../app'
 import type { Position } from '../play/api'
 import type { MoveRecord } from '../rules/types'
 import type { PuzzlePosition, Recording } from './position'
@@ -27,7 +27,7 @@ function sendToEditor(data: EditSource) {
   const payload = structuredClone(data)
   incoming.set(owner, payload)
   try {
-    sessionStorage.setItem('qk.edit.' + owner, JSON.stringify(payload))
+    sessionStorage.setItem(storageKey('edit.' + owner), JSON.stringify(payload))
   } catch {
     // Memory is sufficient for navigating within this session.
   }
@@ -38,7 +38,7 @@ export function takePosition(owner: string): EditSource | undefined {
   let pending = incoming.get(owner)
   incoming.delete(owner)
   try {
-    const key = 'qk.edit.' + owner
+    const key = storageKey('edit.' + owner)
     pending ??= JSON.parse(sessionStorage.getItem(key) || 'null') || undefined
     sessionStorage.removeItem(key)
   } catch {

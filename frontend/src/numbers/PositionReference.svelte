@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import { cardsOnly } from '../play/mode'
-  import { extraDrawLabel } from '../play/draft'
   import type { MoveRecord } from '../rules/types'
   import { puzzleNotation } from './learn'
   import { PositionLab, label } from './position-lab'
@@ -28,8 +27,6 @@
       if (!onlyCards && m.value) parts.push(m.value)
     }
     if (m.drawn.length) parts.push(m.drawn.join(' ') + 'を引く')
-    if (m.drawTo != null) parts.push(extraDrawLabel(m))
-    if (m.giveTo != null) parts.push(zoneName(m.giveTo) + 'に渡す')
     if (m.clear) parts.push('場流し')
     if (m.revolution) parts.push('革命中')
     if (m.out) parts.push('上がり')

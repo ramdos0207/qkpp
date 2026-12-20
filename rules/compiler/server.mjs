@@ -15,6 +15,7 @@ for (const path of [
   'package-lock.json',
   'compiler/worker.mjs',
   'compiler/compile.js',
+  'compiler/wasm.js',
   'compiler/compile-bot.js',
   'bots/sdk.ts',
   '../frontend/src/rules/events/sdk.as',

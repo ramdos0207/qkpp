@@ -6,8 +6,8 @@ async fn game(tx: &Transaction<'_>, g: &Match) -> Result {
     let seq: i64 = tx
         .query_one(
             "INSERT INTO qk_matches(room,finished_ms,preset,label,ranked,official,
-                team,plays,people,has_bot)
-            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING seq",
+                plays,people,has_bot)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING seq",
             &[
                 &g.id,
                 &g.at,
@@ -15,7 +15,6 @@ async fn game(tx: &Transaction<'_>, g: &Match) -> Result {
                 &crate::storage::document(&g.label),
                 &g.ranked,
                 &g.official,
-                &g.team,
                 &(g.plays as i64),
                 &(g.players.len() as i32),
                 &g.players.iter().any(|id| id.starts_with("bot:")),
@@ -29,7 +28,7 @@ async fn game(tx: &Transaction<'_>, g: &Match) -> Result {
         .enumerate()
         .map(|(i, p)| {
             json!({
-                "position": i, "actor": p, "place": g.places.get(i), "won": g.won(p),
+                "position": i, "actor": p, "place": g.places[i], "won": g.won(p),
                 "departed": g.left.contains(p), "delta": g.deltas.get(p), "points": g.points.get(p)
             })
         })

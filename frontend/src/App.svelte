@@ -52,7 +52,7 @@
     close()
     searching = true
   }
-  $: section = $route[0] === 'presets' ? 'rules' : $route[0]
+  $: section = $route[0]
   $: active = ['room', 'watch', 'replay', 'events', 'history', 'rules', 'bots'].includes(section)
     ? 'play'
     : section

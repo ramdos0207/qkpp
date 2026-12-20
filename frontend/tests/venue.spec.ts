@@ -74,7 +74,7 @@ test('a score sheet stays downloadable when device storage is full', async ({ pa
   await page.addInitScript(() => {
     const original = Storage.prototype.setItem
     Storage.prototype.setItem = function (key, value) {
-      if (key.startsWith('qk.live.')) throw new DOMException('Full', 'QuotaExceededError')
+      if (key.startsWith('qk.v1.live.')) throw new DOMException('Full', 'QuotaExceededError')
       original.call(this, key, value)
     }
   })

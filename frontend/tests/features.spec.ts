@@ -39,7 +39,7 @@ test('navigation, stored shortcuts, finder and app shortcuts follow the build', 
   })
   await page.addInitScript(() =>
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({
         homeLinks: 'stats/goals,stats/sky,learn/plan,learn/solo,clubs,events,history',
         theme: 'dark',

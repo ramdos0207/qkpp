@@ -4,7 +4,7 @@
   import { TomlError } from 'smol-toml'
   import { call, go, me, remember, toast, route, online } from '../../app'
   import { BuildError } from '../../editor/diagnostics'
-  import { example, titles, versions } from './catalog.js'
+  import { example, titles, presetVersion } from './catalog.js'
   import { preset, presets, type Preset } from '../types'
   import { levels, type Room } from '../../play/api'
   import Library from './Library.svelte'
@@ -22,7 +22,7 @@
   import Board from './Board.svelte'
   import TrialSeats from './TrialSeats.svelte'
   import TrialSeries from './TrialSeries.svelte'
-  import { botOptions, strategy, type SeriesPlan, type TrialSeat } from './trial-bots'
+  import { botOptions, type SeriesPlan, type TrialSeat } from './trial-bots'
   import type { EventView, Form, Project, Publication, PublishData, WinEstimates } from './types'
 
   const files = import.meta.glob<string>('../../../../rules/presets/**/*.{toml,ts}', {
@@ -36,10 +36,10 @@
   export let botHeader: import('svelte').Snippet<[boolean]> | undefined = undefined
   const tableId = !botPreset && $route[1] === 'table' ? $route[2] : ''
   const path = tableId ? '#/rules/table/' + encodeURIComponent(tableId) : '#/rules'
-  const [mode, id, arg] = botPreset
+  const [mode, id, revision, players] = botPreset
     ? [Object.hasOwn(titles, botPreset) ? 'compose' : 'shared', botPreset]
     : $route.slice(tableId ? 3 : 1)
-  const library = !mode || mode === 'named'
+  const library = !mode
   let loading = true
   let template: keyof typeof titles | undefined
   let version = ''
@@ -79,10 +79,9 @@
   let workbench: Workbench
   let trialSeats: TrialSeats
   $: if (showBot) editingBot = true
-  $: botTarget =
-    unchanged && template && Object.hasOwn(presets, template) && version === versions(template)[0]
-      ? template
-      : (publishedId ?? null)
+  $: official =
+    unchanged && template && Object.hasOwn(presets, template) ? (template as Preset) : undefined
+  $: botTarget = official ?? publishedId ?? null
   $: validSeed = Number.isInteger(seed) && seed >= 0 && seed <= 4294967295
   $: validTrial =
     validCount && validSeed && (referenceSource === undefined || !!referenceSource.trim())
@@ -155,7 +154,7 @@
   let attached: Project | undefined
   function load(next: Project) {
     if (!project) {
-      originalSource = strategy(next) || (template || botPreset ? exampleBot(template) : '')
+      originalSource = template || botPreset ? exampleBot(template) : ''
       reference = currentSource = originalSource
     }
     original = next
@@ -164,7 +163,7 @@
     error = ''
   }
 
-  function loadExample(key: string, selected = versions(key)[0]) {
+  function loadExample(key: string, selected = presetVersion) {
     if (!Object.hasOwn(titles, key))
       throw Error('プリセットが見つかりません。一覧から選び直してください。')
     template = key as keyof typeof titles
@@ -197,21 +196,21 @@
       if (!next) throw Error('局面が見つかりません。元の画面から開き直してください。')
       count = next.seats
       if (!next.samples) {
-        loadExample(next.settings.preset)
+        loadExample(next.settings.preset, next.settings.presetVersion)
         project = configure(project, next.settings)
       }
       if (next.samples || next.mode === 'trial') launch = next
     } else if (mode === 'current' && waiting) {
       if (attached) load(attached)
       else if (!waiting.eventPreset) {
-        loadExample(waiting.config.settings.preset)
+        loadExample(waiting.config.settings.preset, waiting.config.settings.presetVersion)
         project = configure(project, waiting.config.settings)
       } else throw Error('この端末に元のファイルがありません。一覧から選び直してください。')
     } else if (mode === 'draft' && draft) load(draft)
     else if (mode === 'shared') await open(id)
-    else if (['trial', 'edit', 'compose'].includes(mode)) {
-      loadExample(id === 'empty' ? 'minimal' : id, arg?.startsWith('v') ? arg : undefined)
-      if (+arg >= 2 && +arg <= 16) count = +arg
+    else if (mode === 'trial' || mode === 'compose') {
+      loadExample(id, revision)
+      if (Number.isInteger(+players) && +players >= 2 && +players <= 16) count = +players
     } else throw Error('プリセットが見つかりません。一覧から選び直してください。')
   }
   onMount(() => {
@@ -329,14 +328,8 @@
         return
       }
       const snapshot = structuredClone(project)
-      const official =
-        template &&
-        Object.hasOwn(presets, template) &&
-        version === versions(template)[0] &&
-        unchanged
       const useOfficial = official && (op === 'apply' || op === 'build')
-      const existing = op === 'publish' && strategy(snapshot) ? undefined : publishedId
-      const buildId = useOfficial ? undefined : (existing ?? (await buildProject(snapshot)))
+      const buildId = useOfficial ? undefined : (publishedId ?? (await buildProject(snapshot)))
       if (op === 'validate' && publishedId) await session.ask('events.validate', { buildId })
       if (disposed || trial !== session) return
       if (op === 'validate') toast('ビルドに成功しました。')
@@ -355,7 +348,7 @@
           config: {
             ...waiting.config,
             ranked: false,
-            settings: preset(official ? (template as Preset) : 'standard'),
+            settings: preset(official ?? 'standard'),
           },
           ...(official ? {} : { buildId }),
         })
@@ -363,7 +356,7 @@
         go('/room/' + waiting.id)
       } else if (op === 'build') {
         const room = await call<{ id: string }>('play.create', {
-          ...(official ? { settings: preset(template as Preset) } : { buildId }),
+          ...(official ? { settings: preset(official) } : { buildId }),
           access,
           clock: { mode: seconds ? 'perTurn' : 'none', seconds, increment: 0 },
         })
@@ -578,9 +571,6 @@
               <span class="tag">
                 {Object.hasOwn(presets, template) ? '公式プリセット' : '作例'}
               </span>
-              {#if version !== versions(template)[0]}
-                <small>旧版で作る部屋は非レート戦です。</small>
-              {/if}
             {/if}
             {#if !unchanged}
               <small class="accent">変更あり</small>

@@ -11,14 +11,10 @@ export const titles = {
   minimal: '最小構成',
 }
 
-export function versions(id) {
-  if (['standard', 'beginner', 'semiprime'].includes(id)) return ['v3', 'v2', 'v1']
-  return id === 'composite' ? ['v2', 'v1'] : ['v1']
-}
+export const presetVersion = 'v1'
 
-export function example(id, files, version = versions(id)[0]) {
-  if (!versions(id).includes(version))
-    throw Error('この版はありません。一覧から選び直してください。')
+export function example(id, files, version = presetVersion) {
+  if (version !== presetVersion) throw Error('この版はありません。一覧から選び直してください。')
   const directory = ['classic', 'doubt'].includes(id) ? id : 'prime'
   const read = (dir, name) => {
     const path = Object.keys(files).find((p) => p.endsWith('/' + dir + '/' + name))
@@ -30,16 +26,6 @@ export function example(id, files, version = versions(id)[0]) {
   const sources = Object.fromEntries(
     preset.rules.map(({ id }) => [id, read(id === 'ranking' ? 'prime' : directory, id + '.ts')]),
   )
-  if (version !== versions(id)[0]) {
-    // Composite was introduced with the v2 stock and table rules.
-    const revision = id === 'composite' ? 'v2' : version
-    for (const rule of preset.rules) {
-      if (rule.id !== 'stock' && rule.id !== 'table') continue
-      rule.version = revision
-      sources[rule.id] = read('prime/' + revision, rule.id + '.ts')
-    }
-    toml = stringify(preset)
-  }
   if (id === 'minimal') {
     return {
       toml: stringify({
@@ -95,12 +81,6 @@ export function example(id, files, version = versions(id)[0]) {
 export function placedFiles({ toml, sources }) {
   const preset = parse(toml)
   const ids = new Set((preset.rules ?? []).map(({ id }) => id))
-  // Legacy projects may still have a strategy. Keep it for local trials only.
-  if (preset.bot?.source) {
-    if (preset.bot.simulation) preset.simulation = preset.bot.simulation
-    delete preset.bot
-    toml = stringify(preset)
-  }
   return {
     toml,
     sources: Object.fromEntries(Object.entries(sources).filter(([id]) => ids.has(id))),

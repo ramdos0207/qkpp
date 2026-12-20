@@ -49,10 +49,6 @@ function sameResult(actual: MoveRecord[], expected: MoveRecord[]) {
     return (
       a.value === b.value &&
       a.penalty === b.penalty &&
-      (b.giveTo == null || a.giveTo === b.giveTo) &&
-      a.drawTo === b.drawTo &&
-      (a.drawCount ?? 0) === (b.drawCount ?? 0) &&
-      (a.drawRequested ?? 0) === (b.drawRequested ?? 0) &&
       a.clear === b.clear &&
       a.revolution === b.revolution &&
       a.out === b.out &&
@@ -65,8 +61,6 @@ export function label(move: MoveRecord, classic = false) {
   const a = move.action
   if (a.type === 'draw') return move.drawn.join('') + 'を引く'
   if (a.type === 'pass') return 'パス'
-  if (a.type === 'give') return a.cards?.join('') + 'を渡す'
-  if (a.type === 'discard') return a.cards?.join('') + 'を捨てる'
   if (classic && a.type === 'play') return puzzleNotation(a, true)
   return move.text
 }

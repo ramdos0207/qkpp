@@ -64,16 +64,12 @@
             {#if !p.level && !p.guest}<span class="portrait">
                 <Avatar user={p} size={28} />
               </span>{/if}
-            {#if view.team}<span class="status">{i % 2 ? 'B' : 'A'}組</span>{/if}
             <b>{me === i ? 'あなた' : p.name}</b>
             {#if p.level && config.ranked}<span class="tag">bot</span>{/if}
             {#if role && role !== '手番'}<small class="status">{role}</small>{/if}
           </div>
           <div class="row">
             <strong class="num">{view.hands[i].length}枚</strong>
-            {#if latest?.drawTo === i && latest.drawCount}
-              <small class="status num">追加 +{latest.drawCount}枚</small>
-            {/if}
           </div>
           {#if !hidePublicHands && !inspect && i !== me && view.hands[i].some((c) => c !== '?')}
             <div class="public-hand scroll" role="group" aria-label={p.name + 'の公開手札'}>
@@ -95,7 +91,6 @@
           <strong>終局</strong>
         {:else}
           <strong class:status-dot={mine}>{mine ? 'あなた' : player.name}の手番</strong>
-          {#if view.reverse}<small>逆回り</small>{/if}
           {#if view.noDraw && drawEnabled}<small>ドローなし</small>{/if}
           {#if view.revolution}<strong class="flip">革命中</strong>{/if}
         {/if}
@@ -142,16 +137,12 @@
           </div>
         {/if}
         <small class="rule">
-          {#if view.finished}{view.team
-              ? view.rank[0] % 2
-                ? 'B組'
-                : 'A組'
-              : players[view.rank[0]]?.name}の勝ち
+          {#if view.finished}{players[view.rank[0]]?.name}の勝ち
           {:else}{guidance}{/if}
         </small>
       {:else if view.finished}
         <strong>
-          {view.team ? (view.rank[0] % 2 ? 'B組' : 'A組') : players[view.rank[0]]?.name}の勝ち
+          {players[view.rank[0]]?.name}の勝ち
         </strong>
       {:else}
         <b class="empty-title">場は空です</b>
@@ -167,7 +158,7 @@
             {#if latest.action.cards?.length}<b>
                 {latest.action.cards?.map((c) => c[0]).join('')}
               </b>{/if}
-            {eventLabel(latest, players)}
+            {eventLabel(latest)}
           {:else if !quiz}
             配札完了
           {/if}

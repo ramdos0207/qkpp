@@ -170,15 +170,12 @@ mod tests {
         p.attempts = 42;
         p.solves = 21;
         p.rating = 1149;
-        let mut saved = serde_json::to_value(old).unwrap();
-        saved["items"]["cut"]["votes"] = serde_json::json!({"one": 5});
+        let saved = serde_json::to_value(old).unwrap();
         let loaded: Puzzles = serde_json::from_value(saved).unwrap();
         assert_eq!(loaded.items.len(), 50);
         assert_eq!(loaded.items["cut"].attempts, 42);
         assert_eq!(loaded.items["cut"].solves, 21);
         assert_eq!(loaded.items["cut"].rating, 1149);
-        let saved = serde_json::to_value(loaded).unwrap();
-        assert!(saved["items"]["cut"].get("votes").is_none());
     }
 
     // The shortest engine line can differ from the example in an explanation.

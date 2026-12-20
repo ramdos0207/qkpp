@@ -27,7 +27,7 @@ test('traQ consent, retry, login, logout and withdrawal', async ({ page }) => {
       }
       await page.addInitScript(() => {
         localStorage.setItem(
-          'qk.prefs',
+          'qk.v1.prefs',
           JSON.stringify({
             textSize: 140,
             cardSize: 140,

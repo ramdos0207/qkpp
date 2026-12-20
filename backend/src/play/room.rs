@@ -57,7 +57,6 @@ impl Default for Config {
 pub struct Player {
     pub uid: String,
     pub level: u8,
-    #[serde(default)]
     pub policy: Policy,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bot_hash: Option<String>,
@@ -97,7 +96,7 @@ impl Player {
     }
 
     pub fn public(&self, db: &Db, name: &str) -> Value {
-        // The binary and the external seat credential are private.
+        // Keep the bot binary and build information private.
         let mut value =
             json!({"uid":self.uid,"level":self.level,"ready":self.ready,"wins":self.wins});
         let user = db.users.get(&self.uid);
@@ -127,7 +126,6 @@ pub struct Room {
     pub host: String,
     pub invited: Vec<String>,
     pub config: Config,
-    #[serde(default)]
     pub setup_revision: u64,
     pub players: Vec<Player>,
     pub chat: Vec<Message>,
@@ -143,13 +141,10 @@ pub struct Room {
     pub result: Value,
     pub tournament: bool,
     pub practice: bool,
-    #[serde(default)]
     pub practice_from: usize,
     pub round: usize,
-    #[serde(default)]
     pub paused: bool,
     pub rematch: Option<String>,
-    #[serde(default)]
     pub previous_id: Option<String>,
     pub previous: Vec<usize>,
     #[serde(skip)]
@@ -303,7 +298,7 @@ impl Room {
             }
         }
         if let Some(bundle) = &self.event_bundle {
-            bundle.validate_bot()?;
+            bundle.validate()?;
             if self.rule_hash.is_none() {
                 return Err(
                     "自作ルールのビルド記録がありません。ソースを開いて再ビルドしてください。"

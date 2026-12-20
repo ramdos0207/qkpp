@@ -16,7 +16,7 @@ fn default_rng() -> impl rand::Rng {
 
 pub use game::Game;
 use serde::{Deserialize, Serialize};
-pub use settings::Settings;
+pub use settings::{PresetVersion, Settings};
 pub use solve::Solution;
 pub use trial::Trial;
 
@@ -34,12 +34,6 @@ pub struct Factor {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Action {
     Draw,
-    Give {
-        cards: Vec<String>,
-    },
-    Discard {
-        cards: Vec<String>,
-    },
     Pass,
     Timeout,
     Leave,
@@ -77,24 +71,6 @@ pub struct MoveRecord {
     /// Seat on turn in the committed position after this action, unless finished.
     #[serde(skip)]
     pub next_turn: Option<usize>,
-    #[serde(default, rename = "giveTo", skip_serializing_if = "Option::is_none")]
-    pub give_to: Option<usize>,
-    /// A changed lead on the newly empty table. Older games and ordinary
-    /// clears use the owner of the field or their next active neighbour.
-    #[serde(default, rename = "leadTo", skip_serializing_if = "Option::is_none")]
-    pub lead_to: Option<usize>,
-    /// An extra draw for another player never exposes cards in the log.
-    /// The actual count can be smaller than requested, including zero.
-    #[serde(default, rename = "drawTo", skip_serializing_if = "Option::is_none")]
-    pub draw_to: Option<usize>,
-    #[serde(
-        default,
-        rename = "drawRequested",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub draw_requested: Option<usize>,
-    #[serde(default, rename = "drawCount", skip_serializing_if = "Option::is_none")]
-    pub draw_count: Option<usize>,
     pub action: Action,
     pub value: String,
     pub penalty: bool,
@@ -110,15 +86,8 @@ pub struct MoveRecord {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
-    #[serde(default)]
     pub single_jokers: usize,
-    #[serde(default)]
-    pub give_to: Option<usize>,
-    #[serde(default)]
-    pub can_discard: bool,
-    pub team: bool,
     pub no_draw: bool,
-    pub reverse: bool,
     pub turn: usize,
     pub rank: Vec<usize>,
     pub left: Vec<usize>,

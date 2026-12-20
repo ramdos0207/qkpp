@@ -1,7 +1,10 @@
--- Version 8. Milliseconds are UTC, as on the wire. JSON is used for engine
+-- Version 1. Milliseconds are UTC, as on the wire. JSON is used for engine
 -- state and variable-format documents. Unlike jsonb it preserves escaped NUL.
-CREATE TABLE qk_schema (version integer PRIMARY KEY);
-INSERT INTO qk_schema VALUES (8);
+CREATE TABLE qk_schema (
+    format text PRIMARY KEY CHECK (format = 'QK++/postgres'),
+    version integer NOT NULL CHECK (version >= 1)
+);
+INSERT INTO qk_schema VALUES ('QK++/postgres', 1);
 
 CREATE TABLE qk_users (
     id text PRIMARY KEY, handle text NOT NULL, name text NOT NULL,
@@ -44,13 +47,13 @@ CREATE TABLE qk_templates (
 CREATE TABLE qk_matches (
     room text PRIMARY KEY REFERENCES qk_rooms, seq bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
     finished_ms bigint NOT NULL, preset text NOT NULL, label json NOT NULL,
-    ranked boolean NOT NULL, official boolean NOT NULL, team boolean NOT NULL,
+    ranked boolean NOT NULL, official boolean NOT NULL,
     plays bigint NOT NULL, people integer NOT NULL, has_bot boolean NOT NULL
 );
 CREATE INDEX ON qk_matches(finished_ms);
 -- Actor IDs include bots. Position is the stable order within a tie.
 CREATE TABLE qk_results (
-    room text REFERENCES qk_matches, position integer, actor text NOT NULL, place integer,
+    room text REFERENCES qk_matches, position integer, actor text NOT NULL, place integer NOT NULL,
     match_seq bigint NOT NULL REFERENCES qk_matches(seq),
     won boolean NOT NULL, departed boolean NOT NULL, delta bigint, points bigint,
     PRIMARY KEY(room,position)

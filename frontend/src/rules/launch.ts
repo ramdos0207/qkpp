@@ -26,7 +26,8 @@ export function openRuleEditor(
   samples?: Scenario[],
 ) {
   if (!samples && !modified(settings)) {
-    go('/rules/' + mode + '/' + settings.preset + '/' + seats)
+    const path = mode === 'trial' ? 'trial' : 'compose'
+    go(`/rules/${path}/${settings.preset}/${settings.presetVersion}/${seats}`)
     return
   }
   pending = {

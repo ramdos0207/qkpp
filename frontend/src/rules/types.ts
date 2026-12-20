@@ -1,3 +1,5 @@
+import { presetVersion } from './events/catalog.js'
+
 // Seat numbers start at 0. Cards carry suit (As, 2h, Td, Jc) except X.
 export const presets = {
   standard: '素数大富豪',
@@ -145,6 +147,7 @@ export function presetLabel(cfg: Settings) {
 }
 export interface Settings {
   preset: Preset
+  presetVersion: typeof presetVersion
   base: number
   handSize: number
   decks: number // 0 = automatic
@@ -163,6 +166,7 @@ export function preset(id: Preset = 'standard'): Settings {
     beginner = id === 'beginner'
   return {
     preset: id,
+    presetVersion,
     base: 10,
     handSize: 11,
     decks: 0,
@@ -179,7 +183,7 @@ export function preset(id: Preset = 'standard'): Settings {
 }
 export type Factor = { cards: string[]; exponent: string[]; tower?: string[][] }
 export type Action = {
-  type: 'draw' | 'play' | 'pass' | 'timeout' | 'leave' | 'give' | 'discard'
+  type: 'draw' | 'play' | 'pass' | 'timeout' | 'leave'
   cards?: string[]
   jokers?: number[]
   factors?: Factor[]
@@ -191,15 +195,8 @@ export interface Field {
   value: string // always decimal, X for lone joker
   stair: boolean
 }
-export interface DrawEffect {
-  drawTo?: number // zero-based seat. No card identities are included.
-  drawRequested?: number
-  drawCount?: number // omitted when none were available
-}
-export interface MoveRecord extends DrawEffect {
+export interface MoveRecord {
   seat: number
-  giveTo?: number
-  leadTo?: number // changed leader after this trick, zero-based
   action: Action
   value: string // '' for non-plays
   penalty: boolean
@@ -211,12 +208,8 @@ export interface MoveRecord extends DrawEffect {
   text: string // score sheet fragment, no name
 }
 export interface View {
-  singleJokers?: number
-  giveTo?: number | null
-  canDiscard?: boolean
-  noDraw?: boolean
-  team?: boolean
-  reverse?: boolean
+  singleJokers: number
+  noDraw: boolean
   turn: number
   rank: number[] // ordered seats
   left: number[] // resigned seats

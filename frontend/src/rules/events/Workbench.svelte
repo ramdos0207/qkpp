@@ -258,7 +258,6 @@
       )
     )
       return
-    if (p.bot?.source === id) delete p.bot
     p.rules = p.rules.filter((r: Data) => r.id !== id)
     for (const list of Object.values(p.events) as string[][]) {
       for (let i = list.length - 1; i >= 0; i--) if (list[i] === id) list.splice(i, 1)
@@ -628,7 +627,7 @@
         </div>
       {/each}
       <div class="row register">
-        {#each unplaced.filter((id) => id !== p!.bot?.source) as id}
+        {#each unplaced as id}
           <button
             on:click={() => set(p!, 'rules', [...placements, { id, rule: id, version: 'v1' }])}
           >

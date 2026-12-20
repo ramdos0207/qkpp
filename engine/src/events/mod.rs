@@ -32,11 +32,10 @@ const MAX_PLAYERS: usize = 16;
 const MAX_CARDS: usize = 864;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Bundle {
     pub preset: Value,
     pub wasm: String,
-    #[serde(rename = "botWasm", default, skip_serializing_if = "Option::is_none")]
-    pub bot_wasm: Option<String>,
     /// Indices of the original Wasm exports when a preset disables some onPlay hooks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_play_slots: Vec<usize>,
@@ -89,7 +88,6 @@ struct Record {
     moves: Vec<(usize, i32, i32)>,
     elapsed: u32,
     lines: Vec<String>,
-    #[serde(default)]
     join_next: bool,
 }
 
@@ -136,17 +134,24 @@ impl Position {
     }
 }
 
+// One format covers the live position, prior deals and encoded replay frames.
+// Check it before interpreting any of those frames with the current engine.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+enum TableFormat {
+    #[serde(rename = "QK++/table/1")]
+    V1,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Table {
+    format: TableFormat,
     bundle: Bundle,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    strategy: Option<String>,
+    strategy: Option<bot::Strategy>,
     names: Vec<String>,
     pos: Position,
     games: Vec<Position>,
     // Prior positions omit the immutable card catalogue and append-only log.
     // A byte bound prevents custom State from multiplying without limit.
-    #[serde(default)]
     replay: std::collections::VecDeque<String>,
     series: Option<Vec<usize>>,
     #[serde(skip)]
@@ -193,11 +198,19 @@ fn items(v: &Value) -> &[Value] {
 fn string(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
 }
-fn compile(bundle: &Bundle) -> Result<Module> {
-    bundle.validate_bot()?;
-    compile_rules(bundle)
+const RULE_SDK_VERSION: u8 = 1;
+
+fn check_sdk(module: &Module, name: &str, version: u8, kind: &str) -> Result<()> {
+    let mut sections = module.custom_sections().filter(|s| s.name() == name);
+    if sections.next().is_none_or(|s| s.data() != [version]) || sections.next().is_some() {
+        return Err(format!(
+            "この{kind}はSDK v{version}に対応していません。ソースを開いて再ビルドしてください。"
+        ));
+    }
+    Ok(())
 }
-fn compile_rules(bundle: &Bundle) -> Result<Module> {
+
+fn compile(bundle: &Bundle) -> Result<Module> {
     if bundle.wasm.len() > 140_000 || bundle.preset.to_string().len() > 65536 {
         return Err("プリセットが大きすぎます。".into());
     }
@@ -207,17 +220,12 @@ fn compile_rules(bundle: &Bundle) -> Result<Module> {
     let bytes = STANDARD
         .decode(&bundle.wasm)
         .map_err(|_| "Wasmの形式を確認してください。")?;
-    Module::new(&Engine::new(&config), bytes.as_slice())
-        .map_err(|_| "Wasmを読み込めません。".into())
+    let module = Module::new(&Engine::new(&config), bytes.as_slice())
+        .map_err(|_| "Wasmを読み込めません。")?;
+    check_sdk(&module, "qk.rule.sdk", RULE_SDK_VERSION, "ルール")?;
+    Ok(module)
 }
 impl Bundle {
-    pub fn validate_bot(&self) -> Result<()> {
-        if let Some(wasm) = &self.bot_wasm {
-            bot::validate(wasm)?;
-        }
-        Ok(())
-    }
-
     pub fn validate(&self) -> Result<()> {
         compile(self).map(|_| ())
     }
@@ -249,8 +257,9 @@ impl Table {
         let strategy = Bundle::catalog()
             .iter()
             .find(|(_, item)| *item == &bundle)
-            .map(|(id, _)| id.clone());
+            .map(|(id, _)| bot::Strategy::V1(id.clone()));
         let mut t = Self {
+            format: TableFormat::V1,
             strategy,
             bundle,
             names,
@@ -379,8 +388,7 @@ impl Table {
     }
     pub fn restore(&mut self) -> Result<()> {
         if self.module.is_none() {
-            // Replaying recorded positions does not require a current bot SDK.
-            self.module = Some(compile_rules(&self.bundle)?)
+            self.module = Some(compile(&self.bundle)?)
         }
         Ok(())
     }
@@ -410,7 +418,6 @@ impl Table {
         {
             return Err("連戦を開始できません。".into());
         }
-        self.bundle.validate_bot()?;
         self.start(seed, first)
     }
     pub fn view(&self, viewer: Option<usize>, form: Input) -> Result<Value> {

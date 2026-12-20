@@ -1,6 +1,6 @@
 <script lang="ts">
   import { parse } from 'smol-toml'
-  import { me } from '../app'
+  import { me, storageKey } from '../app'
   import { localProject } from '../rules/events/projects'
   import { query } from '../query'
   import type { Project, Publication } from '../rules/events/types'
@@ -39,7 +39,8 @@
 
 <svelte:window
   on:storage={(e) => {
-    if (e.key === 'qk.event-project.' + $me.id || e.key === null) draft = localProject($me.id)
+    if (e.key === storageKey('event-project.' + $me.id) || e.key === null)
+      draft = localProject($me.id)
   }}
 />
 

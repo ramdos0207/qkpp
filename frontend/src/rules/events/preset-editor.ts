@@ -25,7 +25,6 @@ export function renameFile(p: Data, sources: Record<string, string>, old: string
     sources[id] = sources[old]
     delete sources[old]
   }
-  if (p.bot?.source === old) p.bot.source = id
   for (const placement of p.rules) if (placement.id === old) placement.id = id
   for (const list of Object.values(p.events) as string[][])
     list.forEach((name, i) => {

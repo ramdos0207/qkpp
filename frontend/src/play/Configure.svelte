@@ -88,10 +88,7 @@
     !modified(draft.settings) &&
     seats.every((p) => !p.guest && p.botKind !== 'custom' && p.botKind !== 'published')
   $: ruleError = custom ? '' : validateDraft(draft.settings)
-  $: plan =
-    custom || ruleError
-      ? undefined
-      : seating(draft.settings, seats.length, room.previous, draft.capacity)
+  $: plan = custom || ruleError ? undefined : seating(draft.settings, seats.length)
   $: rules = { settings: draft.settings, custom }
   $: changes = ruleError || stale ? [] : compareRules(originalRules, rules)
   $: actions = ruleHistory.record(rules, !ruleError, editedField())
@@ -307,7 +304,7 @@
 {#snippet summary()}
   {#if plan?.warning}
     <small class="warning" role="status">{plan.warning}</small>
-  {:else if plan && !plan.uncertain}
+  {:else if plan}
     <small class="row plan">
       <span class="num">{plan.seats}人で開始</span>
       <span class="num">{plan.perDeck}枚 × {plan.copies}組</span>
@@ -321,9 +318,6 @@
         </span>
       {/if}
     </small>
-  {/if}
-  {#if plan?.team && draft.capacity !== 4 && seats.length <= 4}
-    <div><button on:click={() => (draft.capacity = 4)}>定員を4人に合わせる</button></div>
   {/if}
 {/snippet}
 

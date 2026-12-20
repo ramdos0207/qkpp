@@ -63,6 +63,8 @@ fn a_win_requiring_a_cpu_pass_cannot_be_published_with_no_cpu_turn() {
     let normal = read(&db, &uid, "learn.verify", &input).unwrap();
     assert_eq!(poll(&db, &uid, &normal)["proof"]["winner"], 0);
     input["position"]["noCpuTurn"] = json!(true);
+    assert!(read(&db, &uid, "learn.verify", &input).is_err());
+    input["position"]["hands"][1] = json!([]);
     let ticket = read(&db, &uid, "learn.verify", &input).unwrap();
     assert_eq!(poll(&db, &uid, &ticket)["proof"]["winner"], 1);
     assert!(write(&mut db, &uid, "learn.publish", &submission(&ticket)).is_err());
@@ -72,7 +74,7 @@ fn a_win_requiring_a_cpu_pass_cannot_be_published_with_no_cpu_turn() {
 fn only_the_playable_cards_count_in_a_single_turn_puzzle() {
     let _lock = LOCK.lock().unwrap();
     let (mut db, uid) = setup();
-    let mut input = position(json!([["3"], ["K"]]));
+    let mut input = position(json!([["3"], []]));
     let pos = &mut input["position"];
     pos["noCpuTurn"] = json!(true);
     pos["field"] = json!({"seat":1,"cards":["2"],"jokers":[],"value":"2","stair":false});
@@ -87,18 +89,7 @@ fn only_the_playable_cards_count_in_a_single_turn_puzzle() {
     let start = write(&mut db, &uid, "learn.start", &puzzle).unwrap();
     assert_eq!(start["hands"], json!([["3"], []]));
 
-    // Restored puzzles and attempts can still contain a legacy CPU hand.
-    let mut saved = serde_json::to_value(&db).unwrap();
-    let store = &mut saved["learning"]["puzzles"];
-    store["items"][pid]["position"]["hands"][1] = json!(["K"]);
-    let game = &mut store["attempts"][&uid]["game"];
-    game["hands"][1] = json!(["K"]);
-    game["opening"]["hands"][1] = json!(["K"]);
-    game["opening"]
-        .as_object_mut()
-        .unwrap()
-        .remove("single_turn");
-    let mut db = serde_json::from_value(saved).unwrap();
+    let mut db = serde_json::from_value(json!(db)).unwrap();
     assert_eq!(write(&mut db, &uid, "learn.start", &puzzle).unwrap(), start);
     let shown = write(&mut db, &uid, "learn.reveal", &start).unwrap();
     assert_eq!(shown["position"]["hands"], start["hands"]);

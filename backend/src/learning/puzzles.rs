@@ -63,8 +63,6 @@ pub(super) struct Attempt {
     nonce: String,
     pub(super) puzzle: String,
     game: Game,
-    #[serde(default)]
-    no_cpu_turn: bool,
     gave_up: bool,
     delta: i32,
 }
@@ -83,12 +81,7 @@ struct Position {
 
 impl Position {
     fn game(&self) -> Result<Game, String> {
-        let count = self
-            .hands
-            .iter()
-            .take(if self.no_cpu_turn { 1 } else { 2 })
-            .map(Vec::len)
-            .sum::<usize>()
+        let count = self.hands.iter().map(Vec::len).sum::<usize>()
             + self.deck.len()
             + self.field.as_ref().map_or(0, |f| f.cards.len());
         if !self.settings.official() || self.hands.len() != 2 || self.turn != 0 || count > 16 {
@@ -152,8 +145,7 @@ fn student<'a>(db: &'a Db, uid: &str) -> Option<&'a Student> {
 
 impl Attempt {
     fn done(&self) -> bool {
-        // Older attempts did not record the turn limit in the opening.
-        self.gave_up || self.game.finished() || (self.no_cpu_turn && self.game.turn == 1)
+        self.gave_up || self.game.finished()
     }
     fn won(&self) -> bool {
         !self.gave_up && self.game.rank.first() == Some(&0)
@@ -272,13 +264,6 @@ fn state(db: &Db, uid: &str, run: &Attempt) -> Reply {
         body["solution"] = json!(p.proof);
         body["position"] = json!(p.position);
     }
-    // Older saved puzzles and in-progress attempts can still contain CPU cards.
-    if p.position.no_cpu_turn {
-        body["hands"][1] = json!([]);
-        if run.done() {
-            body["position"]["hands"][1] = json!([]);
-        }
-    }
     Ok(body)
 }
 
@@ -310,16 +295,12 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             let mut position: Position = serde_json::from_value(data["position"].clone())
                 .map_err(|_| "局面が不正です。札と場を確認してください。")?;
             let game = position.game()?;
-            // A single joker clears immediately. Older saved games still
-            // need to reopen, but no new work may start on that field.
             if !game.settings.is_classic() && game.field.as_ref().is_some_and(|f| f.value == "X") {
                 return Err(
                     "Xの1枚出しはすぐに場が流れます。場を空にして手番を選び直してください。".into(),
                 );
             }
-            // Keep only the cards used for verification, including the
-            // canonical field value and staircase flag.
-            position.hands.clone_from(&game.hands);
+            // Keep the canonical field value and staircase flag.
             position.field.clone_from(&game.field);
             queue(uid, JobKind::Proof, move || {
                 let proof = game.solve()?;
@@ -395,7 +376,6 @@ pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
             let run = Attempt {
                 puzzle: pid.to_string(),
                 game: p.position.game()?,
-                no_cpu_turn: p.position.no_cpu_turn,
                 gave_up: false,
                 nonce: id(),
                 delta: 0,

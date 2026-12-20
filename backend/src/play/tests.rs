@@ -17,12 +17,12 @@ fn game(db: &Db, id: &str) -> Arc<Game> {
 fn setup() -> (Db, String) {
     let mut db = Db::default();
     for uid in ["alice", "bob", "eve", "guest"] {
-        let user: User = serde_json::from_value(json!({
-            "id":uid,
-            "name":uid,
-            "handle":if uid=="guest" {""} else {uid},
-        }))
-        .unwrap();
+        let user = User {
+            id: uid.into(),
+            name: uid.into(),
+            handle: if uid == "guest" { "" } else { uid }.into(),
+            ..User::default()
+        };
         db.users.insert(uid.into(), user);
     }
     let room = write(&mut db, "alice", "play.create", &json!({})).unwrap();
@@ -1599,18 +1599,6 @@ fn retired_remote_bot_requests_do_not_add_a_seat() {
         .is_err()
     );
     assert_eq!(db.play.rooms[&id].players.len(), 1);
-}
-
-#[test]
-fn saved_remote_seats_use_auto_and_discard_credentials() {
-    let player: room::Player = serde_json::from_value(json!({
-        "uid":"bot", "level":2, "remote":"old-key", "ready":true, "wins":1
-    }))
-    .unwrap();
-    assert_eq!(player.level, 2);
-    let saved = serde_json::to_value(player).unwrap();
-    assert_eq!(saved["policy"], "auto");
-    assert!(saved.get("remote").is_none());
 }
 
 #[test]

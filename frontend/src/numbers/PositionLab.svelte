@@ -357,7 +357,7 @@
                 </h3>
                 {#if !setup.noCpuTurn}
                   <small class="number">
-                    {view.team ? 'チーム' : ''}勝率の目安　{current.winRates[seat].toFixed(1)}%
+                    勝率の目安　{current.winRates[seat].toFixed(1)}%
                   </small>
                 {/if}
               </div>

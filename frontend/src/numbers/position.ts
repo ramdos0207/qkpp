@@ -50,7 +50,7 @@ export function defaults(level = 2): Content {
 export function fromReplay(value: PuzzlePosition, level: number): Content {
   return {
     ...defaults(level),
-    hands: value.hands.map((h, i) => (value.noCpuTurn && i === 1 ? '' : h.join(' '))),
+    hands: value.hands.map((h) => h.join(' ')),
     deck: value.deck.join(' '),
     turn: value.turn,
     own: value.turn,

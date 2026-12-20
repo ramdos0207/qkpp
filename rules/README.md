@@ -4,6 +4,8 @@
 
 「ルールとプリセット」で [TOML と AssemblyScript](../docs/rule-preset.md) を編集します。[素数大富豪](presets/prime/)、[普通の大富豪](presets/classic/)、[ダウト](presets/doubt/) のソースを試せます。
 
+リリース時の公式プリセットと戦略はすべて v1 です。コンパイラは [Wasm のカスタムセクション](compiler/wasm.js) に、ルール用の `qk.rule.sdk` または bot 用の `qk.bot.sdk` を1つ書き込みます。SDK の版は1バイトで、どちらも v1 は `0x01` です。SDK の版を変更する場合はエンジンの読み込み処理とテストも更新します。
+
 公式卓に同梱するデータは `build-events.mjs` が[コンパイルサービス](compiler/server.mjs)と同じコンパイラ、SDK、お手本から生成します。`mise run --skip-tools rules` で `rules/events.json` と[bot](../docs/bot.md)の `rules/bots.json`、`rules/bots/patterns.json` を更新し、`npm --prefix rules test` で再現性を確認します。
 
 ## まずは画面で変更する

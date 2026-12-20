@@ -7,7 +7,7 @@
   import { saveScore, saveImage } from './download'
   import Chat from './Chat.svelte'
   import { highlights } from './highlights'
-  import { disqualified, extraDrawLabel } from './draft'
+  import { disqualified } from './draft'
   import { replayPath } from './replay'
   import Played from './Played.svelte'
   import HandFlow from './HandFlow.svelte'
@@ -111,10 +111,9 @@
             {#each view.rank as seat, i}
               {@const player = room.players[seat]}
               {@const delta = room.result?.[player.uid]?.delta}
-              <tr class:winner={view.team ? i < 2 : i === 0}>
-                <td class="num"><strong>{(view.team ? Math.floor(i / 2) : i) + 1}位</strong></td>
+              <tr class:winner={i === 0}>
+                <td class="num"><strong>{i + 1}位</strong></td>
                 <td>
-                  {#if view.team}<span class="tag">{seat % 2 ? 'B' : 'A'}組</span>{/if}
                   {#if player.handle}<a href={'#/user/' + player.handle}>
                       {player.name}
                     </a>{:else}{player.name}{/if}
@@ -225,9 +224,6 @@
                   <small class="muted num">{moment.count}枚</small>
                 </div>
                 <small>{room.players[m.seat].name}</small>
-                {#if m.drawTo != null}
-                  <small>{extraDrawLabel(m, room.players)}</small>
-                {/if}
                 <Played action={m.action} {classic} base={room.config.settings.base} size={40} />
                 <a href={'#' + replayPath(room.id, moment.index, false, privateKey)}>
                   {moment.index + 1}手目を検討

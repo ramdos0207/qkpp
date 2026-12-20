@@ -160,7 +160,7 @@ test('the sky fills the remaining viewport and details clear the controls at enl
   requireFeatures('stats')
   await page.addInitScript(() =>
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({
         textSize: 140,
         cardSize: 140,

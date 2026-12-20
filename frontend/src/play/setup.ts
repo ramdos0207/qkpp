@@ -35,12 +35,7 @@ export function deck(cfg: Settings) {
   return { plain, jokers, perDeck: plain + jokers }
 }
 
-export function seating(
-  settings: Settings,
-  players: number,
-  _previous: number[],
-  _capacity: number,
-) {
+export function seating(settings: Settings, players: number) {
   const seats = Math.max(2, players)
   const { perDeck, jokers } = deck(settings)
   const all = isClassic(settings)
@@ -59,10 +54,6 @@ export function seating(
       : ''
   return {
     seats,
-    team: false,
-    uncertain: false,
-    extra: new Map<number, number>(),
-    noX: new Set<number>(),
     warning,
     perDeck,
     jokers,

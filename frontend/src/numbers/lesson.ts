@@ -21,8 +21,8 @@ function layout(hands: string[][]): View {
     field: null,
     revolution: false,
     finished: false,
-    team: false,
-    reverse: false,
+    singleJokers: 0,
+    noDraw: false,
   }
 }
 

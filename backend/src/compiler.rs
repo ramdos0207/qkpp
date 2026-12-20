@@ -270,14 +270,22 @@ mod tests {
     #[test]
     fn publication_metadata_cannot_be_used_as_a_build() {
         let key = "a".repeat(32);
-        let db: Db = serde_json::from_value(json!({
-            "users":{"alice":{"id":"alice","name":"Alice","handle":"alice"}},
-            "social":{"rules":[{
-                "owner":"alice","name":"sample","id":key,"at":123,"version":1,"summary":"",
-                "project":{"bot":""},"bot_target":"standard","bot_level":3
-            }]}
-        }))
-        .unwrap();
+        let mut db = Db::default();
+        db.users.insert(
+            "alice".into(),
+            crate::User {
+                id: "alice".into(),
+                name: "Alice".into(),
+                handle: "alice".into(),
+                ..Default::default()
+            },
+        );
+        let mut saved = json!(db);
+        saved["social"]["rules"] = json!([{
+            "owner":"alice","name":"sample","id":key,"at":123,"version":1,"summary":"",
+            "project":{"bot":""},"bot_target":"standard","bot_level":3
+        }]);
+        let db: Db = serde_json::from_value(saved).unwrap();
         let list = db.read("alice", "rules.list", &json!({})).unwrap();
         assert_eq!(list[0]["format"], "bot");
         assert!(list[0].get("buildId").is_none());

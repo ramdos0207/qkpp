@@ -31,7 +31,7 @@
       !cfg.ranked &&
       cfg.clock.mode !== 'correspondence' &&
       (cfg.first === null || cfg.first <= t.bots.length) &&
-      !seating(cfg.settings, t.bots.length + 1, [], cfg.capacity).warning
+      !seating(cfg.settings, t.bots.length + 1).warning
     )
   }
   async function remove(t: Template) {

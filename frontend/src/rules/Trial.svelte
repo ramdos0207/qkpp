@@ -81,7 +81,7 @@
   $: repeat = previousDeal ? adaptDeal(previousDeal, settings) : undefined
 
   function adaptDeal(deal: TrialDeal, config: Settings) {
-    const count = seating(config, deal.players, [], 16).seats
+    const count = seating(config, deal.players).seats
     const automatic =
       hasRule(config, 'diamondStart') || (deal.first !== null && deal.first >= count)
     return { ...deal, players: count, first: automatic ? null : deal.first }
@@ -287,7 +287,6 @@
             配札番号{repeat.seed}・{repeat.players}人・{repeat.first === null
               ? '先手自動'
               : '席' + (repeat.first + 1) + 'が先手'}・{levels[repeat.level]}bot
-            {#if repeat.players !== previousDeal?.players}（チーム戦は4人）{/if}
           </small>
           <button type="button" disabled={busy} on:click={repeatDeal}> 前の配札条件で開始 </button>
         </div>
@@ -327,7 +326,7 @@
       {#if manual}
         {#if copied}
           <small>
-            手札、山札、場、手番、革命、ドロー状態をコピーしました。パス、逆回りの変更、過去の手順は含みません。
+            手札、山札、場、手番、革命、ドロー状態をコピーしました。パス済みの席、過去の手順は含みません。
           </small>
         {/if}
         <TrialPosition {settings} bind:players bind:layout {seed} {busy} />
@@ -374,7 +373,7 @@
       {#if view.finished}
         <div class="spread">
           <h2>
-            {view.team ? (view.rank[0] % 2 ? 'B' : 'A') + '組' : '席' + (view.rank[0] + 1)}の勝ち
+            {'席' + (view.rank[0] + 1)}の勝ち
           </h2>
           <button
             class="primary"

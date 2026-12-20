@@ -29,7 +29,7 @@ test('TOML presets compile and play on the server, with per-viewer cards and und
     })
   })
   page.on('pageerror', (e) => errors.push(e.message))
-  await page.goto('/#/presets')
+  await page.goto('/#/rules')
   await openPreset(page, standard)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await expect(page.getByLabel('プリセットのTOML')).toHaveValue(/素数大富豪/)
@@ -105,7 +105,7 @@ test('online table uses the server view and the viewer cannot act', async ({ pag
   const peer = await browser.newPage({ viewport: { width: 360, height: 820 } })
   const observer = await browser.newPage()
   try {
-    await page.goto('/#/presets')
+    await page.goto('/#/rules')
     await openPreset(page, 'ダウト')
     await expect(page.getByLabel('公開範囲')).toBeVisible()
     await page.getByRole('button', { name: '部屋を作る', exact: true }).click()
@@ -176,7 +176,7 @@ test('online table uses the server view and the viewer cannot act', async ({ pag
 test('a saved draft can add its own operation and state without changing the app', async ({
   page,
 }) => {
-  await page.goto('/#/presets')
+  await page.goto('/#/rules')
   await openPreset(page, standard)
   await page.getByRole('button', { name: 'コード', exact: true }).click()
   await page.getByLabel('ファイル名', { exact: true }).fill('gift')
@@ -284,8 +284,9 @@ test('the library opens a specific official version and the guide keeps edits in
   ).toHaveCount(5)
   await expect(item(page, '合成数大富豪')).toContainText('素因数分解の式')
   await expect(page.getByLabel('ゲーム名')).toHaveCount(0)
-  await expect(item(page, standard).getByRole('combobox')).toHaveValue('v3')
-  await openPreset(page, standard, 'v1')
+  const choices = page.getByRole('region', { name: '公式プリセット' }).locator('option')
+  await expect(choices).toHaveText(Array(5).fill('v1（最新版）'))
+  await openPreset(page, standard)
   await expect(page).toHaveURL(/#\/rules\/compose\/standard\/v1$/)
   await expect(page.getByRole('heading', { name: standard + ' v1' })).toBeVisible()
   await page.getByRole('button', { name: 'コード', exact: true }).click()
@@ -315,17 +316,7 @@ test('the library opens a specific official version and the guide keeps edits in
   }
   await guide.close()
   await expect(page.getByLabel('AssemblyScript', { exact: true })).toHaveValue('// 編集中')
-  await library(page)
-  await openPreset(page, standard)
-  await page.getByRole('button', { name: 'コード', exact: true }).click()
-  await page.getByLabel('編集するファイル').selectOption('stock')
-  await expect(page.getByLabel('AssemblyScript', { exact: true })).not.toHaveValue(/revealed/)
-  await library(page)
-  await openPreset(page, standard, 'v2')
-  await page.getByRole('button', { name: 'コード', exact: true }).click()
-  await page.getByLabel('編集するファイル').selectOption('stock')
-  await expect(page.getByLabel('AssemblyScript', { exact: true })).toHaveValue(/revealed/)
-  await page.goto('/#/rules/compose/standard/v99')
+  await page.goto('/#/rules/compose/standard/v2')
   await expect(page.getByRole('alert')).toContainText('この版はありません')
   await expect(page.getByLabel('ゲーム名')).toHaveCount(0)
 })
@@ -506,7 +497,7 @@ test('visual editor changes event order, labels and parameters in the same proje
 })
 
 test('a new strategy can play a custom button in the trial and be removed', async ({ page }) => {
-  await page.goto('/#/rules/compose/empty')
+  await page.goto('/#/rules/compose/minimal')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('コード').click()
   await page.getByLabel('ファイル名', { exact: true }).fill('take')
@@ -539,7 +530,7 @@ test('a new strategy can play a custom button in the trial and be removed', asyn
 })
 
 test('a draw button template is playable with the minimal game', async ({ page }) => {
-  await page.goto('/#/rules/compose/empty')
+  await page.goto('/#/rules/compose/minimal')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('イベント').click()
   const filename = page.getByLabel('ファイル名', { exact: true })
@@ -565,7 +556,7 @@ test('number choices and deck totals survive a trial with the tab and edit histo
   await page.setViewportSize({ width: 360, height: 820 })
   await page.goto('/#/rules/compose/standard')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
-  await expect(page.getByRole('heading', { name: standard + ' v3' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: standard + ' v1' })).toBeVisible()
   await expect(page.getByLabel('誤宣言で引く枚数')).toHaveValue('same')
   await page.getByLabel('誤宣言で引く枚数').selectOption('fixed')
   await page.getByLabel('誤宣言の指定枚数').fill('2')
@@ -601,7 +592,7 @@ test('number choices and deck totals survive a trial with the tab and edit histo
 test('file controls round-trip a project and keep custom parameter values editable', async ({
   page,
 }) => {
-  await page.goto('/#/presets')
+  await page.goto('/#/rules')
   await openPreset(page, standard)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('コード').click()
@@ -613,19 +604,26 @@ test('file controls round-trip a project and keep custom parameter values editab
   await button('一式を書き出す').click()
   const json = await download
   expect(json.suggestedFilename()).toBe('preset.qk.json')
+  const content = await readFile(await json.path())
+  const saved = JSON.parse(content.toString())
+  expect(saved.format).toBe('QK++/preset/1')
   await page.keyboard.press('Escape')
   await library(page)
   await openPreset(page, 'ダウト')
   await button('ファイル').click()
-  const picker = page.waitForEvent('filechooser')
-  await button('ファイルを読み込む').click()
-  await (
-    await picker
-  ).setFiles({
-    name: 'preset.qk.json',
-    mimeType: 'application/json',
-    buffer: await readFile(await json.path()),
-  })
+  const upload = (buffer: Buffer) =>
+    page.getByLabel('プリセットのファイル').setInputFiles({
+      name: 'preset.qk.json',
+      mimeType: 'application/json',
+      buffer,
+    })
+  const original = await toml.inputValue()
+  for (const format of [undefined, 'QK++/preset/2']) {
+    await upload(Buffer.from(JSON.stringify({ ...saved, format })))
+    await expect(page.getByRole('alert')).toContainText('対応していない形式')
+    await expect(toml).toHaveValue(original)
+  }
+  await upload(content)
   await expect(page.getByRole('dialog')).toBeHidden()
   await expect(toml).toHaveValue(custom)
   await button('基本設定').click()
@@ -637,7 +635,7 @@ test('preset controls fit narrow and enlarged layouts, including advanced settin
 }) => {
   await page.addInitScript(() =>
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({
         textSize: 140,
         cardSize: 140,

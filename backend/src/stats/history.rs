@@ -50,7 +50,6 @@ impl Search {
                     | "pass"
                     | "draw"
                     | "timeout"
-                    | "transfer"
                     | "clear"
                     | "faces"
                     | "long"
@@ -121,7 +120,6 @@ impl Search {
                 "draw" => matches!(m.action, Action::Draw),
                 "pass" => matches!(m.action, Action::Pass),
                 "timeout" => matches!(m.action, Action::Timeout),
-                "transfer" => matches!(m.action, Action::Give { .. } | Action::Discard { .. }),
                 "clear" => m.clear,
                 "prime" => !m.penalty && declared().is_some_and(|h| h.prime),
                 "cut57" => !m.penalty && declared().is_some_and(|h| h.cut),
@@ -299,7 +297,7 @@ pub(super) fn history(db: &Db, uid: &str, data: &Value) -> Reply {
         if first_cards.is_some_and(|n| summary.fields.first().is_none_or(|f| f.cards != n)) {
             continue;
         }
-        let place = |i: usize| g.places.get(i).copied().unwrap_or(i + 1);
+        let place = |i: usize| g.places[i];
         let players = g
             .players
             .iter()
@@ -344,7 +342,7 @@ pub(super) fn history(db: &Db, uid: &str, data: &Value) -> Reply {
         };
         result.push(json!({
             "id":g.id, "at":g.at, "rank":g.players.iter().position(|u|u==owner).map(place),
-            "team":g.team, "won":g.won(owner), "players":players, "label":g.label,
+            "won":g.won(owner), "players":players, "label":g.label,
             "preset":g.preset, "ranked":g.ranked, "official":g.official,
             "delta":g.deltas.get(owner), "rating":g.points.get(owner),
             "public":public,

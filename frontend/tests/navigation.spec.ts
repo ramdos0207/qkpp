@@ -92,7 +92,7 @@ test('bot SDK keeps the guide tabs available', async ({ page }) => {
 
 test('home shortcuts and finder results open feedback over the current page', async ({ page }) => {
   await page.addInitScript(() =>
-    localStorage.setItem('qk.prefs', JSON.stringify({ homeLinks: 'feedback,events' })),
+    localStorage.setItem('qk.v1.prefs', JSON.stringify({ homeLinks: 'feedback,events' })),
   )
   await page.goto('/')
   const input = page.getByRole('textbox', { name: '数字または札' })
@@ -180,7 +180,7 @@ test('the touch menu includes the same destinations with enlarged text', async (
   try {
     await page.addInitScript(() =>
       localStorage.setItem(
-        'qk.prefs',
+        'qk.v1.prefs',
         JSON.stringify({ textSize: 140, cardSize: 140, theme: 'dark' }),
       ),
     )

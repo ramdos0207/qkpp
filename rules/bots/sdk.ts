@@ -1,4 +1,4 @@
-// Bot SDK v2
+// Bot SDK v1
 // choose(level, seed) は候補の番号を返す。自分で組み立てるなら return submit(JSON)。
 @external("bot", "query")
 declare function query(key: i32, index: i32, arg: i32): i32

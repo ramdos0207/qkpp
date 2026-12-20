@@ -24,7 +24,6 @@ struct Feedback {
     at: i64,
 }
 #[derive(Default, Clone, Serialize, Deserialize)]
-#[serde(default)]
 pub struct Social {
     following: HashMap<String, HashSet<String>>,
     notices: HashMap<String, Vec<Notice>>,
@@ -476,10 +475,16 @@ mod tests {
 
     #[test]
     fn image_edits_preserve_text_and_only_publish_the_current_url() {
-        let mut db: Db = serde_json::from_value(json!({
-            "users":{"a":{"id":"a","handle":"alice","icon":"A"}}
-        }))
-        .unwrap();
+        let mut db = Db::default();
+        db.users.insert(
+            "a".into(),
+            User {
+                id: "a".into(),
+                handle: "alice".into(),
+                icon: "A".into(),
+                ..Default::default()
+            },
+        );
         assert!(db.users["a"].identity().get("iconUrl").is_none());
         let mut data =
             json!({"name":"Alice","icon":"A","iconRgba":STANDARD.encode(vec![123; 128 * 128 * 4])});
@@ -521,11 +526,8 @@ mod tests {
     }
 
     #[test]
-    fn feedback_survives_an_upgrade_without_linking_guest_posts() {
-        let mut db: Db = serde_json::from_value(json!({"social":{"reports":[{
-            "id":"old","from":"a","uid":"b","room":"","reason":"test","at":0,"closed":false
-        }]}}))
-        .unwrap();
+    fn feedback_survives_reload_without_linking_guest_posts() {
+        let mut db = Db::default();
         db.users.insert("guest".into(), User::default());
         for message in [" \n ", "a\0b", &"あ".repeat(2001)] {
             assert!(
@@ -538,7 +540,6 @@ mod tests {
             .unwrap();
         db.users.get_mut("guest").unwrap().handle = "registered".into();
         let saved = json!(db);
-        assert!(saved["social"].get("reports").is_none());
         let db: Db = serde_json::from_value(saved).unwrap();
         assert_eq!(db.social.feedback.len(), 1);
         assert_eq!(db.social.feedback[0].sender, None);

@@ -427,13 +427,11 @@ fn online_boards_report_results_and_prevent_forfeit_after_start() {
 }
 
 #[test]
-fn singles_saved_before_team_events_still_decode() {
+fn singles_round_trip_with_an_explicit_team_size() {
     let mut record = serde_json::to_value(event(4, "league")).unwrap();
-    let obj = record.as_object_mut().unwrap();
-    for field in ["team_size", "teams"] {
-        obj.remove(field);
-    }
-    let loaded: Event = serde_json::from_value(record).unwrap();
+    let loaded: Event = serde_json::from_value(record.clone()).unwrap();
+    record.as_object_mut().unwrap().remove("team_size");
+    assert!(serde_json::from_value::<Event>(record).is_err());
     assert_eq!(loaded.team_size, 1);
     assert_eq!(loaded.pairs().len(), 2);
 }

@@ -16,13 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 #[derive(Clone, Serialize, Deserialize, Default)]
-#[serde(default)]
 pub struct Events {
     list: Vec<Event>,
-}
-
-fn individual() -> usize {
-    1
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -37,12 +32,9 @@ struct Event {
     venue: String,
     rounds: usize,
     preset: String,
-    #[serde(default)]
     spectator_hands: bool,
     club: String,
-    #[serde(default = "individual")]
     team_size: usize,
-    #[serde(default)]
     teams: Vec<Team>,
     entries: Vec<String>,
     checked: Vec<String>,
@@ -70,11 +62,8 @@ struct Table {
     players: Vec<String>,
     room: String,
     winner: String,
-    #[serde(default)]
     forfeit: bool,
-    #[serde(default)]
     clubs: Vec<String>,
-    #[serde(default)]
     role: String,
 }
 

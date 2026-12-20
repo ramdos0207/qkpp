@@ -211,7 +211,7 @@ test('the settings dialog preserves input and keyboard focus across pickers at 1
 }) => {
   await page.addInitScript(() =>
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({
         textSize: 140,
         cardSize: 140,

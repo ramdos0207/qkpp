@@ -10,7 +10,7 @@ for (const enlarged of [false, true]) {
       if (enlarged) {
         await page.addInitScript(() =>
           localStorage.setItem(
-            'qk.prefs',
+            'qk.v1.prefs',
             JSON.stringify({
               textSize: 140,
               cardSize: 140,

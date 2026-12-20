@@ -3,7 +3,7 @@
   import { call } from '../../app'
   import { descriptions } from '../descriptions'
   import { presets } from '../types'
-  import { titles, versions } from './catalog.js'
+  import { titles, presetVersion } from './catalog.js'
   import type { Publication } from './types'
 
   export let path: string
@@ -97,7 +97,7 @@
             {@const entry = 'history' in item ? item : undefined}
             {@const choices = entry
               ? entry.history.map((r) => ({ id: r.id, label: 'v' + r.version, summary: r.summary }))
-              : versions(item.id).map((v) => ({ id: v, label: v, summary: item.summary }))}
+              : [{ id: presetVersion, label: presetVersion, summary: item.summary }]}
             {@const chosen = choices.find((r) => r.id === selection[item.id]) ?? choices[0]}
             {@const href = path + (entry ? '/shared/' : '/compose/' + item.id + '/') + chosen.id}
             <article class="panel stack" aria-label={item.name}>
@@ -106,13 +106,6 @@
                 <small class="muted">作者　{entry.author}</small>
               {/if}
               {#if chosen.summary}<p>{chosen.summary}</p>{/if}
-              {#if !entry && chosen !== choices[0]}
-                <small class="muted">
-                  この版では、誤宣言した札を手札で{chosen.id === 'v2' || item.id === 'composite'
-                    ? '公開します'
-                    : '公開しません'}。
-                </small>
-              {/if}
               <div class="row controls">
                 <select
                   aria-label={item.name + 'のバージョン'}

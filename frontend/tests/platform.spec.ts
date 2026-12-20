@@ -117,7 +117,7 @@ test('profile icon previews a square crop, saves across sessions and restores th
 }) => {
   await page.addInitScript(() => {
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({ textSize: 140, theme: 'dark', accent: '#dfa733' }),
     )
   })
@@ -285,7 +285,7 @@ test('rated spectators see live clocks, read-only chat and optional hands', asyn
     await button(page, 'botを追加').click()
     await watch.addInitScript(() => {
       localStorage.setItem(
-        'qk.prefs',
+        'qk.v1.prefs',
         JSON.stringify({ textSize: 140, cardSize: 140, theme: 'dark' }),
       )
     })
@@ -515,7 +515,7 @@ test('all games shows finished public tables and keeps filters after review', as
 
     await viewer.addInitScript(() => {
       localStorage.setItem(
-        'qk.prefs',
+        'qk.v1.prefs',
         JSON.stringify({ textSize: 140, cardSize: 140, theme: 'dark' }),
       )
     })
@@ -619,7 +619,7 @@ test('history pages show the opening fields and filter across public batches', a
     })
   })
   await page.addInitScript(() =>
-    localStorage.setItem('qk.prefs', JSON.stringify({ textSize: 140, theme: 'dark' })),
+    localStorage.setItem('qk.v1.prefs', JSON.stringify({ textSize: 140, theme: 'dark' })),
   )
   await page.goto('/#/history/all')
   const rows = page.getByRole('article')
@@ -873,7 +873,7 @@ test('account settings show the internal ID immediately and keep withdrawal coll
   page,
 }) => {
   await page.addInitScript(() =>
-    localStorage.setItem('qk.prefs', JSON.stringify({ textSize: 140, theme: 'dark' })),
+    localStorage.setItem('qk.v1.prefs', JSON.stringify({ textSize: 140, theme: 'dark' })),
   )
   await register(page)
   await page.goto('/#/user/settings')

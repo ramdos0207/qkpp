@@ -57,7 +57,7 @@ test('a guest sends feedback from the footer and only the admin can read it', as
         await expect(page).toHaveURL(origin + '/#/feedback/admin')
         await guest.addInitScript(() =>
           localStorage.setItem(
-            'qk.prefs',
+            'qk.v1.prefs',
             JSON.stringify({ textSize: 140, cardSize: 140, theme: 'dark', accent: '#0088ee' }),
           ),
         )

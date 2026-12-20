@@ -152,7 +152,6 @@
   $: view = room.view
   $: seat = room.me!
   $: mine = seat === view.turn && !room.paused
-  $: giveTo = view.giveTo == null ? undefined : room.players[view.giveTo]
   $: hand = view.hands[seat]
   $: received = arrivals(view.log, room.practiceFrom || 0, seat, hand.length)
   $: settings = room.config.settings
@@ -236,10 +235,7 @@
         ? []
         : state.log
             .slice(lastIndex)
-            .filter(
-              (move) =>
-                move.seat === owner && ['play', 'give', 'discard'].includes(move.action.type),
-            )
+            .filter((move) => move.seat === owner && move.action.type === 'play')
     if (spent.length || index < lastIndex || !lastHand.every((c, i) => next[i] === c)) {
       saved =
         pending?.index === lastIndex && spent.length === 1 && spent[0] === state.log[lastIndex]
@@ -351,19 +347,9 @@
     const submitted = await submit(action)
     if (submitted && exercise?.feedback && type === 'play') resetEdits()
   }
-  async function transfer(type: 'give' | 'discard') {
-    if (disabled || tokens.length !== 1 || indices.length !== 1) return
-    if (type === 'give' ? !giveTo : !view.canDiscard) return
-    const card = hand[indices[0]]
-    const question = type === 'give' ? giveTo?.name + 'に渡しますか？' : '捨てますか？'
-    if ($prefs.confirmPlay && !confirm(card[0] + 'を' + question)) return
-    const action: Action = { type, cards: [card] }
-    await submit(action)
-  }
   async function submit(action: Action) {
     const sent = { index: view.log.length, action, indices: [...indices] }
-    if (saved.length && !exercise && ['play', 'give', 'discard'].includes(action.type))
-      pending = sent
+    if (saved.length && !exercise && action.type === 'play') pending = sent
     const ok = await send('action', { index: sent.index, action })
     if (!ok && pending === sent) pending = undefined
     return ok
@@ -616,21 +602,6 @@
       {/each}
     </div>
   {/if}
-  {#if mine && (giveTo || view.canDiscard)}
-    <div class="row">
-      {#if giveTo}
-        <button disabled={disabled || tokens.length !== 1} on:click={() => transfer('give')}>
-          {giveTo.name}に渡す
-        </button>
-      {/if}
-      {#if view.canDiscard}
-        <button disabled={disabled || tokens.length !== 1} on:click={() => transfer('discard')}>
-          捨てる
-        </button>
-      {/if}
-      <small class="muted">1枚だけ表向きにします。続けて自分の手番です。</small>
-    </div>
-  {/if}
   {#if localHints && room.practice && mine}
     <section class="panel stack">
       <div class="spread">
@@ -831,7 +802,7 @@
     </div>
     <p>札を押すと選択、もう一度押すと解除します。相手が考えている間も出す札を用意できます。</p>
     <p>
-      新しく手札に入った札には、引（ドロー）、受（受け取り）、追（追加ドロー）、罰（誤宣言）の印が付きます。「並べ替え」で新しい札を前にまとめられます。
+      新しく手札に入った札には、引（ドロー）、罰（誤宣言）の印が付きます。「並べ替え」で新しい札を前にまとめられます。
     </p>
     <p>
       「{allowFactors

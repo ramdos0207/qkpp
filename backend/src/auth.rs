@@ -26,7 +26,6 @@ pub(crate) fn admin_id() -> Option<String> {
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
 pub struct User {
     pub id: String,
     pub name: String,

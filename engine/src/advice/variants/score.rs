@@ -16,11 +16,7 @@ pub(in crate::advice) fn classic(g: &Game, verdict: &Verdict, jokers: i32) -> i3
     };
     let next_out = cards.len() == 1
         && g.hands.iter().enumerate().any(|(i, h)| {
-            i != g.turn
-                && h.len() == 1
-                && !g.left.contains(&i)
-                && !g.rank.contains(&i)
-                && (!g.team() || i % 2 != g.turn % 2)
+            i != g.turn && h.len() == 1 && !g.left.contains(&i) && !g.rank.contains(&i)
         });
     let mut score = cards.len() as i32 * 120 + power * if next_out { 9 } else { -5 } - jokers * 45;
     if cards.iter().any(|c| c == "3s")

@@ -1,22 +1,6 @@
-import { cached, remember } from '../app'
-import { preset, presets, type MoveRecord } from '../rules/types'
-import { defaults, position, type Content, type Draft, type Recording } from './position'
-
-// Re-open layouts from before bot settings and parameter lists were saved.
-// This storage is never an interchange format. See position-share for imports.
-export function normalizeDraft(data: Content, level: number): Content {
-  // Older drafts could keep this option set while editing a multi-seat deal.
-  const noCpuTurn = !!data.noCpuTurn && data.hands.length === 2 && data.turn === 0
-  return {
-    ...defaults(level),
-    ...data,
-    noCpuTurn,
-    hands: noCpuTurn ? [data.hands[0], ''] : data.hands,
-    own: noCpuTurn ? 0 : (data.own ?? 0),
-    seat: noCpuTurn ? 1 : (data.seat ?? 1),
-    settings: { ...preset(data.settings.preset), ...data.settings },
-  }
-}
+import { cached, remember, storageKey } from '../app'
+import { presets, type MoveRecord } from '../rules/types'
+import { position, type Content, type Draft, type Recording } from './position'
 
 export function id() {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -26,13 +10,10 @@ export function id() {
 export function drafts(key: string) {
   const list = cached<Draft[]>(key, [])
   if (!Array.isArray(list)) return []
-  const level = cached('level', 2)
-  return list
-    .filter(
-      (d) =>
-        d?.id && Array.isArray(d.data?.hands) && Object.hasOwn(presets, d.data?.settings?.preset),
-    )
-    .map((d) => ({ ...d, data: normalizeDraft(d.data, level) }))
+  return list.filter(
+    (d) =>
+      d?.id && Array.isArray(d.data?.hands) && Object.hasOwn(presets, d.data?.settings?.preset),
+  )
 }
 
 function write(key: string, entries: Draft[]) {
@@ -106,18 +87,18 @@ const sessions = new Map<string, Editing>()
 export function preserve(owner: string, editing: Editing) {
   sessions.set(owner, structuredClone(editing))
   try {
-    sessionStorage.setItem('qk.position.work.' + owner, JSON.stringify(editing))
+    sessionStorage.setItem(storageKey('position.work.' + owner), JSON.stringify(editing))
     return true
   } catch {
     return false
   }
 }
 
-export function resume(owner: string, level: number): Editing | undefined {
+export function resume(owner: string): Editing | undefined {
   try {
     const state: Editing =
       sessions.get(owner) ||
-      JSON.parse(sessionStorage.getItem('qk.position.work.' + owner) || 'null')
+      JSON.parse(sessionStorage.getItem(storageKey('position.work.' + owner)) || 'null')
     if (
       !state ||
       !Array.isArray(state.data?.hands) ||
@@ -125,11 +106,7 @@ export function resume(owner: string, level: number): Editing | undefined {
       !Object.hasOwn(presets, state.data.settings?.preset)
     )
       return
-    return {
-      data: normalizeDraft(structuredClone(state.data), level),
-      source: state.source,
-      reference: state.reference,
-    }
+    return structuredClone(state)
   } catch {
     return
   }

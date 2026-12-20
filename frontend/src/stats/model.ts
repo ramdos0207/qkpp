@@ -48,7 +48,6 @@ export type Sheet = {
   id: string
   at: number
   rank: number | null
-  team: boolean
   won: boolean
   players: (Identity & {
     rank: number

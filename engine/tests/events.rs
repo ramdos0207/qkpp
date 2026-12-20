@@ -8,9 +8,51 @@ fn table() -> Table {
     table_with_second_rank(2)
 }
 
+#[test]
+fn settings_pin_the_packaged_rules_for_saved_positions() {
+    use qk_engine::Settings;
+    for id in Settings::preset_ids() {
+        let settings = Settings::preset(id);
+        let mut data = json!(settings);
+        assert_eq!(data["presetVersion"], "v1");
+        let saved: Settings = serde_json::from_value(data.clone()).unwrap();
+        assert!(Bundle::configured(&saved).unwrap() == Bundle::builtin(id).unwrap());
+        data["presetVersion"] = json!("v2");
+        assert!(serde_json::from_value::<Settings>(data).is_err());
+    }
+}
+
+#[test]
+fn saved_tables_require_a_known_format_and_one_rule_sdk_marker() {
+    let mut data = json!(table());
+    assert_eq!(data["format"], "QK++/table/1");
+    data["format"] = json!("QK++/table/2");
+    assert!(serde_json::from_value::<Table>(data.clone()).is_err());
+    data.as_object_mut().unwrap().remove("format");
+    assert!(serde_json::from_value::<Table>(data).is_err());
+
+    let saved = json!(table());
+    for marker in [
+        "",
+        r#"(@custom "qk.bot.sdk" "\01")"#,
+        r#"(@custom "qk.rule.sdk" "\02")"#,
+        r#"(@custom "qk.rule.sdk" "\01\00")"#,
+        r#"(@custom "qk.rule.sdk" "\01") (@custom "qk.rule.sdk" "\01")"#,
+    ] {
+        let mut data = saved.clone();
+        data["bundle"]["wasm"] = STANDARD
+            .encode(wat::parse_str(format!("(module {marker})")).unwrap())
+            .into();
+        let bundle: Bundle = serde_json::from_value(data["bundle"].clone()).unwrap();
+        assert!(bundle.validate().unwrap_err().contains("SDK"));
+        let mut restored: Table = serde_json::from_value(data).unwrap();
+        assert!(restored.restore().unwrap_err().contains("SDK"));
+    }
+}
+
 fn table_with_second_rank(rank: usize) -> Table {
     let wasm = wat::parse_str(format!(
-        r#"(module
+        r#"(module (@custom "qk.rule.sdk" "\01")
         (import "events" "call" (func $call (param i32 i32 i32 i32) (result i32)))
         (memory (export "memory") 1)
         (data (i32.const 0) "\08\00\00\00c\00a\00r\00d\00")
@@ -44,7 +86,6 @@ fn table_with_second_rank(rank: usize) -> Table {
             "actions":[{"id":"play","type":"button"}]
         }),
         wasm: STANDARD.encode(wasm),
-        bot_wasm: None,
         on_play_slots: vec![],
     };
     Table::new(bundle, vec!["A".into(), "B".into()], 57, Some(0)).unwrap()

@@ -38,7 +38,7 @@ const sections: Record<string, string[][]> = {
       'ボット 使い方 関数 候補 ブック 仕様 API ドキュメント AssemblyScript',
     ],
     ['rules', 'ルールとプリセット', '自作 プリセット 合成数 半素数 編集 共有 Wasm 判定'],
-    ['rules/compose/empty', '空のゲーム', 'ルール 作成 条件 追加 自由'],
+    ['rules/compose/minimal', '空のゲーム', 'ルール 作成 条件 追加 自由'],
     [
       'rules/compose/standard',
       '素数大富豪を編集',

@@ -25,19 +25,18 @@
 
   const settings = value.settings
   const error = validateDraft(settings)
-  const team = !error && seating(settings, 2, [], 0).team
   let mode: 'new' | 'bot' | 'existing' = 'new'
   let access: Config['access'] = 'private'
   let club = ''
   let title = ''
-  let seats = team ? 4 : value.seats
+  let seats = value.seats
   let opponent = 'normal'
   let selected = ''
   $: owned = rooms.filter((r) => r.isHost && !r.tournament)
   $: if (!selected && owned[0]) selected = owned[0].id
   $: target = owned.find((r) => r.id === selected)
   $: disabled = busy || !$online || $me.id !== value.owner || !!error
-  $: plan = error ? undefined : seating(settings, seats, [], 0)
+  $: plan = error ? undefined : seating(settings, seats)
 
   function makeRoom() {
     if (!disabled)
@@ -108,7 +107,7 @@
     <div class="form-grid">
       <label class="field">
         人数（自分を含む）
-        <select bind:value={seats} disabled={!!team}>
+        <select bind:value={seats}>
           {#each Array(15) as _, i}<option value={i + 2}>{i + 2}人</option>{/each}
         </select>
       </label>

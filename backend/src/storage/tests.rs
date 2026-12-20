@@ -5,12 +5,72 @@ use crate::{User, auth::Session, encounter, id, now};
 use serde_json::json;
 
 #[test]
-fn file_store_requires_the_current_version() {
-    let db = Db::default();
-    assert!(read_snapshot(&serde_json::to_vec(&db).unwrap()).is_err());
-    let snapshot = |version| serde_json::to_vec(&Snapshot { version, data: &db }).unwrap();
-    assert!(read_snapshot(&snapshot(VERSION - 1)).is_err());
-    assert_eq!(json!(read_snapshot(&snapshot(VERSION)).unwrap()), json!(db));
+fn file_store_checks_the_format_and_version_before_reading_data() {
+    let (db, _, _) = fixture();
+    let snapshot = |version| {
+        serde_json::to_vec(&Snapshot {
+            format: SNAPSHOT_FORMAT,
+            version,
+            data: &db,
+        })
+        .unwrap()
+    };
+    let current = 1 + FILE_MIGRATIONS.len() as i32;
+    let read = |bytes: &[u8]| read_snapshot(bytes, FILE_MIGRATIONS);
+    assert_eq!(json!(read(&snapshot(current)).unwrap()), json!(db));
+    for invalid in [
+        serde_json::to_vec(&db).unwrap(),
+        serde_json::to_vec(&json!({"version":1,"data":db})).unwrap(),
+        serde_json::to_vec(&json!({"format":"other","version":1,"data":db})).unwrap(),
+        snapshot(0),
+        snapshot(current + 1),
+    ] {
+        assert!(read(&invalid).is_err());
+    }
+    let invalid = json!({"format":SNAPSHOT_FORMAT,"version":current,"data":{}});
+    assert!(read(&serde_json::to_vec(&invalid).unwrap()).is_err());
+}
+
+#[test]
+fn file_migrations_run_in_order_before_typed_decoding() {
+    let (db, _, _) = fixture();
+    let mut data = json!(db);
+    let accounts = data.as_object_mut().unwrap().remove("users").unwrap();
+    data["accounts"] = accounts;
+    let input = serde_json::to_vec(&Snapshot {
+        format: SNAPSHOT_FORMAT,
+        version: 1,
+        data,
+    })
+    .unwrap();
+    let steps: &[FileMigration] = &[
+        |data| {
+            data["members"] = data
+                .as_object_mut()
+                .unwrap()
+                .remove("accounts")
+                .ok_or("missing accounts")?;
+            Ok(())
+        },
+        |data| {
+            data["users"] = data
+                .as_object_mut()
+                .unwrap()
+                .remove("members")
+                .ok_or("missing members")?;
+            Ok(())
+        },
+    ];
+    assert!(read_snapshot(&input, &[]).is_err());
+    assert!(read_snapshot(&input, &[|_| Err("failed".into())]).is_err());
+    assert_eq!(json!(read_snapshot(&input, steps).unwrap()), json!(db));
+    let current = serde_json::to_vec(&Snapshot {
+        format: SNAPSHOT_FORMAT,
+        version: 3,
+        data: &db,
+    })
+    .unwrap();
+    assert_eq!(json!(read_snapshot(&current, steps).unwrap()), json!(db));
 }
 
 fn fixture() -> (Db, Value, Value) {
@@ -102,14 +162,14 @@ async fn write(app: &Server, op: &str, data: &Value) -> std::result::Result<(), 
 async fn postgres_schema_roundtrip_and_rollback() -> Result {
     let socket = env::var("QK_TEST_POSTGRES_SOCKET")?;
     let base = format!("host={socket} user=postgres dbname=postgres");
-    let control = connect(&base, Default::default()).await?;
+    let mut control = connect(&base, Default::default()).await?;
     let (expected, finished, live) = fixture();
     let schema = format!("qk_test_{}", id());
     control
         .batch_execute(&format!("CREATE SCHEMA {schema}; SET search_path={schema}"))
         .await?;
     let url = format!("{base} options='-c search_path={schema}'");
-    // An unversioned QK++ store and a previous release must both be
+    // An unversioned store and a pre-release store with the same number must be
     // refused without changing the existing database.
     control
         .batch_execute("CREATE TABLE qk_state(id integer); INSERT INTO qk_state VALUES(1)")
@@ -128,18 +188,50 @@ async fn postgres_schema_roundtrip_and_rollback() -> Result {
         .batch_execute(
             "DROP TABLE qk_state;
              CREATE TABLE qk_schema(version integer);
-             INSERT INTO qk_schema VALUES (7)",
+             INSERT INTO qk_schema VALUES (1)",
         )
         .await?;
-    assert!(Postgres::open(&url).await.is_err());
+    let error = Postgres::open(&url).await.err().unwrap();
+    assert_eq!(error.to_string(), "Unsupported QK++ database format");
     assert_eq!(
         control
             .query_one("SELECT version FROM qk_schema", &[])
             .await?
             .get::<_, i32>(0),
-        7
+        1
     );
     control.batch_execute("DROP TABLE qk_schema").await?;
+
+    // Test-only migrations in the temporary schema. The second DDL failure
+    // must undo the first step and the version bump in the same transaction.
+    let tx = control.transaction().await?;
+    initialize(&tx, &[]).await?;
+    tx.batch_execute("CREATE TABLE probe(n integer); INSERT INTO probe VALUES (3)")
+        .await?;
+    tx.commit().await?;
+    let tx = control.transaction().await?;
+    let first = "UPDATE probe SET n=n+2";
+    assert!(
+        initialize(&tx, &[first, "CREATE TABLE probe(n integer)"])
+            .await
+            .is_err()
+    );
+    tx.rollback().await?;
+    let row = control
+        .query_one("SELECT version,n FROM qk_schema,probe", &[])
+        .await?;
+    assert_eq!((row.get::<_, i32>(0), row.get::<_, i32>(1)), (1, 3));
+    let tx = control.transaction().await?;
+    let steps = [first, "UPDATE probe SET n=n*2"];
+    initialize(&tx, &steps).await?;
+    initialize(&tx, &steps).await?;
+    assert!(initialize(&tx, &[]).await.is_err());
+    let row = tx
+        .query_one("SELECT version,n FROM qk_schema,probe", &[])
+        .await?;
+    assert_eq!((row.get::<_, i32>(0), row.get::<_, i32>(1)), (3, 10));
+    tx.rollback().await?;
+    control.batch_execute("DROP TABLE probe").await?;
     let (pg, _) = Postgres::open(&url).await?;
     let tables = control
         .query(
@@ -148,20 +240,6 @@ async fn postgres_schema_roundtrip_and_rollback() -> Result {
         )
         .await?;
     assert_eq!(tables.len(), 29);
-    for row in tables {
-        let name: &str = row.get(0);
-        assert!(!matches!(
-            name,
-            "qk_notes"
-                | "qk_hall"
-                | "qk_stars"
-                | "qk_sheets"
-                | "qk_parties"
-                | "qk_legacy_reports"
-                | "qk_state"
-                | "qk_items"
-        ));
-    }
     let mut writer = pg.writer.lock().await;
     let tx = writer.transaction().await?;
     persist(&tx, &Db::default(), &expected).await?;
@@ -332,7 +410,7 @@ async fn postgres_schema_roundtrip_and_rollback() -> Result {
             .query_one("SELECT version FROM qk_schema", &[])
             .await?
             .get::<_, i32>(0),
-        VERSION
+        1 + SQL_MIGRATIONS.len() as i32
     );
     let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
     assert_eq!(read(&app, "stats.numbers", &json!({})).await, numbers);
@@ -443,11 +521,12 @@ async fn postgres_year_of_activity() -> Result {
         INSERT INTO qk_rooms
             SELECT 'g'||i,uid,true,'public','{}',json_build_object('turns',i%70,'fields','[]'::json,'moreFields',false)
             FROM generate_series(1,36500) i JOIN players ON n=i%50;
-        INSERT INTO qk_matches(room,finished_ms,preset,label,ranked,official,team,plays,people,has_bot)
-            SELECT 'g'||i,1700000000000+i::bigint*864000,'standard','"test"',i%3=0,true,false,10,2,false
+        INSERT INTO qk_matches(room,finished_ms,preset,label,ranked,official,plays,people,has_bot)
+            SELECT 'g'||i,1700000000000+i::bigint*864000,'standard','"test"',i%3=0,true,10,2,false
             FROM generate_series(1,36500) i;
-        INSERT INTO qk_results(room,match_seq,position,actor,won,departed)
-            SELECT room,seq,pos,uid,pos=(seq%2),false FROM qk_matches CROSS JOIN generate_series(0,1) pos
+        INSERT INTO qk_results(room,match_seq,position,actor,place,won,departed)
+            SELECT room,seq,abs(pos-seq%2),uid,abs(pos-seq%2)+1,pos=(seq%2),false
+            FROM qk_matches CROSS JOIN generate_series(0,1) pos
             JOIN players ON true WHERE n=(seq+pos)%50;
         INSERT INTO qk_hands(room,step,actor,number,cards,prime,penalty,went_out,factors,used_joker,cut,field_play)
             SELECT room,i,actor,CASE WHEN i<=2 THEN '7' ELSE ((match_seq*10+i)%30000+100)::text END,

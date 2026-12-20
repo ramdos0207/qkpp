@@ -33,7 +33,7 @@ test('short rule sheets use the same names as the table and the preset editor', 
   expect(classic).toContain('すべての札を配る')
 })
 
-test('Extra draws keep the original move, credit seat zero and count only dealt cards', () => {
+test('Hand counts follow draws, failed declarations and plays after the starting position', () => {
   const play: MoveRecord = {
     seat: 1,
     action: { type: 'play', cards: ['2d'] },
@@ -45,31 +45,20 @@ test('Extra draws keep the original move, credit seat zero and count only dealt 
     revolution: false,
     drawn: [],
   }
-  const target = { ...play, drawTo: 0, drawRequested: 2 }
-  const log = [play, { ...target, drawCount: 1, clear: true }, target]
-  expect(eventLabel(log[1], [{ name: '青' }])).toBe(
-    '場流し・1席（青）に追加ドロー1枚（指定2枚・山札不足）',
-  )
-  expect(eventLabel(log[2])).toContain('1席に追加ドロー0枚')
-  expect(handFlow(log, 0, 0, 6, false).counts).toEqual([5, 5, 6, 6])
-  expect(handFlow(log, 1, 0, 6, true).extra).toBe(1)
-  expect(handFlow(log, 0, 1, 2, false).counts).toEqual([5, 4, 3, 2])
   const recent: MoveRecord[] = [
     { ...play, seat: 0, penalty: true, drawn: ['2d'] },
-    { ...play, action: { type: 'give', cards: ['2d'] }, giveTo: 0 },
-    ...log,
+    play,
     { ...play, seat: 0, action: { type: 'draw' }, drawn: ['2d'] },
   ]
+  expect(eventLabel(recent[0])).toBe('誤宣言・1枚引く')
+  expect(handFlow(recent, 0, 0, 6, false).counts).toEqual([4, 5, 5, 6])
+  expect(handFlow(recent, 1, 0, 6, true).penalty).toBe(0)
+  expect(handFlow(recent, 0, 1, 2, false).counts).toEqual([3, 3, 2, 2])
   expect([...arrivals(recent, 0, 0, 6)]).toEqual([
     [5, '引'],
-    [4, '追'],
-    [3, '受'],
-    [2, '罰'],
+    [4, '罰'],
   ])
-  expect([...arrivals(recent, 2, 0, 6)]).toEqual([
-    [5, '引'],
-    [4, '追'],
-  ])
+  expect([...arrivals(recent, 2, 0, 6)]).toEqual([[5, '引']])
   recent.push({ ...play, seat: 0, action: { type: 'pass' } })
   expect(arrivals(recent, 0, 0, 6).size).toBe(0)
 })
@@ -492,7 +481,7 @@ test('The current play, declarations, seats and revolution stay visible across t
 }) => {
   await page.addInitScript(() =>
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({
         accent: '#ffeeaa',
         tertiary: '#331100',
@@ -629,7 +618,7 @@ test('Exponent towers can be entered by key or by selecting each level and playe
   requireFeatures('learn')
   await page.addInitScript(() =>
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({
         theme: 'dark',
         textSize: 140,
@@ -669,7 +658,7 @@ test('Factor inputs show a live power and product and keep declarations through 
 }) => {
   await page.addInitScript(() =>
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({
         theme: 'dark',
         textSize: 140,
@@ -738,7 +727,7 @@ test('the third solo joker disqualifies its player even when it empties the hand
 }) => {
   await page.addInitScript(() =>
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({ theme: 'dark', textSize: 140, cardSize: 140, highContrast: true }),
     ),
   )
@@ -878,7 +867,7 @@ test('Jokers can form a complete factorization, replay and share the result', as
 
 test('Official bot choices follow the preset and match the seated bot rating', async ({ page }) => {
   await page.addInitScript(() =>
-    localStorage.setItem('qk.prefs', JSON.stringify({ botPreset: 'classic' })),
+    localStorage.setItem('qk.v1.prefs', JSON.stringify({ botPreset: 'classic' })),
   )
   await page.goto('/')
   const pick = page.getByLabel('対局するbot')
@@ -1078,7 +1067,7 @@ test('Personal chat, drag, timer, vibration and replay preferences survive reloa
 }) => {
   await page.addInitScript(() => {
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({
         hideChat: true,
         dragSort: false,
@@ -1463,7 +1452,7 @@ test('Review keeps the board, comparisons and record tools accessible at differe
   requireFeatures('learn')
   await page.addInitScript(() => {
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({
         textSize: 140,
         cardSize: 140,
@@ -1830,7 +1819,7 @@ test('composite rooms require factorization while retaining the three specials',
 }) => {
   await page.addInitScript(() =>
     localStorage.setItem(
-      'qk.prefs',
+      'qk.v1.prefs',
       JSON.stringify({ textSize: 140, cardSize: 140, theme: 'dark', fourColor: true }),
     ),
   )

@@ -1,6 +1,6 @@
 import type { Preferences } from '../app'
 import { factorLevels } from '../rules/expression'
-import type { Action, DrawEffect, Factor, MoveRecord, View } from '../rules/types'
+import type { Action, Factor, MoveRecord, View } from '../rules/types'
 
 // Index by physical position in the server hand. Distinct cards may have the
 // same rank AND suit when more than one deck is in play.
@@ -169,7 +169,7 @@ export function status(view: View, index: number) {
   const place = view.rank.indexOf(index)
   if (disqualified(view, index)) return '失格'
   if (view.left.includes(index)) return '退出'
-  if (place >= 0) return (view.team ? Math.floor(place / 2) : place) + 1 + '位'
+  if (place >= 0) return place + 1 + '位'
   if (view.turn === index) return '手番'
   if (view.passed.includes(index)) return 'パス'
   return ''
@@ -181,29 +181,7 @@ export function changesOrder(log: MoveRecord[], index: number, practice = false)
   if (!move || move.penalty || move.action.type !== 'play') return false
   return index === 0 ? !practice && move.revolution : move.revolution !== log[index - 1].revolution
 }
-type Names = readonly { name: string }[]
-function seatName(seat: number, players?: Names) {
-  const name = players?.[seat]?.name
-  return seat + 1 + '席' + (name ? '（' + name + '）' : '')
-}
-
-// An additional draw is part of the accepted play. It has no separate
-// score-sheet token or public list of drawn cards, even after the game.
-export function extraDrawLabel(m: DrawEffect, players?: Names) {
-  if (m.drawTo == null) return ''
-  const count = m.drawCount ?? 0
-  const requested = m.drawRequested ?? count
-  const shortage = count < requested ? '（指定' + requested + '枚・山札不足）' : ''
-  return seatName(m.drawTo, players) + 'に追加ドロー' + count + '枚' + shortage
-}
-
-export function eventLabel(m: MoveRecord, players?: Names) {
-  const label = actionLabel(m, players)
-  if (m.leadTo == null) return label
-  return [label, '次の場は' + seatName(m.leadTo, players) + 'から'].filter(Boolean).join('・')
-}
-
-function actionLabel(m: MoveRecord, players?: Names) {
+export function eventLabel(m: MoveRecord) {
   switch (m.action.type) {
     case 'leave':
       return '途中退出'
@@ -213,12 +191,6 @@ function actionLabel(m: MoveRecord, players?: Names) {
       return '時間切れ'
     case 'draw':
       return '1枚ドロー'
-    case 'give': {
-      if (m.giveTo == null) return '次の人に渡す'
-      return seatName(m.giveTo, players) + 'に渡す'
-    }
-    case 'discard':
-      return '捨てる'
     case 'play': {
       if (m.disqualified) return 'Xの1枚出しが3回続いたため失格'
       if (m.penalty) return m.drawn.length ? '誤宣言・' + m.drawn.length + '枚引く' : '誤宣言'
@@ -226,7 +198,6 @@ function actionLabel(m: MoveRecord, players?: Names) {
       if (m.clear) parts.push('場流し')
       if (m.out) parts.push('上がり')
       if (!parts.length && m.action.factors?.length) parts.push('合成数出し')
-      if (m.drawTo != null) parts.push(extraDrawLabel(m, players))
       return parts.join('・')
     }
   }
