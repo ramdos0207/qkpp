@@ -1,5 +1,5 @@
 import { call } from '../app'
-import type { Position } from '../play/api'
+import type { PuzzlePosition } from './position'
 import type { Action, Field, MoveRecord, Preset } from '../rules/types'
 import { notation, sequence } from './notation'
 
@@ -12,6 +12,7 @@ export type Puzzle = {
   mine: boolean
   collection: string
   preset: Preset
+  noCpuTurn: boolean
   rating: number
   attempts: number
   solves: number
@@ -45,7 +46,7 @@ export type Attempt = {
   hint?: string
   intended?: string
   solution?: Proof
-  position?: Position
+  position?: PuzzlePosition
 }
 export type Run = {
   id: string

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { route, toast } from '../app'
   import { modified, presetLabel } from '../rules/types'
-  import { type Content, zones, zoneName, raw } from './position'
+  import { type Content, zones, zoneName, raw, noCpuTurnLabel } from './position'
   import { shareLink, portable, importSetup, type Incoming, maxSize } from './position-share'
   export let current: Content
   export let busy: boolean
@@ -106,6 +106,7 @@
           <b>{presetLabel(d.settings)}</b>
           <span>{zoneName(d.turn)}の手番</span>
           {#if d.revolution}<span>革命中</span>{/if}
+          {#if d.noCpuTurn}<span>{noCpuTurnLabel}</span>{/if}
         </div>
         {#if d.settings.base !== 10}<small>{d.settings.base}進数</small>{/if}
         {#if pending.custom}
@@ -140,7 +141,7 @@
       <p>
         <b>
           すべての手札と山札が含まれます。
-        </b>リンクやファイルを渡した相手は全席の札を確認できます。基本のルールの組み合わせと進数を含みます。題名・解説・検討手順・独自モジュール・元の対局へのリンクは含みません。
+        </b>リンクやファイルを渡した相手は全席の札を確認できます。基本のルールの組み合わせ、進数、詰めの条件を含みます。題名・解説・検討手順・独自モジュール・元の対局へのリンクは含みません。
       </p>
       <div class="row">
         <button on:click={create}>配置のリンクを作る</button>

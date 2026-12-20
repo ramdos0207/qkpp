@@ -671,12 +671,7 @@ test('filter the official lessons by book or rule and see a hint on a phone', as
   await mobileSize(page)
 })
 
-test('classic puzzles preserve suits in the actual moves and solution and keep strengths out of the book', async ({
-  page,
-}) => {
-  requireFeatures('learn', 'stats')
-  const user = 'suit' + crypto.randomUUID().slice(0, 8)
-  await page.setViewportSize({ width: 360, height: 800 })
+async function registerAuthor(page: Page, user: string) {
   await page.goto('/#/user/register')
   await page.getByLabel('表示名', { exact: true }).fill(user)
   await page.getByLabel('ユーザーID', { exact: true }).fill(user)
@@ -684,6 +679,66 @@ test('classic puzzles preserve suits in the actual moves and solution and keep s
   await page.getByLabel('パスワード', { exact: true }).fill(crypto.randomUUID())
   await button(page, '登録する').click()
   await expect(page.locator('header')).toContainText(user)
+}
+
+test('keep-turn puzzles require a new proof and end before a forced CPU pass', async ({ page }) => {
+  requireFeatures('learn')
+  await page.setViewportSize({ width: 360, height: 800 })
+  await registerAuthor(page, 'keep' + crypto.randomUUID().slice(0, 8))
+  await page.goto('/#/learn/editor')
+  const rule = 'CPUに手番を渡したら負け'
+  const toggle = page.getByRole('checkbox', { name: rule })
+  const title = '手番を守る'
+  await expect(toggle).not.toBeChecked()
+  await page.getByLabel('題名').fill(title)
+  await page.getByLabel('自分の手札（第1席）').fill('25')
+  await page.getByLabel('CPUの手札（第2席）').fill('4')
+  await button(page, '必勝手順を検証').click()
+  await expect(button(page, '作者名付きで公開')).toBeEnabled()
+  await toggle.press('Space')
+  await expect(button(page, '作者名付きで公開')).toHaveCount(0)
+  await button(page, '必勝手順を検証').click()
+  await expect(page.getByText(/CPUに手番を渡さずに上がる手順はありません/)).toBeVisible()
+  await button(page, '新規').click()
+  await expect(toggle).not.toBeChecked()
+  await page.getByText('この端末の下書き（1件）').click()
+  await button(page, title).click()
+  await expect(toggle).toBeChecked()
+  await page.getByLabel('自分の手札（第1席）').fill('573')
+  await button(page, '必勝手順を検証').click()
+  await expect(page.getByText('手番を渡さずに上がる手順')).toBeVisible()
+  await mobileSize(page)
+  await button(page, '作者名付きで公開').click()
+  await page.getByRole('link', { name: '詰め素数大富豪の一覧' }).click()
+  const row = page.getByRole('row').filter({ hasText: title })
+  await expect(row).toContainText(rule)
+  await mobileSize(page)
+  await row.getByRole('link', { name: title }).click()
+  await expect(page.getByText(rule, { exact: true })).toBeVisible()
+  await select(page, '3')
+  await button(page, '出す').click()
+  await expect(page.getByText('CPUに手番が移ったため、負けです。')).toBeVisible()
+  await expect(page.getByRole('table', { name: '自分とCPUの手順' }).getByRole('row')).toHaveCount(1)
+  await expect(page.getByText('手番を渡さずに上がる手順')).toBeVisible()
+  await mobileSize(page)
+  await button(page, 'もう一度').click()
+  await select(page, '5')
+  await select(page, '7')
+  await button(page, '出す').click()
+  await expect(page.getByText('場流し', { exact: true })).toBeVisible()
+  await select(page, '3')
+  await button(page, '出す').click()
+  await expect(page.getByText('正解です。', { exact: true })).toBeVisible()
+  await button(page, '局面を編集').click()
+  await expect(toggle).toBeChecked()
+})
+
+test('classic puzzles preserve suits in the actual moves and solution and keep strengths out of the book', async ({
+  page,
+}) => {
+  requireFeatures('learn', 'stats')
+  await page.setViewportSize({ width: 360, height: 800 })
+  await registerAuthor(page, 'suit' + crypto.randomUUID().slice(0, 8))
   await page.goto('/#/learn/editor')
   await page.getByRole('combobox', { name: 'ルール' }).selectOption('classic')
   await page.getByLabel('自分の手札（第1席）').fill('8s 8h 9s Ts')

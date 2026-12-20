@@ -1241,6 +1241,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const puzzle = { id: 'cut' }
   await owner('learn.catalog')
   const attempt = await owner('learn.start', puzzle)
+  assert.equal(attempt.puzzle.noCpuTurn, false)
   await owner('learn.puzzle', puzzle)
   const poll = async (ticket) => {
     for (let i = 0; i < 50; i++) {
@@ -1267,7 +1268,23 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const proof = await owner('learn.verify', { position })
   await poll(proof)
   await owner('learn.publish', { ...proof, title: 'example' })
-  assert.ok(!('recent' in (await owner('learn.catalog'))))
+  const restricted = { ...position, noCpuTurn: true }
+  await owner('learn.verify', { position: { ...restricted, noCpuTurn: 'true' } }, false, true)
+  const restrictedProof = await owner('learn.verify', { position: restricted })
+  assert.equal((await poll(restrictedProof)).proof.winner, 0)
+  const challenge = await owner('learn.publish', { ...restrictedProof, title: 'keep turn' })
+  const puzzles = await owner('learn.catalog')
+  assert.ok(!('recent' in puzzles))
+  assert.equal(puzzles.items.find((p) => p.id === challenge.id).noCpuTurn, true)
+  const activePuzzle = await owner('learn.start', challenge)
+  const handoff = await owner('learn.move', { nonce: activePuzzle.nonce, action: { type: 'pass' } })
+  await poll(handoff)
+  const loss = await owner('learn.apply', handoff)
+  assert.equal(loss.finished, true)
+  assert.equal(loss.won, false)
+  assert.equal(loss.gaveUp, false)
+  assert.equal(loss.position.noCpuTurn, true)
+  assert.equal(loss.log.length, 1)
   const race = await owner('learn.race', { daily: true })
   const extra = await owner('learn.draw', { daily: true, id: race.id, step: 0 })
   await owner('learn.play', {

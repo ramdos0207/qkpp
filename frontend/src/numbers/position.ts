@@ -16,11 +16,14 @@ export type Placement = {
 }
 export type Content = Placement & {
   settings: Settings
+  noCpuTurn: boolean
   title: string
   collection: string
   intended: string
   level: number
 }
+export type PuzzlePosition = Position & { noCpuTurn?: boolean }
+export const noCpuTurnLabel = 'CPUに手番を渡したら負け'
 export type Recording = { log: MoveRecord[]; cursor: number }
 export type Draft = { id: string; data: Content; at: number; recording?: Recording }
 export type Slot = { card: string; declaration?: string }
@@ -37,13 +40,14 @@ export function defaults(level = 2): Content {
     own: 0,
     level,
     settings: preset(),
+    noCpuTurn: false,
     title: '',
     collection: '',
     intended: '',
   }
 }
 
-export function fromReplay(value: Position, level: number): Content {
+export function fromReplay(value: PuzzlePosition, level: number): Content {
   return {
     ...defaults(level),
     hands: value.hands.map((h) => h.join(' ')),
@@ -52,6 +56,7 @@ export function fromReplay(value: Position, level: number): Content {
     own: value.turn,
     revolution: value.revolution,
     settings: value.settings,
+    noCpuTurn: value.noCpuTurn ?? false,
     field: value.field?.cards.join(' ') || '',
     jokers: value.field?.jokers.join(',') || '',
     seat: value.field?.seat ?? (value.turn ? 0 : 1),
@@ -227,6 +232,10 @@ export function position(value: Content): Position {
       ? { cards, seat: value.seat, jokers: fieldValues(value, cards), value: '', stair: false }
       : null,
   }
+}
+
+export function puzzlePosition(value: Content): PuzzlePosition {
+  return { ...position(value), noCpuTurn: value.noCpuTurn }
 }
 
 export function clearsOnJoker(value: Content) {

@@ -1249,17 +1249,17 @@ paths:
                 id: {type: string}
             result: {$ref: '#/components/schemas/Attempt'}
           learn.verify:
-            summary: 公式プリセットで第1席が先手の2人局面を検証する。合計16枚まで
+            summary: 公式プリセットで第1席が先手の2人局面と詰めの条件を検証する。合計16枚まで
             access: 全員
             effect: transient
             request:
               type: object
               required: [position]
               properties:
-                position: {$ref: '#/components/schemas/Position'}
+                position: {$ref: '#/components/schemas/PuzzlePosition'}
             result: {$ref: '#/components/schemas/Ticket'}
           learn.move:
-            summary: 自分の手を提出し最善の応手を計算する。applyで反映するまで状態は変化しない
+            summary: 自分の手を提出し、必要な場合だけCPUの応手を計算する。applyで反映するまで状態は変化しない
             access: 全員
             effect: transient
             request:
@@ -3138,10 +3138,19 @@ components:
               maxItems: 128
               uniqueItems: true
               items: {type: integer, minimum: 0, maximum: 127}
+    PuzzlePosition:
+      allOf:
+        - {$ref: '#/components/schemas/Position'}
+        - type: object
+          properties:
+            noCpuTurn:
+              type: boolean
+              default: false
+              description: true なら上がる前にCPUに手番が移った時点で負け。検証した条件がそのまま公開されます。
     Puzzle:
       type: object
       required: [id, title, author, handle, official, mine, collection, preset, rating, attempts, solves, average, votes, vote,
-        attempted, solved]
+        attempted, solved, noCpuTurn]
       properties:
         id: {type: string}
         title: {type: string}
@@ -3154,6 +3163,7 @@ components:
         mine: {type: boolean}
         collection: {type: string}
         preset: {$ref: '#/components/schemas/Preset'}
+        noCpuTurn: {type: boolean, description: CPUに手番を渡したら負けになる作品かどうか}
         rating: {type: integer}
         attempts: {type: integer, minimum: 0}
         solves: {type: integer, minimum: 0}
@@ -3186,7 +3196,7 @@ components:
           items: {$ref: '#/components/schemas/Action'}
     Attempt:
       type: object
-      description: 終局または解答表示後に限り intended、solution、position を取得できます。
+      description: 挑戦終了後に限り intended、solution、position を取得できます。noCpuTurn が有効でCPUに手番を渡すと、応手なしで finished が true、won と gaveUp は false になります。
       required: [puzzle, hands, deck, discard, field, drew, revolution, log, nonce, finished, won, gaveUp, delta]
       properties:
         puzzle: {$ref: '#/components/schemas/Puzzle'}
@@ -3218,7 +3228,7 @@ components:
         hint: {type: string}
         intended: {type: string}
         solution: {$ref: '#/components/schemas/Solution'}
-        position: {$ref: '#/components/schemas/Position'}
+        position: {$ref: '#/components/schemas/PuzzlePosition'}
     Ticket:
       type: object
       description: 本人と計算対象に紐づく一時的な照会キー。新しい計算を開始するか10分経つと失効します。

@@ -33,6 +33,7 @@ impl Lesson {
     fn build(&self) -> Result<Puzzle, String> {
         let mut position = Position {
             settings: Settings::preset(self.preset.as_deref().unwrap_or("standard")),
+            no_cpu_turn: false,
             hands: vec![cards(&self.mine), cards(&self.cpu)],
             deck: cards(&self.deck),
             field: (!self.field.is_empty()).then(|| Field {
@@ -47,7 +48,7 @@ impl Lesson {
         };
         let game = position.game()?;
         position.field.clone_from(&game.field);
-        let proof = game.solve()?;
+        let proof = position.solve(&game)?;
         if proof.winner != Some(0) {
             return Err("先手の勝ちが確認できません。".into());
         }

@@ -20,6 +20,7 @@ export function portable(value: Content) {
     fieldSeat: pos.field ? pos.field.seat + 1 : null,
     turn: pos.turn + 1,
     revolution: pos.revolution,
+    noCpuTurn: value.noCpuTurn || undefined,
   }
 }
 
@@ -70,6 +71,7 @@ export function importSetup(text: string, level: number): Incoming {
     !Array.isArray(item.jokers) ||
     !item.jokers.every((x) => Number.isInteger(x) && x >= 0 && x <= 13) ||
     typeof item.revolution !== 'boolean' ||
+    (item.noCpuTurn !== undefined && typeof item.noCpuTurn !== 'boolean') ||
     typeof item.modified !== 'boolean' ||
     !Number.isInteger(item.turn) ||
     (item.field ? !Number.isInteger(item.fieldSeat) : item.fieldSeat !== null)
@@ -87,6 +89,7 @@ export function importSetup(text: string, level: number): Incoming {
     own: turn,
     seat: item.fieldSeat === null ? (turn ? 0 : 1) : item.fieldSeat - 1,
     revolution: item.revolution,
+    noCpuTurn: item.noCpuTurn ?? false,
     settings: preset(item.preset),
   }
   if (item.base !== undefined) data.settings.base = item.base

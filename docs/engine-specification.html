@@ -1302,6 +1302,7 @@
             <div class="card-title">完全情報詰め探索（<code>solve.rs</code>）</div>
             <p>
               <code>Game::solve()</code> は未終局の 2 人戦・公式プリセット局面に対し、必勝手と最善手順（<code>Solution</code>）を厳密証明します。
+              <code>Game::solve_in_turn()</code> は手番を相手に渡す前に上がれるかを調べます。手番が移った局面は相手の勝ちとして探索を止め、手順に相手の応手を含めません。
             </p>
             <ul>
               <li>最初に <code>short::prove</code> で短手数の即詰めを高速判定。</li>

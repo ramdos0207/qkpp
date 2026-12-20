@@ -2,9 +2,9 @@ import { get } from 'svelte/store'
 import { call, go, online, me } from '../app'
 import type { Position } from '../play/api'
 import type { MoveRecord } from '../rules/types'
-import type { Recording } from './position'
+import type { PuzzlePosition, Recording } from './position'
 
-export type EditSource = Position & {
+export type EditSource = PuzzlePosition & {
   reference?: MoveRecord[]
   sheet?: Recording
 }
@@ -12,7 +12,7 @@ export type EditSource = Position & {
 // Copies from a finished game stay in this tab, scoped to the current
 // account. Navigating back to the editor cannot pick up another user's hand.
 const incoming = new Map<string, EditSource>()
-export function editPosition(position: Position, reference?: MoveRecord[]) {
+export function editPosition(position: PuzzlePosition, reference?: MoveRecord[]) {
   sendToEditor({ ...position, reference: reference?.slice(0, 32) })
 }
 

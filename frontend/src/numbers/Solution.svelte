@@ -3,6 +3,7 @@
   export let proof: Proof
   export let intended = ''
   export let classic = false
+  export let noCpuTurn = false
   $: choices = [...new Set(proof.winning.map((action) => puzzleNotation(action, classic)))]
 </script>
 
@@ -11,7 +12,7 @@
     <h3>作者の想定手順</h3>
     <p>{intended}</p>
   {/if}
-  <h3>双方が最善を尽くすと</h3>
+  <h3>{noCpuTurn ? '手番を渡さずに上がる手順' : '双方が最善を尽くすと'}</h3>
   <div class="row">
     {#each proof.line as action, i}
       {#if i}→{/if}

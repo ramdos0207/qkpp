@@ -70,9 +70,23 @@ struct Node {
 struct Graph {
     nodes: Vec<Node>,
     ids: HashMap<Vec<u8>, usize>,
+    handoff: Option<usize>,
 }
 
 impl Graph {
+    // In a keep-turn puzzle every handoff has the same outcome. A single
+    // terminal node records the loss without inventing an opponent move.
+    fn handoff(&mut self, seat: usize) -> usize {
+        *self.handoff.get_or_insert_with(|| {
+            let id = self.nodes.len();
+            self.nodes.push(Node {
+                seat,
+                ..Node::default()
+            });
+            id
+        })
+    }
+
     fn add(&mut self, g: Game) -> usize {
         let next = self.nodes.len();
         let id = *self.ids.entry(key(&g)).or_insert(next);
@@ -133,7 +147,10 @@ impl Graph {
         for (i, n) in self.nodes.iter_mut().enumerate() {
             n.losses = 0;
             n.answer = None;
-            if !n.finish.is_empty() {
+            if self.handoff == Some(i) {
+                n.answer = Some((n.seat, 0));
+                todo.push_front(i);
+            } else if !n.finish.is_empty() {
                 n.answer = Some((n.seat, 1));
                 todo.push_back(i);
             }
@@ -226,6 +243,16 @@ fn choice_key(g: &Game) -> Vec<u8> {
 
 impl Game {
     pub fn solve(&self) -> Result<Solution, String> {
+        self.solve_with_turn_limit(false)
+    }
+
+    /// The starting seat must go out before the opponent gets a turn.
+    /// Draws and plays that retain the turn can extend the solution.
+    pub fn solve_in_turn(&self) -> Result<Solution, String> {
+        self.solve_with_turn_limit(true)
+    }
+
+    fn solve_with_turn_limit(&self, keep_turn: bool) -> Result<Solution, String> {
         if self.hands.len() != 2 || self.finished() || !self.settings.official() {
             return Err("未終局の2人用局面と公式プリセットを使ってください。".into());
         }
@@ -288,7 +315,11 @@ impl Game {
                     budget.tick()?;
                     let mut child = g.clone();
                     child.act(g.turn, action.clone())?;
-                    let target = graph.add(child);
+                    let target = if keep_turn && child.turn != self.turn {
+                        graph.handoff(child.turn)
+                    } else {
+                        graph.add(child)
+                    };
                     if !distinct.insert(target) {
                         continue;
                     }

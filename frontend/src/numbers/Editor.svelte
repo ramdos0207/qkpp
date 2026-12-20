@@ -24,7 +24,9 @@
     countCards,
     defaults,
     fromReplay,
+    noCpuTurnLabel,
     position,
+    puzzlePosition,
     type Draft,
     type Content,
     type Recording,
@@ -171,6 +173,7 @@
     const suffix = '　' + index + '手目'
     data.title = (current.title || '検討').slice(0, 60 - suffix.length) + suffix
     data.collection = current.collection
+    data.noCpuTurn = current.noCpuTurn
     saved = saveDraft(key, data).entries
   }
   function saveRecording(line: Recording, name: string) {
@@ -259,7 +262,7 @@
     proof = undefined
     working = true
     try {
-      const data = position(current)
+      const data = puzzlePosition(current)
       if (issues.length) throw new Error('詰めの検証には、' + issues.join('、') + 'が必要です。')
       const answer = await solver('learn.verify', { position: data })
       verified = JSON.stringify(data)
@@ -289,7 +292,7 @@
     error = ''
     working = true
     try {
-      if (verified !== JSON.stringify(position(current)))
+      if (verified !== JSON.stringify(puzzlePosition(current)))
         throw new Error('局面が変わっています。公開前にもう一度検証してください。')
       const body = {
         ticket,
@@ -307,7 +310,7 @@
   }
   function matches(snapshot: string, value: Content) {
     try {
-      return snapshot && snapshot === JSON.stringify(position(value))
+      return snapshot && snapshot === JSON.stringify(puzzlePosition(value))
     } catch {
       return false
     }
@@ -491,6 +494,12 @@
           <small class="muted">
             2人で合計16枚まで。公式ルールで第1席が解く側です。現在は{count}枚です。
           </small>
+          <label class="check">
+            <input type="checkbox" bind:checked={current.noCpuTurn} />{noCpuTurnLabel}
+          </label>
+          {#if current.noCpuTurn}
+            <small>CPUがパスするしかない場合も、手番が移った時点で負けです。</small>
+          {/if}
           {#if issues.length}
             <p>検証には、{issues.join('、')}が必要です。今の局面も下書きに保存できます。</p>
             {#key JSON.stringify( [current.hands, current.field, current.seat, current.turn, current.deck, current.settings.preset] )}
@@ -510,18 +519,28 @@
               <strong class="accent">必勝手順を確認しました。</strong>
             {:else}
               <p class="warning">
-                {proof.winner === null ? '双方に必勝手順はありません。' : '必勝手順はありません。'}
+                {current.noCpuTurn
+                  ? 'CPUに手番を渡さずに上がる手順はありません。'
+                  : proof.winner === null
+                    ? '双方に必勝手順はありません。'
+                    : '必勝手順はありません。'}
                 {#if !storageError}下書きに保存しました。{/if}札を変えてみましょう。
               </p>
             {/if}
-            <Solution {proof} classic={isClassic(current.settings)} />
-            {#if proof.line.length > 0 && proof.line.length <= 512}
-              <button bind:this={proofButton} on:click={() => analyze(proof)}>
-                検証手順を卓で見る
-              </button>
-              <small class="muted">
-                各席の着手をたどり、別の手を試したり、手順を解説に追記したりできます。
-              </small>
+            {#if !current.noCpuTurn || proof.winner === 0}
+              <Solution
+                {proof}
+                classic={isClassic(current.settings)}
+                noCpuTurn={current.noCpuTurn}
+              />
+              {#if proof.line.length > 0 && proof.line.length <= 512}
+                <button bind:this={proofButton} on:click={() => analyze(proof)}>
+                  検証手順を卓で見る
+                </button>
+                <small class="muted">
+                  各席の着手をたどり、別の手を試したり、手順を解説に追記したりできます。
+                </small>
+              {/if}
             {/if}
             {#if proof.winner === 0}
               {#if $me.guest}

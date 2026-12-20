@@ -2,6 +2,7 @@
   import { call, jstDay, me, online } from '../app'
   import { presets } from '../rules/types'
   import type { Catalog, Puzzle } from './learn'
+  import { noCpuTurnLabel } from './position'
 
   let catalog: Catalog | undefined
   let filter = 'all'
@@ -86,7 +87,7 @@
   <div class="stack">
     <h2>詰め素数大富豪</h2>
     <p>
-      両者の手札と山札が見える局面から、最善を尽くすCPUに勝つと正解です。問題ごとの最初の勝敗でレートが変わります。
+      両者の手札と山札が見える局面から、CPUより先に札を出し切ると正解です。手番を渡せない作品には条件を表示します。問題ごとの最初の勝敗でレートが変わります。
     </p>
     {#if $me.guest}
       <small>
@@ -172,6 +173,7 @@
                 <a href={'#/learn/puzzles/' + p.id}><strong>{p.title}</strong></a>
                 {#if p.id === catalog.today}<span class="tag">今日の問題</span>{/if}
                 {#if p.solved}<span class="tag">正解</span>{/if}
+                {#if p.noCpuTurn}<span class="tag">{noCpuTurnLabel}</span>{/if}
                 <br /><small class="muted">
                   {p.author}{p.collection ? ' ・ ' + p.collection : ''}{p.preset === 'standard'
                     ? ''

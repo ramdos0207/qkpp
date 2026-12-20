@@ -64,6 +64,8 @@ pub(super) struct Attempt {
     nonce: String,
     pub(super) puzzle: String,
     game: Game,
+    #[serde(default)]
+    no_cpu_turn: bool,
     gave_up: bool,
     delta: i32,
 }
@@ -71,6 +73,8 @@ pub(super) struct Attempt {
 #[derive(Clone, Serialize, Deserialize)]
 struct Position {
     settings: Settings,
+    #[serde(default, rename = "noCpuTurn")]
+    no_cpu_turn: bool,
     hands: Vec<Vec<String>>,
     deck: Vec<String>,
     field: Option<Field>,
@@ -79,6 +83,14 @@ struct Position {
 }
 
 impl Position {
+    fn solve(&self, game: &Game) -> Result<Solution, String> {
+        if self.no_cpu_turn {
+            game.solve_in_turn()
+        } else {
+            game.solve()
+        }
+    }
+
     fn game(&self) -> Result<Game, String> {
         let count = self.hands.iter().map(Vec::len).sum::<usize>()
             + self.deck.len()
@@ -143,7 +155,8 @@ fn student<'a>(db: &'a Db, uid: &str) -> Option<&'a Student> {
 
 impl Attempt {
     fn done(&self) -> bool {
-        self.gave_up || self.game.finished()
+        // A handoff ends only the puzzle, leaving the actual game log intact.
+        self.gave_up || self.game.finished() || (self.no_cpu_turn && self.game.turn == 1)
     }
     fn won(&self) -> bool {
         !self.gave_up && self.game.rank.first() == Some(&0)
@@ -154,7 +167,7 @@ impl Attempt {
         }
         self.game.act(0, action)?;
         let mut turns = 0;
-        while !self.game.finished() && self.game.turn == 1 {
+        while !self.done() && self.game.turn == 1 {
             let best = self.game.solve()?.best;
             self.game.act(1, best)?;
             turns += 1;
@@ -245,7 +258,7 @@ fn info(db: &Db, uid: &str, p: &Puzzle, student: Option<&Student>) -> Value {
     let average = (!p.votes.is_empty())
         .then(|| p.votes.values().map(|&x| x as u32).sum::<u32>() as f64 / p.votes.len() as f64);
     json!({"id":p.id,"title":p.title,"author":name,"handle":author.map(|u|&u.handle),"official":p.author.is_empty(),
-        "mine":p.author==uid,"collection":p.collection,"preset":p.position.settings.preset,"rating":p.rating,
+        "mine":p.author==uid,"collection":p.collection,"preset":p.position.settings.preset,"noCpuTurn":p.position.no_cpu_turn,"rating":p.rating,
         "attempts":p.attempts,"solves":p.solves,"average":average,"votes":p.votes.len(),"vote":p.votes.get(uid),
         "attempted":student.is_some_and(|u|u.attempted.contains(&p.id)),"solved":student.is_some_and(|u|u.solved.contains(&p.id))})
 }
@@ -315,7 +328,8 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             // omit the value or send a stale staircase flag from a replay.
             position.field.clone_from(&game.field);
             queue(uid, JobKind::Proof, move || {
-                Ok(Outcome::Proof(Box::new(position), game.solve()?))
+                let proof = position.solve(&game)?;
+                Ok(Outcome::Proof(Box::new(position), proof))
             })
         }
         "learn.move" => {
@@ -387,6 +401,7 @@ pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
             let run = Attempt {
                 puzzle: pid.to_string(),
                 game: p.position.game()?,
+                no_cpu_turn: p.position.no_cpu_turn,
                 gave_up: false,
                 nonce: id(),
                 delta: 0,

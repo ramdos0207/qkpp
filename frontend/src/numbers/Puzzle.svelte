@@ -9,6 +9,7 @@
   import { solver, type Attempt, type Catalog, type Puzzle } from './learn'
   import { type Action, presets, isClassic, hasRule } from '../rules/types'
   import { editPosition } from './api'
+  import { noCpuTurnLabel } from './position'
 
   const id = $route[2]
   let attempt: Attempt | undefined
@@ -107,7 +108,9 @@
       <strong class="num">レート　{p.rating}</strong>
     </div>
     <div class="row">
-      <span class="tag">{presets[p.preset]}</span><small>
+      <span class="tag">{presets[p.preset]}</span>
+      {#if p.noCpuTurn}<strong>{noCpuTurnLabel}</strong>{/if}
+      <small>
         {p.author} 作{p.collection ? ' ・ ' + p.collection : ''}
       </small>
     </div>
@@ -161,7 +164,9 @@
               ? '正解です。'
               : attempt.gaveUp
                 ? '解答を表示しました。'
-                : 'CPUの勝ちです。'}
+                : p.noCpuTurn && !attempt.log.at(-1)?.disqualified
+                  ? 'CPUに手番が移ったため、負けです。'
+                  : 'CPUの勝ちです。'}
           </h3>
           {#if attempt.delta}<small>
               自分のレート {attempt.delta > 0 ? '+' : ''}{attempt.delta}
@@ -219,11 +224,18 @@
             inspect={attempt.finished && !classic}
             {classic}
           />
+        {:else if p.noCpuTurn}
+          <p class="muted">自分の手番が続く間に、すべての札を出し切ってください。</p>
         {:else}<p class="muted">自分の手番です。先にすべての札を出し切ってください。</p>{/if}
       </div>
     </LearningTable>
     {#if attempt.solution}
-      <Solution proof={attempt.solution} intended={attempt.intended} {classic} />
+      <Solution
+        proof={attempt.solution}
+        intended={attempt.intended}
+        {classic}
+        noCpuTurn={p.noCpuTurn}
+      />
       {#if !$me.guest && !p.mine}
         <div class="row">
           <label class="field">

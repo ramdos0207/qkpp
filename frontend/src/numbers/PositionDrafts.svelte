@@ -1,7 +1,7 @@
 <script lang="ts">
   import { dateText } from '../app'
   import { modified, presetLabel } from '../rules/types'
-  import { countCards, type Draft } from './position'
+  import { countCards, noCpuTurnLabel, type Draft } from './position'
 
   export let entries: Draft[]
   export let current: string
@@ -60,6 +60,7 @@
               {d.title || '無題'}
             </button>
             {#if current === entry.id}<span class="tag">編集中</span>{/if}
+            {#if d.noCpuTurn}<span class="tag">{noCpuTurnLabel}</span>{/if}
             {#if entry.recording?.log?.length}
               <span class="tag">手順{entry.recording.log.length}手</span>
             {/if}

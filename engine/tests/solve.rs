@@ -52,6 +52,62 @@ fn cycle_and_forced_loss() {
     assert_eq!(s.winner, Some(1));
     assert_eq!(s.line.len(), 2);
 }
+
+#[test]
+fn a_forced_opponent_pass_still_loses_the_turn() {
+    let g = pos("25", "4", "");
+    let ordinary = g.solve().unwrap();
+    assert_eq!(ordinary.winner, Some(0));
+    assert_eq!(ordinary.line[1], Action::Pass);
+    let restricted = g.solve_in_turn().unwrap();
+    assert_eq!(restricted.winner, Some(1));
+    assert!(restricted.winning.is_empty());
+    assert_eq!(restricted.line.len(), 1);
+    // A pass cycle also ends as soon as the turn changes.
+    assert_eq!(pos("4", "6", "").solve_in_turn().unwrap().winner, Some(1));
+}
+
+#[test]
+fn keep_turn_proofs_replay_without_an_opponent_move() {
+    for (hand, deck) in [("573", ""), ("4", "3")] {
+        let mut g = pos(hand, "K", deck);
+        let proof = g.solve_in_turn().unwrap();
+        assert_eq!(proof.winner, Some(0));
+        assert_eq!(proof.line.len(), 2);
+        if deck.is_empty() {
+            assert_eq!(proof.best.notation(), "57");
+        } else {
+            assert_eq!(proof.best, Action::Draw);
+        }
+        assert!(proof.winning.contains(&proof.best));
+        for action in proof.line {
+            assert_eq!(g.turn, 0);
+            g.act(0, action).unwrap();
+        }
+        assert_eq!(g.rank, [0, 1]);
+    }
+}
+
+#[test]
+fn a_solo_joker_can_keep_the_second_seat_on_turn() {
+    let mut g = pos("K4", "X2", "");
+    g.act(
+        0,
+        Action::Play {
+            cards: vec!["K".into()],
+            jokers: vec![],
+            factors: vec![],
+        },
+    )
+    .unwrap();
+    let proof = g.solve_in_turn().unwrap();
+    assert_eq!(proof.winner, Some(1));
+    assert_eq!(proof.best.notation(), "X");
+    for action in proof.line {
+        g.act(1, action).unwrap();
+    }
+    assert_eq!(g.rank, [1, 0]);
+}
 #[test]
 fn precise_small_graphs() {
     for (a, b, d) in [

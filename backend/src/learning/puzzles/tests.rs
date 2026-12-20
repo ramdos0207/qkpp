@@ -56,6 +56,75 @@ fn submission(ticket: &Value) -> Value {
 }
 
 #[test]
+fn a_win_requiring_a_cpu_pass_cannot_be_published_with_no_cpu_turn() {
+    let _lock = LOCK.lock().unwrap();
+    let (mut db, uid) = setup();
+    let mut input = position(json!([["2", "5"], ["4"]]));
+    let normal = read(&db, &uid, "learn.verify", &input).unwrap();
+    assert_eq!(poll(&db, &uid, &normal)["proof"]["winner"], 0);
+    input["position"]["noCpuTurn"] = json!(true);
+    let ticket = read(&db, &uid, "learn.verify", &input).unwrap();
+    assert_eq!(poll(&db, &uid, &ticket)["proof"]["winner"], 1);
+    assert!(write(&mut db, &uid, "learn.publish", &submission(&ticket)).is_err());
+}
+
+#[test]
+fn handoff_loss_survives_reload_and_retry_without_a_cpu_move() {
+    let _lock = LOCK.lock().unwrap();
+    let (mut db, author) = setup();
+    let uid = "solver";
+    db.users.insert(
+        uid.into(),
+        User {
+            id: uid.into(),
+            handle: uid.into(),
+            ..Default::default()
+        },
+    );
+    let mut input = position(json!([["5", "7", "3"], ["4"]]));
+    input["position"]["noCpuTurn"] = json!(true);
+    let ticket = read(&db, &author, "learn.verify", &input).unwrap();
+    assert_eq!(poll(&db, &author, &ticket)["proof"]["winner"], 0);
+    let puzzle = write(&mut db, &author, "learn.publish", &submission(&ticket)).unwrap();
+    let start = write(&mut db, uid, "learn.start", &puzzle).unwrap();
+    assert_eq!(start["puzzle"]["noCpuTurn"], true);
+    let mut db: Db = serde_json::from_slice(&serde_json::to_vec(&db).unwrap()).unwrap();
+    let loss = step(&mut db, uid, &start, json!({"type":"play","cards":["3"]}));
+    assert_eq!(loss["finished"], true);
+    assert_eq!(loss["won"], false);
+    assert_eq!(loss["gaveUp"], false);
+    assert_eq!(loss["log"].as_array().unwrap().len(), 1);
+    assert!(loss["delta"].as_i64().unwrap() < 0);
+    assert!(write(&mut db, uid, "learn.reveal", &loss).is_err());
+
+    let mut db: Db = serde_json::from_slice(&serde_json::to_vec(&db).unwrap()).unwrap();
+    assert_eq!(read(&db, uid, "learn.puzzle", &puzzle).unwrap(), loss);
+    let restart = json!({"id":puzzle["id"],"restart":true});
+    let retry = write(&mut db, uid, "learn.start", &restart).unwrap();
+    let cut = step(
+        &mut db,
+        uid,
+        &retry,
+        json!({"type":"play","cards":["5","7"]}),
+    );
+    assert_eq!(cut["finished"], false);
+    // A longer solution can draw from the recycled pile after the cut.
+    let draw = step(&mut db, uid, &cut, json!({"type":"draw"}));
+    assert_eq!(draw["finished"], false);
+    let win = step(
+        &mut db,
+        uid,
+        &draw,
+        json!({"type":"play","cards":["5","3"]}),
+    );
+    assert_eq!(win["won"], true);
+    assert_eq!(win["delta"], 0);
+    assert_eq!(win["puzzle"]["attempts"], 1);
+    assert_eq!(win["puzzle"]["solves"], 1);
+    assert_eq!(win["position"]["noCpuTurn"], true);
+}
+
+#[test]
 fn only_proven_positions_can_be_published_and_field_is_canonical() {
     let _lock = LOCK.lock().unwrap();
     let (mut db, uid) = setup();
@@ -156,6 +225,19 @@ fn verification_in_another_tab_preserves_ready_moves_but_a_restart_invalidates_t
     // lists single-turn finishes.
     let puzzle = write(&mut db, &uid, "learn.publish", &submission(&proof)).unwrap();
     let first = write(&mut db, &uid, "learn.start", &puzzle).unwrap();
+    // Existing works and in-progress attempts predate the optional rule.
+    let mut saved = serde_json::to_value(&db).unwrap();
+    let store = &mut saved["learning"]["puzzles"];
+    store["items"][puzzle["id"].as_str().unwrap()]["position"]
+        .as_object_mut()
+        .unwrap()
+        .remove("noCpuTurn");
+    store["attempts"][&uid]
+        .as_object_mut()
+        .unwrap()
+        .remove("no_cpu_turn");
+    let mut db: Db = serde_json::from_value(saved).unwrap();
+    assert_eq!(read(&db, &uid, "learn.puzzle", &puzzle).unwrap(), first);
     let next = step(
         &mut db,
         &uid,
