@@ -18,6 +18,7 @@
   export let stopwatch = ''
   export let subtitle = ''
   export let hideDeck = false
+  export let hidePublicHands = false
   export let singlePlayer = false
   export let draw: (() => void) | undefined = undefined
   let width = 640
@@ -74,7 +75,7 @@
               <small class="status num">追加 +{latest.drawCount}枚</small>
             {/if}
           </div>
-          {#if !inspect && i !== me && view.hands[i].some((c) => c !== '?')}
+          {#if !hidePublicHands && !inspect && i !== me && view.hands[i].some((c) => c !== '?')}
             <div class="public-hand scroll" role="group" aria-label={p.name + 'の公開手札'}>
               {#each view.hands[i].filter((c) => c !== '?') as card}
                 <Card {card} size={28} />
@@ -157,35 +158,37 @@
         <small>{guidance}</small>
       {/if}
     </div>
-    <div class="foot">
-      <div class="last scroll" aria-live="polite">
-        {#if subtitle}{subtitle}
-        {:else if latest}
-          {players[latest.seat].name}　
-          {#if latest.action.cards?.length}<b>
-              {latest.action.cards?.map((c) => c[0]).join('')}
-            </b>{/if}
-          {eventLabel(latest, players)}
-        {:else}
-          配札完了
+    {#if !quiz || subtitle || latest || (!hideDeck && hasDeck)}
+      <div class="foot">
+        <div class="last scroll" aria-live="polite">
+          {#if subtitle}{subtitle}
+          {:else if latest}
+            {players[latest.seat].name}　
+            {#if latest.action.cards?.length}<b>
+                {latest.action.cards?.map((c) => c[0]).join('')}
+              </b>{/if}
+            {eventLabel(latest, players)}
+          {:else if !quiz}
+            配札完了
+          {/if}
+        </div>
+        {#if !hideDeck && hasDeck}
+          {#if draw}
+            <button class="bare num deck" aria-label="山札から1枚引く" on:click={draw}>
+              <span class="backs" aria-hidden="true"><Card card="?" size={20} /></span>
+              山札 {view.remaining}枚
+            </button>
+          {:else}
+            <small class="num deck">
+              {#if view.remaining}<span class="backs" aria-hidden="true">
+                  <Card card="?" size={20} />
+                </span>{/if}
+              山札 {view.remaining}枚
+            </small>
+          {/if}
         {/if}
       </div>
-      {#if !hideDeck && hasDeck}
-        {#if draw}
-          <button class="bare num deck" aria-label="山札から1枚引く" on:click={draw}>
-            <span class="backs" aria-hidden="true"><Card card="?" size={20} /></span>
-            山札 {view.remaining}枚
-          </button>
-        {:else}
-          <small class="num deck">
-            {#if view.remaining}<span class="backs" aria-hidden="true">
-                <Card card="?" size={20} />
-              </span>{/if}
-            山札 {view.remaining}枚
-          </small>
-        {/if}
-      {/if}
-    </div>
+    {/if}
   </div>
 </div>
 

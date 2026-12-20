@@ -46,6 +46,27 @@ test('key and settings imports cannot consume card-entry keys', () => {
     defaults,
   )
 })
+test('settings preview only the cards and home order on the relevant tabs', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/#/settings')
+  const example = page.getByRole('heading', { name: '表示例' })
+  for (const name of [
+    '表示',
+    'アクセシビリティ',
+    '操作',
+    '音',
+    '通知',
+    '書き出し・読み込み',
+    'ホーム',
+  ]) {
+    await page.getByRole('button', { name, exact: true }).press('Enter')
+    await expect(example).toHaveCount(['表示', 'アクセシビリティ'].includes(name) ? 1 : 0)
+    await expect(page.getByRole('heading', { name: 'ホームでの順番' })).toHaveCount(
+      name === 'ホーム' ? 1 : 0,
+    )
+  }
+})
+
 test('the highlight color only fills the turn dot and resets independently', async ({ page }) => {
   await page.goto('/#/settings/display')
   const base = page.getByLabel('基本色', { exact: true })

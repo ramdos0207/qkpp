@@ -210,13 +210,15 @@
             ? digits(lesson.field)
             : lesson.goal === '47' && drew
               ? '47を作る'
-              : lesson.name,
+              : lesson.goal === '7'
+                ? '7と8、素数はどちら？'
+                : lesson.name,
         }}
         subtitle={solved
           ? lesson.name + '　完了'
           : lesson.goal === 'pass'
             ? 'この手番はパスできます'
-            : '手札　' + room.view.hands[0].length + '枚'}
+            : ''}
       >
         {#if solved}
           <div class="stack panel">

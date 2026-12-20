@@ -791,9 +791,7 @@
   {#if !savedOk}<p role="alert" class="error">
       端末に記録を保存できません。画面を離れる前に数譜をファイルに保存してください。
     </p>{/if}
-  {#if configuring}
-    <LiveSetup bind:setup bind:options bind:recording locked={!!log.length} />
-  {:else}
+  {#if !configuring}
     <div class="clock stack">
       <div class="row">
         {#each times(frame, elapsed) as remaining, i}
@@ -1083,63 +1081,78 @@
       {:else}<button disabled={busy} on:click={() => (resetConfirm = true)}>次の対局</button>{/if}
     </div>
   {/if}
-  <section class="stack">
-    <h2>卓と時計の設定</h2>
-    <div class="panel stack">
-      <label class="field">対局名<input bind:value={title} maxlength="60" /></label>
-      {#each setup.players as _, i}
-        <div class="row player">
-          <label class="field">
-            第{i + 1}席の名前<input
-              maxlength="24"
-              value={setup.players[i].name}
-              disabled={busy}
-              on:change={(e) => rename(i, e.currentTarget)}
-            />
-          </label>
+  <div class:board={configuring} class="settings">
+    {#if configuring}
+      <LiveSetup bind:setup bind:options bind:recording locked={!!log.length} />
+    {/if}
+    <section class="stack">
+      <h2>卓と時計の設定</h2>
+      <div class="panel stack">
+        <label class="field">対局名<input bind:value={title} maxlength="60" /></label>
+        <div class="form-grid" class:pair={setup.players.length === 2}>
+          {#each setup.players as _, i}
+            <div class="row player">
+              <label class="field">
+                第{i + 1}席の名前<input
+                  maxlength="24"
+                  value={setup.players[i].name}
+                  disabled={busy}
+                  on:change={(e) => rename(i, e.currentTarget)}
+                />
+              </label>
+              {#if setup.players.length > 2}
+                <button
+                  disabled={busy || editing || frame.running || !configuring || log.length > 0}
+                  on:click={() => removeSeat(i)}
+                >
+                  外す
+                </button>
+              {/if}
+            </div>
+          {/each}
+        </div>
+        <div class="row">
           <button
             disabled={busy ||
               editing ||
               frame.running ||
               !configuring ||
               log.length > 0 ||
-              setup.players.length <= 2}
-            on:click={() => removeSeat(i)}
+              setup.players.length >= 128}
+            on:click={addSeat}
           >
-            外す
+            席を追加
           </button>
+          {#if !log.length}
+            <button
+              disabled={busy || complete || editing || frame.running}
+              on:click={() => choose(Math.floor(Math.random() * setup.players.length))}
+            >
+              先手を抽選
+            </button>
+          {/if}
         </div>
-      {/each}
-      <div class="row">
-        <button
-          disabled={busy ||
-            editing ||
-            frame.running ||
-            !configuring ||
-            log.length > 0 ||
-            setup.players.length >= 128}
-          on:click={addSeat}
+        {#if log.length}<small>席の名前を変更すると、この卓の数譜にも反映されます。</small>{/if}
+        <LiveClock
+          bind:setup
+          {frame}
+          {places}
+          disabled={busy || complete || editing}
+          initial={!log.length}
+          reset={resetClock}
+          {configuring}
+          {adjust}
         >
-          席を追加
-        </button>
+          {#if configuring}
+            {#if error}<p class="error" role="alert">{error}</p>{/if}
+            <button class="primary" on:click={begin}>
+              {log.length ? '対局に戻る' : '対局を始める'}
+            </button>
+          {/if}
+        </LiveClock>
       </div>
-      {#if log.length}<small>席の名前を変更すると、この卓の数譜にも反映されます。</small>{/if}
-      <LiveClock
-        bind:setup
-        {frame}
-        {places}
-        disabled={busy || complete || editing}
-        initial={!log.length}
-        reset={resetClock}
-        {choose}
-        {adjust}
-      />
-    </div>
-  </section>
-  {#if configuring}
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <button class="primary" on:click={begin}>{log.length ? '対局に戻る' : '対局を始める'}</button>
-  {/if}
+    </section>
+  </div>
   <OfflineReady />
 </section>
 
@@ -1186,6 +1199,12 @@
     gap: 24px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
+  }
+  .settings.board {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+  .pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .results {
     grid-column: 2;

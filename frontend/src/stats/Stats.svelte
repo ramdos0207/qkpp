@@ -70,70 +70,88 @@
   {#if page === 'book' || page === 'sky'}
     <Book sky={page === 'sky'} maxCards={primePage?.cards} />
   {:else if page === 'numbers'}
-    <div class="row">
-      <select aria-label="集計範囲" bind:value={scope}>
-        <option value="me">自分</option><option value="all">サイト全体</option>
-      </select>
-      <select aria-label="集計期間" bind:value={days}>
-        <option value={0}>全期間</option><option value={7}>直近7日間</option>
-        <option value={30}>直近30日間</option><option value={365}>直近365日間</option>
-      </select>
-      <select aria-label="対局の種類" bind:value={matchType}>
-        <option value="">すべての対局</option><option value="human">対人のみ</option>
-        <option value="bot">botを含む</option><option value="rated">レート戦</option>
-        <option value="casual">非レート戦</option>
-      </select>
-      <select aria-label="プリセット" bind:value={preset}>
-        <option value="">すべてのルール</option>
-        {#each Object.entries(presets) as [key, name]}<option value={key}>{name}</option>{/each}
-      </select>
-      <label class="row">
-        人数 <input aria-label="絞り込む人数" type="number" bind:value={people} min="0" />
-        <small class="muted">0で全員</small>
-      </label>
-    </div>
-    {#if $summary.error}<p class="error">{$summary.error}</p>
-    {:else if $summary.data}
-      {@const s = $summary.data}
-      <section class="stack" aria-label="戦術エクスプローラー">
-        <div class="spread">
-          <h2>戦術エクスプローラー</h2>
-          <div class="row number">
-            <strong>{s.games}局</strong>
-            {#if scope === 'me'}<span>{s.wins}勝 ・ 勝率 {percent(s.wins, s.games)}</span>{/if}
-          </div>
-        </div>
-        <div class="tabs" role="group" aria-label="戦術の集計方法">
-          {#each views as label}
-            <button
-              class:active={view === label}
-              aria-pressed={view === label}
-              on:click={() => (view = label)}
-            >
-              {label}
-            </button>
-          {/each}
-        </div>
-        {#if view === '空の場に出す'}
-          <Leads rows={s.leads} bind:side bind:timing bind:first bind:selected={leadSize} />
-        {:else}
-          <Replies rows={s.replySizes} {filters} bind:size={replySize} />
-        {/if}
-      </section>
-      <div class="lists">
-        {#each ['よく出す素数', 'よく出す合成数', '誤宣言しやすい数'] as label, i}
-          <section class="stack">
-            <h2>{label}</h2>
-            {#each s.lists[i] as row}
-              <div class="spread">
-                <button class="link number" on:click={() => numberInfo(row[0])}>
-                  {row[0]}
-                </button><small>{row[1]}回</small>
-              </div>
-            {:else}<p class="muted">記録はありません。</p>{/each}
-          </section>
-        {/each}
+    {@const filtered = people || preset || matchType || days}
+    {#if scope === 'me' && !filtered && $summary.data?.games === 0}
+      <div class="row">
+        <p>まだ対局していません。</p>
+        <button on:click={() => (scope = 'all')}>サイト全体を見る</button>
       </div>
+    {:else}
+      <div class="row">
+        <select aria-label="集計範囲" bind:value={scope}>
+          <option value="me">自分</option><option value="all">サイト全体</option>
+        </select>
+        <select aria-label="集計期間" bind:value={days}>
+          <option value={0}>全期間</option><option value={7}>直近7日間</option>
+          <option value={30}>直近30日間</option><option value={365}>直近365日間</option>
+        </select>
+        <select aria-label="対局の種類" bind:value={matchType}>
+          <option value="">すべての対局</option><option value="human">対人のみ</option>
+          <option value="bot">botを含む</option><option value="rated">レート戦</option>
+          <option value="casual">非レート戦</option>
+        </select>
+        <select aria-label="プリセット" bind:value={preset}>
+          <option value="">すべてのルール</option>
+          {#each Object.entries(presets) as [key, name]}<option value={key}>{name}</option>{/each}
+        </select>
+        <label class="row">
+          人数 <input aria-label="絞り込む人数" type="number" bind:value={people} min="0" />
+          <small class="muted">0で全員</small>
+        </label>
+      </div>
+      {#if $summary.error}<p class="error">{$summary.error}</p>
+      {:else if $summary.data?.games === 0}
+        <p role="status">
+          {filtered
+            ? '0局　条件に合う対局はありません。絞り込みを変更してください。'
+            : 'まだ対局の記録がありません。'}
+        </p>
+      {:else if $summary.data}
+        {@const s = $summary.data}
+        <section class="stack" aria-label="戦術エクスプローラー">
+          <div class="spread">
+            <h2>戦術エクスプローラー</h2>
+            <div class="row number">
+              <strong>{s.games}局</strong>
+              {#if scope === 'me'}<span>{s.wins}勝 ・ 勝率 {percent(s.wins, s.games)}</span>{/if}
+            </div>
+          </div>
+          <div class="tabs" role="group" aria-label="戦術の集計方法">
+            {#each views as label}
+              <button
+                class:active={view === label}
+                aria-pressed={view === label}
+                on:click={() => (view = label)}
+              >
+                {label}
+              </button>
+            {/each}
+          </div>
+          {#if view === '空の場に出す'}
+            <Leads rows={s.leads} bind:side bind:timing bind:first bind:selected={leadSize} />
+          {:else}
+            <Replies rows={s.replySizes} {filters} bind:size={replySize} />
+          {/if}
+        </section>
+        {#if s.lists.some((list: unknown[]) => list.length)}
+          <div class="lists">
+            {#each ['よく出す素数', 'よく出す合成数', '誤宣言しやすい数'] as label, i}
+              {#if s.lists[i].length}
+                <section class="stack">
+                  <h2>{label}</h2>
+                  {#each s.lists[i] as row}
+                    <div class="spread">
+                      <button class="link number" on:click={() => numberInfo(row[0])}>
+                        {row[0]}
+                      </button><small>{row[1]}回</small>
+                    </div>
+                  {/each}
+                </section>
+              {/if}
+            {/each}
+          </div>
+        {/if}
+      {/if}
     {/if}
   {:else if page === 'leaders'}
     <div class="row">
@@ -187,13 +205,14 @@
         <div class="panel stack">
           <h3 class:accent={badge.at}>{badge.name}</h3>
           <p>{badge.description}</p>
-          <div class="spread">
-            {#if badge.at}<b class="accent">獲得済み</b>{:else}<small class="muted">
-                未獲得
-              </small>{/if}
-            <small class="muted">取得率 {percent(badge.count, badge.total)}</small>
-          </div>
-          {#if badge.at}<small class="muted">{dateText(badge.at)}</small>{/if}
+          {#if badge.at || badge.total}
+            <div class="spread">
+              {#if badge.at}<small class="accent">獲得済み　{dateText(badge.at)}</small>{/if}
+              {#if badge.total}<small class="muted">
+                  取得率 {percent(badge.count, badge.total)}
+                </small>{/if}
+            </div>
+          {/if}
         </div>
       {/each}
     </div>

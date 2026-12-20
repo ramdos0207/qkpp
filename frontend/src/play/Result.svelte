@@ -39,7 +39,7 @@
   $: view = room.view
   $: privateKey = room.config.access === 'private' ? room.key || secret : ''
   $: replay = replayPath(room.id, room.practiceFrom || 0, false, privateKey)
-  $: own = room.result?.[$me.id]
+  $: own = features.stats ? room.result?.[$me.id] : undefined
   $: mine = view.log
     .slice(room.practiceFrom || 0)
     .filter((m) => m.seat === room.me && !m.penalty && m.value && m.value !== 'X')
@@ -143,45 +143,49 @@
         </details>
       {/if}
       {#if room.me !== null && !classic}
-        <section class="panel stack">
-          <h2>{room.practice ? '練習で出した数' : '今日の出会い'}</h2>
-          <div class="row">
-            {#each values as value}
-              <button class="number" on:click={() => numberInfo(value)}>{value}</button>
-            {:else}<small class="muted">この対局で出した数はありません。</small>{/each}
-          </div>
-          {#if features.stats && own?.hnp?.length}
-            <div class="row">
-              <b>初めて出した素数</b>
-              {#each own.hnp as value}<button
-                  class="link number"
-                  on:click={() => numberInfo(value)}
-                >
-                  {value}
-                </button>{/each}
-            </div>
-          {/if}
-          {#if features.stats && own?.discoveries?.length}
-            <div class="row">
-              <b class="status-dot">新種発見</b>
-              {#each own.discoveries as value}<button
-                  class="link number"
-                  on:click={() => numberInfo(value)}
-                >
-                  {value}
-                </button>{/each}
-            </div>
-          {/if}
-          {#if features.stats && own?.achievements?.length}
-            <h3>獲得した実績</h3>
-            <div class="row">
-              {#each own.achievements as name}<strong class="accent">{name}</strong>{/each}
-            </div>
-          {/if}
-          {#if $me.guest && !room.practice}<small>
-              <a href="#/user">アカウントを登録</a>すると、今日の記録を引き継げます。
-            </small>{/if}
-        </section>
+        {#if values.length || own?.hnp?.length || own?.discoveries?.length || own?.achievements?.length}
+          <section class="panel stack">
+            {#if values.length}
+              <h2>{room.practice ? '練習で出した数' : 'この局で出会った数'}</h2>
+              <div class="row">
+                {#each values as value}
+                  <button class="number" on:click={() => numberInfo(value)}>{value}</button>
+                {/each}
+              </div>
+            {/if}
+            {#if own?.hnp?.length}
+              <div class="row">
+                <b>初めて出した素数</b>
+                {#each own.hnp as value}<button
+                    class="link number"
+                    on:click={() => numberInfo(value)}
+                  >
+                    {value}
+                  </button>{/each}
+              </div>
+            {/if}
+            {#if own?.discoveries?.length}
+              <div class="row">
+                <b class="status-dot">新種発見</b>
+                {#each own.discoveries as value}<button
+                    class="link number"
+                    on:click={() => numberInfo(value)}
+                  >
+                    {value}
+                  </button>{/each}
+              </div>
+            {/if}
+            {#if own?.achievements?.length}
+              <h2>獲得した実績</h2>
+              <div class="row">
+                {#each own.achievements as name}<strong class="accent">{name}</strong>{/each}
+              </div>
+            {/if}
+          </section>
+        {/if}
+        {#if $me.guest && !room.practice}<small>
+            <a href="#/user">アカウントを登録</a>すると、今日の記録を引き継げます。
+          </small>{/if}
       {/if}
       <section class="stack">
         <h2>数譜と共有</h2>

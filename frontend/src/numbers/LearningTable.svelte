@@ -10,6 +10,7 @@
   export let busy: boolean
   export let done = false
   export let singlePlayer = false
+  export let separatePiles = false
   export let stopwatch = ''
   export let subtitle = ''
   export let quiz: { title: string; cards: string[]; text: string } | undefined = undefined
@@ -31,7 +32,8 @@
   {subtitle}
   {singlePlayer}
   {quiz}
-  hideDeck={!exercise.draw || (done && !!quiz)}
+  hidePublicHands={separatePiles}
+  hideDeck={!exercise.draw || (done && !!quiz) || (separatePiles && !room.view.remaining)}
 >
   <slot name="above" />
   {#if !done}

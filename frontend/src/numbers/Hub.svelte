@@ -36,7 +36,12 @@
 {#if $route[1] !== 'solo'}
   <div class="spread">
     <h1>今日の学習</h1>
-    {#if catalog}<small>詰めの正解　{catalog.solved}問　問題レート　{catalog.rating}</small>{/if}
+    {#if catalog}
+      <small class="row">
+        <span>詰めの正解　{catalog.solved}問</span>
+        <span>自分のレート　{catalog.rating}</span>
+      </small>
+    {/if}
   </div>
   <PageCards label="学習" pages={learnCards} />
   <div class="columns">

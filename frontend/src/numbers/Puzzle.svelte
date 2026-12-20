@@ -104,6 +104,7 @@
     </div>
     <LearningTable
       {room}
+      separatePiles
       singlePlayer={p.noCpuTurn}
       act={play}
       busy={busy || reveal}
@@ -130,16 +131,25 @@
         {#if !p.noCpuTurn}
           <div class="pile">
             <h3>CPUの手札</h3>
-            <div class="row">
+            <div class="row" role="group" aria-label="CPUの公開手札">
               {#each attempt.hands[1] as card}<Card {card} size={44} />{:else}なし{/each}
             </div>
           </div>
         {/if}
         <div class="pile">
-          <h3>山札 <small class="muted">左から引く順</small></h3>
-          <div class="row">
-            {#each attempt.deck as card}<Card {card} size={40} />{:else}なし{/each}
-          </div>
+          <h3>
+            山札
+            {#if attempt.deck.length}
+              <small class="muted">左から引く順</small>
+            {:else}
+              <small>{room.view.remaining ? '捨て札から補充' : 'なし'}</small>
+            {/if}
+          </h3>
+          {#if attempt.deck.length}
+            <div class="row">
+              {#each attempt.deck as card}<Card {card} size={40} />{/each}
+            </div>
+          {/if}
         </div>
       </div>
       {#if attempt.finished}
@@ -243,9 +253,7 @@
   .pile small {
     font-weight: 400;
   }
-  @media (max-width: 767px) {
-    .form-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+  .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 </style>

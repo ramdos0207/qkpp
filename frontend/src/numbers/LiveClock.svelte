@@ -9,7 +9,7 @@
   export let disabled: boolean
   export let initial: boolean
   export let reset: () => void
-  export let choose: (seat: number) => void
+  export let configuring: boolean
   export let adjust: (seat: number, ms: number) => void
   const formats = [
     { minutes: 0.5, increment: 0, title: '1手30秒' },
@@ -45,7 +45,7 @@
     </div>
   </div>
 {/if}
-<div class="form-grid">
+<div class="row time-settings">
   <label class="field">
     方式<select disabled={locked} bind:value={setup.mode}>
       <option value="turn">手番ごと</option>
@@ -69,7 +69,7 @@
       1手の加算（秒）<input type="number" min="0" disabled={locked} bind:value={setup.increment} />
     </label>
   {/if}
-  <label class="field">
+  <label class="field signal">
     残り時間の合図<select bind:value={setup.signal} disabled={locked}>
       <option value={undefined}>
         個人設定（{$prefs.countdown ? $prefs.countdown + '秒前' : 'なし'}）
@@ -79,51 +79,46 @@
     </select>
   </label>
 </div>
-<div class="row">
-  <button disabled={locked} on:click={reset}>時計をリセット</button>
-  {#if initial}<button
-      disabled={locked}
-      on:click={() => choose(Math.floor(Math.random() * setup.players.length))}
-    >
-      先手を抽選
-    </button>{/if}
-</div>
-<section class="stack correction">
-  <h3>1人の残り時間を直す</h3>
-  {#if frame.running}<small>時計を止めてから修正してください。</small>{/if}
-  <label class="field">
-    修正する席
-    <select bind:value={seat} disabled={locked}>
-      {#each setup.players as player, i}
-        <option value={i} disabled={places.includes(i)}>
-          {player.name}　{clock(frame.values[i])}
-        </option>
-      {/each}
-    </select>
-  </label>
-  <div class="row">
-    {#each [-30, -5, 5, 30] as by}
-      <button
-        disabled={locked || (!remaining && by < 0)}
-        on:click={() => adjust(seat, Math.max(0, remaining + by * 1000))}
-      >
-        {by > 0 ? '+' : ''}{by}秒
-      </button>
-    {/each}
-  </div>
-  <div class="row apply">
+<slot />
+<details open={!configuring}>
+  <summary>残り時間の修正・リセット</summary>
+  <div class="stack correction">
+    {#if frame.running}<small>時計を止めてから修正してください。</small>{/if}
     <label class="field">
-      残り時間（秒）
-      <input type="number" disabled={locked} bind:value={seconds} min="0" step="1" />
+      修正する席
+      <select bind:value={seat} disabled={locked}>
+        {#each setup.players as player, i}
+          <option value={i} disabled={places.includes(i)}>
+            {player.name}　{clock(frame.values[i])}
+          </option>
+        {/each}
+      </select>
     </label>
-    <button
-      disabled={locked || !Number.isSafeInteger(seconds * 1000) || seconds < 0}
-      on:click={() => adjust(seat, seconds * 1000)}
-    >
-      反映
-    </button>
+    <div class="row">
+      {#each [-30, -5, 5, 30] as by}
+        <button
+          disabled={locked || (!remaining && by < 0)}
+          on:click={() => adjust(seat, Math.max(0, remaining + by * 1000))}
+        >
+          {by > 0 ? '+' : ''}{by}秒
+        </button>
+      {/each}
+    </div>
+    <div class="row apply">
+      <label class="field">
+        残り時間（秒）
+        <input type="number" disabled={locked} bind:value={seconds} min="0" step="1" />
+      </label>
+      <button
+        disabled={locked || !Number.isSafeInteger(seconds * 1000) || seconds < 0}
+        on:click={() => adjust(seat, seconds * 1000)}
+      >
+        反映
+      </button>
+    </div>
+    <div><button disabled={locked} on:click={reset}>時計をリセット</button></div>
   </div>
-</section>
+</details>
 <ScreenAwake running={frame.running} />
 
 <style>
@@ -131,9 +126,22 @@
   .correction {
     gap: 8px;
   }
+  .correction {
+    margin-top: 8px;
+  }
+  .time-settings {
+    align-items: end;
+    gap: 16px;
+  }
+  .time-settings label {
+    flex: 1 1 8rem;
+  }
+  .time-settings .signal {
+    flex-basis: 14rem;
+  }
   .formats {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(max(6.25rem, 30%), 1fr));
     gap: 8px;
   }
   .formats button {

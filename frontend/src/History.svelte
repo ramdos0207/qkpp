@@ -21,7 +21,7 @@
   let filters = initialFilters()
   let firstCards: number | null = null
   let search: MoveSearch | undefined
-  let casual = false
+  let expanded = false
   const perPage = 30
   let requestedPage = 1
   let results: HTMLDivElement
@@ -33,32 +33,39 @@
     filters = initialFilters()
     firstCards = null
     search = undefined
-    casual = false
     requestedPage = 1
   }
   function open(parts: string[], user: string, day: number) {
     const next = JSON.stringify([user, ...parts])
     if (next === path) return
     path = next
+    expanded = false
     reset()
     if (window.history.state?.matchSearch?.path === path) {
       const saved = window.history.state.matchSearch
-      filters = saved.filters
+      filters = {
+        ...saved.filters,
+        rating:
+          saved.filters.rating ?? (saved.casual ? 'casual' : saved.filters.ranked ? 'rated' : ''),
+      }
       search = saved.search
       firstCards = saved.firstCards ?? null
-      casual = saved.casual
+      expanded = saved.expanded ?? true
       requestedPage = saved.page ?? 1
     } else if (parts[1] === 'find') {
       const picked = strategyFilter(parts[2] || '', day)
       filters = picked.filters
       search = picked.search
-      casual = picked.casual
+      expanded = true
     }
   }
   $: open($route, $me.id, $jstDay)
   function remember() {
     window.history.replaceState(
-      { ...window.history.state, matchSearch: { path, filters, firstCards, search, casual, page } },
+      {
+        ...window.history.state,
+        matchSearch: { path, filters, firstCards, search, expanded, page },
+      },
       '',
     )
   }
@@ -103,7 +110,7 @@
     firstCards: cards,
   })
   $: firstPage($request.data, all)
-  $: list = games.filter((g) => matching(g, filters) && (!casual || !g.ranked))
+  $: list = games.filter((g) => matching(g, filters))
   // A different sort order needs every page. Otherwise stop once the next row is known.
   $: if (
     more &&
@@ -127,7 +134,6 @@
   $: selected =
     !!search ||
     firstCards != null ||
-    casual ||
     Object.entries(initialFilters()).some(([key, value]) => filters[key as keyof Filters] !== value)
   function exportGames() {
     const games = sorted.map(
@@ -207,38 +213,6 @@
       すべての対局
     </a>
   </nav>
-  <div class="row">
-    <input
-      type="search"
-      placeholder="プレイヤー名・IDで検索"
-      aria-label="プレイヤー名・IDで検索"
-      bind:value={filters.q}
-    />
-    <select bind:value={filters.preset} aria-label="ルール">
-      <option value="">すべてのルール</option>
-      <option value="custom">自作プリセット</option>
-      {#each Object.entries(presets) as [k, v]}<option value={k}>{v}</option>{/each}
-    </select>
-    <label class="opening">
-      最初の場
-      <input
-        type="number"
-        aria-label="最初の場の枚数"
-        inputmode="numeric"
-        min="1"
-        max="864"
-        placeholder="指定なし"
-        bind:value={firstCards}
-      />枚
-    </label>
-    <label class="check">
-      <input
-        type="checkbox"
-        bind:checked={filters.ranked}
-        on:change={() => (casual = false)}
-      />レート戦
-    </label>
-  </div>
   {#if search}
     <div class="row">
       <strong>
@@ -247,57 +221,88 @@
       {#if features.stats}<a href="#/stats/numbers">成績・戦術に戻る</a>{/if}
     </div>
   {/if}
-  <fieldset>
-    <legend>期間・対戦相手{all ? '' : '・結果'}</legend>
-    <div class="form-grid">
-      <label class="field">
-        開始日<input type="date" bind:value={filters.start} max={filters.end || undefined} />
-      </label>
-      <label class="field">
-        終了日<input type="date" bind:value={filters.end} min={filters.start || undefined} />
-      </label>
-      <label class="field">
-        対戦相手<select bind:value={filters.against}>
-          <option value="">すべて</option><option value="human">対人のみ</option><option
-            value="bot"
-          >
-            botを含む
-          </option>
-        </select>
-      </label>
-      <label class="field">
-        対局人数<select bind:value={filters.players}>
-          <option value={0}>指定なし</option>
-          {#each sizes as n}<option value={n}>
-              {n}人
-            </option>{/each}
-        </select>
-      </label>
-      {#if !all}<label class="field">
-          結果<select bind:value={filters.outcome}>
-            <option value="">すべて</option><option value="won">勝利</option><option value="lost">
-              敗北
-            </option><option value="left">途中退出</option>
-          </select>
-        </label>{/if}
-      <label class="field">
-        ルールの変更<select bind:value={filters.custom}>
-          <option value="">指定なし</option><option value="official">公式のみ</option><option
-            value="custom"
-          >
-            改変あり
-          </option>
-        </select>
-      </label>
-      <label class="check">
-        <input
-          type="checkbox"
-          bind:checked={casual}
-          on:change={() => (filters.ranked = false)}
-        />非レート戦のみ
-      </label>
+  {#if games.length || selected || expanded}
+    <div class="row">
+      <input
+        type="search"
+        placeholder="プレイヤー名・IDで検索"
+        aria-label="プレイヤー名・IDで検索"
+        bind:value={filters.q}
+      />
     </div>
-  </fieldset>
+    <details bind:open={expanded}>
+      <summary>絞り込み</summary>
+      <div class="form-grid">
+        <label class="field">
+          ルール
+          <select bind:value={filters.preset}>
+            <option value="">すべてのルール</option>
+            <option value="custom">自作プリセット</option>
+            {#each Object.entries(presets) as [k, v]}<option value={k}>{v}</option>{/each}
+          </select>
+        </label>
+        <label class="field">
+          レート戦の指定
+          <select bind:value={filters.rating}>
+            <option value="">すべて</option>
+            <option value="rated">レート戦</option>
+            <option value="casual">非レート戦</option>
+          </select>
+        </label>
+        <label class="field">
+          最初の場（枚）
+          <input
+            type="number"
+            aria-label="最初の場の枚数"
+            inputmode="numeric"
+            min="1"
+            max="864"
+            placeholder="指定なし"
+            bind:value={firstCards}
+          />
+        </label>
+        <label class="field">
+          開始日<input type="date" bind:value={filters.start} max={filters.end || undefined} />
+        </label>
+        <label class="field">
+          終了日<input type="date" bind:value={filters.end} min={filters.start || undefined} />
+        </label>
+        <label class="field">
+          対戦相手<select bind:value={filters.against}>
+            <option value="">すべて</option><option value="human">対人のみ</option><option
+              value="bot"
+            >
+              botを含む
+            </option>
+          </select>
+        </label>
+        <label class="field">
+          対局人数<select bind:value={filters.players}>
+            <option value={0}>指定なし</option>
+            {#each sizes as n}<option value={n}>
+                {n}人
+              </option>{/each}
+          </select>
+        </label>
+        {#if !all}<label class="field">
+            結果<select bind:value={filters.outcome}>
+              <option value="">すべて</option><option value="won">勝利</option><option value="lost">
+                敗北
+              </option><option value="left">途中退出</option>
+            </select>
+          </label>{/if}
+        <label class="field">
+          ルールの変更<select bind:value={filters.custom}>
+            <option value="">指定なし</option><option value="official">公式のみ</option><option
+              value="custom"
+            >
+              改変あり
+            </option>
+          </select>
+        </label>
+      </div>
+    </details>
+  {/if}
   <div class="spread">
     <div class="row">
       {#if $request.data && (list.length || !more)}
@@ -309,11 +314,13 @@
       {/if}
       {#if selected}<button class="link" on:click={reset}>条件をすべて解除</button>{/if}
     </div>
-    <select aria-label="並べ方" bind:value={filters.sort}>
-      <option value="">新しい順</option>
-      <option value="old">古い順</option><option value="turns">ターン数の多い順</option>
-      {#if search}<option value="search">該当する手の多い順</option>{/if}
-    </select>
+    {#if games.length || selected}
+      <select aria-label="並べ方" bind:value={filters.sort}>
+        <option value="">新しい順</option>
+        <option value="old">古い順</option><option value="turns">ターン数の多い順</option>
+        {#if search}<option value="search">該当する手の多い順</option>{/if}
+      </select>
+    {/if}
   </div>
   {#if filters.start && filters.end && filters.start > filters.end}<p class="error">
       終了日が開始日より前です。日付を入れ直してください。
@@ -322,7 +329,7 @@
   {:else if !$request.data || (loading && filters.sort)}
     <p class="muted" role="status">対局を読み込んでいます。</p>
   {:else if $request.data}
-    {#if features.stats && !all && filters.ranked && list.length}
+    {#if features.stats && !all && filters.rating === 'rated' && list.length}
       <Trend history={list} />
     {/if}
     <div class="results" bind:this={results} tabindex="-1">
@@ -398,7 +405,9 @@
         </article>
       {:else}
         {#if !more}<div class="panel empty">
-            {all && !selected ? '終局した公開対局はまだありません。' : '該当する対局はありません。'}
+            {#if mine && !selected}まだ対局していません。
+            {:else if all && !selected}終局した公開対局はまだありません。
+            {:else}該当する対局はありません。{/if}
           </div>{/if}
       {/each}
       {@render pagination('下')}
@@ -435,6 +444,7 @@
     width: auto;
   }
   .form-grid {
+    margin-top: 12px;
     grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr));
     gap: 12px;
     align-items: end;
@@ -443,14 +453,6 @@
   .field select {
     min-width: 0;
     width: 100%;
-  }
-  .opening {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-  }
-  .opening input {
-    width: 7em;
   }
   .results {
     scroll-margin-top: 16px;

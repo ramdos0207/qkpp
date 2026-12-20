@@ -38,6 +38,7 @@
   ] as const
   let panel: string = options.find(([key]) => key === $route[1])?.[0] || options[0][0]
   $: panel = options.find(([key]) => key === $route[1])?.[0] || options[0][0]
+  $: preview = panel === 'display' || panel === 'a11y'
   const keys = [
     ['playKey', '出す'],
     ['passKey', 'パス'],
@@ -210,7 +211,7 @@
         {label}
       </button>{/each}
   </div>
-  <div class="layout">
+  <div class:layout={panel === 'home' || preview}>
     <div class="page">
       {#if panel === 'home'}
         <HomeSettings bind:form />
@@ -458,15 +459,17 @@
         </label>
       {/if}
     </div>
-    <aside class="stack panel">
-      {#if panel === 'home'}
+    {#if panel === 'home'}
+      <aside class="stack panel">
         <h2>ホームでの順番</h2>
         {#each selectedLinks(form.homeLinks) as link, i}
           <div class="row"><b class="accent num">{i + 1}</b>{link.name}</div>
         {/each}
         <small>「設定を保存」でホームに反映します。</small>
         <a href="#/">ホームを見る</a>
-      {:else}
+      </aside>
+    {:else if preview}
+      <aside class="stack panel">
         <h2>表示例</h2>
         <div class="row">
           {#each ['Qs', 'Kh', '7d', 'Tc'] as card}<Card
@@ -481,8 +484,8 @@
         <div class="row">
           <span class="example">出す</span><strong class="status-dot">あなたの手番</strong>
         </div>
-      {/if}
-    </aside>
+      </aside>
+    {/if}
   </div>
   <hr />
   {#if error}<p role="alert" class="error">{error}</p>{/if}

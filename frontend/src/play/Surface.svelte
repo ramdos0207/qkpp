@@ -13,6 +13,7 @@
   export let stopwatch = ''
   export let subtitle = ''
   export let hideDeck = false
+  export let hidePublicHands = false
   export let singlePlayer = false
   export let label = ''
   export let wide = false
@@ -46,6 +47,7 @@
       {stopwatch}
       {subtitle}
       {hideDeck}
+      {hidePublicHands}
       {singlePlayer}
     />
     <slot />

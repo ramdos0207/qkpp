@@ -319,6 +319,9 @@ test('An interrupted replay seek keeps the last confirmed position and cached st
   await button(page, '1枚引く').click()
   await expect(button(page, '1枚引く')).toBeDisabled()
   await leave(page)
+  await expect(page.getByRole('heading', { name: 'この局で出会った数' })).toHaveCount(0)
+  await expect(page.getByText('この対局で出した数はありません。')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'アカウントを登録' })).toBeVisible()
   await page.getByRole('link', { name: '局後検討' }).click()
   await button(page, '1手進む').click()
   await expect(page).toHaveURL(/\/replay\/[a-f0-9]+\/1$/)
@@ -752,6 +755,7 @@ test('the third solo joker disqualifies its player even when it empties the hand
     await expect(page.getByRole('heading', { name: '手札 ' + count + '枚' })).toBeVisible()
     await expect(cards).toHaveCount(count)
     await expect(warning).toHaveCount(0)
+    await expect(button(page, 'パス')).toBeEnabled()
     await cards.first().click()
     await button(page, '出す').click()
     await expect(page.getByText('Xの1枚出しの連続回数 ' + (4 - count))).toBeVisible()
@@ -761,9 +765,11 @@ test('the third solo joker disqualifies its player even when it empties the hand
     await expect(warning).toBeVisible()
     await noOverflow(page)
   }
+  await expect(button(page, 'パス')).toBeEnabled()
   await page.keyboard.press('x')
   await button(page, '出す').click()
   await expect(page.getByRole('heading', { name: '対局結果' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'この局で出会った数' })).toHaveCount(0)
   await expect(page.getByRole('row').filter({ hasText: '自分' })).toContainText('2位')
   await expect(page.getByRole('row').filter({ hasText: '自分' })).toContainText(
     'Xの1枚出しが3回続いたため失格',
@@ -799,6 +805,7 @@ test('Jokers can form a complete factorization, replay and share the result', as
     await declarations.nth(i).selectOption({ label: value })
   await button(page, '出す').click()
   await expect(page.getByRole('heading', { name: '対局結果' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'この局で出会った数' })).toBeVisible()
   const score = page.waitForEvent('download')
   await button(page, '数譜を保存').click()
   const download = await score

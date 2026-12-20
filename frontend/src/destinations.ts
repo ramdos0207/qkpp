@@ -109,10 +109,10 @@ function links(...paths: string[]): Destination[] {
 
 export const playCards = links('events', 'history', 'rules', 'bots')
 export const learnCards = [
-  { path: 'learn/tutorial', name: 'はじめる', detail: '遊び方を学ぶ' },
-  { path: 'learn/puzzles', name: '解く', detail: '詰め問題' },
-  { path: 'learn/editor', name: '作る', detail: '局面エディタ' },
-  { path: 'learn/solo', name: '一人で遊ぶ', detail: 'bot対局・練習' },
+  { path: 'learn/tutorial', name: '遊び方' },
+  { path: 'learn/puzzles', name: '詰め問題' },
+  { path: 'learn/editor', name: '局面エディタ' },
+  { path: 'learn/solo', name: '一人で遊ぶ' },
 ]
 export const statsTabs = [
   ['book', '図鑑'],

@@ -32,7 +32,7 @@ export type MoveSearch = ReturnType<typeof initialSearch>
 export const initialFilters = () => ({
   q: '',
   preset: '',
-  ranked: false,
+  rating: '' as '' | 'rated' | 'casual',
   players: 0,
   against: '',
   outcome: '',
@@ -50,7 +50,7 @@ export function matching(game: Sheet, filters: Filters) {
   const q = f.q.trim().replace(/^@/, '').toLocaleLowerCase()
   return (
     (!f.preset || game.preset === f.preset) &&
-    (!f.ranked || game.ranked) &&
+    (!f.rating || game.ranked === (f.rating === 'rated')) &&
     (!f.players || game.players.length === f.players) &&
     (!f.custom || (f.custom === 'custom' ? !game.official : game.official)) &&
     (!f.start || dayOf(game.at) >= f.start) &&
@@ -90,9 +90,9 @@ export function strategyFilter(path: string, day: number) {
   f.preset = p.get('preset') || ''
   f.players = Number(p.get('people')) || 0
   const match = p.get('matchType')
-  f.ranked = match === 'rated'
+  if (match === 'rated' || match === 'casual') f.rating = match
   if (match === 'bot' || match === 'human') f.against = match
   const days = Number(p.get('days'))
   if ([7, 30, 365].includes(days)) f.start = date(day + 1 - days)
-  return { filters: f, search: s, casual: match === 'casual' }
+  return { filters: f, search: s }
 }

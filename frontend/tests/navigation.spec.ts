@@ -13,7 +13,7 @@ test('header links reveal one list at a time and still open the section on click
     プレイ: playLinks,
     素数判定: ['素数判定', '手札から探す', '対局支援'],
     ...(flags.stats && { 統計: ['図鑑', '夜空', '成績・戦術', 'ランキング', '実績', '段級位'] }),
-    ...(flags.learn && { 学習: ['はじめる', '解く', '作る', '一人で遊ぶ'] }),
+    ...(flags.learn && { 学習: ['遊び方', '詰め問題', '局面エディタ', '一人で遊ぶ'] }),
     ログイン: ['新規登録'],
   })) {
     await link(name).hover()
@@ -137,12 +137,12 @@ test('keyboard users can enter and dismiss a section list', async ({ page }) => 
   await learn.focus()
   await expect(learn).toHaveAttribute('aria-expanded', 'true')
   await page.keyboard.press('Tab')
-  await expect(nav.getByRole('link', { name: 'はじめる', exact: true })).toBeFocused()
+  await expect(nav.getByRole('link', { name: '遊び方', exact: true })).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(learn).toBeFocused()
   await expect(learn).toHaveAttribute('aria-expanded', 'false')
   await page.keyboard.press('ArrowDown')
-  await expect(nav.getByRole('link', { name: 'はじめる' })).toBeFocused()
+  await expect(nav.getByRole('link', { name: '遊び方' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/#\/learn\/tutorial$/)
   await expect(nav.getByRole('list')).toHaveCount(0)
@@ -156,11 +156,13 @@ test('the learning home links to each activity without a shared tab bar', async 
   const learn = page.getByRole('banner').getByRole('link', { name: '学習', exact: true })
   await expect(main.getByRole('heading', { name: '今日の学習' })).toBeVisible()
   await expect(main.getByRole('heading', { name: '今日の詰め' })).toBeVisible()
+  await expect(main.getByText(/自分のレート/)).toBeVisible()
+  await expect(main.getByText(/問題レート/)).toHaveCount(1)
   await expect(cards.getByRole('link')).toHaveCount(4)
   for (const [name, path] of [
-    ['はじめる', 'tutorial'],
-    ['解く', 'puzzles'],
-    ['作る', 'editor'],
+    ['遊び方', 'tutorial'],
+    ['詰め問題', 'puzzles'],
+    ['局面エディタ', 'editor'],
     ['一人で遊ぶ', 'solo'],
   ]) {
     await cards.getByRole('link', { name }).click()
@@ -192,6 +194,10 @@ test('the touch menu includes the same destinations with enlarged text', async (
       await expect(menu.getByRole('link', { name: '使い方' })).toHaveCount(0)
       await expect(page.locator('footer').getByText('使い方')).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      await expect(menu.getByRole('link', { name: '局面エディタ' })).toHaveAttribute(
+        'href',
+        '#/learn/editor',
+      )
       await menu.getByRole('link', { name: '一人で遊ぶ' }).tap()
       await expect(menu).toHaveCount(0)
       await expect(page.getByRole('heading', { name: 'botと対局' })).toBeVisible()
