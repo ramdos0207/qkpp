@@ -319,7 +319,7 @@ pub(crate) async fn prepare(
     }
     discoveries(tx, db, numbers).await?;
     prior_plays(tx, db, numbers).await?;
-    // Keep the existing HNP uniqueness check independent of badge progress.
+    // Check each player's first play of a prime independently of badge progress.
     logs(
         db,
         tx.query(

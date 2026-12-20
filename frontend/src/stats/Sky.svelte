@@ -19,6 +19,7 @@
   export let book: Book | undefined
   export let error: string | undefined
   export let individual: string
+  export let playedPrimesLabel: string
   export let scope: string
   export let subject: string
 
@@ -158,11 +159,11 @@
       <option value="met">出会った数</option>
       <option value="primes">素数だけ</option>
       <option value="composites">合成数だけ</option>
-      <option value="hnp">HNPだけ</option>
+      <option value="hnp">{playedPrimesLabel}だけ</option>
     </select>
     <div class="legend">
       <span><i class="discovery"></i>新種発見</span>
-      <span><i class="hnp"></i>HNP</span>
+      <span><i class="hnp"></i>{playedPrimesLabel}</span>
       <span><i></i>出会った素数</span>
       <span><i class="composite"></i>合成数</span>
       <span><i class="unlit"></i>未発見</span>

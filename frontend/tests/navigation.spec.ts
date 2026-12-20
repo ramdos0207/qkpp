@@ -62,6 +62,21 @@ test('the guide link in the footer leaves all main menu links unselected', async
   await expect(current).toHaveCount(0)
 })
 
+test('searching for a first prime finds the book and its recording rules', async ({ page }) => {
+  requireFeatures('stats')
+  await page.goto('/')
+  await page.keyboard.press('Control+k')
+  const finder = page.getByRole('dialog', { name: '機能を探す' })
+  await finder.getByRole('searchbox').fill('初めて出した素数')
+  await expect(finder.getByRole('link', { name: /素数図鑑/ })).toHaveAttribute(
+    'href',
+    '#/stats/book',
+  )
+  await finder.getByRole('link', { name: /図鑑に記録される条件/ }).press('Enter')
+  await expect(page.getByRole('heading', { name: '「実戦で出した素数」とは？' })).toBeVisible()
+  await expect(page.locator('main')).toContainText('「初めて出した素数」')
+})
+
 test('bot SDK keeps the guide tabs available', async ({ page }) => {
   await page.goto('/#/guide')
   const tabs = page.getByRole('navigation', { name: '使い方を選ぶ' })

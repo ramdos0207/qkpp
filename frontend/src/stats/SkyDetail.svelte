@@ -51,7 +51,7 @@
       <h2 class="number" class:accent={entry?.prime !== false} class:long={n.length > 16}>{n}</h2>
       <b>{entry?.prime === false ? '合成数' : '素数'}</b>
       {#if entry?.discovery}<b class="status-dot">新種発見</b>
-      {:else if entry?.hnp}<b class="accent">HNP</b>{/if}
+      {:else if entry?.hnp}<b class="accent">実戦で出した</b>{/if}
       <span class="muted">{entry ? entry.count + '回' : '未発見'}</span>
     </div>
     <button class="bare" aria-label="詳細を閉じる" on:click={close}><X size={20} /></button>

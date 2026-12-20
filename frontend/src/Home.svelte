@@ -263,7 +263,7 @@
                 <p>対局で出会った素数を記録します。</p>
                 <a class="more" href="#/user/register">登録して集める<ChevronRight size={16} /></a>
               {:else}
-                <p>対局で集めた素数</p>
+                <p>実戦で出した素数</p>
                 <strong class="num">{collected}</strong> 種類
               {/if}
             </div>

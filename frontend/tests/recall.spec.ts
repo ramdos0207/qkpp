@@ -215,7 +215,7 @@ test('five short turns, feedback, replaying missed hands and learning-only disco
     'value',
     '0',
   )
-  await page.getByLabel('出会い方').selectOption('hnp')
+  await page.getByLabel('出会い方').selectOption({ label: '実戦で出した素数' })
   await expect(entries).toHaveCount(0)
 })
 

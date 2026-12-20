@@ -504,7 +504,7 @@
             </button>
           </div>{/if}
         {#if features.stats}<div class="metrics panel">
-            {#each [['段級位', profile.rank], ['標準・2人戦', profile.standard], ['出会った素数', profile.count + '種類'], ['新種発見', profile.discoveries + '種類'], ['対局数', profile.games + '局'], ['勝利', profile.wins + '局']] as [label, n]}
+            {#each [['段級位', profile.rank], ['標準・2人戦', profile.standard], ['実戦で出した素数', profile.count + '種類'], ['新種発見', profile.discoveries + '種類'], ['対局数', profile.games + '局'], ['勝利', profile.wins + '局']] as [label, n]}
               <div>
                 <small class="muted">{label}</small>
                 <h2 class="num">{n}</h2>

@@ -68,7 +68,7 @@ test('a new guest joins a waiting host in one click from the home screen', async
   }
 })
 
-test('numbers entered on home go to the book without HNP and survive registration', async ({
+test('home lookups survive registration without counting as primes played in a game', async ({
   page,
 }) => {
   requireFeatures('stats')
@@ -84,7 +84,7 @@ test('numbers entered on home go to the book without HNP and survive registratio
   await page.locator('button.item').filter({ hasText: '1213' }).first().click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('調べた')
-  await expect(dialog).not.toContainText('HNP')
+  await expect(dialog).not.toContainText('初めて出した素数')
   await expect(dialog).toContainText('4通り')
   await page.keyboard.press('Escape')
   await expect(link(page, '夜空ビュー')).toHaveCount(0)
@@ -720,7 +720,7 @@ test('three- and four-player games share one rating, trend and leaderboard', asy
   }
 })
 
-test('confirmed scores supplement frequencies without allowing new self-reports or granting HNP', async ({
+test('confirmed scores affect frequencies but not the count of primes played in games', async ({
   page,
 }) => {
   requireFeatures('stats')
@@ -738,6 +738,7 @@ test('confirmed scores supplement frequencies without allowing new self-reports 
   await expect(button(page, '1213')).toBeVisible()
   await expect(button(page, '6')).toHaveCount(0)
   await expect(page.locator('main')).toContainText('0局')
+  await expect(page.locator('main')).toContainText('実戦で出した素数の種類数には影響しません')
   await fits(page)
   await page.getByRole('combobox', { name: '対局の種類' }).selectOption('rated')
   await expect(button(page, '1213')).not.toBeVisible()
@@ -859,6 +860,7 @@ test('the book counts short primes once and keeps filters visible on the overvie
   const cards = page.getByRole('combobox', { name: '実戦で出した枚数' })
   await expect(size).toBeVisible()
   await expect(cards).toBeVisible()
+  await expect(page.locator('.overview')).toContainText(/実戦で出した素数\s*2\s*種類/)
   await expect(page.locator('main')).not.toContainText('未達成')
   const entries = page.locator('button.item')
   await size.selectOption('3')
@@ -868,8 +870,12 @@ test('the book counts short primes once and keeps filters visible on the overvie
   await expect(page.getByText('該当する数はありません。')).toBeVisible()
   await button(page, '絞り込みを解除').click()
   await expect(entries).toHaveCount(2)
-  await page.getByLabel('HNPを除く').check()
+  await expect(entries.first()).toContainText('実戦で出した')
+  await page.getByLabel('実戦で出した素数を除く').check()
   await expect(entries).toHaveCount(0)
+  await page.getByLabel('図鑑の範囲').selectOption('all')
+  await expect(page.getByLabel('発見された素数を除く')).toBeChecked()
+  await page.getByLabel('図鑑の範囲').selectOption('me')
   const progress = page.getByRole('link', { name: /2枚以下の素数の達成率/ })
   await expect(progress).toHaveAccessibleName('2枚以下の素数の達成率 4% （2/42）')
   await progress.press('Enter')
@@ -960,7 +966,7 @@ test('a custom AA deck against a bot stays self-reported after guest registratio
   await expect(button(page, '113')).not.toBeVisible()
   await chart.getByRole('button', { name: 'AとAで11 未達成' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
-  await expect(page.getByRole('dialog')).not.toContainText('HNP')
+  await expect(page.getByRole('dialog')).not.toContainText('初めて出した素数')
   await page.keyboard.press('Escape')
   await fits(page)
 })

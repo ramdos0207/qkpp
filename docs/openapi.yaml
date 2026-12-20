@@ -2623,6 +2623,7 @@ components:
           items: {type: string}
         hnp:
           type: array
+          description: 本人がこの対局で初めて出した素数。図鑑の「実戦で出した素数」に新しく加わったもの。
           items: {type: string}
         discoveries:
           type: array
@@ -2952,7 +2953,7 @@ components:
           anyOf:
             - {type: string}
             - {type: 'null'}
-        hnp: {type: boolean}
+        hnp: {type: boolean, description: 本人がこの素数を実戦で初めて正しく出したときの記録かどうか。}
         discovery: {type: boolean}
         opponents:
           type: array
@@ -2978,7 +2979,7 @@ components:
         firstKind: {type: string, description: first に対応する出会い方}
         last: {type: integer, minimum: 0}
         count: {type: integer, minimum: 0}
-        hnp: {type: boolean}
+        hnp: {type: boolean, description: 個人の図鑑では「実戦で出した素数」、サイト全体では「発見された素数」に含まれるかどうか。}
         discovery: {type: boolean}
         kinds:
           type: array

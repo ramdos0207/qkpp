@@ -99,7 +99,7 @@ pub(super) static SHORT_PRIMES: LazyLock<Vec<String>> =
     LazyLock::new(|| short_primes().into_iter().collect());
 
 // Only the first 100 distinct values and the short recipes matter for progress.
-// The book's HNP and discovery records deliberately have stricter requirements.
+// The book uses stricter rules for personal and site-wide first plays of a prime.
 #[derive(Clone, Default)]
 pub(super) struct Collection {
     primes: HashSet<String>,

@@ -140,8 +140,13 @@
       {#each showSite ? detail.site : detail.personal as entry}
         <div class="spread">
           <div>
-            <b>{showSite ? entry.user?.name || 'プレイヤー' : labels[entry.kind] || entry.kind}</b>
-            {#if entry.hnp}<span class="tag">HNP</span>{/if}
+            {#if showSite}
+              <b>{entry.user?.name || 'プレイヤー'}</b>
+            {:else if entry.hnp}
+              <b>初めて出した素数</b>
+            {:else}
+              <b>{labels[entry.kind] || entry.kind}</b>
+            {/if}
             {#if entry.discovery}<b class="status-dot">新種発見</b>{/if}
             <br /><small class="muted">
               {dateText(entry.at)}　{entry.cards || ''}

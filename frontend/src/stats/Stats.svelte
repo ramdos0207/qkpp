@@ -40,7 +40,7 @@
   const boards = [
     ['ratings', 'レート'],
     ['largest', '最大素数'],
-    ['counts', '出会った種類数'],
+    ['counts', '実戦で出した素数の種類数'],
     ['puzzles', '詰め問題'],
   ]
   $: page =
@@ -197,7 +197,7 @@
             </div>
             <small class="muted">
               対面{s.supplemental?.[0] || 0}手、自己申告{s.supplemental?.[1] ||
-                0}手を含みます。対局数・勝率・HNPには影響しません。
+                0}手を含みます。対局数や勝率、実戦で出した素数の種類数には影響しません。
             </small>
           {:else}
             <small class="muted">

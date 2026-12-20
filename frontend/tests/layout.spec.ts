@@ -31,6 +31,7 @@ const paths = [
   'settings',
   'settings/display',
   'guide/review',
+  'guide/book',
   'guide/assemblyscript',
   'guide/bot-sdk',
   'bots',

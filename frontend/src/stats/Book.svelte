@@ -18,7 +18,7 @@
   let order = 'latest'
   let size = 0
   let cards = 0
-  let noHnp = false
+  let excludePlayedPrimes = false
   let limit = 36
   $: handle = $route[2] || ''
   $: request = query<Book>('stats.book', { scope, handle: scope === 'all' ? '' : handle })
@@ -36,13 +36,14 @@
   )
     filter = 'all'
   $: digits = search.normalize('NFKC').trim()
+  $: playedPrimesLabel = scope === 'all' ? '発見された素数' : '実戦で出した素数'
   $: found = book?.entries.filter((e) => e.hnp).length || 0
   $: visible = (sky ? [] : book?.entries || [])
     .filter((e) => {
       if (!e.number.includes(digits)) return false
       if (size && e.number.length !== size) return false
       if (cards && !e.recipes.some((t) => t.length === cards)) return false
-      if (noHnp && e.hnp) return false
+      if (excludePlayedPrimes && e.hnp) return false
       switch (filter) {
         case 'all':
           return true
@@ -106,6 +107,7 @@
     <Sky
       {subject}
       {book}
+      {playedPrimesLabel}
       error={$request.error}
       bind:scope
       individual={!handle || handle === $me.handle ? '自分' : '@' + handle}
@@ -119,7 +121,7 @@
       {@const collected = book.total - book.missing.length}
       <div class="panel overview">
         <div>
-          <small>{scope === 'all' ? '発見された素数' : 'HNP'}</small><b class="num">
+          <small>{playedPrimesLabel}</small><b class="num">
             {found}<small> 種類</small>
           </b>
         </div>
@@ -180,7 +182,8 @@
           >
             合成数
           </option>
-          <option value="hnp">HNP</option><option value="discoveries">新種発見</option>
+          <option value="hnp">{playedPrimesLabel}</option>
+          <option value="discoveries">新種発見</option>
           {#if scope !== 'all'}<option value="missed">すれ違った素数</option>{/if}
           {#if scope === 'me' && own}<option value="studied">
               学習済み・実戦で未使用の素数
@@ -218,11 +221,13 @@
             {/each}
           </select>
         </label>
-        <label class="check"><input type="checkbox" bind:checked={noHnp} />HNPを除く</label>
+        <label class="check">
+          <input type="checkbox" bind:checked={excludePlayedPrimes} />{playedPrimesLabel}を除く
+        </label>
         <button
           on:click={() => {
             size = cards = 0
-            noHnp = false
+            excludePlayedPrimes = false
             search = ''
             filter = 'all'
           }}
@@ -241,11 +246,8 @@
             <button class="item stack" on:click={() => numberInfo(e.number, subject)}>
               <div class="spread">
                 <span class:accent={e.prime}>{verdict(e.number, e.prime)}</span>
-                {#if e.discovery}<b class="status-dot">新種発見</b>{:else if e.hnp}<span
-                    class="tag hnp"
-                  >
-                    HNP
-                  </span>{/if}
+                {#if e.discovery}<b class="status-dot">新種発見</b>
+                {:else if e.hnp}<span class="tag played">実戦で出した</span>{/if}
               </div>
               <strong class:accent={e.prime} class="number">{e.number}</strong>
               <div class="spread">
@@ -263,7 +265,9 @@
           </div>{/if}
       {:else}
         <div class="panel empty">
-          {#if search || filter !== 'all' || size || cards || noHnp}<p>該当する数はありません。</p>
+          {#if search || filter !== 'all' || size || cards || excludePlayedPrimes}<p>
+              該当する数はありません。
+            </p>
           {:else}<p>記録はまだありません。対局や学習、素数判定で出会った数が並びます。</p>
             <div class="row"><a href="#/play">対局ロビー</a><a href="#/math">素数判定</a></div>
           {/if}
@@ -356,7 +360,7 @@
   small {
     font-weight: 400;
   }
-  .hnp {
+  .played {
     color: var(--accent);
     background: var(--subtle);
   }
@@ -367,6 +371,7 @@
   @media (max-width: 767px) {
     .overview {
       grid-template-columns: 1fr 1fr;
+      align-items: end;
     }
     .progress-link {
       grid-column: span 2;
@@ -375,7 +380,7 @@
       flex-basis: 100%;
     }
     .filters select {
-      flex: 1 1 9rem;
+      flex: 1 1 auto;
       padding-inline: 8px;
     }
     .refine .field {

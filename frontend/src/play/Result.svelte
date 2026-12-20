@@ -153,7 +153,7 @@
           </div>
           {#if features.stats && own?.hnp?.length}
             <div class="row">
-              <b>初めて出した素数（HNP）</b>
+              <b>初めて出した素数</b>
               {#each own.hnp as value}<button
                   class="link number"
                   on:click={() => numberInfo(value)}
