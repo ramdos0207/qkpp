@@ -104,6 +104,7 @@
     </div>
     <LearningTable
       {room}
+      singlePlayer={p.noCpuTurn}
       act={play}
       busy={busy || reveal}
       exercise={{ pass: true, draw: hasRule(room.config.settings, 'draw') }}
@@ -125,13 +126,15 @@
           ? ''
           : '詰め素数大富豪'}
     >
-      <div class="form-grid" slot="above">
-        <div class="pile">
-          <h3>CPUの手札</h3>
-          <div class="row">
-            {#each attempt.hands[1] as card}<Card {card} size={44} />{:else}なし{/each}
+      <div class:form-grid={!p.noCpuTurn} slot="above">
+        {#if !p.noCpuTurn}
+          <div class="pile">
+            <h3>CPUの手札</h3>
+            <div class="row">
+              {#each attempt.hands[1] as card}<Card {card} size={44} />{:else}なし{/each}
+            </div>
           </div>
-        </div>
+        {/if}
         <div class="pile">
           <h3>山札 <small class="muted">左から引く順</small></h3>
           <div class="row">

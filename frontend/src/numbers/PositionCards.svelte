@@ -10,6 +10,7 @@
     clearsOnJoker,
     editZone,
     fieldNumber,
+    noCpuTurnLabel,
     parse,
     raw,
     relocate,
@@ -40,6 +41,7 @@
   let editing: Zone | null = null
   let undo: Placement[] = []
   let redo: Placement[] = []
+  let cpuHand = ''
   let notice = ''
   let error = ''
   $: places = zones(value)
@@ -55,8 +57,8 @@
         : '場にある札'
 
   function snapshot(): Placement {
-    const { hands, deck, field, turn, seat, own, revolution, jokers } = value
-    return { hands: hands.slice(), deck, field, turn, seat, own, revolution, jokers }
+    const { hands, deck, field, turn, seat, own, revolution, jokers, noCpuTurn } = value
+    return { hands: hands.slice(), deck, field, turn, seat, own, revolution, jokers, noCpuTurn }
   }
   function change(next: Partial<Placement>, message = '', batch = false) {
     if (!batch) undo = [snapshot(), ...undo.slice(0, 49)]
@@ -64,11 +66,21 @@
     apply(next, message)
   }
   function apply(next: Partial<Placement>, message: string) {
+    if (next.noCpuTurn && !value.noCpuTurn) cpuHand = value.hands[1 - value.own]
     value = { ...value, ...next }
-    if (typeof target === 'number' && target >= value.hands.length) target = 0
+    if (!zones(value).includes(target)) target = 0
     picked = []
     error = ''
     notice = message
+  }
+  function toggleCpu(noCpuTurn: boolean) {
+    change({
+      noCpuTurn,
+      hands: [value.hands[value.own], noCpuTurn ? '' : cpuHand],
+      own: 0,
+      turn: 0,
+      seat: 1,
+    })
   }
   function restore(forward: boolean) {
     const queue = forward ? redo : undo
@@ -151,6 +163,19 @@
   }
 </script>
 
+{#snippet cpuRule()}
+  <label class="check">
+    <input
+      type="checkbox"
+      checked={value.noCpuTurn}
+      on:change={(e) => toggleCpu(e.currentTarget.checked)}
+    />{noCpuTurnLabel}
+  </label>
+  {#if value.noCpuTurn}
+    <small>CPUの手札は使いません。自分の手番が続く間に上がってください。</small>
+  {/if}
+{/snippet}
+
 <section class="stack">
   <div class="spread">
     <h3>札の配置　<span class="number">計{total}枚</span></h3>
@@ -208,6 +233,9 @@
     {@const text = raw(value, zone)}
     {@const cards = parse(text)}
     {@const active = picked.length > 0 && source === zone}
+    {#if zone === 0 && value.hands.length === 2 && value.own === 1}
+      {@render cpuRule()}
+    {/if}
     <div class="zone" class:active>
       <div class="spread">
         <label for={'cards-' + zone}>{prompt(zone, value.own)}</label>
@@ -285,6 +313,9 @@
         </div>
       {/if}
     </div>
+    {#if zone === 0 && value.hands.length === 2 && value.own === 0}
+      {@render cpuRule()}
+    {/if}
   {/each}
 
   {#if showXs}
@@ -307,23 +338,27 @@
         <button
           on:click={() =>
             change(
-              { field: '', jokers: '', turn: value.seat, seat: value.turn },
+              value.noCpuTurn
+                ? { field: '', jokers: '' }
+                : { field: '', jokers: '', turn: value.seat, seat: value.turn },
               '場を流しました。',
             )}
         >
-          場を流して出した席の手番にする
+          {value.noCpuTurn ? '場を空にする' : '場を流して出した席の手番にする'}
         </button>
       </div>
     </div>
   {/if}
   <div class="form-grid">
-    <label class="field">
-      手番
-      <select value={value.turn} on:change={(e) => setTurn(Number(e.currentTarget.value))}>
-        {#each value.hands as _, i}<option value={i}>{zoneName(i)}</option>{/each}
-      </select>
-    </label>
-    {#if value.field}
+    {#if !value.noCpuTurn}
+      <label class="field">
+        手番
+        <select value={value.turn} on:change={(e) => setTurn(Number(e.currentTarget.value))}>
+          {#each value.hands as _, i}<option value={i}>{zoneName(i)}</option>{/each}
+        </select>
+      </label>
+    {/if}
+    {#if value.field && !value.noCpuTurn}
       <label class="field">
         最後に出した席
         <select
@@ -345,11 +380,13 @@
     </label>
   </div>
   <div class="row">
-    <button on:click={() => change({ hands: [...value.hands, ''] })}>席を追加</button>
-    {#if value.hands.length > 2}
-      <button on:click={removeSeat}>最後の席を外す</button>
-    {:else}
-      <button on:click={swap}>席を入れ替える</button>
+    {#if !value.noCpuTurn}
+      <button on:click={() => change({ hands: [...value.hands, ''] })}>席を追加</button>
+      {#if value.hands.length > 2}
+        <button on:click={removeSeat}>最後の席を外す</button>
+      {:else}
+        <button on:click={swap}>席を入れ替える</button>
+      {/if}
     {/if}
     <button
       class="link"

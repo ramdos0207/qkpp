@@ -6,6 +6,7 @@ import { ranks } from './notation'
 export type Zone = number | 'field' | 'deck'
 export type Placement = {
   hands: string[]
+  noCpuTurn: boolean
   deck: string
   field: string
   seat: number
@@ -16,7 +17,6 @@ export type Placement = {
 }
 export type Content = Placement & {
   settings: Settings
-  noCpuTurn: boolean
   title: string
   collection: string
   intended: string
@@ -50,7 +50,7 @@ export function defaults(level = 2): Content {
 export function fromReplay(value: PuzzlePosition, level: number): Content {
   return {
     ...defaults(level),
-    hands: value.hands.map((h) => h.join(' ')),
+    hands: value.hands.map((h, i) => (value.noCpuTurn && i === 1 ? '' : h.join(' '))),
     deck: value.deck.join(' '),
     turn: value.turn,
     own: value.turn,
@@ -83,6 +83,7 @@ export function zoneName(zone: Zone) {
   return zone === 'deck' ? '山札' : zone === 'field' ? '場' : '第' + (zone + 1) + '席'
 }
 export function zones(value: Placement): Zone[] {
+  if (value.noCpuTurn) return [0, 'deck', 'field']
   return [...value.hands.keys(), 'deck', 'field']
 }
 export function raw(value: Placement, zone: Zone) {
@@ -203,10 +204,13 @@ export function fieldNumber(value: Content) {
   }
 }
 
-export function position(value: Content): Position {
+export function position(value: Content): PuzzlePosition {
   const invalid = validateDraft(value.settings)
   if (invalid) throw new Error(invalid)
+  if (value.noCpuTurn && (value.hands.length !== 2 || value.turn !== 0))
+    throw new Error('手番を渡せない詰めは2人用です。第1席を手番にしてください。')
   const hands = value.hands.map((_, i) => {
+    if (value.noCpuTurn && i === 1) return []
     const cards = row(value, i)
     if (!cards.length || cards.length > 128)
       throw new Error(zoneName(i) + 'に1〜128枚の手札を置いてください。')
@@ -224,6 +228,7 @@ export function position(value: Content): Position {
     throw new Error('場の持ち主が不正です。手番以外の席を指定してください。')
   return {
     hands,
+    noCpuTurn: value.noCpuTurn || undefined,
     deck,
     turn: value.turn,
     revolution: value.revolution,
@@ -232,10 +237,6 @@ export function position(value: Content): Position {
       ? { cards, seat: value.seat, jokers: fieldValues(value, cards), value: '', stair: false }
       : null,
   }
-}
-
-export function puzzlePosition(value: Content): PuzzlePosition {
-  return { ...position(value), noCpuTurn: value.noCpuTurn }
 }
 
 export function clearsOnJoker(value: Content) {

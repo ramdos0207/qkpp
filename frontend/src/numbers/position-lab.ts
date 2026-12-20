@@ -178,7 +178,8 @@ export function activeRoom(view: View, setup: Position): Active {
 
 export function snapshot(setup: Position, current: Review): Position {
   const { view, deck } = current
-  if (view.finished || view.rank.length || view.left.length || view.hands.some((h) => !h.length)) {
+  const playedOut = view.hands.some((h, i) => !h.length && setup.hands[i].length)
+  if (view.finished || view.rank.length || view.left.length || playedOut) {
     throw new Error('上がった席があるため保存できません。上がる前の手に戻してください。')
   }
   return {

@@ -5,9 +5,15 @@ import { defaults, position, type Content, type Draft, type Recording } from './
 // Re-open layouts from before bot settings and parameter lists were saved.
 // This storage is never an interchange format. See position-share for imports.
 export function normalizeDraft(data: Content, level: number): Content {
+  // Older drafts could keep this option set while editing a multi-seat deal.
+  const noCpuTurn = !!data.noCpuTurn && data.hands.length === 2 && data.turn === 0
   return {
     ...defaults(level),
     ...data,
+    noCpuTurn,
+    hands: noCpuTurn ? [data.hands[0], ''] : data.hands,
+    own: noCpuTurn ? 0 : (data.own ?? 0),
+    seat: noCpuTurn ? 1 : (data.seat ?? 1),
     settings: { ...preset(data.settings.preset), ...data.settings },
   }
 }

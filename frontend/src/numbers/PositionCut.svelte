@@ -18,7 +18,7 @@
   let draws: number | undefined
   let omitted: string[] = []
   let error = ''
-  $: seats = [value.turn, opponent]
+  $: seats = value.noCpuTurn ? [value.turn] : [value.turn, opponent]
   $: hands = seats.map((i) => parse(value.hands[i]))
   $: field = parse(value.field)
   $: deck = parse(value.deck)
@@ -28,7 +28,7 @@
     field.length > 1 && field.includes('X') && !cardsOnly(target) && cardsOnly(value.settings)
   $: includeField = !!value.field && opponent === value.seat && !loneX && !unassigned && retain
   $: kept = hands.map((cards, i) => cards.filter((_, j) => !omitted.includes(seats[i] + '-' + j)))
-  $: used = kept[0].length + kept[1].length + (includeField ? field.length : 0)
+  $: used = kept.flat().length + (includeField ? field.length : 0)
   $: limit = Math.min(deck.length, Math.max(0, 16 - used))
   $: take = Math.min(limit, draws ?? 2)
   $: missing = kept.some((h) => !h.length)
@@ -43,7 +43,7 @@
       ...value,
       title: value.title ? value.title.slice(0, 60 - suffix.length) + suffix : '終盤からの詰め',
       intended: '',
-      hands: kept.map((h) => h.join(' ')),
+      hands: [kept[0].join(' '), kept[1]?.join(' ') ?? ''],
       seat: 1,
       own: 0,
       turn: 0,
@@ -144,7 +144,9 @@
       {/if}
       <strong class="number">合計{used + take}枚 / 16枚</strong>
       {#if missing}
-        <small class="error">両方の手札を1枚以上残してください。</small>
+        <small class="error">
+          {value.noCpuTurn ? '自分' : '両方'}の手札を1枚以上残してください。
+        </small>
       {:else if used > 16}
         <small class="error">あと{used - 16}枚外してください。</small>
       {/if}

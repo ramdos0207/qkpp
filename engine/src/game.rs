@@ -15,6 +15,8 @@ struct Opening {
     field: Option<Field>,
     turn: usize,
     revolution: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    single_turn: bool,
     seed: u64,
     #[serde(default)]
     previous: Vec<usize>,
@@ -89,6 +91,9 @@ impl Game {
     pub fn initial_turn(&self) -> usize {
         self.opening.turn
     }
+    pub(crate) fn single_turn(&self) -> bool {
+        self.opening.single_turn
+    }
     pub fn previous(&self) -> &[usize] {
         &self.opening.previous
     }
@@ -100,10 +105,33 @@ impl Game {
         turn: usize,
         revolution: bool,
     ) -> Result<Self, String> {
+        Self::position_with_turn_limit(settings, hands, deck, field, turn, revolution, false)
+    }
+
+    /// In a single-turn puzzle the other seat can own the field but never plays.
+    pub fn position_with_turn_limit(
+        settings: Settings,
+        mut hands: Vec<Hand>,
+        deck: Hand,
+        field: Option<Field>,
+        turn: usize,
+        revolution: bool,
+        single_turn: bool,
+    ) -> Result<Self, String> {
         settings.validate()?;
+        let playing = if single_turn {
+            if hands.len() != 2 || turn != 0 {
+                return Err("手番を渡せない詰めは2人用です。第1席を手番にしてください。".into());
+            }
+            // Older positions may still include the unused hand.
+            hands[1].clear();
+            &hands[..1]
+        } else {
+            &hands[..]
+        };
         if hands.len() < 2
             || turn >= hands.len()
-            || hands.iter().any(|h| h.is_empty() || h.len() > 128)
+            || playing.iter().any(|h| h.is_empty() || h.len() > 128)
             || deck.len() > 1024
             || !hands.iter().flatten().chain(&deck).all(|c| valid(c))
         {
@@ -120,6 +148,7 @@ impl Game {
                 field: None,
                 turn,
                 revolution,
+                single_turn,
                 seed: crate::default_rng().gen(),
                 previous: vec![],
             },
@@ -218,7 +247,11 @@ impl Game {
             Action::Timeout if seat == self.turn => t.timeup(0)?,
             _ => t.simulate(seat, action, trace)?,
         }
-        t.project_move(self)
+        t.project_move(self)?;
+        if self.single_turn() && !self.finished() && self.turn != self.opening.turn {
+            self.rank = vec![self.turn, self.opening.turn];
+        }
+        Ok(())
     }
     pub(crate) fn set_seed(&mut self, seed: u64, previous: Vec<usize>) {
         self.seed = seed;
@@ -349,6 +382,7 @@ impl Game {
                 field: view.field,
                 turn: view.turn,
                 revolution: view.revolution,
+                single_turn: false,
                 seed: 0,
                 previous,
             },

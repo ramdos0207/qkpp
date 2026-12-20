@@ -23,6 +23,7 @@
   export let subtitle = ''
   export let hint = ''
   export let hideDeck = false
+  export let singlePlayer = false
   export let draw: (() => void) | undefined = undefined
   let width = 640
 
@@ -57,7 +58,7 @@
 >
   {#if !quiz}
     <div class="players">
-      {#each players as p, i (p.uid)}
+      {#each singlePlayer ? players.slice(0, 1) : players as p, i (p.uid)}
         {@const role = status(view, i)}
         <div
           class="person"

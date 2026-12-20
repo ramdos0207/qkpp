@@ -243,7 +243,7 @@ fn choice_key(g: &Game) -> Vec<u8> {
 
 impl Game {
     pub fn solve(&self) -> Result<Solution, String> {
-        self.solve_with_turn_limit(false)
+        self.solve_with_turn_limit(self.single_turn())
     }
 
     /// The starting seat must go out before the opponent gets a turn.

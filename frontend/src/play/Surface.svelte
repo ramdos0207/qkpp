@@ -15,6 +15,7 @@
   export let stopwatch = ''
   export let subtitle = ''
   export let hideDeck = false
+  export let singlePlayer = false
   export let label = ''
   export let hint = ''
   export let wide = false
@@ -53,6 +54,7 @@
       {stopwatch}
       {subtitle}
       {hideDeck}
+      {singlePlayer}
       {hint}
       paused={room.paused}
     />

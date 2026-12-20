@@ -69,6 +69,43 @@ fn a_win_requiring_a_cpu_pass_cannot_be_published_with_no_cpu_turn() {
 }
 
 #[test]
+fn only_the_playable_cards_count_in_a_single_turn_puzzle() {
+    let _lock = LOCK.lock().unwrap();
+    let (mut db, uid) = setup();
+    let mut input = position(json!([["3"], ["K"]]));
+    let pos = &mut input["position"];
+    pos["noCpuTurn"] = json!(true);
+    pos["field"] = json!({"seat":1,"cards":["2"],"jokers":[],"value":"2","stair":false});
+    pos["deck"] = json!(vec!["4"; 15]);
+    assert!(read(&db, &uid, "learn.verify", &input).is_err());
+    input["position"]["deck"].as_array_mut().unwrap().pop();
+    let ticket = read(&db, &uid, "learn.verify", &input).unwrap();
+    assert_eq!(poll(&db, &uid, &ticket)["proof"]["winner"], 0);
+    let puzzle = write(&mut db, &uid, "learn.publish", &submission(&ticket)).unwrap();
+    let pid = puzzle["id"].as_str().unwrap();
+    assert!(db.learning.puzzles.items[pid].position.hands[1].is_empty());
+    let start = write(&mut db, &uid, "learn.start", &puzzle).unwrap();
+    assert_eq!(start["hands"], json!([["3"], []]));
+
+    // Restored puzzles and attempts can still contain a legacy CPU hand.
+    let mut saved = serde_json::to_value(&db).unwrap();
+    let store = &mut saved["learning"]["puzzles"];
+    store["items"][pid]["position"]["hands"][1] = json!(["K"]);
+    let game = &mut store["attempts"][&uid]["game"];
+    game["hands"][1] = json!(["K"]);
+    game["opening"]["hands"][1] = json!(["K"]);
+    game["opening"]
+        .as_object_mut()
+        .unwrap()
+        .remove("single_turn");
+    let mut db = serde_json::from_value(saved).unwrap();
+    assert_eq!(read(&db, &uid, "learn.puzzle", &puzzle).unwrap(), start);
+    let shown = write(&mut db, &uid, "learn.reveal", &start).unwrap();
+    assert_eq!(shown["position"]["hands"], start["hands"]);
+    assert_eq!(shown["hands"], start["hands"]);
+}
+
+#[test]
 fn handoff_loss_survives_reload_and_retry_without_a_cpu_move() {
     let _lock = LOCK.lock().unwrap();
     let (mut db, author) = setup();
@@ -81,7 +118,8 @@ fn handoff_loss_survives_reload_and_retry_without_a_cpu_move() {
             ..Default::default()
         },
     );
-    let mut input = position(json!([["5", "7", "3"], ["4"]]));
+    let mut input = position(json!([["5", "7", "3"], []]));
+    assert!(read(&db, &author, "learn.verify", &input).is_err());
     input["position"]["noCpuTurn"] = json!(true);
     let ticket = read(&db, &author, "learn.verify", &input).unwrap();
     assert_eq!(poll(&db, &author, &ticket)["proof"]["winner"], 0);

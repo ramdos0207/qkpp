@@ -9,6 +9,7 @@
   export let act: (action: Action) => void | Promise<void>
   export let busy: boolean
   export let done = false
+  export let singlePlayer = false
   export let stopwatch = ''
   export let hint = ''
   export let subtitle = ''
@@ -30,6 +31,7 @@
   {stopwatch}
   {hint}
   {subtitle}
+  {singlePlayer}
   {quiz}
   hideDeck={!exercise.draw || (done && !!quiz)}
 >

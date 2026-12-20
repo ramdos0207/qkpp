@@ -82,16 +82,13 @@ struct Position {
 }
 
 impl Position {
-    fn solve(&self, game: &Game) -> Result<Solution, String> {
-        if self.no_cpu_turn {
-            game.solve_in_turn()
-        } else {
-            game.solve()
-        }
-    }
-
     fn game(&self) -> Result<Game, String> {
-        let count = self.hands.iter().map(Vec::len).sum::<usize>()
+        let count = self
+            .hands
+            .iter()
+            .take(if self.no_cpu_turn { 1 } else { 2 })
+            .map(Vec::len)
+            .sum::<usize>()
             + self.deck.len()
             + self.field.as_ref().map_or(0, |f| f.cards.len());
         if !self.settings.official() || self.hands.len() != 2 || self.turn != 0 || count > 16 {
@@ -99,13 +96,14 @@ impl Position {
                 "詰めは2人用、合計16枚以内です。公式プリセットで自分の手番にしてください。".into(),
             );
         }
-        Game::position(
+        Game::position_with_turn_limit(
             self.settings.clone(),
             self.hands.clone(),
             self.deck.clone(),
             self.field.clone(),
             0,
             self.revolution,
+            self.no_cpu_turn,
         )
     }
 }
@@ -154,7 +152,7 @@ fn student<'a>(db: &'a Db, uid: &str) -> Option<&'a Student> {
 
 impl Attempt {
     fn done(&self) -> bool {
-        // A handoff ends only the puzzle, leaving the actual game log intact.
+        // Older attempts did not record the turn limit in the opening.
         self.gave_up || self.game.finished() || (self.no_cpu_turn && self.game.turn == 1)
     }
     fn won(&self) -> bool {
@@ -274,6 +272,13 @@ fn state(db: &Db, uid: &str, run: &Attempt) -> Reply {
         body["solution"] = json!(p.proof);
         body["position"] = json!(p.position);
     }
+    // Older saved puzzles and in-progress attempts can still contain CPU cards.
+    if p.position.no_cpu_turn {
+        body["hands"][1] = json!([]);
+        if run.done() {
+            body["position"]["hands"][1] = json!([]);
+        }
+    }
     Ok(body)
 }
 
@@ -321,11 +326,12 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
                     "Xの1枚出しはすぐに場が流れます。場を空にして手番を選び直してください。".into(),
                 );
             }
-            // Store exactly the field evaluated by the engine. Editors may
-            // omit the value or send a stale staircase flag from a replay.
+            // Keep only the cards used for verification, including the
+            // canonical field value and staircase flag.
+            position.hands.clone_from(&game.hands);
             position.field.clone_from(&game.field);
             queue(uid, JobKind::Proof, move || {
-                let proof = position.solve(&game)?;
+                let proof = game.solve()?;
                 Ok(Outcome::Proof(Box::new(position), proof))
             })
         }

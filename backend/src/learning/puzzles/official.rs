@@ -48,7 +48,7 @@ impl Lesson {
         };
         let game = position.game()?;
         position.field.clone_from(&game.field);
-        let proof = position.solve(&game)?;
+        let proof = game.solve()?;
         if proof.winner != Some(0) {
             return Err("先手の勝ちが確認できません。".into());
         }

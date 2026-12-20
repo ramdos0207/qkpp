@@ -24,12 +24,12 @@
     type Plan,
   } from './position-lab'
   import { cardsOnly } from '../play/mode'
-  import { zoneName, type Recording } from './position'
+  import { zoneName, noCpuTurnLabel, type PuzzlePosition, type Recording } from './position'
   import PositionExample from './PositionExample.svelte'
   import PositionSuite from './PositionSuite.svelte'
   import PositionSearch from './PositionSearch.svelte'
 
-  export let setup: Position
+  export let setup: PuzzlePosition
   export let initialLevel: number
   export let plan: Plan | undefined
   export let backToSheet = ''
@@ -64,6 +64,7 @@
   let toHere = false
   let slot = 0
   const { settings } = setup
+  const handSeats = setup.noCpuTurn ? [0] : [...setup.hands.keys()]
   const symbolsOnly = cardsOnly(settings)
   const winning = Array.from(
     new Map(plan?.winning.map((a) => [puzzleNotation(a, symbolsOnly), a] as const)).entries(),
@@ -225,6 +226,7 @@
     <div class="row">
       <h2 tabindex="-1" bind:this={heading}>局面の検討</h2>
       <span class="tag">{presetLabel(settings)}</span>
+      {#if setup.noCpuTurn}<strong>{noCpuTurnLabel}</strong>{/if}
     </div>
     <div class="row">
       {#if backToSheet}<a href={'#' + backToSheet}>元の数譜に戻る</a>{/if}
@@ -236,14 +238,22 @@
       数譜と照合できた手順を再現しました。山札は検討用の配置です。ここでの着手は元の対局や図鑑に記録されません。
     </p>
   {:else}
-    <p class="muted">サーバーで各席の手を試せます。対局や図鑑には記録されません。</p>
+    <p class="muted">サーバーで手を試せます。対局や図鑑には記録されません。</p>
   {/if}
   <RuleDetails {settings} />
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if busy}<small role="status">{progress || '局面を計算しています…'}</small>{/if}
   {#if current && room && end}
     {@const view = current.view}
-    <Surface {room} {busy} {send} showNames wide inspect={numberInfo}>
+    <Surface
+      {room}
+      {busy}
+      {send}
+      showNames
+      wide
+      inspect={numberInfo}
+      singlePlayer={setup.noCpuTurn}
+    >
       <div class="spread">
         <div class="row">
           <button disabled={busy || !cursor} on:click={() => seek(cursor - 1)}>
@@ -338,15 +348,18 @@
         </nav>
         {#if banner}<small role="status">{banner}</small>{/if}
         {#if panel === '手札と山札'}
-          {#each view.hands as cards, seat}
+          {#each handSeats as seat}
+            {@const cards = view.hands[seat]}
             <section>
               <div class="spread">
                 <h3 class:accent={!view.finished && view.turn === seat}>
                   {zoneName(seat)}　{cards.length}枚
                 </h3>
-                <small class="number">
-                  {view.team ? 'チーム' : ''}勝率の目安　{current.winRates[seat].toFixed(1)}%
-                </small>
+                {#if !setup.noCpuTurn}
+                  <small class="number">
+                    {view.team ? 'チーム' : ''}勝率の目安　{current.winRates[seat].toFixed(1)}%
+                  </small>
+                {/if}
               </div>
               {#if cards.length}
                 <div class="row pile">
@@ -355,7 +368,9 @@
               {/if}
             </section>
           {/each}
-          {#if current.estimate}<small class="muted">{current.estimate}</small>{/if}
+          {#if !setup.noCpuTurn && current.estimate}<small class="muted">
+              {current.estimate}
+            </small>{/if}
           {#if current.deck.length || hasRule(settings, 'draw')}
             <section>
               <h3>山札　{current.deck.length}枚</h3>
@@ -455,7 +470,7 @@
                 local={{
                   log: end.log,
                   remaining: end.hands,
-                  names: setup.hands.map((_, i) => zoneName(i)),
+                  names: handSeats.map(zoneName),
                   settings,
                   initialRevolution: setup.revolution,
                   firstSeat: setup.turn,
@@ -542,9 +557,10 @@
               {:else if first === cursor}<small>現在と同じ局面です。</small>
               {:else}<small>現在の手順の途中です。</small>{/if}
               <div class="row">
-                {#each branch.end.hands as n, i}
+                {#each handSeats as i}
                   <small class="number">
-                    {zoneName(i)}　{n}枚　{branch.end.winRates[i].toFixed(1)}%
+                    {zoneName(i)}　{branch.end.hands[i]}枚
+                    {#if !setup.noCpuTurn}{branch.end.winRates[i].toFixed(1)}%{/if}
                   </small>
                 {/each}
               </div>
@@ -572,7 +588,9 @@
               </div>
             </section>
           {/each}
-          {#if branches.length}<small class="muted">{current.estimate}</small>{/if}
+          {#if !setup.noCpuTurn && branches.length}<small class="muted">
+              {current.estimate}
+            </small>{/if}
         {/if}
         <hr />
         <div class="row">

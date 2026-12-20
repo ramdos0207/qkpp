@@ -94,6 +94,7 @@ export function importSetup(text: string, level: number): Incoming {
   }
   if (item.base !== undefined) data.settings.base = item.base
   const checked = position(data)
+  if (data.noCpuTurn) data.hands[1] = ''
   if ((checked.field?.jokers?.length || 0) !== item.jokers.length) throw new Error(invalid)
   return { data, custom: item.modified || modified(data.settings) }
 }

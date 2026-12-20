@@ -172,6 +172,8 @@ enum Command {
         field: Option<Field>,
         turn: usize,
         revolution: bool,
+        #[serde(default, rename = "noCpuTurn")]
+        single_turn: bool,
         seed: u32,
     },
     Start {
@@ -278,13 +280,22 @@ impl Trial {
             field,
             turn,
             revolution,
+            single_turn,
             seed,
         } = op
         {
             if !(2..=16).contains(&hands.len()) {
                 return Err("試し対局の人数は2〜16人です。".into());
             }
-            let mut game = Game::position(*settings, hands, deck, field, turn, revolution)?;
+            let mut game = Game::position_with_turn_limit(
+                *settings,
+                hands,
+                deck,
+                field,
+                turn,
+                revolution,
+                single_turn,
+            )?;
             // A saved position must recycle its deck identically on every replay.
             game.set_seed(StdRng::seed_from_u64(seed.into()).gen(), vec![]);
             self.events = Default::default();

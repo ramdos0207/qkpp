@@ -2142,7 +2142,7 @@ components:
           required: [settings, players, seed]
         - properties: {op: {const: position}}
           required: [seed]
-          allOf: [{$ref: '#/components/schemas/Position'}]
+          allOf: [{$ref: '#/components/schemas/PuzzlePosition'}]
         - properties: {op: {const: next}}
           required: [seed]
         - properties: {op: {const: action}}
@@ -3146,7 +3146,7 @@ components:
             noCpuTurn:
               type: boolean
               default: false
-              description: true なら上がる前にCPUに手番が移った時点で負け。検証した条件がそのまま公開されます。
+              description: true の場合は2席で第1席の手番から始め、上がる前に第2席に手番が移った時点で負けです。CPUの手札 hands[1] は空配列にします。旧形式で指定した札は無視し、詰めの合計16枚にも数えません。
     Puzzle:
       type: object
       required: [id, title, author, handle, official, mine, collection, preset, rating, attempts, solves,
@@ -3187,7 +3187,7 @@ components:
           items: {$ref: '#/components/schemas/Action'}
     Attempt:
       type: object
-      description: 挑戦終了後に限り intended、solution、position を取得できます。noCpuTurn が有効でCPUに手番を渡すと、応手なしで finished が true、won と gaveUp は false になります。
+      description: 挑戦終了後に限り intended、solution、position を取得できます。noCpuTurn が有効な場合、hands[1] と position.hands[1] は空配列です。CPUに手番を渡すと、応手なしで finished が true、won と gaveUp は false になります。
       required: [puzzle, hands, deck, discard, field, drew, revolution, log, nonce, finished, won, gaveUp, delta]
       properties:
         puzzle: {$ref: '#/components/schemas/Puzzle'}

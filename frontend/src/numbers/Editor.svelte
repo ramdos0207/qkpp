@@ -24,9 +24,8 @@
     countCards,
     defaults,
     fromReplay,
-    noCpuTurnLabel,
     position,
-    puzzlePosition,
+    type PuzzlePosition,
     type Draft,
     type Content,
     type Recording,
@@ -71,7 +70,7 @@
   let current = restored?.data ?? defaults(level)
   let ruleChoices = false
   let priorRules: Settings | undefined
-  let trial: Position | undefined
+  let trial: PuzzlePosition | undefined
   let plan: Plan | undefined
   let resumeButton: HTMLButtonElement
   let trialButton: HTMLButtonElement
@@ -262,7 +261,7 @@
     proof = undefined
     working = true
     try {
-      const data = puzzlePosition(current)
+      const data = position(current)
       if (issues.length) throw new Error('詰めの検証には、' + issues.join('、') + 'が必要です。')
       const answer = await solver('learn.verify', { position: data })
       verified = JSON.stringify(data)
@@ -292,7 +291,7 @@
     error = ''
     working = true
     try {
-      if (verified !== JSON.stringify(puzzlePosition(current)))
+      if (verified !== JSON.stringify(position(current)))
         throw new Error('局面が変わっています。公開前にもう一度検証してください。')
       const body = {
         ticket,
@@ -310,12 +309,13 @@
   }
   function matches(snapshot: string, value: Content) {
     try {
-      return snapshot && snapshot === JSON.stringify(puzzlePosition(value))
+      return snapshot && snapshot === JSON.stringify(position(value))
     } catch {
       return false
     }
   }
   $: same = matches(verified, current)
+  $: publishDisabled = busy || $me.guest || !current.title.trim()
 </script>
 
 {#if trial}
@@ -438,7 +438,9 @@
         <section class="stack">
           <h3>サーバーで検討</h3>
           <p>
-            全員の手札と山札を見ながら手を試せます。別の手と比較し、「手順」から下書きに残せます。
+            {current.noCpuTurn
+              ? '自分の手札'
+              : '全員の手札'}と山札を見ながら手を試せます。別の手と比較し、「手順」から下書きに残せます。
           </p>
           <div class="row">
             {#if recording}
@@ -462,7 +464,7 @@
         </section>
         {#if launchError}<p class="error" role="alert">{launchError}</p>{/if}
         {#if compareWith}
-          {#key JSON.stringify( [layoutId, current.settings, current.hands, current.deck, current.field, current.jokers, current.turn, current.seat, current.revolution] )}
+          {#key JSON.stringify( [layoutId, current.settings, current.hands, current.deck, current.field, current.jokers, current.turn, current.seat, current.revolution, current.noCpuTurn] )}
             <PositionReference
               value={current}
               source={compareWith}
@@ -470,39 +472,37 @@
             />
           {/key}
         {/if}
-        <section class="panel stack">
-          <h3>botと指し直す</h3>
-          <small>招待制・時間無制限の練習対局です。自分以外の席をbotが担当します。</small>
-          <div class="form-grid">
-            <label class="field">
-              自分の席<select bind:value={current.own}>
-                {#each current.hands as _, i}<option value={i}>第{i + 1}席</option>{/each}
-              </select>
-            </label>
-            <label class="field">
-              強さ<select bind:value={current.level}>
-                {#each botLevels(current.settings) as name, i}
-                  <option value={i + 1}>{name}</option>
-                {/each}
-              </select>
-            </label>
-          </div>
-          <div><button on:click={practice} disabled={busy}>この局面から指す</button></div>
-        </section>
+        {#if !current.noCpuTurn}
+          <section class="panel stack">
+            <h3>botと指し直す</h3>
+            <small>招待制・時間無制限の練習対局です。自分以外の席をbotが担当します。</small>
+            <div class="form-grid">
+              <label class="field">
+                自分の席<select bind:value={current.own}>
+                  {#each current.hands as _, i}<option value={i}>第{i + 1}席</option>{/each}
+                </select>
+              </label>
+              <label class="field">
+                強さ<select bind:value={current.level}>
+                  {#each botLevels(current.settings) as name, i}
+                    <option value={i + 1}>{name}</option>
+                  {/each}
+                </select>
+              </label>
+            </div>
+            <div><button on:click={practice} disabled={busy}>この局面から指す</button></div>
+          </section>
+        {/if}
         <section class="stack">
           <h3>詰めの作品を作る</h3>
           <small class="muted">
-            2人で合計16枚まで。公式ルールで第1席が解く側です。現在は{count}枚です。
+            {current.noCpuTurn
+              ? '自分の手札・山札・場'
+              : '2人'}で合計16枚まで。公式ルールで第1席が解く側です。現在は{count}枚です。
           </small>
-          <label class="check">
-            <input type="checkbox" bind:checked={current.noCpuTurn} />{noCpuTurnLabel}
-          </label>
-          {#if current.noCpuTurn}
-            <small>CPUがパスするしかない場合も、手番が移った時点で負けです。</small>
-          {/if}
           {#if issues.length}
             <p>検証には、{issues.join('、')}が必要です。今の局面も下書きに保存できます。</p>
-            {#key JSON.stringify( [current.hands, current.field, current.seat, current.turn, current.deck, current.settings.preset] )}
+            {#key JSON.stringify( [current.hands, current.field, current.seat, current.turn, current.deck, current.settings.preset, current.noCpuTurn] )}
               <PositionCut value={current} accept={cut} />
             {/key}
           {/if}
@@ -538,18 +538,29 @@
                   検証手順を卓で見る
                 </button>
                 <small class="muted">
-                  各席の着手をたどり、別の手を試したり、手順を解説に追記したりできます。
+                  着手をたどり、別の手を試したり、手順を解説に追記したりできます。
                 </small>
               {/if}
             {/if}
             {#if proof.winner === 0}
-              {#if $me.guest}
-                <p>公開には<a href="#/user">登録またはログイン</a>が必要です。</p>
-              {:else}
-                <button class="primary" disabled={busy || !current.title.trim()} on:click={publish}>
-                  作者名付きで公開
-                </button>
+              {#if publishDisabled}
+                <p id="publish-reason" role="status">
+                  {#if busy}
+                    処理中です。しばらくお待ちください。
+                  {:else}
+                    {#if $me.guest}公開には<a href="#/user">登録またはログイン</a>が必要です。{/if}
+                    {#if !current.title.trim()}題名を入力してください。{/if}
+                  {/if}
+                </p>
               {/if}
+              <button
+                class="primary"
+                disabled={publishDisabled}
+                aria-describedby={publishDisabled ? 'publish-reason' : undefined}
+                on:click={publish}
+              >
+                公開
+              </button>
             {/if}
           {/if}
           <button class:primary={!same || proof?.winner !== 0} on:click={verify} disabled={busy}>

@@ -89,6 +89,34 @@ fn keep_turn_proofs_replay_without_an_opponent_move() {
 }
 
 #[test]
+fn the_empty_seat_is_only_for_single_turn_positions() {
+    let start = |single_turn| {
+        Game::position_with_turn_limit(
+            Settings::default(),
+            vec![vec!["5".into(), "7".into(), "3".into()], vec![]],
+            vec![],
+            None,
+            0,
+            false,
+            single_turn,
+        )
+    };
+    assert!(start(false).is_err());
+    let mut game = start(true).unwrap();
+    let solution = game.solve().unwrap();
+    game.act(0, Action::Pass).unwrap();
+    assert_eq!(game.rank, [1, 0]);
+    assert_eq!(game.review(1).view.rank, game.rank);
+    assert!(game.act(1, Action::Pass).is_err());
+    let mut retry = game.branch(0).unwrap();
+    for action in solution.line {
+        retry.act(0, action).unwrap();
+    }
+    assert_eq!(retry.rank, [0, 1]);
+    assert!(retry.hands[1].is_empty());
+}
+
+#[test]
 fn a_solo_joker_can_keep_the_second_seat_on_turn() {
     let mut g = pos("K4", "X2", "");
     g.act(

@@ -335,6 +335,13 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     await trial(guest, 2, { op: 'replay', index: 0, actions: [play] })
     await trial(guest, 2, { op: 'hints' })
     await trial(guest, 2, { op: 'auto', count: 1, level: 2 })
+    const emptyCpu = { ...position, hands: [position.hands[0], []] }
+    await trial(guest, 2, emptyCpu, false)
+    await trial(guest, 2, { ...emptyCpu, noCpuTurn: true })
+    const handoff = await trial(guest, 2, { op: 'action', index: 0, action: { type: 'pass' } })
+    assert.equal(handoff.view.finished, true)
+    assert.deepEqual(handoff.view.rank, [1, 0])
+    assert.deepEqual((await trial(guest, 2, { op: 'analyze' })).view.rank, handoff.view.rank)
     await trial(guest, 2, {
       op: 'compare', settings: {}, players: 2, trace: true,
       samples: [{ action: play, hand: 3, remaining: 0, revolution: false, drew: false }],
@@ -1273,7 +1280,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const proof = await owner('learn.verify', { position })
   await poll(proof)
   await owner('learn.publish', { ...proof, title: 'example' })
-  const restricted = { ...position, noCpuTurn: true }
+  const restricted = { ...position, hands: [position.hands[0], []], noCpuTurn: true }
   await owner('learn.verify', { position: { ...restricted, noCpuTurn: 'true' } }, false, true)
   const restrictedProof = await owner('learn.verify', { position: restricted })
   assert.equal((await poll(restrictedProof)).proof.winner, 0)
@@ -1282,6 +1289,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.ok(!('recent' in puzzles))
   assert.equal(puzzles.items.find((p) => p.id === challenge.id).noCpuTurn, true)
   const activePuzzle = await owner('learn.start', challenge)
+  assert.deepEqual(activePuzzle.hands, restricted.hands)
   const handoff = await owner('learn.move', { nonce: activePuzzle.nonce, action: { type: 'pass' } })
   await poll(handoff)
   const loss = await owner('learn.apply', handoff)
@@ -1289,6 +1297,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.equal(loss.won, false)
   assert.equal(loss.gaveUp, false)
   assert.equal(loss.position.noCpuTurn, true)
+  assert.deepEqual(loss.hands[1], [])
+  assert.deepEqual(loss.position.hands, restricted.hands)
   assert.equal(loss.log.length, 1)
   const race = await owner('learn.race', { daily: true })
   const extra = await owner('learn.draw', { daily: true, id: race.id, step: 0 })
