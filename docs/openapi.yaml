@@ -2955,10 +2955,12 @@ components:
         cards: {type: string}
     BookEntry:
       type: object
-      required: [number, prime, last, count, hnp, discovery, kinds, recipes]
+      required: [number, prime, first, firstKind, last, count, hnp, discovery, kinds, recipes]
       properties:
         number: {$ref: '#/components/schemas/Decimal'}
         prime: {type: boolean}
+        first: {type: integer, minimum: 0, description: 指定した図鑑の範囲で閲覧できる最初の出会いの日時（ミリ秒）}
+        firstKind: {type: string, description: first に対応する出会い方}
         last: {type: integer, minimum: 0}
         count: {type: integer, minimum: 0}
         hnp: {type: boolean}

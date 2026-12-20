@@ -12,6 +12,8 @@ export const sources: Record<string, string> = {
 export type Entry = {
   number: string
   prime: boolean
+  first: number
+  firstKind: string
   last: number
   count: number
   hnp: boolean
@@ -98,29 +100,4 @@ export function exactPosition(decimal: string): [bigint, bigint] {
   if (d <= 4n * k) return [-k, 3n * k - d]
   if (d <= 6n * k) return [d - 5n * k, -k]
   return [k, d - 7n * k]
-}
-
-// At the edge of the full sieve, centre the viewport on a collected star
-// instead of throwing away the selection on zoom. For much larger rings,
-// plot just the known encounters, never testing a whole grid of huge numbers.
-export const fullSkySide = 501
-export function skyWindow(side: number, center: string, known: string[]) {
-  if (!center) return ulam(side)
-  const offset = (side - 1) / 2
-  if (Number(center) <= fullSkySide ** 2) {
-    const [x, y] = position(Number(center))
-    const ring = Math.max(Math.abs(x), Math.abs(y))
-    return ulam(side + 2 * ring)
-      .map((p) => ({ n: p.n, x: p.x - ring - x, y: p.y - ring - y }))
-      .filter((p) => p.x >= 0 && p.y >= 0 && p.x < side && p.y < side)
-  }
-  const [cx, cy] = exactPosition(center)
-  const points = []
-  for (const n of known) {
-    const [a, b] = exactPosition(n)
-    const x = Number(a - cx) + offset
-    const y = Number(b - cy) + offset
-    if (x >= 0 && y >= 0 && x < side && y < side) points.push({ x, y, n })
-  }
-  return points
 }

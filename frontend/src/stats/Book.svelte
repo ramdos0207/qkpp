@@ -37,7 +37,7 @@
     filter = 'all'
   $: digits = search.normalize('NFKC').trim()
   $: found = book?.entries.filter((e) => e.hnp).length || 0
-  $: visible = (book?.entries || [])
+  $: visible = (sky ? [] : book?.entries || [])
     .filter((e) => {
       if (!e.number.includes(digits)) return false
       if (size && e.number.length !== size) return false
@@ -85,32 +85,38 @@
   }
 </script>
 
-<div class="page">
-  <div class="spread">
-    <h2>
-      {scope === 'all' ? 'サイト全体' : own ? '自分' : (book?.owner.name || '') + 'さん'}の{sky
-        ? '夜空'
-        : pairs
+<div class="page" class:night={sky}>
+  {#if !sky}
+    <div class="spread">
+      <h2>
+        {scope === 'all' ? 'サイト全体' : own ? '自分' : (book?.owner.name || '') + 'さん'}の{pairs
           ? '2枚素数'
           : '図鑑'}
-    </h2>
-    <div class="row">
-      <select aria-label="図鑑の範囲" bind:value={scope}>
-        <option value="me">{!handle || handle === $me.handle ? '自分' : '個人'}</option>
-        <option value="all">サイト全体</option>
-      </select>
-      {#if pairs || sky}<a class="button" href={'#/stats/book' + suffix}>図鑑</a>{/if}
-      {#if !pairs}<a class="button" href={'#/stats/pairs' + suffix}>2枚素数表</a>{/if}
-      {#if !sky}<a class="button" href={'#/stats/sky' + suffix}>夜空ビュー</a>{/if}
+      </h2>
+      <div class="row">
+        <select aria-label="図鑑の範囲" bind:value={scope}>
+          <option value="me">{!handle || handle === $me.handle ? '自分' : '個人'}</option>
+          <option value="all">サイト全体</option>
+        </select>
+        {#if pairs}<a class="button" href={'#/stats/book' + suffix}>図鑑</a>{/if}
+        {#if !pairs}<a class="button" href={'#/stats/pairs' + suffix}>2枚素数表</a>{/if}
+        <a class="button" href={'#/stats/sky' + suffix}>夜空ビュー</a>
+      </div>
     </div>
-  </div>
-  {#if $request.error}
+  {/if}
+  {#if sky}
+    <Sky
+      {subject}
+      {book}
+      error={$request.error}
+      bind:scope
+      individual={!handle || handle === $me.handle ? '自分' : '@' + handle}
+    />
+  {:else if $request.error}
     <p class="error">{$request.error}</p>
   {:else if book}
     {#if pairs}
       <Pairs {book} {subject} />
-    {:else if sky}
-      <Sky entries={book.entries} {subject} />
     {:else}
       <div class="panel overview">
         <div>
@@ -273,6 +279,9 @@
 </div>
 
 <style>
+  .night {
+    flex: 1;
+  }
   .overview {
     display: grid;
     grid-template-columns: 1fr 1fr 1.4fr;

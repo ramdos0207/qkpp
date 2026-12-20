@@ -108,9 +108,12 @@ fn book(db: &Db, uid: &str, data: &Value) -> Reply {
     let all = data["scope"] == "all";
     let person = target(db, uid, data, "book")?;
     #[derive(Default, Serialize)]
+    #[serde(rename_all = "camelCase")]
     struct Item<'a> {
         number: &'a str,
         prime: bool,
+        first: i64,
+        first_kind: &'a str,
         last: i64,
         count: usize,
         hnp: bool,
@@ -142,8 +145,14 @@ fn book(db: &Db, uid: &str, data: &Value) -> Reply {
             let entry = entries.entry(e.number.as_str()).or_insert_with(|| Item {
                 number: &e.number,
                 prime: e.prime,
+                first: e.at,
+                first_kind: &e.kind,
                 ..Default::default()
             });
+            if e.at < entry.first {
+                entry.first = e.at;
+                entry.first_kind = &e.kind;
+            }
             entry.last = entry.last.max(e.at);
             entry.count += 1;
             entry.hnp |= e.hnp;

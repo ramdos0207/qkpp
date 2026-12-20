@@ -69,6 +69,7 @@
         ? 'math'
         : section
   $: page = Object.hasOwn(routes, pageId) ? routes[pageId]() : undefined
+  $: night = pageId === 'stats' && $route[1] === 'sky'
   $: title =
     section === 'settings'
       ? '設定'
@@ -211,7 +212,7 @@
     </div>
   {/if}
 {/if}
-<main id="content" class:shell={!overlay} class:overlay tabindex="-1">
+<main id="content" class:shell={!overlay} class:overlay class:night tabindex="-1">
   <svelte:boundary>
     {#if !section}
       {#key $identityVersion}<Home />{/key}
@@ -238,7 +239,7 @@
     {/snippet}
   </svelte:boundary>
 </main>
-{#if !overlay && !['room', 'watch', 'replay'].includes(section)}
+{#if !overlay && !night && !['room', 'watch', 'replay'].includes(section)}
   <footer>
     <div class="shell foot">
       {@render logo(32)}
@@ -333,6 +334,19 @@
   main.shell {
     padding-block: 32px 48px;
     min-height: calc(100dvh - 180px);
+  }
+  :global(#app):has(> main.night) {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+    container-type: inline-size;
+  }
+  main.shell.night {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 12px 0;
+    min-height: 0;
   }
   main:focus {
     outline: none;

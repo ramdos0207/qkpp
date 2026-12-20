@@ -605,6 +605,34 @@ mod tests {
         }
     }
     #[test]
+    fn first_encounter_uses_only_the_requested_books_visible_records() {
+        let mut db = Db::default();
+        add(&mut db, "alice");
+        add(&mut db, "bob");
+        for (uid, kind, at) in [
+            ("alice", "lookup", 10),
+            ("alice", "seen", 20),
+            ("alice", "play", 40),
+            ("bob", "miss", 30),
+        ] {
+            encounter(&mut db, uid, kind, "57", "57", "");
+            db.stats.logs.get_mut(uid).unwrap().last_mut().unwrap().at = at;
+        }
+        for (viewer, params, first, kind) in [
+            ("alice", json!({}), 10, "lookup"),
+            ("bob", json!({"handle":"alice"}), 20, "seen"),
+            ("alice", json!({"scope":"all"}), 30, "miss"),
+        ] {
+            let book = read(&db, viewer, "stats.book", &params).unwrap();
+            let entry = &book["entries"][0];
+            assert_eq!(entry["number"], "57");
+            assert_eq!(entry["first"], first);
+            assert_eq!(entry["firstKind"], kind);
+            assert_eq!(entry["last"], 40);
+        }
+    }
+
+    #[test]
     fn only_matching_personal_online_plays_discover() {
         let mut db = Db::default();
         add(&mut db, "alice");

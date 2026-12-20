@@ -70,7 +70,7 @@
   }
 </script>
 
-<div class="page">
+<div class="page" class:night={page === 'sky'}>
   <div class="spread">
     <h1>統計</h1>
     <a href="#/history">対局履歴</a>
@@ -298,6 +298,17 @@
 </div>
 
 <style>
+  .night {
+    gap: 12px;
+  }
+  @media (max-width: 767px) {
+    .night .tabs {
+      column-gap: 12px;
+    }
+    .night .tabs a {
+      padding-inline: 0;
+    }
+  }
   select {
     width: auto;
   }

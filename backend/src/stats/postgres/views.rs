@@ -167,7 +167,8 @@ pub(super) async fn book(tx: &Transaction<'_>, db: &Db, uid: &str, data: &Value)
             array_agg(DISTINCT kind),array_agg(DISTINCT cards) FILTER(WHERE kind='play'
                 AND cards<>''),
             bool_or(kind='play' AND prime AND octet_length(cards)=2 AND
-                strpos(cards,'X')=0)
+                strpos(cards,'X')=0),
+            min(at_ms) AS first_at, (array_agg(kind ORDER BY at_ms,seq))[1] AS first_kind
             FROM qk_encounters e JOIN qk_users u ON id=e.uid
             WHERE CASE WHEN $1 THEN kind IN ('play','miss') AND (handle<>'' OR deleted)
                 ELSE uid=$2 AND at_ms>=$3 AND ($4 OR kind IN
@@ -183,6 +184,7 @@ pub(super) async fn book(tx: &Transaction<'_>, db: &Db, uid: &str, data: &Value)
             pairs.remove(number);
         }
         entries.push(json!({"number":number,"prime":r.get::<_,bool>(1),"last":r.get::<_,i64>(2),
+            "first":r.get::<_,i64>("first_at"),"firstKind":r.get::<_,String>("first_kind"),
             "count":r.get::<_,i64>(3),"hnp":r.get::<_,bool>(4),"discovery":r.get::<_,bool>(5),
             "kinds":r.get::<_,Vec<String>>(6),"recipes":r.get::<_,Option<Vec<String>>>(7).unwrap_or_default()}));
     }
