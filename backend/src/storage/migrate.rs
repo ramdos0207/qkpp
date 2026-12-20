@@ -33,8 +33,8 @@ pub(super) async fn initialize(tx: &Transaction<'_>) -> Result {
             .get::<_, i32>(0);
         match version {
             1 => add_turn_summaries(tx).await?,
-            2..=5 => {}
-            6 => return Ok(()),
+            2..=6 => {}
+            7 => return Ok(()),
             _ => return Err("Unsupported QK++ schema version".into()),
         }
         if version < 3 {
@@ -56,12 +56,17 @@ pub(super) async fn initialize(tx: &Transaction<'_>) -> Result {
             )
             .await?;
         }
-        // Keep historical data out of the active schema without deleting it on upgrade.
+        if version < 6 {
+            // Keep historical data out of the active schema without deleting it on upgrade.
+            tx.batch_execute("ALTER TABLE IF EXISTS qk_reports RENAME TO qk_legacy_reports")
+                .await?;
+        }
         tx.batch_execute(
-            "ALTER TABLE IF EXISTS qk_reports RENAME TO qk_legacy_reports;
-             UPDATE qk_schema SET version=6",
+            "ALTER TABLE qk_hands ADD COLUMN field_play json;
+             UPDATE qk_schema SET version=7",
         )
         .await?;
+        stats::postgres::backfill_field_plays(tx).await?;
         return Ok(());
     }
     tx.batch_execute(include_str!("schema.sql")).await?;
@@ -104,6 +109,8 @@ pub(super) async fn initialize(tx: &Transaction<'_>) -> Result {
             )?;
             persist(tx, &empty, &db).await?;
         }
+        // Rooms and match rows can come from different legacy batches.
+        stats::postgres::backfill_field_plays(tx).await?;
         tx.batch_execute("CLOSE legacy; DELETE FROM qk_items")
             .await?;
     }
@@ -206,6 +213,47 @@ mod tests {
         assert_eq!(
             json!(super::super::decode_snapshot(data).unwrap()),
             json!(db)
+        );
+    }
+
+    #[test]
+    fn old_snapshots_restore_field_plays_and_keep_them_after_reload() {
+        let mut db = Db::default();
+        let uid = "alice";
+        db.users.insert(
+            uid.into(),
+            User {
+                id: uid.into(),
+                ..Default::default()
+            },
+        );
+        let room = db
+            .write(
+                uid,
+                "play.solo",
+                &json!({"level":1,"settings":{"handSize":2,"deck":"4*X"}}),
+            )
+            .unwrap();
+        db.write(
+            uid,
+            "play.action",
+            &json!({"id":room["id"],"index":0,
+            "action":{"type":"play","cards":["X","X"],"jokers":[2,3]}}),
+        )
+        .unwrap();
+        let mut old = json!(db);
+        let hand = &mut old["stats"]["games"][0]["hands"][0];
+        let play = hand.as_object_mut().unwrap().remove("field_play").unwrap();
+        assert_eq!(play["outcome"], "other");
+        let restored = decode_snapshot(old).unwrap();
+        assert_eq!(
+            json!(restored)["stats"]["games"],
+            json!(db)["stats"]["games"]
+        );
+        let reloaded = decode_snapshot(json!(restored)).unwrap();
+        assert_eq!(
+            reloaded.read(uid, "stats.numbers", &json!({})).unwrap(),
+            db.read(uid, "stats.numbers", &json!({})).unwrap()
         );
     }
 

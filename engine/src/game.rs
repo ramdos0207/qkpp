@@ -86,6 +86,9 @@ impl Game {
 
         Table::deal(&settings, players, rng.gen(), first, previous)?.opening(settings)
     }
+    pub fn initial_turn(&self) -> usize {
+        self.opening.turn
+    }
     pub fn previous(&self) -> &[usize] {
         &self.opening.previous
     }

@@ -2,7 +2,9 @@
   import { me, route, numberInfo, dateText, toast } from '../app'
   import { query } from '../query'
   import { presets } from '../rules/types'
-  import { ratingGroups } from './model'
+  import { percent, ratingGroups } from './model'
+  import Leads from './Leads.svelte'
+  import Replies from './Replies.svelte'
   import { strategyLink } from './find'
   import Book from './Book.svelte'
   import { certificate } from '../certificate'
@@ -14,7 +16,14 @@
   let days = 0
   let onsite = false
   let imports = false
-  let strategyView = false
+  const views = ['空の場に出す', '札のある場に出す', '枚数別', '戦術別']
+  let view = views[0]
+  let side = 'all'
+  let timing = 'all'
+  let first = -1
+  let leadSize = 0
+  let replySize = 0
+  $: strategyView = view === '戦術別'
   const labels: Record<string, string> = {
     cut57: '57で場を流す',
     revolution: '1729で革命',
@@ -38,14 +47,11 @@
     $route[1] === 'pairs' || statsTabs.some(([slug]) => slug === $route[1]) ? $route[1] : 'book'
   $: owner = $route[2] || ''
   $: canInclude = scope === 'me' && !people && !preset && !matchType
+  $: filters = { scope, people, preset, matchType, days }
   $: summary = query(
     'stats.numbers',
     {
-      scope,
-      people,
-      preset,
-      matchType,
-      days,
+      ...filters,
       onsite: canInclude && onsite,
       imports: canInclude && imports,
     },
@@ -54,7 +60,6 @@
   $: leaders = query('stats.leaders', { key: rankedPreset + ':' + rankedGroup }, page === 'leaders')
   $: awards = query<any[]>('stats.awards', {}, page === 'awards')
   $: profile = query('stats.profile', {}, page === 'certificate')
-  const percent = (n: number, d: number) => (d ? ((100 * n) / d).toFixed(1) + '%' : '—')
   async function print() {
     try {
       await certificate(
@@ -113,65 +118,71 @@
     {#if $summary.error}<p class="error">{$summary.error}</p>
     {:else if $summary.data}
       {@const s = $summary.data}
-      <div class="panel row">
-        <h2>{s.games}局</h2>
-        {#if scope === 'me'}<span>{s.wins}勝 ・ 勝率 {percent(s.wins, s.games)}</span>{/if}
-      </div>
-      <div class="spread">
-        <h2>戦術エクスプローラー</h2>
-        <div class="row">
-          <button
-            aria-pressed={!strategyView}
-            class:active={!strategyView}
-            on:click={() => (strategyView = false)}
-          >
-            枚数別
-          </button>
-          <button
-            aria-pressed={strategyView}
-            class:active={strategyView}
-            on:click={() => (strategyView = true)}
-          >
-            戦術別
-          </button>
+      <section class="stack" aria-label="戦術エクスプローラー">
+        <div class="spread">
+          <h2>戦術エクスプローラー</h2>
+          <div class="row number">
+            <strong>{s.games}局</strong>
+            {#if scope === 'me'}<span>{s.wins}勝 ・ 勝率 {percent(s.wins, s.games)}</span>{/if}
+          </div>
         </div>
-      </div>
-      <small class="muted">
-        オンライン対局で{strategyView
-          ? 'その戦術を使った'
-          : '指定の枚数で出した'}人の勝率です。同じ局で何度成功しても1人につき1局と数えます。bot自身の手は除きます。
-      </small>
-      <div class="scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>{strategyView ? '戦術' : '枚数'}</th><th>対局数</th><th>勝率</th><th>
-                {strategyView ? '回数' : '誤宣言 / 試行'}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each Object.entries((strategyView ? (s.strategy ?? {}) : s.tactic) as Record<string, number[]>) as [n, t]}
-              <tr>
-                <td>
-                  {#if scope === 'me' && t[0]}
-                    <a
-                      href={strategyLink(n, strategyView, preset, people, matchType, days)}
-                      title="この戦術を使った局面を探す"
-                    >
-                      {strategyView ? labels[n] : n + '枚'}
-                    </a>
-                  {:else}{strategyView ? labels[n] : n + '枚'}{/if}
-                </td><td>{t[0]}</td><td>
-                  <div class="row">
-                    <progress value={t[1]} max={Math.max(1, t[0])}></progress>{percent(t[1], t[0])}
-                  </div>
-                </td><td>{strategyView ? t[2] : t[3] + ' / ' + t[2]}</td>
-              </tr>
-            {:else}<tr><td colspan="4" class="empty">該当する対局はありません。</td></tr>{/each}
-          </tbody>
-        </table>
-      </div>
+        <div class="tabs" role="group" aria-label="戦術の集計方法">
+          {#each views as label}
+            <button
+              class:active={view === label}
+              aria-pressed={view === label}
+              on:click={() => (view = label)}
+            >
+              {label}
+            </button>
+          {/each}
+        </div>
+        {#if view === '空の場に出す'}
+          <Leads rows={s.leads} bind:side bind:timing bind:first bind:selected={leadSize} />
+        {:else if view === '札のある場に出す'}
+          <Replies rows={s.replySizes} {filters} bind:size={replySize} />
+        {:else}
+          <small class="muted">
+            オンライン対局で{strategyView
+              ? 'その戦術を使った'
+              : '指定の枚数で出した'}人の勝率です。同じ局で何度成功しても1人につき1局と数えます。bot自身の手は除きます。
+          </small>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>{strategyView ? '戦術' : '枚数'}</th><th>対局数</th><th>勝率</th><th>
+                    {strategyView ? '回数' : '誤宣言 / 試行'}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each Object.entries((strategyView ? (s.strategy ?? {}) : s.tactic) as Record<string, number[]>) as [n, t]}
+                  <tr>
+                    <td>
+                      {#if scope === 'me' && t[0]}
+                        <a
+                          href={strategyLink(n, strategyView, preset, people, matchType, days)}
+                          title="この戦術を使った局面を探す"
+                        >
+                          {strategyView ? labels[n] : n + '枚'}
+                        </a>
+                      {:else}{strategyView ? labels[n] : n + '枚'}{/if}
+                    </td><td>{t[0]}</td><td>
+                      <div class="row">
+                        <progress value={t[1]} max={Math.max(1, t[0])}></progress>{percent(
+                          t[1],
+                          t[0],
+                        )}
+                      </div>
+                    </td><td>{strategyView ? t[2] : t[3] + ' / ' + t[2]}</td>
+                  </tr>
+                {:else}<tr><td colspan="4" class="empty">該当する対局はありません。</td></tr>{/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+      </section>
       {#if scope === 'me' && !$me.guest}
         <fieldset class="stack">
           <legend>出現頻度に含める記録</legend>
@@ -302,6 +313,13 @@
     gap: 12px;
   }
   @media (max-width: 767px) {
+    section .tabs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    section .tabs button {
+      padding-inline: 0;
+    }
     .night .tabs {
       column-gap: 12px;
     }
@@ -325,7 +343,7 @@
     grid-template-columns: repeat(auto-fit, minmax(min(264px, 100%), 1fr));
     gap: 24px;
   }
-  .number {
+  button.number {
     word-break: break-all;
     text-align: left;
   }

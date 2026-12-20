@@ -21,6 +21,35 @@ fn cutoff(db: &Db, uid: &str) -> i64 {
     start(day(if u.registered() { u.created } else { now() }))
 }
 
+// One-time upgrade. Bound replay memory and use the same committed frames
+// and one-based step numbers as a newly finished match.
+pub(crate) async fn backfill_field_plays(tx: &Transaction<'_>) -> Result {
+    let rooms = tx.bind("SELECT DISTINCT room FROM qk_hands", &[]).await?;
+    let update = tx
+        .prepare(
+            "UPDATE qk_hands SET field_play=p.value FROM json_each($2) p
+         WHERE room=$1 AND step=p.key::bigint",
+        )
+        .await?;
+    loop {
+        let chunk = tx.query_portal(&rooms, 8).await?;
+        if chunk.is_empty() {
+            break;
+        }
+        let ids = chunk.iter().map(|r| r.get(0)).collect::<Vec<String>>();
+        let mut db = Db::default();
+        play::postgres::rooms(tx, &mut db, &ids).await?;
+        for id in ids {
+            if let Some(game) = db.play.finished_score_sheet(&id) {
+                let plays = super::tactics::classify(&game);
+                tx.execute(&update, &[&id, &storage::document(plays)])
+                    .await?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) async fn ratings(tx: &Transaction<'_>, db: &mut Db, ids: &[String]) -> Result {
     for r in tx
         .query(
@@ -207,6 +236,7 @@ async fn games(tx: &Transaction<'_>, db: &mut Db, ids: &[String], hands: Hands<'
                 cut: r.get("cut"),
                 after_draw: r.get("after_draw"),
                 step: r.get::<_, i64>("step") as usize,
+                field_play: r.try_get::<_, Option<Json<_>>>("field_play")?.map(|x| x.0),
             });
         }
     }
@@ -400,7 +430,11 @@ pub(crate) async fn load(
                 _ => views::details(tx, db, uid, data).await?,
             }
         }
-        "stats.numbers" => return Ok(Some(views::numbers(tx, db, uid, data).await?)),
+        "stats.numbers" | "stats.replies" => {
+            return Ok(Some(
+                views::numbers(tx, db, uid, data, op == "stats.replies").await?,
+            ));
+        }
         "stats.leaders" => return Ok(Some(views::leaders(tx, db, data).await?)),
         "stats.awards" => return Ok(Some(views::awards(tx, uid).await?)),
         _ => {}

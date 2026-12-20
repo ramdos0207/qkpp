@@ -49,7 +49,7 @@ const sections: Record<string, string[][]> = {
     ['stats/book', '素数図鑑', 'HNP 出会い 新種発見 すれ違い'],
     ['stats/pairs', '2枚以下の素数', '2枚素数表 1枚出し 2枚出し 図鑑 達成率'],
     ['stats/sky', '夜空ビュー', 'ウラム 螺旋 星 図鑑'],
-    ['stats/numbers', '成績・戦術', '戦術エクスプローラー 勝率 枚数 誤宣言'],
+    ['stats/numbers', '成績・戦術', '戦術エクスプローラー 勝率 枚数 誤宣言 初手 先手 後手 返し'],
     ['stats/leaders', 'ランキング', 'レート 順位 スコア'],
     ['stats/awards', '実績', 'バッジ 獲得'],
     ['stats/certificate', '段級位', '免状 PDF'],

@@ -79,6 +79,7 @@ impl Sample {
                 hand_before: 0,
                 emptied_deck: false,
                 revolution_changed: false,
+                next_turn: None,
                 give_to: None,
                 lead_to: None,
                 draw_to: None,

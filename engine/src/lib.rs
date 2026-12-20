@@ -74,6 +74,9 @@ pub struct MoveRecord {
     pub emptied_deck: bool,
     #[serde(skip)]
     pub revolution_changed: bool,
+    /// Seat on turn in the committed position after this action, unless finished.
+    #[serde(skip)]
+    pub next_turn: Option<usize>,
     #[serde(default, rename = "giveTo", skip_serializing_if = "Option::is_none")]
     pub give_to: Option<usize>,
     /// A changed lead on the newly empty table. Older games and ordinary

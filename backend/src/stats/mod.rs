@@ -2,6 +2,7 @@ mod awards;
 mod history;
 pub(crate) mod postgres;
 mod rating;
+mod tactics;
 mod views;
 use crate::{Db, Reply, Shared, User, day, events, field, now, play, social};
 use qk_engine::{Action, Game};
@@ -10,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
+pub(crate) use tactics::restore_field_plays;
 pub use views::read;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -76,6 +78,8 @@ struct Hand {
     #[serde(default)]
     after_draw: bool,
     step: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    field_play: Option<tactics::FieldPlay>,
 }
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -383,6 +387,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
         }
     }
     let mut hands = vec![];
+    let mut field_plays = tactics::classify(game);
     let mut plays = 0;
     let mut outcomes = json!({});
     let official = game.settings.official();
@@ -418,6 +423,7 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
                 && game.log[i - 1].seat == m.seat
                 && matches!(game.log[i - 1].action, Action::Draw),
             step,
+            field_play: field_plays.remove(&step),
         });
     }
     let mut awards = awards::finish(db, game, players, &hands);

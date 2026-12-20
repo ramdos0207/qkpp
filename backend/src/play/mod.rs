@@ -106,6 +106,13 @@ pub fn public(db: &Db, room: &str) -> bool {
         .is_some_and(|r| r.config.access == Access::Public)
 }
 
+impl Play {
+    /// Internal source for migrating statistics. Never send this to a viewer.
+    pub(crate) fn finished_score_sheet(&self, id: &str) -> Option<Arc<Game>> {
+        self.rooms.get(id).filter(|room| room.done())?.record()
+    }
+}
+
 pub(crate) const HISTORY_FIELDS: usize = 3;
 
 pub(crate) fn turn_summary(db: &Db, room: &str) -> Option<qk_engine::events::TurnSummary> {

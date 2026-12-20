@@ -1223,6 +1223,34 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.equal(ratings['standard:2'].games, 1)
   const singles = await leaders('standard:2')
   assert.deepEqual(singles.map(([, player]) => player.id), [host.me.id])
+  // An actual exchange. The same joker recipe can have different values.
+  const exchange = await owner('play.create')
+  await owner('play.config', {
+    ...exchange, config: { first: 0, settings: { handSize: 4, deck: '8*X' } },
+  })
+  await peer('play.join', exchange)
+  await peer('play.ready', { ...exchange, ready: true })
+  await owner('play.start', exchange)
+  for (const [index, jokers] of [[2, 3], [3, 7], [4, 1]].entries()) {
+    await (index === 1 ? peer : owner)('play.action', {
+      ...exchange, index, action: { type: 'play', cards: ['X', 'X'], jokers },
+    })
+  }
+  const filter = { people: 2, matchType: 'human', preset: 'standard', days: 7 }
+  const lead = await owner('stats.numbers', filter)
+  assert.deepEqual(lead.leads, [
+    { starter: true, opening: true, firstCards: 2, size: 2, outcome: 'other', count: 1, wins: 1 },
+  ])
+  assert.deepEqual((await peer('stats.numbers', filter)).replySizes, [
+    { size: 2, digits: 2, count: 1, answered: 1 },
+  ])
+  assert.deepEqual(await peer('stats.replies', { ...filter, size: 2, term: 'xx' }), {
+    total: 1, rows: [{ cards: 'XX', number: '37', count: 1, answered: 1 }],
+  })
+  assert.deepEqual(await peer('stats.replies', { ...filter, scope: 'all', size: 2, byValue: true, offset: 1 }), {
+    total: 2, rows: [{ cards: 'XX', number: '37', count: 1, answered: 1 }],
+  })
+  assert.deepEqual(await peer('stats.replies', { size: 2, term: '41' }), { total: 0, rows: [] })
   // Solve, check a new puzzle, publish and start a daily challenge.
   const puzzle = { id: 'cut' }
   await owner('learn.catalog')

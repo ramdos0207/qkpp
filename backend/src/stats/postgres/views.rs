@@ -289,6 +289,7 @@ pub(super) async fn numbers(
     db: &Db,
     uid: &str,
     data: &Value,
+    replies: bool,
 ) -> Result<Reply> {
     let all = data["scope"] == "all";
     let preset = field(data, "preset");
@@ -313,6 +314,30 @@ pub(super) async fn numbers(
     } else {
         since.max(cutoff(db, uid))
     };
+    if replies {
+        let query = match stats::tactics::ReplyQuery::parse(data) {
+            Ok(q) => q,
+            Err(e) => return Ok(Err(e)),
+        };
+        let row = tx
+            .query_one(
+                concat!(include_str!("hands.sql"), include_str!("replies.sql")),
+                &[
+                    &uid,
+                    &all,
+                    &preset,
+                    &people,
+                    &kind,
+                    &games_since,
+                    &query.size,
+                    &query.term,
+                    &query.by_value,
+                    &query.offset,
+                ],
+            )
+            .await?;
+        return Ok(Ok(row.try_get(0)?));
+    }
     let logs_since = if db.users[uid].registered() {
         since
     } else {
@@ -321,7 +346,7 @@ pub(super) async fn numbers(
     let extra = !all && preset.is_empty() && people == 0 && kind.is_empty();
     let row = tx
         .query_one(
-            include_str!("numbers.sql"),
+            concat!(include_str!("hands.sql"), include_str!("numbers.sql")),
             &[
                 &uid,
                 &all,

@@ -45,11 +45,11 @@ async fn game(tx: &Transaction<'_>, g: &Match) -> Result {
     if !g.hands.is_empty() {
         tx.execute(
             "INSERT INTO qk_hands(room,step,actor,number,cards,prime,penalty,went_out,
-                 factors,used_joker,revolution,cut,after_draw)
+                 factors,used_joker,revolution,cut,after_draw,field_play)
              SELECT $1,* FROM json_to_recordset($2) AS x(
                  step bigint,uid text,number text,cards text,prime boolean,penalty boolean,
                  \"out\" boolean,factors boolean,used_joker boolean,revolution boolean,
-                 cut boolean,after_draw boolean)",
+                 cut boolean,after_draw boolean,field_play json)",
             &[&g.id, &crate::storage::document(&g.hands)],
         )
         .await?;

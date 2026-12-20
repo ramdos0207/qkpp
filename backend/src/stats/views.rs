@@ -172,7 +172,8 @@ fn book(db: &Db, uid: &str, data: &Value) -> Reply {
     missing.sort_by_key(|s| s.parse::<u32>().unwrap());
     Ok(json!({"entries":entries,"missing":missing,"total":total,"owner":identity(db,person)}))
 }
-fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
+fn numbers(db: &Db, uid: &str, data: &Value, replies: Option<tactics::ReplyQuery>) -> Reply {
+    let mut explorer = tactics::Explorer::default();
     let all = data["scope"] == "all";
     let preset = field(data, "preset");
     let people = data["people"].as_u64().unwrap_or_default() as usize;
@@ -219,6 +220,10 @@ fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
         let mut applied = HashSet::new();
         for h in &g.hands {
             if !all && h.uid != uid || h.uid.starts_with("bot:") {
+                continue;
+            }
+            explorer.count(h, g, replies.as_ref());
+            if replies.is_some() {
                 continue;
             }
             let group = if h.penalty {
@@ -269,6 +274,10 @@ fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
             }
         }
     }
+    if let Some(query) = replies {
+        return Ok(explorer.page(&query));
+    }
+    let (leads, reply_sizes) = explorer.summary();
     // Approved physical records and self-reports affect personal
     // frequencies only. Neither has server-verified finish order or rules.
     if !all && preset.is_empty() && people == 0 && match_type.is_empty() {
@@ -294,7 +303,8 @@ fn numbers(db: &Db, uid: &str, data: &Value) -> Reply {
         sorted
     });
     Ok(
-        json!({"games":count,"wins":wins,"lists":lists,"tactic":tactic,"strategy":strategy,"supplemental":supplemental}),
+        json!({"games":count,"wins":wins,"lists":lists,"tactic":tactic,"strategy":strategy,"supplemental":supplemental,
+            "leads":leads,"replySizes":reply_sizes}),
     )
 }
 pub(super) fn leaderboard_key(data: &Value) -> String {
@@ -363,7 +373,8 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
         "stats.detail" => details(db, uid, data),
         "stats.book" => book(db, uid, data),
         "stats.history" => history::history(db, uid, data),
-        "stats.numbers" => numbers(db, uid, data),
+        "stats.numbers" => numbers(db, uid, data, None),
+        "stats.replies" => numbers(db, uid, data, Some(tactics::ReplyQuery::parse(data)?)),
         "stats.leaders" => leaders(db, data),
         "stats.awards" => {
             let total = db.users.values().filter(|u| u.registered()).count();

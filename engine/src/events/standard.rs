@@ -432,6 +432,7 @@ impl Table {
             hand_before,
             emptied_deck: !drawn.is_empty() && p.deck.is_empty(),
             revolution_changed,
+            next_turn: (!self.finished()).then_some(p.turn),
             give_to: None,
             lead_to: None,
             draw_to: None,

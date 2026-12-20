@@ -1106,19 +1106,43 @@ paths:
             access: 全員
             effect: read
             request:
-              type: object
-              properties:
-                scope: {type: string}
-                preset: {type: string}
-                people: {type: integer, minimum: 0}
-                days:
-                  type: integer
-                  enum: [0, 7, 30, 365]
-                  description: 日本時間の今日を含む日数。0は全期間。
-                matchType: {type: string, enum: ['', human, bot, rated, casual]}
-                onsite: {type: boolean, description: 承認した対面記録を個人の頻度に加える}
-                imports: {type: boolean, description: 自己申告した数譜を個人の頻度に加える}
+              allOf:
+                - {$ref: '#/components/schemas/StatsFilter'}
+                - type: object
+                  properties:
+                    onsite: {type: boolean, description: 承認した対面記録を個人の頻度に加える}
+                    imports: {type: boolean, description: 自己申告した数譜を個人の頻度に加える}
             result: {$ref: '#/components/schemas/Frequency'}
+          stats.replies:
+            summary: 札がある場に正しく出した手を主札の並びと宣言値で集計する
+            access: 全員
+            effect: read
+            request:
+              allOf:
+                - {$ref: '#/components/schemas/StatsFilter'}
+                - type: object
+                  required: [size]
+                  properties:
+                    size: {type: integer, minimum: 1, maximum: 864, description: 主札の枚数}
+                    term: {type: string, maxLength: 1728, description: 主札の並びまたは10進の値と完全一致。空なら全件}
+                    byValue: {type: boolean, description: 大きい順。Xを最大とする。省略時は回数の多い順、同数なら大きい順}
+                    offset: {type: integer, minimum: 0, maximum: 2147483647}
+            result:
+              type: object
+              required: [total, rows]
+              properties:
+                total: {type: integer, minimum: 0, description: 検索に一致した並びと値の組の数}
+                rows:
+                  type: array
+                  maxItems: 30
+                  items:
+                    type: object
+                    required: [cards, number, count, answered]
+                    properties:
+                      cards: {type: string, description: 主札の並び。スートなし}
+                      number: {type: string, pattern: '^([0-9]+|X)$'}
+                      count: {type: integer, minimum: 1}
+                      answered: {type: integer, minimum: 0, description: 同じ場でさらに返された回数}
           stats.leaders:
             summary: ランキングを取得する。レートは公式プリセットごとに2人戦と3人以上の2区分
             access: 全員
@@ -1552,6 +1576,7 @@ components:
             - stats.book
             - stats.history
             - stats.numbers
+            - stats.replies
             - stats.leaders
             - stats.awards
             - math.mark
@@ -3061,11 +3086,49 @@ components:
                       text: {type: string, description: 数譜の1手}
                       number: {type: string}
                       penalty: {type: boolean}
+    StatsFilter:
+      type: object
+      properties:
+        scope: {type: string}
+        preset: {type: string}
+        people: {type: integer, minimum: 0}
+        days:
+          type: integer
+          enum: [0, 7, 30, 365]
+          description: 日本時間の今日を含む日数。0は全期間。
+        matchType: {type: string, enum: ['', human, bot, rated, casual]}
     Frequency:
       type: object
       description: lists は素数・合成数・誤宣言の順の頻度表です。tactic は主札枚数から対局者別の使用局数、勝局数、手数、誤宣言数へのマップです。
-      required: [games, wins, lists, tactic, strategy, supplemental]
+      required: [games, wins, lists, tactic, strategy, supplemental, leads, replySizes]
       properties:
+        leads:
+          type: array
+          description: 空の場への試行。グロタンカットとXの1枚出しを除き、bot自身の手は数えない。
+          items:
+            type: object
+            required: [starter, opening, firstCards, size, outcome, count, wins]
+            properties:
+              starter: {type: boolean, description: 対局の先手}
+              opening: {type: boolean, description: その人がその局で初めて空の場に出した対象手}
+              firstCards: {type: integer, minimum: 0, description: その局で最初に成立した場の枚数。成立なしは0}
+              size: {type: integer, minimum: 1, description: 試行した主札の枚数}
+              outcome:
+                enum: [miss, unanswered, lost, regained, other]
+                description: 誤宣言、返されず続けて先手、返されて相手が先手、返し直して先手、その他（終局など）
+              count: {type: integer, minimum: 1}
+              wins: {type: integer, minimum: 0, description: その局に勝った試行数}
+        replySizes:
+          type: array
+          description: 札がある場に正しく出した手の分布。bot自身の手は除く。枚数ごとの合計が出現率の分母。
+          items:
+            type: object
+            required: [size, digits, count, answered]
+            properties:
+              size: {type: integer, minimum: 1}
+              digits: {type: integer, minimum: 0, description: 10進の桁数。Xの1枚出しは0}
+              count: {type: integer, minimum: 1}
+              answered: {type: integer, minimum: 0, description: 同じ場でさらに返された回数}
         strategy:
           type: object
           description: 戦術ごとの使用局数、勝局数、使用回数。cut57・revolution・joker・factors・afterDraw・out・long・faces のうち使用実績があるもの。

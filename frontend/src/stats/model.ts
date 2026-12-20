@@ -22,6 +22,7 @@ export type Entry = {
   recipes: string[]
 }
 export type Book = { entries: Entry[]; total: number; missing: string[]; owner: Identity }
+export const percent = (n: number, d: number) => (d ? ((100 * n) / d).toFixed(1) + '%' : '—')
 export const numeric = (a: string, b: string) => a.length - b.length || a.localeCompare(b)
 
 export const ratingGroups: Record<string, string> = { 2: '2人戦', 3: '3人以上' }

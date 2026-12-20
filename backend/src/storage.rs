@@ -425,7 +425,9 @@ fn decode_snapshot(mut root: serde_json::Value) -> Result<Db> {
         }
     }
     visit(&mut root);
-    Ok(serde_json::from_value(root)?)
+    let mut db = serde_json::from_value(root)?;
+    stats::restore_field_plays(&mut db);
+    Ok(db)
 }
 
 #[cfg(test)]

@@ -274,8 +274,22 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
 
         // Force failure after the room UPDATE, while inserting the results.
         // A retry must finish the same game exactly once.
-        write(&app, "play.solo", &json!({"level":1})).await.unwrap();
+        write(
+            &app,
+            "play.solo",
+            &json!({"level":1,"settings":{"handSize":3,"deck":"6*X"}}),
+        )
+        .await
+        .unwrap();
         let game = read(&app, "play.lobby", &json!({})).await["rooms"][0].clone();
+        write(
+            &app,
+            "play.action",
+            &json!({"id":game["id"],"index":0,
+            "action":{"type":"play","cards":["X","X"],"jokers":[2,3]}}),
+        )
+        .await
+        .unwrap();
         control
             .batch_execute(
                 "ALTER TABLE qk_results ADD CONSTRAINT reject_results CHECK(false) NOT VALID",
@@ -302,6 +316,12 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
             read(&app, "stats.history", &json!({})).await[0]["id"],
             game["id"]
         );
+        let numbers = read(&app, "stats.numbers", &json!({})).await;
+        assert_eq!(
+            numbers["leads"],
+            json!([{"size":2,"firstCards":2,"starter":true,
+            "opening":true,"outcome":"other","count":1,"wins":0}])
+        );
         // Unrelated history should not increase the resident or per-user state.
         control
             .batch_execute(
@@ -315,7 +335,7 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
         // Both versions predate traQ. Only version 1 lacks turn summaries.
         control
             .batch_execute(
-                "DROP TABLE qk_feedback; ALTER TABLE qk_users DROP COLUMN traq_id,
+                "ALTER TABLE qk_hands DROP COLUMN field_play; DROP TABLE qk_feedback; ALTER TABLE qk_users DROP COLUMN traq_id,
                 DROP COLUMN icon_id, DROP COLUMN icon_png",
             )
             .await?;
@@ -346,9 +366,10 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
                 .query_one("SELECT version FROM qk_schema", &[])
                 .await?
                 .get::<_, i32>(0),
-            6
+            7
         );
         let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
+        assert_eq!(read(&app, "stats.numbers", &json!({})).await, numbers);
         assert_eq!(read(&app, "me", &json!({})).await["traq"], false);
         assert_eq!(
             json!(&*app.db.read().await)["stats"],
@@ -356,7 +377,7 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
         );
         assert_eq!(read(&app, "stats.profile", &json!({})).await["games"], 2);
         let book = read(&app, "stats.book", &json!({})).await;
-        assert_eq!(book["entries"].as_array().unwrap().len(), 3);
+        assert_eq!(book["entries"].as_array().unwrap().len(), 4);
         assert!(!book["missing"].as_array().unwrap().contains(&json!("11")));
         assert_eq!(
             read(&app, "play.lobby", &json!({})).await["rooms"],
@@ -380,7 +401,7 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
         // Version 3 already has traQ accounts. Preserve them when adding feedback.
         control
             .batch_execute(
-                "DROP TABLE qk_feedback; UPDATE qk_schema SET version=3;
+                "ALTER TABLE qk_hands DROP COLUMN field_play; DROP TABLE qk_feedback; UPDATE qk_schema SET version=3;
                  ALTER TABLE qk_users DROP COLUMN icon_id, DROP COLUMN icon_png;
                  UPDATE qk_users SET traq_id='existing' WHERE id='alice'",
             )
@@ -394,7 +415,8 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
         drop(app);
         control
             .batch_execute(
-                "ALTER TABLE qk_users DROP COLUMN icon_id, DROP COLUMN icon_png;
+                "ALTER TABLE qk_hands DROP COLUMN field_play;
+                 ALTER TABLE qk_users DROP COLUMN icon_id, DROP COLUMN icon_png;
                  UPDATE qk_users SET icon=to_json('A'::text) WHERE id='alice';
                  UPDATE qk_schema SET version=4",
             )
@@ -417,7 +439,8 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
         // Version 5 has icons and a separate table that new installations omit.
         control
             .batch_execute(
-                "CREATE TABLE qk_reports (id text PRIMARY KEY);
+                "ALTER TABLE qk_hands DROP COLUMN field_play;
+                 CREATE TABLE qk_reports (id text PRIMARY KEY);
                  INSERT INTO qk_reports VALUES ('old');
                  UPDATE qk_schema SET version=5",
             )
@@ -426,7 +449,7 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
         assert!(
             control
                 .query_one(
-                    "SELECT version=6 AND to_regclass('qk_reports') IS NULL
+                    "SELECT version=7 AND to_regclass('qk_reports') IS NULL
                      AND EXISTS (SELECT 1 FROM qk_legacy_reports WHERE id='old') FROM qk_schema",
                     &[],
                 )
@@ -435,6 +458,18 @@ async fn postgres_migration_roundtrip_and_rollback() -> Result {
         );
         let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
         assert_eq!(read(&app, "me", &json!({})).await["iconUrl"], url_before);
+        drop(app);
+        control
+            .batch_execute(
+                "ALTER TABLE qk_hands DROP COLUMN field_play; UPDATE qk_schema SET version=6",
+            )
+            .await?;
+        let (pg, db) = Postgres::open(&url).await?;
+        let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
+        assert_eq!(
+            read(&app, "stats.numbers", &json!({})).await["leads"],
+            numbers["leads"]
+        );
         let version = url_before
             .as_str()
             .unwrap()

@@ -1,7 +1,7 @@
--- Version 6. Milliseconds are UTC, as on the wire. JSON is used for engine
+-- Version 7. Milliseconds are UTC, as on the wire. JSON is used for engine
 -- state and variable-format documents. Unlike jsonb it preserves escaped NUL.
 CREATE TABLE qk_schema (version integer PRIMARY KEY);
-INSERT INTO qk_schema VALUES (6);
+INSERT INTO qk_schema VALUES (7);
 
 CREATE TABLE qk_users (
     id text PRIMARY KEY, handle text NOT NULL, name text NOT NULL,
@@ -61,7 +61,7 @@ CREATE TABLE qk_hands (
     cards text NOT NULL, prime boolean NOT NULL, penalty boolean NOT NULL,
     went_out boolean NOT NULL, factors boolean NOT NULL, used_joker boolean NOT NULL,
     revolution boolean NOT NULL, cut boolean NOT NULL, after_draw boolean NOT NULL,
-    PRIMARY KEY(room,step)
+    field_play json, PRIMARY KEY(room,step)
 );
 CREATE INDEX ON qk_hands(number,room) WHERE NOT penalty;
 CREATE TABLE qk_encounters (

@@ -1,16 +1,4 @@
--- Count tactics once per actor and game, frequencies once per declaration.
-WITH matches AS (
-    SELECT m.room,coalesce(r.won,false) AS won
-    FROM qk_matches m LEFT JOIN qk_results r ON r.room=m.room AND r.actor=$1
-    WHERE ($2 OR r.actor IS NOT NULL) AND m.finished_ms >= $6
-      AND ($3='' OR preset=$3) AND ($4=0 OR people=$4)
-      AND CASE $5::text WHEN 'human' THEN NOT has_bot WHEN 'bot' THEN has_bot
-            WHEN 'rated' THEN ranked WHEN 'casual' THEN NOT ranked ELSE true END
-), hands AS (
-    SELECT h.*,r.won,octet_length(cards) AS size
-    FROM matches m JOIN qk_hands h USING(room) JOIN qk_results r ON r.room=h.room AND r.actor=h.actor
-    WHERE ($2 OR h.actor=$1) AND h.actor NOT LIKE 'bot:%'
-), extra AS (
+, extra AS (
     SELECT number,prime,kind FROM qk_encounters WHERE uid=$1 AND at_ms >= $7
       AND (($8 AND kind='offline') OR ($9 AND kind='import'))
 ), freq AS (
@@ -20,6 +8,15 @@ WITH matches AS (
         UNION ALL
         SELECT CASE WHEN prime THEN 0 ELSE 1 END,number FROM extra WHERE number NOT IN ('0','1')
     ) f GROUP BY category,number
+), leads AS (
+    SELECT (field_play->>'starter')::boolean AS starter, (field_play->>'opening')::boolean AS opening,
+        (field_play->>'firstCards')::int AS "firstCards", size, field_play->>'outcome' AS outcome,
+        count(*) AS count, count(*) FILTER(WHERE won) AS wins
+    FROM hands WHERE field_play->>'outcome' IS NOT NULL GROUP BY 1,2,3,4,5
+), reply_sizes AS (
+    SELECT size, CASE WHEN number='X' THEN 0 ELSE length(number) END AS digits,
+        count(*) AS count, count(*) FILTER(WHERE (field_play->>'answered')::boolean) AS answered
+    FROM hands WHERE field_play->>'answered' IS NOT NULL GROUP BY 1,2
 ), tactics AS (
     SELECT size,json_build_array(count(*) FILTER (WHERE good),count(*) FILTER (WHERE good AND won),sum(n),sum(bad)) AS stats
     FROM (SELECT room,actor,size,won,bool_or(NOT penalty) AS good,count(*) AS n,count(*) FILTER(WHERE penalty) AS bad
@@ -37,6 +34,8 @@ SELECT json_build_object(
     'games',count(*),'wins',count(*) FILTER(WHERE won),
     'lists', (SELECT json_agg(ARRAY(SELECT json_build_array(number,n) FROM freq WHERE category=i
         ORDER BY n DESC,length(number),number COLLATE "C" LIMIT 30) ORDER BY i) FROM generate_series(0,2) i),
+    'leads',coalesce((SELECT json_agg(l ORDER BY starter,opening,"firstCards",size,outcome COLLATE "C") FROM leads l),'[]'),
+    'replySizes',coalesce((SELECT json_agg(s ORDER BY size,digits) FROM reply_sizes s),'[]'),
     'tactic',coalesce((SELECT json_object_agg(size,stats) FROM tactics),'{}'),
     'strategy',coalesce((SELECT json_object_agg(kind,stats) FROM strategy),'{}'),
     'supplemental',(SELECT json_build_array(count(*) FILTER(WHERE kind='offline'),count(*) FILTER(WHERE kind='import')) FROM extra)
