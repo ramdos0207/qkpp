@@ -13,6 +13,8 @@ const paths = [
   'stats',
   'stats/sky',
   'stats/pairs',
+  'stats/triples',
+  'stats/quads',
   'stats/numbers',
   'stats/leaders',
   'stats/awards',

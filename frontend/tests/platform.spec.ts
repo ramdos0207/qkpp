@@ -781,10 +781,15 @@ test('withdrawing book access removes the previous encounter from an open dialog
     })
     await operation(page, 'play.leave', room)
     await visitor.goto('/#/stats/book/' + owner.handle)
-    await expect(visitor.getByRole('link', { name: /2枚以下の素数の達成率/ })).toHaveAttribute(
-      'href',
-      '#/stats/pairs/' + owner.handle,
-    )
+    for (const [cards, slug] of [
+      [2, 'pairs'],
+      [3, 'triples'],
+      [4, 'quads'],
+    ]) {
+      await expect(
+        visitor.getByRole('link', { name: new RegExp(cards + '枚以下の素数の達成率') }),
+      ).toHaveAttribute('href', '#/stats/' + slug + '/' + owner.handle)
+    }
     await visitor.locator('button.item').first().click()
     const dialog = visitor.getByRole('dialog')
     await expect(dialog).toContainText('最初の出会い')
@@ -842,11 +847,7 @@ test('credential changes invalidate open devices and withdrawal requires separat
   }
 })
 
-test('the book counts short primes once and keeps filters visible on the overview', async ({
-  page,
-}) => {
-  requireFeatures('stats')
-  await page.setViewportSize({ width: 360, height: 800 })
+async function mockPrimePlays(page: Page, plays: Record<string, string[]>) {
   await page.routeWebSocket('**/api/ws', (client) => {
     const server = client.connectToServer()
     server.onMessage((frame) => {
@@ -854,27 +855,33 @@ test('the book counts short primes once and keeps filters visible on the overvie
       const reply = JSON.parse(frame)
       const book = reply.data
       if (!book?.missing) return client.send(frame)
-      const played = new Map([
-        ['11', 'J'],
-        ['113', 'AK'],
-      ])
       const at = Date.now()
-      book.entries = Array.from(played, ([number, recipe]) => ({
+      book.entries = Object.entries(plays).map(([number, recipes]) => ({
         number,
         prime: true,
-        count: 1,
+        count: recipes.length,
         first: at,
         firstKind: 'play',
         last: at,
         hnp: true,
         discovery: false,
         kinds: ['play'],
-        recipes: [recipe],
+        recipes,
       }))
-      book.missing = book.missing.filter((n: string) => !played.has(n))
+      book.missing = book.missing.filter(
+        (n: string) => !plays[n]?.some((recipe) => recipe.length <= 2 && !recipe.includes('X')),
+      )
       client.send(JSON.stringify(reply))
     })
   })
+}
+
+test('the book counts short primes once and keeps filters visible on the overview', async ({
+  page,
+}) => {
+  requireFeatures('stats')
+  await page.setViewportSize({ width: 360, height: 800 })
+  await mockPrimePlays(page, { '11': ['J'], '113': ['AK'] })
   await page.goto('/#/stats/book')
   const size = page.getByRole('combobox', { name: '十進数の桁数' })
   const cards = page.getByRole('combobox', { name: '実戦で出した枚数' })
@@ -900,13 +907,73 @@ test('the book counts short primes once and keeps filters visible on the overvie
   await expect(progress).toHaveAccessibleName('2枚以下の素数の達成率 4% （2/42）')
   await progress.press('Enter')
   await expect(page).toHaveURL(/#\/stats\/pairs$/)
-  for (const name of ['Jで11', 'AとAで11', 'AとKで113', 'Jと3で113']) {
-    await expect(button(page, name + ' 達成')).toBeVisible()
+  for (const name of ['Jで11', 'AとKで113']) {
+    await expect(button(page, name + ' この並びで達成')).toBeVisible()
+  }
+  for (const name of ['AとAで11', 'Jと3で113']) {
+    await expect(button(page, name + ' 別の並びで達成')).toHaveCSS('border-top-style', 'dashed')
   }
   await expect(page.getByRole('progressbar')).toHaveAttribute('value', '2')
   const remaining = page.getByRole('region', { name: '未達成の素数' })
   await expect(remaining.getByRole('button')).toHaveCount(40)
   await expect(remaining.getByRole('button', { name: /^(11|113)$/ })).toHaveCount(0)
+  await fits(page)
+})
+
+test('three- and four-card charts count distinct primes within the selected limit', async ({
+  page,
+}) => {
+  requireFeatures('stats')
+  await mockPrimePlays(page, {
+    '13': ['K', 'A3'],
+    '113': ['X3'],
+    '1213': ['A2K', 'A2A3'],
+    '1117': ['AAA7'],
+    '13111211': ['KJQJ'],
+  })
+  await page.goto('/#/stats/book')
+  await expect(link(page, '2枚以下の素数の達成率 2% （1/42）')).toBeVisible()
+  const triples = link(page, '3枚以下の素数の達成率 0.5% （2/337）')
+  const quads = link(page, '4枚以下の素数の達成率 0.13% （4/3049）')
+  await expect(quads).toBeVisible()
+  await triples.press('Enter')
+  await expect(page).toHaveURL(/#\/stats\/triples$/)
+  await expect(page.getByRole('heading', { name: '自分の3枚以下の素数' })).toBeVisible()
+  await expect(page.getByRole('progressbar')).toHaveAttribute('value', '2')
+  const remaining = page.getByRole('region', { name: '未達成の素数' })
+  await expect(remaining).toContainText('未達成の素数（335種類）')
+  await expect(remaining.getByRole('combobox')).toHaveCount(0)
+  await expect(button(page, 'Aと2とKで1213 この並びで達成')).toBeVisible()
+  await expect(button(page, 'AとAと3で113 未達成')).toBeVisible()
+  await page.getByLabel('1枚目').selectOption('Q')
+  await expect(button(page, 'QとAと3で1213 別の並びで達成')).toBeVisible()
+  await page.getByLabel('1枚目').selectOption('J')
+  await expect(button(page, 'JとAと7で1117 未達成')).toBeVisible()
+  await button(page, '2枚').click()
+  await expect(button(page, 'Kで13 この並びで達成')).toBeVisible()
+  await expect(button(page, 'Aと3で13 この並びで達成')).toBeVisible()
+  await expect(button(page, 'QとKで1213 別の並びで達成')).toBeVisible()
+  await page.getByLabel('図鑑の範囲').selectOption('all')
+  await link(page, '図鑑').last().click()
+  await quads.click()
+  await expect(page).toHaveURL(/#\/stats\/quads$/)
+  await expect(page.getByRole('heading', { name: 'サイト全体の4枚以下の素数' })).toBeVisible()
+  await expect(remaining).toContainText('未達成の素数（3045種類）')
+  await expect(remaining.getByRole('combobox')).toHaveCount(0)
+  await expect(button(page, 'AとAとAと7で1117 この並びで達成')).toBeVisible()
+  await page.getByLabel('2枚目').selectOption('2')
+  await expect(button(page, 'Aと2とAと3で1213 この並びで達成')).toBeVisible()
+  await page.getByLabel('1枚目').selectOption('K')
+  await page.getByLabel('2枚目').selectOption('J')
+  await button(page, 'KとJとQとJで13111211 この並びで達成').press('Enter')
+  await expect(page.getByRole('dialog')).toContainText('13111211')
+  await page.keyboard.press('Escape')
+  await remaining.getByRole('button', { name: /さらに表示/ }).click()
+  const numbers = await remaining.locator('button.num').allTextContents()
+  expect(numbers.length).toBeGreaterThan(60)
+  expect(numbers).toEqual([...new Set(numbers)].sort((a, b) => Number(a) - Number(b)))
+  expect(numbers).toContain('113')
+  expect(numbers).not.toContain('13')
   await fits(page)
 })
 
@@ -975,15 +1042,8 @@ test('a custom AA deck against a bot stays self-reported after guest registratio
   await expect(page.getByRole('progressbar', { name: '数の種類' })).toHaveAttribute('max', '42')
   await expect(page.getByRole('progressbar', { name: '数の種類' })).toHaveAttribute('value', '0')
   await expect(page.getByRole('progressbar', { name: '札の並び' })).toHaveCount(0)
-  const rank = page.getByRole('combobox', { name: '使う札で絞り込み' })
-  for (const card of ['A', 'J']) {
-    await rank.selectOption(card)
-    await expect(button(page, '113')).toBeVisible()
-    await expect(button(page, '11')).toBeVisible()
-  }
-  await rank.selectOption('Q')
-  await expect(button(page, '1213')).toBeVisible()
-  await expect(button(page, '113')).not.toBeVisible()
+  await expect(remaining.getByRole('combobox')).toHaveCount(0)
+  await expect(remaining.getByRole('button', { name: '1213' })).toBeVisible()
   await chart.getByRole('button', { name: 'AとAで11 未達成' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await expect(page.getByRole('dialog')).not.toContainText('初めて出した素数')

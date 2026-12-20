@@ -8,7 +8,7 @@
   import { strategyLink } from './find'
   import Book from './Book.svelte'
   import { certificate } from '../certificate'
-  import { statsTabs } from '../destinations'
+  import { primePages, statsTabs } from '../destinations'
   let scope = 'me'
   let people = 0
   let preset = ''
@@ -41,8 +41,8 @@
     ['counts', '実戦で出した素数の種類数'],
     ['puzzles', '詰め問題'],
   ]
-  $: page =
-    $route[1] === 'pairs' || statsTabs.some(([slug]) => slug === $route[1]) ? $route[1] : 'book'
+  $: page = statsTabs.some(([slug]) => slug === $route[1]) ? $route[1] : 'book'
+  $: primePage = primePages.find(({ slug }) => slug === $route[1])
   $: owner = $route[2] || ''
   $: filters = { scope, people, preset, matchType, days }
   $: summary = query('stats.numbers', filters, page === 'numbers')
@@ -72,15 +72,15 @@
   <nav class="tabs" aria-label="統計">
     {#each statsTabs as [slug, label]}
       <a
-        class:active={slug === page || (slug === 'book' && page === 'pairs')}
+        class:active={slug === page}
         href={'#/stats/' + slug + (owner && ['book', 'sky'].includes(slug) ? '/' + owner : '')}
       >
         {label}
       </a>
     {/each}
   </nav>
-  {#if ['book', 'sky', 'pairs'].includes(page)}
-    <Book sky={page === 'sky'} pairs={page === 'pairs'} />
+  {#if page === 'book' || page === 'sky'}
+    <Book sky={page === 'sky'} maxCards={primePage?.cards} />
   {:else if page === 'numbers'}
     <div class="row">
       <select aria-label="集計範囲" bind:value={scope}>

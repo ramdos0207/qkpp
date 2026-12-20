@@ -3,6 +3,12 @@ import { pageEnabled } from './features'
 // These are internal, stable destinations. Never turn a stored preference
 // into a free-form URL or include invitation keys in synced settings.
 export type Destination = { path: string; name: string; group: string; keywords: string }
+export const primePages = [
+  { slug: 'pairs', cards: 2 },
+  { slug: 'triples', cards: 3 },
+  { slug: 'quads', cards: 4 },
+] as const
+
 const sections: Record<string, string[][]> = {
   プレイ: [
     ['guide', '使い方', 'ヘルプ ガイド 遊び方 友達 招待 初心者'],
@@ -51,7 +57,11 @@ const sections: Record<string, string[][]> = {
   ],
   統計: [
     ['stats/book', '素数図鑑', '初めて出した素数 実戦で出した素数 出会い 新種発見 すれ違い'],
-    ['stats/pairs', '2枚以下の素数', '2枚素数表 1枚出し 2枚出し 図鑑 達成率'],
+    ...primePages.map(({ slug, cards }) => [
+      'stats/' + slug,
+      cards + '枚以下の素数',
+      `${cards}枚素数表 1枚出し ${cards}枚出し 図鑑 達成率`,
+    ]),
     ['stats/sky', '夜空ビュー', 'ウラム 螺旋 星 図鑑'],
     ['stats/numbers', '成績・戦術', '戦術エクスプローラー 勝率 枚数 誤宣言 初手 先手 後手 返し'],
     ['stats/leaders', 'ランキング', 'レート 順位 スコア'],

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { features, pageEnabled } from './features'
+  import { primePages } from './destinations'
   import { route } from './app'
   import BotSdk from './play/BotSdk.svelte'
   import AssemblyScriptGuide from './rules/events/AssemblyScriptGuide.svelte'
@@ -285,7 +286,9 @@
       </p>
       <div class="row">
         <a href="#/stats/book">素数図鑑</a>
-        <a href="#/stats/pairs">2枚以下の素数</a>
+        {#each primePages as { slug, cards }}
+          <a href={'#/stats/' + slug}>{cards}枚以下の素数</a>
+        {/each}
       </div>
     </section>
   {/if}

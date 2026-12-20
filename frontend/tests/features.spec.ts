@@ -98,7 +98,7 @@ test('disabled deep links cannot load a feature, including event scorekeeping', 
   page,
 }) => {
   const paths = {
-    stats: ['stats', 'stats/sky', 'guide/book'],
+    stats: ['stats', 'stats/sky', 'stats/triples', 'stats/quads', 'guide/book'],
     learn: ['learn', 'learn/editor', 'learn/puzzles/cut', '%6cearn/tutorial'],
     events: ['events', 'events/new', 'math/live/example/table'],
     clubs: ['clubs', 'clubs/example'],
@@ -124,7 +124,9 @@ test('cross-links from guides, settings, profiles and other features respect the
     'guide/review',
     'settings/home',
     'settings/notices',
-    ...(flags.stats ? ['stats/book', 'stats/pairs', 'guide/book'] : []),
+    ...(flags.stats
+      ? ['stats/book', 'stats/pairs', 'stats/triples', 'stats/quads', 'guide/book']
+      : []),
     ...(flags.learn ? ['learn', 'learn/solo', 'learn/puzzles', 'learn/tutorial'] : []),
     ...(flags.events ? ['events'] : []),
   ]) {

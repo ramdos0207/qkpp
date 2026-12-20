@@ -4,11 +4,12 @@
   import { query } from '../query'
   import { numeric, sources, type Book } from './model'
   import Sky from './Sky.svelte'
-  import Pairs from './Pairs.svelte'
+  import { primeCollections } from './primeCharts'
+  import PrimeChart from './PrimeChart.svelte'
   import { ChevronRight, Search } from 'lucide-svelte'
 
   export let sky = false
-  export let pairs = false
+  export let maxCards: number | undefined = undefined
   let scope = 'me'
   let filter = 'all'
   let search = ''
@@ -20,6 +21,8 @@
   $: handle = $route[2] || ''
   $: request = query<Book>('stats.book', { scope, handle: scope === 'all' ? '' : handle })
   $: book = $request.data
+  $: collections = book && !sky ? primeCollections(book) : []
+  $: collection = collections.find((c) => c.cards === maxCards)
   $: own = scope === 'me' && (!handle || handle === $me.handle)
   $: subject = scope === 'all' ? '*' : own ? '' : handle
   $: suffix = handle ? '/' + handle : ''
@@ -35,7 +38,7 @@
   $: digits = search.normalize('NFKC').trim()
   $: playedPrimesLabel = scope === 'all' ? '発見された素数' : '実戦で出した素数'
   $: found = book?.entries.filter((e) => e.hnp).length || 0
-  $: visible = (sky ? [] : book?.entries || [])
+  $: visible = (sky || maxCards ? [] : book?.entries || [])
     .filter((e) => {
       if (!e.number.includes(digits)) return false
       if (size && e.number.length !== size) return false
@@ -82,16 +85,18 @@
   {#if !sky}
     <div class="spread">
       <h2>
-        {scope === 'all' ? 'サイト全体' : own ? '自分' : (book?.owner.name || '') + 'さん'}の{pairs
-          ? '2枚以下の素数'
-          : '図鑑'}
+        {scope === 'all'
+          ? 'サイト全体'
+          : own
+            ? '自分'
+            : (book?.owner.name || '') + 'さん'}の{maxCards ? maxCards + '枚以下の素数' : '図鑑'}
       </h2>
       <div class="row">
         <select aria-label="図鑑の範囲" bind:value={scope}>
           <option value="me">{!handle || handle === $me.handle ? '自分' : '個人'}</option>
           <option value="all">サイト全体</option>
         </select>
-        {#if pairs}<a class="button" href={'#/stats/book' + suffix}>図鑑</a>{/if}
+        {#if maxCards}<a class="button" href={'#/stats/book' + suffix}>図鑑</a>{/if}
       </div>
     </div>
   {/if}
@@ -107,36 +112,42 @@
   {:else if $request.error}
     <p class="error">{$request.error}</p>
   {:else if book}
-    {#if pairs}
-      <Pairs {book} {subject} />
+    {#if collection}
+      {#key collection.cards}
+        <PrimeChart {collection} {subject} />
+      {/key}
     {:else}
-      {@const collected = book.total - book.missing.length}
       <div class="panel overview">
-        <div>
-          <small>{playedPrimesLabel}</small><b class="num">
-            {found}<small> 種類</small>
-          </b>
+        <div class="totals">
+          <div>
+            <small>{playedPrimesLabel}</small><b class="num">
+              {found}<small> 種類</small>
+            </b>
+          </div>
+          <div>
+            <small>新種発見</small><b class="num">
+              {book.entries.filter((e) => e.discovery).length}<small> 種類</small>
+            </b>
+          </div>
         </div>
-        <div>
-          <small>新種発見</small><b class="num">
-            {book.entries.filter((e) => e.discovery).length}<small> 種類</small>
-          </b>
+        <div class="progress-links">
+          {#each collections as { slug, cards, total, collected, percent }}
+            <a
+              class="button progress-link"
+              href={'#/stats/' + slug + suffix}
+              aria-labelledby={slug + '-label ' + slug + '-count'}
+            >
+              <span class="spread" id={slug + '-label'}>
+                {cards}枚以下の素数の達成率<ChevronRight size={20} />
+              </span>
+              <b class="num" id={slug + '-count'}>
+                {percent}%
+                <small>（{collected}/{total}）</small>
+              </b>
+              <progress aria-labelledby={slug + '-label'} max={total} value={collected}></progress>
+            </a>
+          {/each}
         </div>
-        <a
-          class="button progress-link"
-          href={'#/stats/pairs' + suffix}
-          aria-labelledby="short-primes-label short-primes-count"
-        >
-          <span class="spread" id="short-primes-label">
-            2枚以下の素数の達成率<ChevronRight size={20} />
-          </span>
-          <b class="num" id="short-primes-count">
-            {Math.floor((collected * 100) / book.total)}%
-            <small>（{collected}/{book.total}）</small>
-          </b>
-          <progress aria-labelledby="short-primes-label" max={book.total} value={collected}
-          ></progress>
-        </a>
       </div>
       {#if $me.guest && own}
         <div class="row">
@@ -270,26 +281,49 @@
     flex: 1;
   }
   .overview {
-    display: grid;
-    grid-template-columns: 1fr 1fr 1.4fr;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 16px;
   }
-  .overview > * {
+  .totals {
+    display: flex;
+    flex-wrap: wrap;
+    flex: 1 1 auto;
+    gap: 16px;
+  }
+  .totals > div {
     display: grid;
+    flex: 1 0 auto;
     gap: 4px;
   }
+  .progress-links {
+    flex: 3 1 40rem;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    min-width: 0;
+  }
   .overview .progress-link {
+    display: grid;
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+    align-items: start;
+    gap: 4px;
     color: var(--accent);
-    padding: 12px 16px;
+    padding: 12px;
   }
   .progress-link .spread {
     flex-wrap: nowrap;
+    gap: 4px;
     text-align: left;
   }
   .progress-link b {
     color: var(--text);
+    white-space: normal;
+  }
+  .progress-link small {
+    white-space: nowrap;
   }
   .overview b {
     font-size: var(--xl);
@@ -357,12 +391,8 @@
     margin-top: 16px;
   }
   @media (max-width: 767px) {
-    .overview {
-      grid-template-columns: 1fr 1fr;
-      align-items: end;
-    }
-    .progress-link {
-      grid-column: span 2;
+    .progress-links {
+      grid-template-columns: 1fr;
     }
     form {
       flex-basis: 100%;
