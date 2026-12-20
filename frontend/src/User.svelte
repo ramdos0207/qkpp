@@ -368,13 +368,13 @@
           <div><strong>{$me.name}</strong>　@{$me.handle}</div>
           <button on:click={() => auth('logout')} disabled={saving}>ログアウト</button>
         </div>
-        <details>
-          <summary>アカウントの内部ID</summary>
+        <section>
+          <h2>アカウントの内部ID</h2>
           <div class="row">
             <code>{$me.id}</code>
             <button on:click={() => copyText($me.id, '内部IDをコピーしました。')}>コピー</button>
           </div>
-        </details>
+        </section>
         {#if $me.traq}
           <p>traQでログインしています。</p>
         {:else}

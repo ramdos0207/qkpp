@@ -806,8 +806,8 @@
         のように追加できます。未定なら
         <span class="num">|X=?</span> と書けます。{/if}
     </small>
-    <details>
-      <summary>スートを指定する</summary>
+    <section>
+      <h3>スートを指定する</h3>
       <small>
         <b class="num">{numberInput ? '12♠ 13♦' : 'Q♠K♦'}</b> や
         <b class="num">{numberInput ? '12s 13d' : 'QsKd'}</b>
@@ -849,7 +849,7 @@
           </button>
         </div>
       {/if}
-    </details>
+    </section>
   </form>
 </dialog>
 <dialog closedby="any" bind:this={options} aria-label="手札の操作">

@@ -187,7 +187,7 @@ for (const audience of ['players', 'spectators', 'analysis']) {
       await page.getByLabel('共有する情報').selectOption(audience)
       await page.getByLabel('この端末に表示する情報').selectOption({ label: '判定結果だけ' })
       await button(page, '対局を始める').click()
-      await page.getByText('画面をミラーリング', { exact: true }).click()
+      await expect(page.getByRole('heading', { name: '画面をミラーリング' })).toBeVisible()
       await button(page, 'リンクを作る').click()
       const link = page.locator('main a[href*="/math/mirror/"]')
       await mirror.goto((await link.getAttribute('href'))!)

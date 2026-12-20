@@ -189,39 +189,37 @@
     </div>
   </div>
   <PositionDealer {value} bind:dealing place={change} />
-  <details class="palette" open>
-    <summary>札を選んで追加</summary>
-    <div class="stack">
-      <div class="form-grid">
-        <label class="field">
-          追加先
-          <select bind:value={target}>
-            {#each places as z}<option value={z}>{zoneName(z)}</option>{/each}
-          </select>
-        </label>
-        <label class="field">
-          スート
-          <select bind:value={suit}>
-            {#each suits as [key, name]}<option value={key}>{name}</option>{/each}
-          </select>
-        </label>
-      </div>
-      <div class="row rank-list">
-        {#each ranks as c}
-          <button
-            class="bare"
-            on:click={() => add(c)}
-            aria-label={zoneName(target) +
-              'に' +
-              (c === 'X' ? 'ジョーカー' : label(c, $prefs.notation === 'numbers')) +
-              'を追加'}
-          >
-            <Card card={c + (c === 'X' ? '' : suit)} size={40} />
-          </button>
-        {/each}
-      </div>
+  <section class="palette stack">
+    <h4>札を選んで追加</h4>
+    <div class="form-grid">
+      <label class="field">
+        追加先
+        <select bind:value={target}>
+          {#each places as z}<option value={z}>{zoneName(z)}</option>{/each}
+        </select>
+      </label>
+      <label class="field">
+        スート
+        <select bind:value={suit}>
+          {#each suits as [key, name]}<option value={key}>{name}</option>{/each}
+        </select>
+      </label>
     </div>
-  </details>
+    <div class="row rank-list">
+      {#each ranks as c}
+        <button
+          class="bare"
+          on:click={() => add(c)}
+          aria-label={zoneName(target) +
+            'に' +
+            (c === 'X' ? 'ジョーカー' : label(c, $prefs.notation === 'numbers')) +
+            'を追加'}
+        >
+          <Card card={c + (c === 'X' ? '' : suit)} size={40} />
+        </button>
+      {/each}
+    </div>
+  </section>
   <small class="muted">
     直接入力は A・2〜9・T・J・Q・K・X、スートは末尾に s・h・d・c
     を付けます。配置した札を選ぶと、選んだ順で移動できます。
@@ -406,9 +404,6 @@
     background: var(--surface);
     padding: 12px 16px;
     border-radius: var(--large-radius);
-  }
-  .palette .stack {
-    padding-top: 12px;
   }
   .rank-list,
   .cards {

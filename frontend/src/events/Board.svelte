@@ -8,12 +8,10 @@
   export let change: Change
   export let names: Map<string, string>
   let winner = ''
-  let editing = false
   let previous = ''
   $: if (previous !== table.winner) {
     previous = table.winner
     winner = ''
-    editing = false
   }
   $: invited = table.players.includes($me.id)
   $: href = tablePath(event.id, table, $me.id)
@@ -74,10 +72,10 @@
     </div>
   {/if}
   {#if manage && (event.onsite || !table.winner)}
-    <details bind:open={editing}>
-      <summary>
+    <fieldset>
+      <legend>
         {table.winner ? '結果を訂正' : event.onsite ? '結果入力' : '開始前の不戦勝'}
-      </summary>
+      </legend>
       <div class="row">
         <select bind:value={winner} aria-label="勝者">
           <option value="">勝者を選択</option>
@@ -89,7 +87,7 @@
           {table.winner ? '訂正を確定' : '結果を確定'}
         </button>
       </div>
-    </details>
+    </fieldset>
   {/if}
 </div>
 
@@ -112,11 +110,8 @@
   .players > div:last-child {
     text-align: right;
   }
-  details {
+  fieldset {
     font-size: var(--sm);
-  }
-  summary {
-    padding-block: 8px;
   }
   select {
     flex: 1 1 136px;

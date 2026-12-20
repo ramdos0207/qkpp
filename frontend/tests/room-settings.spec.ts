@@ -15,12 +15,10 @@ async function openRoom(page: Page) {
 }
 
 async function saveTemplate(page: Page, name: string) {
-  const disclosure = page.getByText('部屋テンプレートに保存', { exact: true })
-  await disclosure.click()
+  await expect(page.getByLabel('テンプレート名')).toBeVisible()
   await page.getByLabel('テンプレート名').fill(name)
   await button(page, '保存').click()
   await expect(page.getByText('「' + name + '」を保存しました。', { exact: false })).toBeVisible()
-  await disclosure.click()
 }
 
 async function fits(page: Page) {

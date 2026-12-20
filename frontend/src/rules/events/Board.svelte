@@ -728,8 +728,8 @@
         </details>
       {/if}
       {#if lines.length}
-        <details open>
-          <summary>数譜</summary>
+        <section class="stack score">
+          <h2>数譜</h2>
           <div class="num lines" role="log" aria-label="対局中の数譜">
             {#each [...lines].reverse() as line}<div>{line}</div>{/each}
           </div>
@@ -748,7 +748,7 @@
             </button>
             <button on:click={downloadLog}>数譜を書き出す</button>
           </div>
-        </details>
+        </section>
       {/if}
       {@render side?.()}
     </div>
@@ -848,6 +848,12 @@
   }
   .edits button:not(.icon) {
     padding-inline: 8px;
+  }
+  .score {
+    gap: 8px;
+  }
+  .score h2 {
+    font-size: var(--md);
   }
   .records details > :not(summary) {
     margin-top: 8px;

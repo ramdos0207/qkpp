@@ -503,10 +503,10 @@
           <StreamLinks {room} accessKey={key} />
         {/if}
         {#if mine}
-          <details>
-            <summary>部屋テンプレートに保存</summary>
+          <section>
+            <h3>部屋テンプレートに保存</h3>
             <SaveTemplate {room} {send} {busy} />
-          </details>
+          </section>
         {/if}
       </div>
     </section>
@@ -595,9 +595,6 @@
   }
   dd {
     font-weight: 700;
-  }
-  details {
-    font-size: var(--sm);
   }
   .invite {
     flex-wrap: nowrap;

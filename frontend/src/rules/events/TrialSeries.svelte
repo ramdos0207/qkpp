@@ -162,8 +162,8 @@
     {/if}
   </section>
   {#if games.length}
-    <details>
-      <summary>各局の順位と配札番号</summary>
+    <section class="stack">
+      <h2>各局の順位と配札番号</h2>
       <div class="games">
         {#each games as game}
           <div class="stack">
@@ -183,7 +183,7 @@
           </div>
         {/each}
       </div>
-    </details>
+    </section>
   {/if}
 </div>
 

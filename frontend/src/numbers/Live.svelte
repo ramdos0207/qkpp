@@ -1018,8 +1018,8 @@
     </div>
   {/if}
   {#if !configuring}
-    <details>
-      <summary>画面をミラーリング</summary>
+    <section class="stack">
+      <h2>画面をミラーリング</h2>
       <div class="stack panel">
         <p>
           <strong>{audiences[options.audience]}</strong>　リンクを知っている人に共有します。{$online
@@ -1050,7 +1050,7 @@
           </div>
         {/if}
       </div>
-    </details>
+    </section>
   {/if}
   {#if log.length && !configuring}
     <h2>数譜　{log.length}手</h2>
@@ -1202,9 +1202,6 @@
   }
   .player label.field {
     max-width: none;
-  }
-  details .panel {
-    margin-top: 8px;
   }
   pre {
     white-space: pre-wrap;

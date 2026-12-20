@@ -195,10 +195,10 @@
       <p role="status">該当する項目がありません。検索語を変えてください。</p>
     {/each}
   </section>
-  <details>
-    <summary>SDKのソースを読む</summary>
+  <section class="stack">
+    <h3>SDKのソース</h3>
     <pre class="panel"><code>{sdk}</code></pre>
-  </details>
+  </section>
 </div>
 
 <style>
@@ -226,8 +226,5 @@
   pre {
     white-space: pre-wrap;
     line-height: 1.7;
-  }
-  details pre {
-    margin-top: 12px;
   }
 </style>

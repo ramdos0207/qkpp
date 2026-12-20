@@ -546,7 +546,9 @@ test('The current play, declarations, seats and revolution stay visible across t
     await expect(field.getByRole('img')).toHaveCount(4)
     await expect(field.getByRole('img', { name: 'ジョーカーを0として宣言' })).toHaveCount(2)
     await expect(field).toContainText('対局相手の札')
-    await page.getByText(/場の履歴/).click()
+    const history = page.locator('details').filter({ hasText: '場の履歴' })
+    await expect(history).toHaveJSProperty('open', false)
+    await history.locator('summary').press('Enter')
     await expect(
       page
         .getByRole('complementary', { name: '対局情報' })
@@ -1908,8 +1910,8 @@ test('room settings keep advanced controls separate and the rule guide reflows o
   await guide.getByLabel('比較する公式プリセット').selectOption('beginner')
   await expect(guide.getByRole('list')).toBeVisible()
   await guide.getByLabel('概要と変更点だけ').check()
-  await guide.getByText('ルール説明のプレビュー', { exact: true }).click()
   const preview = guide.getByLabel('ルール説明のプレビュー')
+  await expect(preview).toBeVisible()
   await expect(preview).toHaveValue(/初心者向け/)
   await expect(preview).not.toHaveValue(/使用する基本ルール/)
   await page.keyboard.press('Escape')
@@ -1932,6 +1934,8 @@ test('a waiting-room preview uses a private server trial and expires on reconnec
   await button(page, '開始する').click()
   await button(page, 'botで1手').click()
   await expect(modal.getByText(/1手目 \/ 512/)).toBeVisible()
+  await expect(modal.getByRole('heading', { name: /手順と配札番号/ })).toBeVisible()
+  await expect(button(page, '配札直後に戻す')).toBeEnabled()
   await button(page, '1手戻す').click()
   await expect(button(page, '1手進める')).toBeEnabled()
   await button(page, '観戦者の視点').click()
@@ -1960,8 +1964,8 @@ test('a second user can play against two separately published bots with the offi
     'import { submit } from "./sdk"\nexport function choose(l:i32,s:i32):i32 { return submit(\'{"id":"pass"}\') }',
   )
   await button(page, 'ビルドする').press('Enter')
-  await page.getByText('コードを公開する').click()
   const publish = button(page, '公開する')
+  await expect(publish).toBeVisible()
   const names = ['合成テストA', '合成テストB']
   for (const name of names) {
     await page.getByLabel('作品名', { exact: true }).filter({ visible: true }).fill(name)

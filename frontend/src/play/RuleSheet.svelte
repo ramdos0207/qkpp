@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { tick } from 'svelte'
   import { Copy, Download } from 'lucide-svelte'
   import { validateDraft, type Preset, type Settings } from '../rules/types'
   import { saveFile } from './download'
@@ -8,7 +7,6 @@
   export let settings: Settings
   export let against: Preset | undefined = undefined
 
-  let open = false
   let short = false
   let feedback = ''
   let lastText = ''
@@ -22,8 +20,6 @@
       await navigator.clipboard.writeText(text)
     } catch {
       if (sheet?.text !== text || !preview?.isConnected) return
-      open = true
-      await tick()
       preview.focus()
       preview.select()
       message = '説明文を選択しました。端末のコピー操作を使ってください。'
@@ -58,32 +54,23 @@
     <small role="status" class="muted">
       {feedback || '部屋の情報・招待キー・参加者・ソースコードは含みません。'}
     </small>
-    <details bind:open>
-      <summary>ルール説明のプレビュー</summary>
-      <textarea
-        aria-label="ルール説明のプレビュー"
-        bind:this={preview}
-        readonly
-        rows="8"
-        value={sheet.text}
-        spellcheck="false"></textarea>
-    </details>
+    <label class="field">
+      ルール説明のプレビュー
+      <textarea bind:this={preview} readonly rows="8" value={sheet.text} spellcheck="false"
+      ></textarea>
+    </label>
   </div>
 {:else}
   <p class="muted">設定の入力を完了するとルール説明を作れます。</p>
 {/if}
 
 <style>
-  details {
-    font-size: var(--sm);
-  }
   .sheet {
     gap: 8px;
     padding-top: 16px;
     border-top: 2px solid var(--line);
   }
   textarea {
-    margin-top: 8px;
     width: 100%;
     min-width: 0;
     resize: vertical;

@@ -339,29 +339,27 @@
           </section>
         {/if}
         {#if !view.finished}
-          <details>
-            <summary>ここからbotと指し直す</summary>
-            <div class="stack practice">
-              <label class="field">
-                自分の席
-                <select bind:value={seat}>
-                  <option value={-1}>手番の人（{room.players[hand].name}）</option>
-                  {#each available as i}
-                    {#if i !== hand}<option value={i}>{room.players[i].name}</option>{/if}
-                  {/each}
-                </select>
-              </label>
-              <label class="field">
-                相手の強さ
-                <select bind:value={level}>
-                  {#each botLevels(room.config.settings) as name, i}
-                    <option value={i + 1}>{name}</option>
-                  {/each}
-                </select>
-              </label>
-              <button class="primary" disabled={frozen} on:click={practice}>練習を始める</button>
-            </div>
-          </details>
+          <section class="stack">
+            <h3>ここからbotと指し直す</h3>
+            <label class="field">
+              自分の席
+              <select bind:value={seat}>
+                <option value={-1}>手番の人（{room.players[hand].name}）</option>
+                {#each available as i}
+                  {#if i !== hand}<option value={i}>{room.players[i].name}</option>{/if}
+                {/each}
+              </select>
+            </label>
+            <label class="field">
+              相手の強さ
+              <select bind:value={level}>
+                {#each botLevels(room.config.settings) as name, i}
+                  <option value={i + 1}>{name}</option>
+                {/each}
+              </select>
+            </label>
+            <button class="primary" disabled={frozen} on:click={practice}>練習を始める</button>
+          </section>
         {/if}
       {:else}
         <section class="panel stack">
@@ -403,8 +401,7 @@
     gap: 4px;
     margin-top: 4px;
   }
-  .other > div,
-  .practice {
+  .other > div {
     margin-top: 12px;
   }
   .metrics {

@@ -478,6 +478,8 @@ test('all games shows finished public tables and keeps filters after review', as
     await expect(personal).not.toContainText('botあり')
     await expect(personal).toContainText('自分')
     await expect(personal.getByRole('link')).toHaveAttribute('href', '#/replay/' + solo.id)
+    await expect(page.getByRole('heading', { name: '対局履歴を書き出す' })).toBeVisible()
+    await expect(button(page, 'JSONを保存')).toBeEnabled()
     await expect(page.getByRole('button', { name: /推薦/ })).toHaveCount(0)
 
     await viewer.addInitScript(() => {
@@ -804,6 +806,25 @@ test('withdrawing book access removes the previous encounter from an open dialog
     await expect(visitor.locator('button.item')).toHaveCount(0)
   } finally {
     await visitor.close()
+  }
+})
+
+test('account settings show the internal ID immediately and keep withdrawal collapsed', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem('qk.prefs', JSON.stringify({ textSize: 140, theme: 'dark' })),
+  )
+  await register(page)
+  await page.goto('/#/user/settings')
+  await expect(page.getByRole('heading', { name: 'アカウントの内部ID' })).toBeVisible()
+  await expect(page.locator('main code')).toBeVisible()
+  await expect(button(page, 'コピー')).toBeVisible()
+  await expect(page.locator('details code')).toHaveCount(0)
+  await expect(page.getByLabel('退会してアカウントを削除します')).toBeHidden()
+  for (const width of [360, 767, 768, 769, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    await fits(page)
   }
 })
 

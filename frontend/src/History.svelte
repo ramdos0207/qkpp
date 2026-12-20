@@ -412,15 +412,13 @@
       <p class="muted" role="status">対局を読み込んでいます。</p>
     {/if}
     {#if mine && sorted.length}
-      <details>
-        <summary>対局履歴を書き出す</summary>
-        <div class="stack panel">
-          <small>
-            絞り込み中の{sorted.length}局の日時、対局者名、順位、レート、ターン数、序盤の場を含みます。招待リンクやチャットは含みません。
-          </small>
-          <div><button on:click={exportGames}>JSONを保存</button></div>
-        </div>
-      </details>
+      <section class="stack panel">
+        <h2>対局履歴を書き出す</h2>
+        <small>
+          絞り込み中の{sorted.length}局の日時、対局者名、順位、レート、ターン数、序盤の場を含みます。招待リンクやチャットは含みません。
+        </small>
+        <div><button on:click={exportGames}>JSONを保存</button></div>
+      </section>
     {/if}
   {/if}
 </div>

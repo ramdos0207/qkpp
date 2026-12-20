@@ -220,8 +220,8 @@
     {#if buildId}<small role="status">ビルド済みです。</small>{/if}
   </div>
   {#if error}<pre class="error" role="alert">{error}</pre>{/if}
-  {#if target}<details>
-      <summary>コードを公開する</summary>
+  {#if target}<fieldset>
+      <legend>コードを公開する</legend>
       <div class="row">
         <label class="field">
           作品名<input bind:value={name} maxlength="40" disabled={busy} />
@@ -234,7 +234,7 @@
             公開を取り消す
           </button>{/if}
       </div>
-    </details>
+    </fieldset>
   {:else}<small>
       このルール用のbotを公開するには、先にプリセットを公開してその版を開いてください。
     </small>{/if}

@@ -483,15 +483,15 @@
           <small class="muted">
             配札番号は自動入力とbotの手の選択に使います。指定した手番から始めます。
           </small>
-          {#if features.learn}<details>
-              <summary>学習の局面エディタへ</summary>
+          {#if features.learn}<section class="stack">
+              <h2>学習の局面エディタへ</h2>
               <p class="muted">
                 札の配置・手番・革命・ルール設定をコピーして移動します。ドロー状態、試す手、未保存のソースは引き継ぎません。
               </p>
               <button type="button" disabled={busy} on:click={copyToLearning}>
                 局面をコピーして開く
               </button>
-            </details>{/if}
+            </section>{/if}
         {:else}
           <p class="muted">
             同じ条件なら配札番号で手札を再現できます。配り方や先手は今回のルールが優先されます。
@@ -709,8 +709,8 @@
               </section>
             {/if}
           {/if}
-          <details>
-            <summary class="number">手順と配札番号　{report.seed}</summary>
+          <section>
+            <h2 class="number">手順と配札番号　{report.seed}</h2>
             <div class="stack log">
               {#if report.previous.length}<p>
                   前局の順位　{report.previous.map((i) => '席' + (i + 1)).join('・')}
@@ -743,7 +743,7 @@
                 </div>
               {/each}
             </div>
-          </details>
+          </section>
         </div>
       </Surface>
     {/if}

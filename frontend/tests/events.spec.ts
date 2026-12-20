@@ -131,7 +131,7 @@ test('club tournament accepts a changed lineup and issues team and individual aw
     await other.goto(eventUrl)
     for (const [seat, winner] of [users[0], users[1], users[5]].entries()) {
       const board = boards.nth(seat)
-      await board.getByText('結果入力', { exact: true }).click()
+      await expect(board.getByText('結果入力', { exact: true })).toBeVisible()
       await board.getByRole('combobox', { name: '勝者' }).selectOption({ label: winner })
       await board.getByRole('button', { name: '結果を確定' }).click()
       if (seat === 1) {
@@ -191,7 +191,7 @@ test('online team boards feed standings, support spectating and resolve unstarte
     await expect(boards.nth(1).getByRole('link', { name: '局後検討' })).toBeVisible()
     for (const seat of [0, 2]) {
       const table = boards.nth(seat)
-      await table.getByText('開始前の不戦勝', { exact: true }).click()
+      await expect(table.getByText('開始前の不戦勝', { exact: true })).toBeVisible()
       await table.getByRole('combobox', { name: '勝者' }).selectOption({ label: users[seat] })
       await table.getByRole('button', { name: '結果を確定' }).click()
     }

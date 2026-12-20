@@ -452,44 +452,42 @@
   </div>
 </div>
 {#if !minimal && recent.length}
-  <details>
-    <summary>履歴</summary>
-    <div class="stack">
-      <table>
-        <tbody>
-          {#each recent as item}
-            <tr>
-              <td>
-                <button class="link number" on:click={() => setInput(item.input, item.count)}>
-                  {formula(item.input)}
-                </button>
-              </td>
-              <td>
-                <small>{item.mode === 'hand' ? item.count + '枚まで ・ ' : ''}{item.label}</small>
-              </td>
-              <td class="muted"><small>{dateText(item.time, true)}</small></td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-      <div class="row">
-        {#if clear}
-          <span>履歴を削除しますか？</span>
-          <button
-            class="danger"
-            on:click={() => {
-              history = history.filter((item) => !recent.includes(item))
-              remember(recordKey, history)
-              clear = false
-            }}
-          >
-            削除
-          </button>
-          <button on:click={() => (clear = false)}>戻る</button>
-        {:else}<button on:click={() => (clear = true)}>履歴を消す</button>{/if}
-      </div>
+  <section class="stack" aria-labelledby="history-heading">
+    <h2 id="history-heading">履歴</h2>
+    <table>
+      <tbody>
+        {#each recent as item}
+          <tr>
+            <td>
+              <button class="link number" on:click={() => setInput(item.input, item.count)}>
+                {formula(item.input)}
+              </button>
+            </td>
+            <td>
+              <small>{item.mode === 'hand' ? item.count + '枚まで ・ ' : ''}{item.label}</small>
+            </td>
+            <td class="muted"><small>{dateText(item.time, true)}</small></td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+    <div class="row">
+      {#if clear}
+        <span>履歴を削除しますか？</span>
+        <button
+          class="danger"
+          on:click={() => {
+            history = history.filter((item) => !recent.includes(item))
+            remember(recordKey, history)
+            clear = false
+          }}
+        >
+          削除
+        </button>
+        <button on:click={() => (clear = false)}>戻る</button>
+      {:else}<button on:click={() => (clear = true)}>履歴を消す</button>{/if}
     </div>
-  </details>
+  </section>
 {/if}
 
 <style>

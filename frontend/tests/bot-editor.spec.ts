@@ -66,6 +66,8 @@ test('SDK documents every export and opens separately without losing edits', asy
   await expect(docs.getByRole('heading', { name: 'bot SDK' })).toBeVisible()
   await expect(docs).toHaveURL(/#\/guide\/bot-sdk$/)
   const sdk = await readFile('../rules/bots/sdk.ts', 'utf8')
+  await expect(docs.getByRole('heading', { name: 'SDKのソース' })).toBeVisible()
+  await expect(docs.locator('pre code').filter({ hasText: sdk.trim() })).toBeVisible()
   const signatures = [...sdk.matchAll(/^export (?:declare )?(?:function|const) ([^{\n]*)/gm)].map(
     (m) => m[1].trim(),
   )

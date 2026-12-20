@@ -130,15 +130,15 @@
 {:else}
   <p class="empty">条件に合う手がありません。集計範囲や絞り込みを変更してください。</p>
 {/if}
-<details>
-  <summary>集計の見方</summary>
+<section class="guide">
+  <h3>集計の見方</h3>
   <p>
     オンライン対局で空の場に出した回数を数えます。後手は先手以外の全員です。最初の場の枚数は、その局で初めて場に札が残ったときの枚数です。
   </p>
   <p>
     場が流れた後に誰が手番を取ったかで分類します。相手のパスや誤宣言は返しに含みません。次の手番がないまま終局した場合などは「その他」です。botの手は応酬の判定にだけ使います。
   </p>
-</details>
+</section>
 
 <style>
   .filters {
@@ -195,11 +195,11 @@
   .breakdown span + span::before {
     background: var(--muted);
   }
-  details {
+  .guide {
     color: var(--muted);
     font-size: var(--sm);
   }
-  details p {
+  .guide p {
     margin-top: 8px;
   }
   @media (max-width: 767px) {
