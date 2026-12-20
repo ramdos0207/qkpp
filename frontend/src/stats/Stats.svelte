@@ -73,7 +73,7 @@
 <div class="page" class:night={page === 'sky'}>
   <div class="spread">
     <h1>統計</h1>
-    <a href="#/history">対局履歴</a>
+    {#if page !== 'sky'}<a href="#/history">対局履歴</a>{/if}
   </div>
   <nav class="tabs" aria-label="統計">
     {#each statsTabs as [slug, label]}

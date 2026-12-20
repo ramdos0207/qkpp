@@ -1,7 +1,7 @@
 <script lang="ts">
   import { LocateFixed, Minus, Plus } from 'lucide-svelte'
   import { prefs } from '../app'
-  import { numeric, type Book } from './model'
+  import type { Book } from './model'
   import {
     drawSky,
     fullSkySide,
@@ -29,15 +29,13 @@
   let controlsHeight = 0
   let showing = 'all'
   let selected = ''
-  let origin = '1'
   let view = initialView
   let hover = ''
   let dragged = false
   const pointers = new Map<number, Point>()
 
   $: known = knownStars(book?.entries ?? [])
-  $: numbers = [...known.keys()].sort(numeric)
-  $: field = skyField(known, showing, origin)
+  $: field = skyField(known, showing, '1')
   $: stars = visibleStars(field, view, width, height)
   $: active = book && selected ? stars.find((s) => s.n === selected) : undefined
   $: hovered = hover ? stars.find((s) => s.n === hover) : undefined
@@ -47,18 +45,10 @@
   function reset() {
     pointers.clear()
     selected = hover = ''
-    origin = '1'
     view = initialView
   }
   function close() {
     selected = ''
-    map.focus({ preventScroll: true })
-  }
-  function jump(n: string) {
-    if (!n) return
-    if (!field.some((s) => s.n === n)) showing = 'met'
-    origin = selected = n
-    view = initialView
     map.focus({ preventScroll: true })
   }
   function step(direction: number) {
@@ -234,19 +224,7 @@
         {/key}
       {/if}
       <div class="controls row" bind:offsetHeight={controlsHeight}>
-        {#if numbers.length}
-          <select
-            aria-label="出会った数から探す"
-            on:change={(e) => {
-              jump(e.currentTarget.value)
-              e.currentTarget.value = ''
-            }}
-          >
-            <option value="" disabled selected>数を探す</option>
-            {#each numbers as n}<option value={n}>{n}</option>{/each}
-          </select>
-        {/if}
-        <button class="icon home" title="中心に戻る" aria-label="中心に戻る" on:click={reset}>
+        <button class="icon" title="中心に戻る" aria-label="中心に戻る" on:click={reset}>
           <LocateFixed size={20} />
         </button>
         <button
@@ -405,19 +383,13 @@
   }
   .controls {
     position: absolute;
-    inset: auto 16px 0;
+    inset: auto 16px 0 auto;
     padding-bottom: max(16px, env(safe-area-inset-bottom));
     flex-wrap: nowrap;
     pointer-events: none;
   }
   .controls > * {
     pointer-events: auto;
-  }
-  .home {
-    margin-left: auto;
-  }
-  .controls select {
-    width: 10em;
   }
   @media (max-width: 767px) {
     .tools {
