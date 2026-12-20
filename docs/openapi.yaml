@@ -169,6 +169,8 @@ paths:
         クライアントは各操作に符号なし整数 id を付けます。返信には同じ id が入ります。
         成功時は ok=true と data、失敗時は ok=false と error を受け取ります。
         独立して届く {"changed":true} は状態変更の合図です。必要な画面の読み取りを再実行してください。
+        changed に play がある場合は、true の項目だけ再取得します。table は直近の play.room（form・replayIndex なし）で取得した対局中の卓、
+        lobby は play.lobby、notices は me と notices.list に対応します。play を省略した通知は画面全体が対象です。
         要求は1メッセージ・1フレーム当たり192 KiB、1接続当たり毎秒60件までです。
         再接続後は play.room 等で現在の状態を確認してください。古い index や nonce は使えません。
         x-websocket.operations のキーが op の値です。request と result はそれぞれ data 部分のみを定義します。
@@ -1015,15 +1017,28 @@ paths:
               properties:
                 number: {$ref: '#/components/schemas/Decimal'}
                 handle: {type: string}
+                offset: {type: integer, minimum: 0, maximum: 2147483647, default: 0, description: 閲覧できる個人記録を新しい順に指定件数飛ばす}
             result:
               type: object
-              required: [personal, site, first]
+              required: [personal, site, first, total, earliest, recipes]
               properties:
+                total: {type: integer, minimum: 0, description: 閲覧できる個人記録の総数}
+                earliest:
+                  description: ページにかかわらず最初の個人記録
+                  anyOf:
+                    - {$ref: '#/components/schemas/Encounter'}
+                    - {type: 'null'}
+                recipes:
+                  type: array
+                  items: {type: string}
+                  description: 全期間に出した札の並び
                 personal:
                   type: array
+                  maxItems: 50
                   items: {$ref: '#/components/schemas/Encounter'}
                 site:
                   type: array
+                  maxItems: 100
                   items: {$ref: '#/components/schemas/SiteEncounter'}
                 first:
                   anyOf:
@@ -1038,9 +1053,26 @@ paths:
               properties:
                 scope: {type: string}
                 handle: {type: string}
+                view:
+                  enum: [summary, page, sky]
+                  description: summary は集計と先頭36件、page は条件に合う36件、sky は夜空用の stars と空の entries。省略時は従来の全件。
+                filter:
+                  type: object
+                  description: view が page のとき指定。件数と絞り込みは閲覧できる全記録が対象。
+                  additionalProperties: false
+                  properties:
+                    digits: {type: string, description: 十進表記の部分一致}
+                    size: {type: integer, minimum: 0, description: 桁数。0は指定なし}
+                    cards: {type: integer, minimum: 0, description: 実戦で出した札の枚数。0は指定なし}
+                    excludePlayed: {type: boolean}
+                    kind: {enum: [all, discoveries, hnp, primes, composites, missed, studied, play, seen, learn, factor, lookup, miss, custom]}
+                    order: {enum: [latest, largest, smallest, frequent]}
+                    offset: {type: integer, minimum: 0, default: 0}
+              if: {required: [view], properties: {view: {const: page}}}
+              then: {required: [filter]}
             result: {$ref: '#/components/schemas/Book'}
           stats.history:
-            summary: 対局履歴を新しい順に取得する。scope=all は終局済みの公開対局
+            summary: 対局履歴を100局まで取得する。既定は新しい順、scope=all は終局済みの公開対局
             access: 全員
             effect: read
             request:
@@ -1048,7 +1080,22 @@ paths:
               properties:
                 handle: {type: string}
                 scope: {const: all, description: handleとの併用不可。該当する公開対局を100局まで返す。非レート戦で履歴の閲覧権限がない登録者は匿名で表示する}
-                before: {type: string, description: scope=allで続きの取得に使用する。前回末尾の公開対局IDより古い局を返す}
+                before: {type: string, description: 同じ条件と並べ方で前回末尾の対局IDに続く局を返す。個人と公開のどちらでも使用可能}
+                filter:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    q: {type: string, description: 閲覧できる表示名・ユーザーIDの部分一致。先頭の@は省略可}
+                    preset: {type: string}
+                    players: {type: integer, minimum: 0, maximum: 16, description: 対局人数。0は指定なし}
+                    ranked: {type: boolean, description: レート戦のみ}
+                    casual: {type: boolean, description: 非レート戦のみ}
+                    against: {enum: ['', human, bot]}
+                    outcome: {enum: ['', won, lost, left]}
+                    custom: {enum: ['', official, custom]}
+                    sort: {enum: ['', old, turns], description: 新しい順・古い順・ターン数の多い順。同数なら新しい順}
+                    start: {type: integer, description: この時刻以降に終局した対局（UNIXミリ秒）}
+                    end: {type: integer, description: この時刻より前に終局した対局（UNIXミリ秒）}
                 firstCards: {type: integer, minimum: 1, maximum: 864, description: 最初に成立した場の枚数と完全一致。場が成立しなかった局は含まない}
                 search:
                   type: object
@@ -1063,6 +1110,7 @@ paths:
                     numericOnly: {type: boolean, description: 成績と戦術の集計対象になりうる手のみ}
             result:
               type: array
+              maxItems: 100
               items: {$ref: '#/components/schemas/GameRecord'}
           stats.numbers:
             summary: オンライン対局での数の使用頻度、空の場に出した結果、返しの分布を取得する。scope=all は全体、people=0 は人数指定なし
@@ -1176,7 +1224,10 @@ paths:
             summary: 詰めの作品一覧、本日の問題ID、問題レート、正解数を取得する
             access: 全員
             effect: read
-            request: {$ref: '#/components/schemas/Empty'}
+            request:
+              type: object
+              properties:
+                dailyOnly: {type: boolean, default: false, description: items を今日の詰めだけに絞る}
             result:
               type: object
               required: [items, today, rating, solved]
@@ -1440,6 +1491,14 @@ components:
           required: [changed]
           properties:
             changed: {const: true}
+            play:
+              type: object
+              required: [table, lobby, notices]
+              additionalProperties: false
+              properties:
+                table: {type: boolean}
+                lobby: {type: boolean}
+                notices: {type: boolean}
     Password:
       type: string
       format: password
@@ -2659,6 +2718,36 @@ components:
         entries:
           type: array
           items: {$ref: '#/components/schemas/BookEntry'}
+        matched: {type: integer, minimum: 0, description: summary と page で返す絞り込み後の総数}
+        sizes: {type: array, items: {type: integer, minimum: 1}, description: summary で返す桁数の選択肢}
+        cards: {type: array, items: {type: integer, minimum: 1}, description: summary で返す枚数の選択肢}
+        found: {type: integer, minimum: 0, description: summary で返す実戦で出した素数の種類数}
+        discoveries: {type: integer, minimum: 0, description: summary で返す新種発見の種類数}
+        played:
+          type: array
+          description: summary で返す早見表用の十進表記と4枚以下の札の並び
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            prefixItems:
+              - {$ref: '#/components/schemas/Decimal'}
+              - {type: string}
+        stars:
+          type: array
+          description: sky で返す夜空用の数、素数か、最初の日時と種類、回数、実戦での達成、新種発見
+          items:
+            type: array
+            minItems: 7
+            maxItems: 7
+            prefixItems:
+              - {$ref: '#/components/schemas/Decimal'}
+              - {type: boolean}
+              - {type: integer}
+              - {type: string}
+              - {type: integer}
+              - {type: boolean}
+              - {type: boolean}
         missing:
           type: array
           description: 未達成の素数を小さい順に返します。

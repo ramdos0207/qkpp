@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Pager from '../Pager.svelte'
   import { call, jstDay, me, online } from '../app'
   import { presets } from '../rules/types'
   import type { Catalog, Puzzle } from './learn'
@@ -66,6 +67,13 @@
           (p.title + p.author + p.collection).normalize('NFKC').toLowerCase().includes(term)),
     )
     .sort((a, b) => (order === 'rating' ? a.rating - b.rating : b.solves - a.solves))
+  const pageSize = 50
+  let page = 0
+  $: resetPage(filter, order, category, preset, term)
+  function resetPage(..._inputs: unknown[]) {
+    page = 0
+  }
+  $: shown = rows.slice(page * pageSize, (page + 1) * pageSize)
 </script>
 
 {#if error}
@@ -157,10 +165,11 @@
       <strong class="num">自分のレート　{catalog.rating}</strong>
     </div>
     {#if rows.length}
+      <Pager label="詰めのページ送り" total={rows.length} size={pageSize} bind:page />
       <table>
         <thead><tr><th>作品</th><th>レート</th><th>正解者</th></tr></thead>
         <tbody>
-          {#each rows as p}
+          {#each shown as p (p.id)}
             <tr>
               <td>
                 <a href={'#/learn/puzzles/' + p.id}><strong>{p.title}</strong></a>

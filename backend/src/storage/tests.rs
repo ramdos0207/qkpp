@@ -253,6 +253,9 @@ async fn postgres_schema_roundtrip_and_rollback() -> Result {
     .await
     .unwrap();
     let game = read(&app, "play.lobby", &json!({})).await["rooms"][0].clone();
+    let site = json!({"scope":"all","view":"summary"});
+    let before = read(&app, "stats.book", &site).await;
+    assert_eq!(before, expected.read("alice", "stats.book", &site).unwrap());
     let hand = &read(&app, "play.room", &game).await["eventView"]["hands"][0];
     let a = hand[0]["id"].as_u64().unwrap();
     let b = hand[1]["id"].as_u64().unwrap();
@@ -271,6 +274,7 @@ async fn postgres_schema_roundtrip_and_rollback() -> Result {
         .await?;
     assert!(write(&app, "play.leave", &game).await.is_err());
     assert_eq!(read(&app, "play.room", &game).await["phase"], "playing");
+    assert_eq!(read(&app, "stats.book", &site).await, before);
     assert!(
         !control
             .query_one(
@@ -284,11 +288,17 @@ async fn postgres_schema_roundtrip_and_rollback() -> Result {
         .batch_execute("ALTER TABLE qk_results DROP CONSTRAINT reject_results")
         .await?;
     write(&app, "play.leave", &game).await.unwrap();
+    // The custom deck produces a self-report, absent from site totals.
+    assert_eq!(read(&app, "stats.book", &site).await, before);
     assert!(app.db.read().await.users.is_empty());
     assert_eq!(json!(&*app.db.read().await)["play"]["rooms"], json!({}));
     assert_eq!(
         read(&app, "stats.history", &json!({})).await[0]["id"],
         game["id"]
+    );
+    assert_eq!(
+        read(&app, "stats.numbers", &json!({"scope":"all"})).await["games"],
+        2
     );
     let numbers = read(&app, "stats.numbers", &json!({})).await;
     assert_eq!(
@@ -353,6 +363,20 @@ async fn postgres_schema_roundtrip_and_rollback() -> Result {
     for (i, row) in searched.as_array().unwrap().iter().enumerate() {
         assert_eq!(row["id"], history[i]["id"]);
     }
+    // A new official play must invalidate the aggregate after commit.
+    assert_eq!(read(&app, "stats.book", &site).await, before);
+    {
+        let mut live = app.db.write().await;
+        let mut writer = app.store.writer().await;
+        let mut change = writer.begin(&live).await?;
+        change
+            .load("token", "alice", Some("math.mark"), &json!({}))
+            .await?;
+        let mut next = change.before.clone();
+        encounter(&mut next, "alice", "play", "97", "97", "/math");
+        app.commit(&mut live, change, next, None).await?;
+    }
+    assert_eq!(read(&app, "stats.book", &site).await["matched"], 3);
     drop(app);
     let (pg, db) = Postgres::open(&url).await?;
     let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
@@ -387,6 +411,164 @@ async fn postgres_schema_roundtrip_and_rollback() -> Result {
         .await?;
     assert_eq!(row.get::<_, &str>(0), "alice");
     assert_eq!(row.get::<_, &str>(1), "test");
+    drop(app);
+    control
+        .batch_execute(&format!("DROP SCHEMA {schema} CASCADE"))
+        .await?;
+    Ok(())
+}
+
+/// 50 players, four two-player games each per day for a year. The queries here
+/// use summaries only. No synthetic room state should be opened as a replay.
+#[tokio::test]
+#[ignore = "requires QK_TEST_POSTGRES_SOCKET (dedicated PostgreSQL 16)"]
+async fn postgres_year_of_activity() -> Result {
+    let socket = env::var("QK_TEST_POSTGRES_SOCKET")?;
+    let base = format!("host={socket} user=postgres dbname=postgres");
+    let control = connect(&base, Default::default()).await?;
+    let schema = format!("qk_year_{}", id());
+    control
+        .batch_execute(&format!("CREATE SCHEMA {schema}; SET search_path={schema}"))
+        .await?;
+    let url = format!("{base} options='-c search_path={schema}'");
+    let (pg, db) = Postgres::open(&url).await?;
+    let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
+    control.batch_execute(r#"
+        CREATE TEMP TABLE players AS
+            SELECT n, CASE WHEN n=0 THEN 'alice' ELSE 'u'||n END AS uid FROM generate_series(0,49) n;
+        INSERT INTO qk_users(id,handle,name,email,password_hash,created_ms,deleted,suspended,icon,prefs,privacy,favorite,bio)
+            SELECT uid,uid,uid,''::bytea,'',0,false,false,'""','{}','{}','','""' FROM players;
+        INSERT INTO qk_sessions VALUES ('token','alice',4000000000000);
+        INSERT INTO qk_sessions SELECT uid||'-token',uid,4000000000000 FROM players;
+        INSERT INTO qk_rooms
+            SELECT 'g'||i,uid,true,'public','{}',json_build_object('turns',i%70,'fields','[]'::json,'moreFields',false)
+            FROM generate_series(1,36500) i JOIN players ON n=i%50;
+        INSERT INTO qk_matches(room,finished_ms,preset,label,ranked,official,team,plays,people,has_bot)
+            SELECT 'g'||i,1700000000000+i::bigint*864000,'standard','"test"',i%3=0,true,false,10,2,false
+            FROM generate_series(1,36500) i;
+        INSERT INTO qk_results(room,match_seq,position,actor,won,departed)
+            SELECT room,seq,pos,uid,pos=(seq%2),false FROM qk_matches CROSS JOIN generate_series(0,1) pos
+            JOIN players ON true WHERE n=(seq+pos)%50;
+        INSERT INTO qk_hands(room,step,actor,number,cards,prime,penalty,went_out,factors,used_joker,cut,field_play)
+            SELECT room,i,actor,CASE WHEN i<=2 THEN '7' ELSE ((match_seq*10+i)%30000+100)::text END,
+                CASE WHEN i<=2 THEN '7' ELSE '1234' END,true,false,false,false,false,false,
+                CASE WHEN i%2=0 THEN json_build_object('answered', i%4=0) ELSE
+                    json_build_object('starter',true,'opening',i=1,'firstCards',1,'outcome','other') END
+            FROM qk_results CROSS JOIN generate_series(1,10) i WHERE position=i%2;
+        INSERT INTO qk_encounters(uid,at_ms,kind,number,prime,cards,link,hnp,discovery)
+            SELECT actor,finished_ms,'play',number,true,cards,'/replay/'||room||'/'||step,false,false
+            FROM qk_hands JOIN qk_matches USING(room) ORDER BY seq, step;
+        ANALYZE qk_rooms; ANALYZE qk_matches; ANALYZE qk_results; ANALYZE qk_hands; ANALYZE qk_encounters;
+    "#).await?;
+    for (op, data) in [
+        ("stats.history", json!({})),
+        (
+            "stats.history",
+            json!({"scope":"all","filter":{"sort":"old"}}),
+        ),
+        (
+            "stats.history",
+            json!({"scope":"all","filter":{"sort":"turns"}}),
+        ),
+        (
+            "stats.history",
+            json!({"scope":"all","filter":{"q":"not-found"}}),
+        ),
+        ("stats.detail", json!({"number":"7"})),
+        ("stats.book", json!({"scope":"all","view":"summary"})),
+        (
+            "stats.book",
+            json!({"scope":"all","view":"page","filter":{"order":"frequent"}}),
+        ),
+        ("stats.numbers", json!({"scope":"all"})),
+    ] {
+        let started = std::time::Instant::now();
+        let result = read(&app, op, &data).await;
+        let bytes = serde_json::to_vec(&result)?.len();
+        eprintln!("{op} {data} {:?}, {bytes} bytes", started.elapsed());
+        match op {
+            "stats.history" if data["filter"]["q"].is_string() => assert_eq!(result, json!([])),
+            "stats.history" => {
+                let rows = result.as_array().unwrap();
+                assert_eq!(rows.len(), 100);
+                let mut next = data.clone();
+                next["before"] = rows[99]["id"].clone();
+                let more = read(&app, op, &next).await;
+                let more = more.as_array().unwrap();
+                assert_eq!(more.len(), 100);
+                assert!(
+                    more.iter()
+                        .all(|g| !rows.iter().any(|p| p["id"] == g["id"]))
+                );
+                if data["filter"]["sort"] == "old" {
+                    assert_eq!(more[0]["id"], "g101")
+                }
+                if data["filter"]["sort"] == "turns" {
+                    assert_eq!(more[0]["turns"], 69)
+                }
+            }
+            "stats.detail" => {
+                assert_eq!(result["total"], 1460);
+                assert_eq!(result["personal"].as_array().unwrap().len(), 50);
+                assert_eq!(result["site"].as_array().unwrap().len(), 100);
+                let next = read(&app, op, &json!({"number":"7","offset":1450})).await;
+                assert_eq!(next["personal"][9], result["earliest"]);
+                assert_eq!(next["recipes"], json!(["7"]));
+            }
+            "stats.book" => {
+                assert_eq!(result["matched"], 24001);
+                assert_eq!(result["entries"].as_array().unwrap().len(), 36);
+                if data["view"] == "page" {
+                    assert_eq!(result["entries"][0]["count"], 73000)
+                }
+            }
+            _ => {
+                assert_eq!(result["games"], 36500);
+                assert_eq!(result["wins"], 1460);
+                assert!(!result["leads"].as_array().unwrap().is_empty());
+                assert!(!result["replySizes"].as_array().unwrap().is_empty());
+            }
+        }
+    }
+    // Query the same aggregate from independent sessions. The shared index
+    // must not include the identity attached to any earlier response.
+    let started = std::time::Instant::now();
+    let mut clients = tokio::task::JoinSet::new();
+    for i in 0..50 {
+        let app = app.clone();
+        clients.spawn(async move {
+            let uid = if i == 0 {
+                "alice".to_owned()
+            } else {
+                format!("u{i}")
+            };
+            let token = format!("{uid}-token");
+            let data = json!({"scope":"all","view":"page","filter":{"offset":36*i}});
+            let (_, response) = app
+                .snapshot(&token, Some(&uid), "stats.book", &data)
+                .await
+                .unwrap();
+            let page = response.unwrap().unwrap();
+            assert_eq!(page["owner"]["id"], uid);
+            let (_, summary) = app
+                .snapshot(&token, Some(&uid), "stats.numbers", &json!({"scope":"all"}))
+                .await
+                .unwrap();
+            assert_eq!(
+                summary.unwrap().unwrap()["wins"],
+                if i % 2 == 0 { 1460 } else { 0 }
+            );
+            assert_eq!(page["matched"], 24001);
+            assert_eq!(page["entries"].as_array().unwrap().len(), 36);
+        });
+    }
+    while let Some(result) = clients.join_next().await {
+        result?;
+    }
+    eprintln!(
+        "50 concurrent site book pages and reports (cached) {:?}",
+        started.elapsed()
+    );
     drop(app);
     control
         .batch_execute(&format!("DROP SCHEMA {schema} CASCADE"))

@@ -1,4 +1,6 @@
 mod awards;
+mod book;
+pub(crate) use book::Index as BookIndex;
 mod history;
 pub(crate) mod postgres;
 mod rating;
@@ -500,7 +502,7 @@ mod tests {
         )
         .unwrap();
         game.act(0, single("2")).unwrap();
-        for i in 0..=history::PUBLIC_PAGE + 1 {
+        for i in 0..=history::PAGE + 1 {
             let id = i.to_string();
             finish(&mut db, &id, &game, &players, false);
             db.stats.summaries.insert(
@@ -528,7 +530,7 @@ mod tests {
             .unwrap()
         };
         let page = fetch(&db, "");
-        assert_eq!(page.as_array().unwrap().len(), history::PUBLIC_PAGE);
+        assert_eq!(page.as_array().unwrap().len(), history::PAGE);
         assert_eq!(page[0]["moves"], 1);
         let fours = read(
             &db,
@@ -545,6 +547,23 @@ mod tests {
             .as_str()
             .unwrap();
         assert_eq!(last, "2");
+        let own = |data: Value| read(&db, "a", "stats.history", &data).unwrap();
+        assert_eq!(own(json!({})).as_array().unwrap().len(), history::PAGE);
+        let tail = own(json!({"before":"2","filter":{"q":"@B","players":2,"outcome":"won"}}));
+        assert_eq!(tail.as_array().unwrap().len(), 2);
+        assert_eq!(tail[0]["id"], "1");
+        assert_eq!(tail[1]["id"], "0");
+        assert_eq!(own(json!({"filter":{"sort":"old"}}))[0]["id"], "0");
+        assert_eq!(own(json!({"filter":{"outcome":"lost"}})), json!([]));
+        let detail = read(
+            &db,
+            "a",
+            "stats.detail",
+            &json!({"number":"2","offset":100}),
+        )
+        .unwrap();
+        assert_eq!(detail["total"], history::PAGE + 2);
+        assert_eq!(detail["personal"][1], detail["earliest"]);
         finish(&mut db, "new", &game, &players, false);
         db.stats.public.insert("new".into());
         let older = fetch(&db, last);
@@ -617,6 +636,32 @@ mod tests {
             assert_eq!(entry["firstKind"], kind);
             assert_eq!(entry["last"], 40);
         }
+    }
+
+    #[test]
+    fn book_pages_filter_all_visible_entries_before_slicing() {
+        let mut db = Db::default();
+        add(&mut db, "alice");
+        add(&mut db, "bob");
+        for n in 100..180 {
+            encounter(&mut db, "alice", "seen", &n.to_string(), "T2", "");
+        }
+        encounter(&mut db, "alice", "lookup", "199", "", "");
+        let book = |uid, data| read(&db, uid, "stats.book", &data).unwrap();
+        let summary = book("alice", json!({"view":"summary"}));
+        assert_eq!(summary["matched"], 81);
+        assert_eq!(summary["entries"].as_array().unwrap().len(), book::PAGE);
+        let page = book(
+            "bob",
+            json!({"handle":"alice","view":"page",
+            "filter":{"digits":"1","size":3,"order":"smallest","offset":72}}),
+        );
+        assert_eq!(page["matched"], 80);
+        assert_eq!(page["entries"].as_array().unwrap().len(), 8);
+        assert_eq!(page["entries"][0]["number"], "172");
+        let stars = book("bob", json!({"handle":"alice","view":"sky"}));
+        assert_eq!(stars["stars"].as_array().unwrap().len(), 80);
+        assert_eq!(stars["entries"], json!([]));
     }
 
     #[test]

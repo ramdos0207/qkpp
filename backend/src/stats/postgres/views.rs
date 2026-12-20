@@ -1,5 +1,9 @@
 use super::*;
-use crate::stats::{self, history::PUBLIC_PAGE, views::target};
+use crate::stats::{
+    self,
+    history::{Filter, PAGE},
+    views::target,
+};
 use serde_json::json;
 
 async fn participants(tx: &Transaction<'_>, db: &mut Db) -> Result {
@@ -30,40 +34,75 @@ pub(super) async fn history(
     };
     let all = data["scope"] == "all";
     let cards = data["firstCards"].as_i64();
-    let portal = if all {
-        tx.bind(
-            "SELECT room FROM qk_matches JOIN qk_rooms ON id=room
-            WHERE access='public' AND finished AND ($1::text='' OR seq < (
-                SELECT seq FROM qk_matches JOIN qk_rooms ON id=room
-                WHERE room=$1 AND access='public' AND finished
-            )) AND ($2::bigint IS NULL OR (turn_summary #>> '{fields,0,cards}')::bigint=$2)
-            ORDER BY seq DESC",
-            &[&field(data, "before"), &cards],
-        )
-        .await?
-    } else {
-        tx.bind(
-            "SELECT room FROM qk_results JOIN qk_matches USING(room) JOIN qk_rooms ON id=room
-            WHERE actor=$1 AND finished_ms>=$2
-            AND ($3::bigint IS NULL OR (turn_summary #>> '{fields,0,cards}')::bigint=$3)
-            ORDER BY match_seq DESC",
-            &[&owner, &cutoff(db, owner), &cards],
-        )
-        .await?
+    let filter = match Filter::parse(data) {
+        Ok(filter) => filter,
+        Err(e) => return Ok(Err(e)),
     };
-    // The portal has already positioned the cursor, including for move searches.
+    // Preselect matching actors once, then check the visible (possibly
+    // anonymized) names in the shared projection. Guest and hidden labels
+    // depend on both the viewer and the match.
+    let actors = if filter.q.is_empty()
+        || ["ゲスト", "非公開"].iter().any(|s| s.contains(&filter.q))
+    {
+        None
+    } else {
+        let candidates = tx.query(
+            "SELECT id, name, handle FROM qk_users
+             UNION ALL SELECT DISTINCT actor, substr(actor,5), '' FROM qk_results WHERE actor LIKE 'bot:%'",
+            &[],
+        ).await?;
+        Some(
+            candidates
+                .into_iter()
+                .filter(|row| {
+                    [1, 2]
+                        .iter()
+                        .any(|i| row.get::<_, &str>(*i).to_lowercase().contains(&filter.q))
+                })
+                .map(|row| row.get::<_, String>(0))
+                .collect::<Vec<_>>(),
+        )
+    };
+    // Use the same ordering for the cursor and each projected chunk. The
+    // second key is unique even with equal turn counts or identical dates.
+    // A limit is safe only if all remaining rows already match. Otherwise
+    // fetch chunks until the visible name, outcome and move checks pass.
+    let search = !data["search"].is_null();
+    let sql_limit =
+        (!search && filter.q.is_empty() && filter.outcome.is_empty()).then_some(PAGE as i32);
+    let portal = tx
+        .bind(
+            include_str!("history.sql"),
+            &[
+                &all,
+                &owner,
+                &cutoff(db, owner),
+                &(owner == uid),
+                &filter.sort,
+                &social::visible(db, uid, owner, "history"),
+                &field(data, "before"),
+                &cards,
+                &filter.preset,
+                &filter.players,
+                &filter.ranked,
+                &filter.casual,
+                &filter.against,
+                &filter.custom,
+                &filter.start,
+                &filter.end,
+                &(data["search"]["numericOnly"] == true),
+                &(data["search"]["by"] == "self"),
+                &(data["search"]["cards"].as_i64().unwrap_or(0) as i32),
+                &actors,
+                &sql_limit,
+            ],
+        )
+        .await?;
     let mut query = data.clone();
-    if all {
-        query["before"] = Value::Null;
+    if let Some(obj) = query.as_object_mut() {
+        obj.remove("before");
     }
-    let search = !query["search"].is_null();
-    let limit = if search {
-        8
-    } else if all {
-        PUBLIC_PAGE as i32
-    } else {
-        256
-    };
+    let limit = if search { 8 } else { PAGE as i32 };
     let mut result = vec![];
     loop {
         let chunk = tx.query_portal(&portal, limit).await?;
@@ -90,8 +129,8 @@ pub(super) async fn history(
             Ok(Value::Array(rows)) => result.extend(rows),
             other => return Ok(other),
         }
-        if all && result.len() >= PUBLIC_PAGE {
-            result.truncate(PUBLIC_PAGE);
+        if result.len() >= PAGE {
+            result.truncate(PAGE);
             break;
         }
         if chunk.len() < limit as usize {
@@ -101,23 +140,59 @@ pub(super) async fn history(
     Ok(Ok(Value::Array(result)))
 }
 
-pub(super) async fn details(tx: &Transaction<'_>, db: &mut Db, uid: &str, data: &Value) -> Result {
-    let Ok(person) = target(db, uid, data, "book").map(str::to_owned) else {
-        return Ok(());
+pub(super) async fn details(
+    tx: &Transaction<'_>,
+    db: &mut Db,
+    uid: &str,
+    data: &Value,
+) -> Result<Reply> {
+    let person = match target(db, uid, data, "book") {
+        Ok(person) => person.to_owned(),
+        Err(e) => return Ok(Err(e)),
+    };
+    let offset = match stats::views::detail_offset(data) {
+        Ok(offset) => offset as i32,
+        Err(e) => return Ok(Err(e)),
     };
     let number = field(data, "number");
     discoveries(tx, db, &[number.to_owned()]).await?;
     if let Some(id) = db.stats.first.get(number).cloned() {
         storage::users(tx, db, &[id]).await?;
     }
-    logs(
-        db,
-        tx.query(
-            "SELECT * FROM qk_encounters WHERE uid=$1 AND number=$2 ORDER BY seq",
-            &[&person, &number],
-        )
-        .await?,
+    // Apply visibility before counting, paging or looking up links. Keep
+    // the earliest encounter and achieved recipes independent of the page.
+    let since = if db.users[&person].registered() {
+        i64::MIN
+    } else {
+        cutoff(db, &person)
+    };
+    let visible = "FROM qk_encounters WHERE uid=$1 AND number=$2 AND at_ms>=$3
+        AND ($4 OR kind IN ('play','seen','miss'))";
+    let own = person == uid;
+    let totals = tx.query_one(format!("SELECT count(*),
+        array_agg(DISTINCT cards COLLATE \"C\" ORDER BY cards COLLATE \"C\") FILTER (WHERE kind='play' AND cards<>'')
+        {visible}").as_str(),
+        &[&person,&number,&since,&own]).await?;
+    let page = format!(
+        "(SELECT *,0 AS part {visible} ORDER BY seq LIMIT 1)
+         UNION ALL
+         (SELECT *,1 AS part {visible} ORDER BY seq DESC LIMIT $5::integer OFFSET $6::integer)
+         ORDER BY part,seq DESC"
     );
+    let rows = tx
+        .query(
+            page.as_str(),
+            &[
+                &person,
+                &number,
+                &since,
+                &own,
+                &(stats::views::DETAIL_PAGE as i32),
+                &offset,
+            ],
+        )
+        .await?;
+    logs(db, rows);
     let mut ids = stats::logs(db, &person)
         .iter()
         .filter_map(|e| {
@@ -142,7 +217,22 @@ pub(super) async fn details(tx: &Transaction<'_>, db: &mut Db, uid: &str, data: 
     ids.sort_unstable();
     ids.dedup();
     games(tx, db, &ids, Hands::Number(number)).await?;
-    participants(tx, db).await
+    participants(tx, db).await?;
+    let records = stats::logs(db, &person);
+    let personal = records
+        .iter()
+        .skip(1)
+        .map(|e| stats::views::encounter_row(db, uid, &person, e))
+        .collect::<Vec<_>>();
+    Ok(Ok(stats::views::detail_page(
+        db,
+        uid,
+        &person,
+        number,
+        &personal,
+        records.first(),
+        json!({"total":totals.get::<_,i64>(0),"recipes":totals.get::<_,Option<Vec<String>>>(1).unwrap_or_default()}),
+    )))
 }
 
 pub(super) async fn book(tx: &Transaction<'_>, db: &Db, uid: &str, data: &Value) -> Result<Reply> {
@@ -157,42 +247,51 @@ pub(super) async fn book(tx: &Transaction<'_>, db: &Db, uid: &str, data: &Value)
     } else {
         cutoff(db, person)
     };
-    let mut pairs = stats::short_primes();
-    let total = pairs.len();
-    let mut entries = vec![];
-    for r in tx
-        .query(
-            "SELECT
-                number,bool_or(prime),max(at_ms),count(*),bool_or(hnp),bool_or(discovery),
-            array_agg(DISTINCT kind),array_agg(DISTINCT cards) FILTER(WHERE kind='play'
-                AND cards<>''),
-            bool_or(kind='play' AND prime AND octet_length(cards) BETWEEN 1 AND 2 AND
-                strpos(cards,'X')=0),
-            min(at_ms) AS first_at, (array_agg(kind ORDER BY at_ms,seq))[1] AS first_kind
-            FROM qk_encounters e JOIN qk_users u ON id=e.uid
-            WHERE CASE WHEN $1 THEN kind IN ('play','miss') AND (handle<>'' OR deleted)
-                ELSE uid=$2 AND at_ms>=$3 AND ($4 OR kind IN
-                    ('play','seen','miss')) END
-            GROUP BY number ORDER BY max(at_ms) DESC,length(number) DESC,number COLLATE
-                \"C\" DESC",
-            &[&all, &person, &since, &(uid == person)],
-        )
+    // Only the anonymous site-wide aggregate is shared. The owner and
+    // authorization always come from the requesting transaction.
+    let load = || async {
+        let rows = tx.query(
+            "SELECT number,bool_or(prime),max(at_ms),count(*),bool_or(hnp),bool_or(discovery),
+                array_agg(DISTINCT kind),array_agg(DISTINCT cards) FILTER(WHERE kind='play' AND cards<>''),
+                min(at_ms), (array_agg(kind ORDER BY at_ms,seq))[1]
+             FROM qk_encounters e JOIN qk_users u ON id=e.uid
+             WHERE CASE WHEN $1 THEN kind IN ('play','miss') AND (handle<>'' OR deleted)
+                ELSE uid=$2 AND at_ms>=$3 AND ($4 OR kind IN ('play','seen','miss')) END
+             GROUP BY number",
+            &[&all,&person,&since,&(uid==person)],
+        ).await?;
+        tokio::task::spawn_blocking(move || {
+            let entries = rows
+                .into_iter()
+                .map(|r| stats::book::Entry {
+                    number: r.get(0),
+                    prime: r.get(1),
+                    last: r.get(2),
+                    count: r.get(3),
+                    hnp: r.get(4),
+                    discovery: r.get(5),
+                    kinds: r.get::<_, Vec<String>>(6).into_iter().collect(),
+                    recipes: r
+                        .get::<_, Option<Vec<String>>>(7)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .collect(),
+                    first: r.get(8),
+                    first_kind: r.get(9),
+                })
+                .collect();
+            Ok::<_, storage::Failure>(stats::BookIndex::new(entries, all || confirmed))
+        })
         .await?
-    {
-        let number: &str = r.get(0);
-        if (all || confirmed) && r.get::<_, bool>(8) {
-            pairs.remove(number);
-        }
-        entries.push(json!({"number":number,"prime":r.get::<_,bool>(1),"last":r.get::<_,i64>(2),
-            "first":r.get::<_,i64>("first_at"),"firstKind":r.get::<_,String>("first_kind"),
-            "count":r.get::<_,i64>(3),"hnp":r.get::<_,bool>(4),"discovery":r.get::<_,bool>(5),
-            "kinds":r.get::<_,Vec<String>>(6),"recipes":r.get::<_,Option<Vec<String>>>(7).unwrap_or_default()}));
-    }
-    let mut missing = pairs.into_iter().collect::<Vec<_>>();
-    missing.sort_by_key(|s| s.parse::<u32>().unwrap());
-    Ok(Ok(
-        json!({"entries":entries,"missing":missing,"total":total,"owner":social::identity(db,person)}),
-    ))
+    };
+    let personal;
+    let index = if all {
+        db.site_book.get_or_try_init(load).await?
+    } else {
+        personal = load().await?;
+        &personal
+    };
+    Ok(index.project(social::identity(db, person), data))
 }
 
 pub(super) async fn awards(tx: &Transaction<'_>, uid: &str) -> Result<Reply> {
@@ -338,11 +437,32 @@ pub(super) async fn numbers(
             .await?;
         return Ok(Ok(row.try_get(0)?));
     }
-    let row = tx
-        .query_one(
-            concat!(include_str!("hands.sql"), include_str!("numbers.sql")),
-            &[&uid, &all, &preset, &people, &kind, &games_since],
-        )
-        .await?;
-    Ok(Ok(row.try_get(0)?))
+    let aggregate = async |actor: &str| -> Result<Value> {
+        let row = tx
+            .query_one(
+                concat!(include_str!("hands.sql"), include_str!("numbers.sql")),
+                &[&actor, &all, &preset, &people, &kind, &games_since],
+            )
+            .await?;
+        Ok(row.try_get(0)?)
+    };
+    if all && days == 0 && people == 0 && preset.is_empty() && kind.is_empty() {
+        // Only the default, unfiltered report is shared. The win count
+        // belongs to the viewer and comes from the covering actor index.
+        let mut report = db
+            .site_numbers
+            .get_or_try_init(|| aggregate(""))
+            .await?
+            .clone();
+        let wins = tx
+            .query_one(
+                "SELECT count(*) FROM qk_results WHERE actor=$1 AND won",
+                &[&uid],
+            )
+            .await?;
+        report["wins"] = json!(wins.get::<_, i64>(0));
+        Ok(Ok(report))
+    } else {
+        Ok(Ok(aggregate(uid).await?))
+    }
 }

@@ -1,7 +1,17 @@
 <script lang="ts">
   import { features } from './features'
   import { ArrowRight, ChevronRight, Plus, Search } from 'lucide-svelte'
-  import { me, prefs, online, revision, go, toast, cached, remember, feedbackOpen } from './app'
+  import {
+    me,
+    prefs,
+    online,
+    lobbyRevision,
+    go,
+    toast,
+    cached,
+    remember,
+    feedbackOpen,
+  } from './app'
   import { linkDefaults, selectedLinks } from './destinations'
   import { openHandsLabel, preset, presets } from './rules/types'
   import {
@@ -41,7 +51,7 @@
   let lastRead = 0
   let date = -1
   let lastUser = ''
-  $: if ($online) void queue.load($revision)
+  $: if ($online) void queue.load($lobbyRevision)
   async function refresh() {
     try {
       const state = await call<Lobby>('play.lobby')
@@ -52,7 +62,7 @@
       if (date === $jstDay && lastUser === $me.id && Date.now() - lastRead < 5000) return
       const [profile, catalog] = await Promise.all([
         features.stats ? call('stats.profile') : undefined,
-        features.learn ? call('learn.catalog') : undefined,
+        features.learn ? call('learn.catalog', { dailyOnly: true }) : undefined,
       ])
       if (!queue.active) return
       date = $jstDay

@@ -91,6 +91,15 @@ pub(super) fn list(total: i64, get: impl Fn(&str) -> (i64, Option<i64>)) -> Valu
     )
 }
 
+pub(super) fn collection_complete(db: &Db, uid: &str) -> bool {
+    db.stats.awards.get(uid).is_some_and(|held| {
+        BADGES
+            .iter()
+            .filter(|(badge, _, _)| matches!(badge, Pairs | Hundred))
+            .all(|(_, name, _)| held.contains_key(*name))
+    })
+}
+
 pub(super) static SHORT_PRIMES: LazyLock<Vec<String>> =
     LazyLock::new(|| short_primes().into_iter().collect());
 

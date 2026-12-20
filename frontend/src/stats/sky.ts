@@ -1,14 +1,18 @@
-import { exactPosition, numeric, ulam, type Entry } from './model'
+import { exactPosition, position, numeric, ulam, type Entry } from './model'
 
 export type Point = { x: number; y: number }
-export type Star = Point & { n: string; entry?: Entry }
+type StarEntry = Pick<
+  Entry,
+  'number' | 'prime' | 'first' | 'firstKind' | 'count' | 'hnp' | 'discovery'
+>
+export type Star = Point & { n: string; entry?: StarEntry }
 export type View = Point & { scale: number }
 export const initialView: View = { x: 0, y: 0, scale: 20 }
 export const maxScale = 96
 export const fullSkySide = 501
 let background: Star[] | undefined
 
-export function knownStars(entries: Entry[]) {
+export function knownStars(entries: StarEntry[]) {
   return new Map(
     entries.filter((e) => e.number !== '0' && e.number !== '1').map((e) => [e.number, e]),
   )
@@ -16,7 +20,7 @@ export function knownStars(entries: Entry[]) {
 
 // Build the field only when the book, filter or origin changes. The uncollected
 // primes are bounded, while encounters can lie on arbitrarily distant rings.
-export function skyField(known: Map<string, Entry>, filter: string, origin: string) {
+export function skyField(known: Map<string, StarEntry>, filter: string, origin: string) {
   const [cx, cy] = exactPosition(origin)
   const stars: Star[] = []
   if (filter === 'all' || filter === 'primes') {
@@ -32,8 +36,13 @@ export function skyField(known: Map<string, Entry>, filter: string, origin: stri
     if (filter === 'primes' && !entry.prime) continue
     if (filter === 'composites' && entry.prime) continue
     // Subtract before conversion to preserve adjacent 512-digit numbers.
-    const [x, y] = exactPosition(n)
-    stars.push({ n, entry, x: Number(x - cx), y: Number(y - cy) })
+    if (origin === '1' && n.length < 15) {
+      const [x, y] = position(Number(n))
+      stars.push({ n, entry, x, y })
+    } else {
+      const [x, y] = exactPosition(n)
+      stars.push({ n, entry, x: Number(x - cx), y: Number(y - cy) })
+    }
   }
   return stars.sort((a, b) => numeric(a.n, b.n))
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Pager from './Pager.svelte'
   import { features } from './features'
   import { me, route } from './app'
   import { readable } from 'svelte/store'
@@ -25,6 +26,13 @@
         v.toLowerCase().includes(term.trim().toLowerCase()),
       ),
   )
+  const pageSize = 30
+  let page = 0
+  $: resetPage(term, filter, mine, kind)
+  function resetPage(..._inputs: unknown[]) {
+    page = 0
+  }
+  $: shown = filtered.slice(page * pageSize, (page + 1) * pageSize)
 </script>
 
 <div class="page">
@@ -64,7 +72,8 @@
     {#if $list.error}<p class="error" role="alert">{$list.error}</p>
     {:else if !$list.data}<p class="muted">大会を読み込んでいます。</p>
     {:else}
-      {#each filtered as e (e.id)}
+      <Pager label="大会のページ送り" total={filtered.length} size={pageSize} bind:page />
+      {#each shown as e (e.id)}
         <div class="event spread">
           <Overview event={e} />
           <div class="row">

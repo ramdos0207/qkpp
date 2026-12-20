@@ -2,7 +2,7 @@
   import { features } from '../features'
   import { Plus, RotateCw } from 'lucide-svelte'
   import { onDestroy, tick } from 'svelte'
-  import { call, online, me, revision, toast } from '../app'
+  import { call, online, me, lobbyRevision, toast } from '../app'
   import { queueRefresh } from './refresh'
   import { clearPlay, copyForPlay, openPlay, receivedPlay } from './launch'
   import { playCards } from '../destinations'
@@ -57,7 +57,7 @@
   const refresh = queue.load
   onDestroy(queue.stop)
 
-  $: if ($online && !templatePage) void refresh($revision)
+  $: if ($online && !templatePage) void refresh($lobbyRevision)
   async function fetchLobby() {
     try {
       const data = await call<Lobby>('play.lobby')

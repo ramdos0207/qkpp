@@ -2,7 +2,8 @@
   import { route, me, numberInfo, dateText, toast } from '../app'
   import { verdict } from '../numbers/notation'
   import { query } from '../query'
-  import { numeric, sources, type Book } from './model'
+  import { sources, type Book, type BookPage, type SkyBook } from './model'
+  import Pager from '../Pager.svelte'
   import Sky from './Sky.svelte'
   import { primeCollections } from './primeCharts'
   import PrimeChart from './PrimeChart.svelte'
@@ -17,9 +18,12 @@
   let size = 0
   let cards = 0
   let excludePlayedPrimes = false
-  let limit = 36
+  const limit = 36
+  let page = 0
   $: handle = $route[2] || ''
-  $: request = query<Book>('stats.book', { scope, handle: scope === 'all' ? '' : handle })
+  $: subjectParams = { scope, handle: scope === 'all' ? '' : handle }
+  $: request = query<Book>('stats.book', { ...subjectParams, view: 'summary' }, !sky)
+  $: night = query<SkyBook>('stats.book', { ...subjectParams, view: 'sky' }, sky)
   $: book = $request.data
   $: collections = book && !sky ? primeCollections(book) : []
   $: collection = collections.find((c) => c.cards === maxCards)
@@ -27,9 +31,8 @@
   $: subject = scope === 'all' ? '*' : own ? '' : handle
   $: suffix = handle ? '/' + handle : ''
   $: if (!own && filter === 'studied') filter = 'all'
-  $: if (book && size && !book.entries.some((e) => e.number.length === size)) size = 0
-  $: if (book && cards && !book.entries.some((e) => e.recipes.some((t) => t.length === cards)))
-    cards = 0
+  $: if (book && size && !book.sizes.includes(size)) size = 0
+  $: if (book && cards && !book.cards.includes(cards)) cards = 0
   $: if (
     scope === 'all' &&
     !['all', 'primes', 'composites', 'hnp', 'discoveries', 'play', 'miss'].includes(filter)
@@ -37,41 +40,30 @@
     filter = 'all'
   $: digits = search.normalize('NFKC').trim()
   $: playedPrimesLabel = scope === 'all' ? '発見された素数' : '実戦で出した素数'
-  $: found = book?.entries.filter((e) => e.hnp).length || 0
-  $: visible = (sky || maxCards ? [] : book?.entries || [])
-    .filter((e) => {
-      if (!e.number.includes(digits)) return false
-      if (size && e.number.length !== size) return false
-      if (cards && !e.recipes.some((t) => t.length === cards)) return false
-      if (excludePlayedPrimes && e.hnp) return false
-      switch (filter) {
-        case 'all':
-          return true
-        case 'discoveries':
-          return e.discovery
-        case 'hnp':
-          return e.hnp
-        case 'primes':
-          return e.prime
-        case 'composites':
-          return verdict(e.number, e.prime) === '合成数'
-        case 'missed':
-          return e.prime && e.kinds.includes('seen') && !e.kinds.includes('play')
-        case 'studied':
-          return e.prime && e.kinds.includes('learn') && !e.kinds.includes('play')
-        default:
-          return e.kinds.includes(filter)
-      }
-    })
-    .sort((a, b) =>
-      order === 'largest'
-        ? numeric(b.number, a.number)
-        : order === 'smallest'
-          ? numeric(a.number, b.number)
-          : order === 'frequent'
-            ? b.count - a.count
-            : b.last - a.last,
-    )
+  $: options = { digits, size, cards, excludePlayed: excludePlayedPrimes, kind: filter, order }
+  $: resetPage(options, subjectParams)
+  function resetPage(..._inputs: unknown[]) {
+    page = 0
+  }
+  $: filtered = !!(
+    digits ||
+    size ||
+    cards ||
+    excludePlayedPrimes ||
+    filter !== 'all' ||
+    order !== 'latest'
+  )
+  $: usePage = !sky && !maxCards && (filtered || page > 0)
+  $: results = query<BookPage>(
+    'stats.book',
+    { ...subjectParams, view: 'page', filter: { ...options, offset: page * limit } },
+    usePage,
+    digits ? 180 : 0,
+  )
+  $: current = usePage ? $results.data : book
+  $: visible = current?.entries ?? []
+  let matched = 0
+  $: if (current) matched = current.matched
   function find() {
     if (!/^(0|[1-9][0-9]{0,511})$/.test(digits)) {
       toast('0以上の整数を512桁以内で入力してください。', true)
@@ -103,9 +95,9 @@
   {#if sky}
     <Sky
       {subject}
-      {book}
+      book={$night.data}
       {playedPrimesLabel}
-      error={$request.error}
+      error={$night.error}
       bind:scope
       individual={!handle || handle === $me.handle ? '自分' : '@' + handle}
     />
@@ -121,12 +113,12 @@
         <div class="totals">
           <div>
             <small>{playedPrimesLabel}</small><b class="num">
-              {found}<small> 種類</small>
+              {book.found}<small> 種類</small>
             </b>
           </div>
           <div>
             <small>新種発見</small><b class="num">
-              {book.entries.filter((e) => e.discovery).length}<small> 種類</small>
+              {book.discoveries}<small> 種類</small>
             </b>
           </div>
         </div>
@@ -210,7 +202,7 @@
           十進数の桁数
           <select bind:value={size}>
             <option value={0}>すべて</option>
-            {#each [...new Set(book.entries.map((e) => e.number.length))].sort((a, b) => a - b) as n}
+            {#each book.sizes as n}
               <option value={n}>{n}桁</option>
             {/each}
           </select>
@@ -219,7 +211,7 @@
           実戦で出した枚数
           <select bind:value={cards}>
             <option value={0}>すべて</option>
-            {#each [...new Set(book.entries.flatMap( (e) => e.recipes.map((t) => t.length) ))].sort((a, b) => a - b) as n}
+            {#each book.cards as n}
               <option value={n}>{n}枚</option>
             {/each}
           </select>
@@ -237,11 +229,16 @@
         >
           絞り込みを解除
         </button>
-        <small class="muted num" aria-live="polite">{visible.length}件</small>
+        <small class="muted num" aria-live="polite">{current ? current.matched + '件' : ''}</small>
       </div>
-      {#if visible.length}
+      <Pager label="図鑑のページ送り" total={matched} size={limit} bind:page />
+      {#if $results.error}
+        <p class="error">{$results.error}</p>
+      {:else if !current}
+        <p class="muted" role="status">読み込み中…</p>
+      {:else if visible.length}
         <div class="grid">
-          {#each visible.slice(0, limit) as e (e.number)}
+          {#each visible as e (e.number)}
             <button class="item stack" on:click={() => numberInfo(e.number, subject)}>
               <div class="spread">
                 <span class:accent={e.prime}>{verdict(e.number, e.prime)}</span>
@@ -257,16 +254,9 @@
             </button>
           {/each}
         </div>
-        {#if visible.length > limit}<div>
-            <button on:click={() => (limit += 36)}>
-              さらに表示（残り{visible.length - limit}件）
-            </button>
-          </div>{/if}
       {:else}
         <div class="panel empty">
-          {#if search || filter !== 'all' || size || cards || excludePlayedPrimes}<p>
-              該当する数はありません。
-            </p>
+          {#if filtered}<p>該当する数はありません。</p>
           {:else}<p>記録はまだありません。対局や学習、素数判定で出会った数が並びます。</p>
             <div class="row"><a href="#/play">対局ロビー</a><a href="#/math">素数判定</a></div>
           {/if}
@@ -294,8 +284,12 @@
   }
   .totals > div {
     display: grid;
-    flex: 1 0 auto;
+    flex: 1 1 auto;
+    min-width: 0;
     gap: 4px;
+  }
+  .totals .num {
+    white-space: normal;
   }
   .progress-links {
     flex: 3 1 40rem;

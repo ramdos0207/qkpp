@@ -212,7 +212,10 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
           assert(!next.done, op + ' の応答前に切断されました。')
           const body = JSON.parse(next.value[0].toString())
           validate(socket.response, body, 'WebSocket message')
-          if (body.changed) continue
+          if (body.changed) {
+            if (body.play) call.activity = body.play
+            continue
+          }
           assert.equal(body.id, request.id, op)
           assert.equal(body.ok, success, op + ' ' + (body.error || ''))
           if (success) {
@@ -1006,7 +1009,10 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.equal(underway.view, null)
   assert.equal(underway.eventView.log.length, 0)
   assert(underway.eventView.players.every((p) => p.active))
+  owner.activity = undefined
   await owner('play.action', { ...room, index: 0, action: { id: 'draw' } })
+  await owner('me')
+  assert.deepEqual(owner.activity, { table: true, lobby: false, notices: false })
   await owner(
     'play.action',
     { ...room, index: 0, action: { id: 'pass' } },
@@ -1125,12 +1131,28 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await owner('math.cast', { ...screen, close: true })
   await owner('stats.profile')
   const book = await owner('stats.book')
-  const firstEncounter = (await owner('stats.detail', { number: '1213' })).personal.at(-1)
+  const detail = await owner('stats.detail', { number: '1213' })
+  const firstEncounter = detail.personal.at(-1)
+  const emptyPage = await owner('stats.detail', { number: '1213', offset: detail.total })
+  assert.deepEqual(emptyPage.personal, [])
+  assert.deepEqual(emptyPage.earliest, firstEncounter)
+  assert.deepEqual(emptyPage.recipes, detail.recipes)
+  const overview = await owner('stats.book', { view: 'summary' })
+  assert.equal(overview.matched, book.entries.length)
+  const matches = await owner('stats.book', { view: 'page', filter: { digits: '1213', size: 4 } })
+  assert.equal(matches.matched, 1)
+  assert.equal(matches.entries[0].number, '1213')
+  const sky = await owner('stats.book', { view: 'sky' })
+  assert(sky.stars.some(([n]) => n === '1213'))
+  assert.deepEqual(sky.entries, [])
   const entry = book.entries.find((e) => e.number === '1213')
   assert.equal(entry.first, firstEncounter.at)
   assert.equal(entry.firstKind, firstEncounter.kind)
   assert(entry.first <= entry.last)
-  await owner('stats.history')
+  const personal = await owner('stats.history')
+  const oldest = await owner('stats.history', { filter: { sort: 'old' } })
+  assert.deepEqual(oldest.map(g => g.id), personal.map(g => g.id).reverse())
+  assert.deepEqual(await owner('stats.history', { before: personal[0].id }), personal.slice(1))
   const passes = await owner('stats.history', { search: { by: 'self', kind: 'pass' } })
   assert.deepEqual(passes.find((g) => g.id === room.id).search.hits.map((h) => h.step), [2])
   const draws = await peer('stats.history', { search: { by: 'other', kind: 'draw' } })
@@ -1156,6 +1178,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.equal(sharedGame.players[0].handle, '')
   assert.equal(sharedGame.players[0].name, '非公開')
   assert.equal(sharedGame.players[1].id, other.me.id)
+  const anonymous = await audience('stats.history', { scope: 'all', filter: { q: '@' + host.me.handle } })
+  assert(!anonymous.some(g => g.id === room.id))
   const publicPasses = await audience('stats.history', { scope: 'all', search: { kind: 'pass' } })
   assert.deepEqual(publicPasses.find(g => g.id === room.id).search.hits.map(h => h.step), [2])
   assert(!publicPasses.some(g => g.id === solo.id))
@@ -1243,6 +1267,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   // Solve, check a new puzzle, publish and start a daily challenge.
   const puzzle = { id: 'cut' }
   const { items } = await owner('learn.catalog')
+  const dailyPuzzle = await owner('learn.catalog', { dailyOnly: true })
+  assert.deepEqual(dailyPuzzle.items, items.filter(p => p.id === dailyPuzzle.today))
   const attempt = await owner('learn.start', puzzle)
   assert.equal(attempt.puzzle.noCpuTurn, false)
   assert.deepEqual(attempt.puzzle, items.find(p => p.id === puzzle.id))

@@ -40,42 +40,85 @@ fn discovery(db: &Db, n: &str) -> Value {
         .map(|uid| identity(db, uid))
         .unwrap_or_default()
 }
+pub(super) const DETAIL_PAGE: usize = 50;
+
+pub(super) fn detail_offset(data: &Value) -> Result<usize, String> {
+    match &data["offset"] {
+        Value::Null => Ok(0),
+        value => value
+            .as_u64()
+            .filter(|n| *n <= i32::MAX as u64)
+            .map(|n| n as usize)
+            .ok_or_else(|| "表示する範囲を確認してください。".into()),
+    }
+}
+
+pub(super) fn encounter_row(db: &Db, uid: &str, subject: &str, e: &Encounter) -> Value {
+    let mut row = json!(e);
+    if let Some(room) = e
+        .link
+        .strip_prefix("/replay/")
+        .and_then(|s| s.split('/').next())
+    {
+        if uid == subject || play::public(db, room) {
+            if let Some(g) = db.stats.games.iter().find(|g| g.id == room) {
+                row["opponents"] = json!(
+                    g.players
+                        .iter()
+                        .filter(|u| u.as_str() != subject)
+                        .map(|u| at_match(db, u, g.at)["name"].clone())
+                        .collect::<Vec<_>>()
+                );
+            }
+        } else {
+            row["link"] = Value::Null;
+        }
+    } else if uid != subject {
+        row["link"] = Value::Null;
+    }
+    row
+}
+
 fn details(db: &Db, uid: &str, data: &Value) -> Reply {
     let value = field(data, "number");
     let subject = target(db, uid, data, "book")?;
-    let personal: Vec<_> = logs(db, subject)
-        .iter()
-        .rev()
-        .filter(|e| {
-            e.number == value
-                && (uid == subject || matches!(e.kind.as_str(), "play" | "seen" | "miss"))
-        })
-        .map(|e| {
-            let mut row = json!(e);
-            if let Some(room) = e
-                .link
-                .strip_prefix("/replay/")
-                .and_then(|s| s.split('/').next())
-            {
-                if uid == subject || play::public(db, room) {
-                    if let Some(g) = db.stats.games.iter().find(|g| g.id == room) {
-                        row["opponents"] = json!(
-                            g.players
-                                .iter()
-                                .filter(|u| u.as_str() != subject)
-                                .map(|u| at_match(db, u, g.at)["name"].clone())
-                                .collect::<Vec<_>>()
-                        );
-                    }
-                } else {
-                    row["link"] = Value::Null;
-                }
-            } else if uid != subject {
-                row["link"] = Value::Null;
-            }
-            row
-        })
-        .collect();
+    let offset = detail_offset(data)?;
+    let mut recipes = std::collections::BTreeSet::new();
+    let mut total = 0;
+    let mut earliest = None;
+    let mut personal = vec![];
+    for e in logs(db, subject).iter().rev().filter(|e| {
+        e.number == value && (uid == subject || matches!(e.kind.as_str(), "play" | "seen" | "miss"))
+    }) {
+        if total >= offset && personal.len() < DETAIL_PAGE {
+            personal.push(encounter_row(db, uid, subject, e));
+        }
+        if e.kind == "play" && !e.cards.is_empty() {
+            recipes.insert(e.cards.as_str());
+        }
+        total += 1;
+        earliest = Some(e);
+    }
+    Ok(detail_page(
+        db,
+        uid,
+        subject,
+        value,
+        &personal,
+        earliest,
+        json!({"total":total,"recipes":recipes}),
+    ))
+}
+
+pub(super) fn detail_page(
+    db: &Db,
+    uid: &str,
+    subject: &str,
+    value: &str,
+    personal: &[Value],
+    earliest: Option<&Encounter>,
+    mut reply: Value,
+) -> Value {
     let mut site = vec![];
     for g in db
         .stats
@@ -100,74 +143,16 @@ fn details(db: &Db, uid: &str, data: &Value) -> Reply {
             break;
         }
     }
-    Ok(json!({"personal":personal,"site":site,"first":discovery(db,value)}))
+    site.truncate(100);
+    reply["personal"] = json!(personal);
+    reply["earliest"] = earliest
+        .map(|e| encounter_row(db, uid, subject, e))
+        .unwrap_or_default();
+    reply["site"] = Value::Array(site);
+    reply["first"] = discovery(db, value);
+    reply
 }
 
-fn book(db: &Db, uid: &str, data: &Value) -> Reply {
-    let all = data["scope"] == "all";
-    let person = target(db, uid, data, "book")?;
-    #[derive(Default, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Item<'a> {
-        number: &'a str,
-        prime: bool,
-        first: i64,
-        first_kind: &'a str,
-        last: i64,
-        count: usize,
-        hnp: bool,
-        discovery: bool,
-        kinds: HashSet<&'a str>,
-        recipes: HashSet<&'a str>,
-    }
-    let mut entries = HashMap::new();
-    let mut pairs = short_primes();
-    let total = pairs.len();
-    for user in db.stats.logs.keys() {
-        if !all && person != user {
-            continue;
-        }
-        let confirmed = db
-            .users
-            .get(user)
-            .is_some_and(|u| u.registered() || u.deleted);
-        for e in logs(db, user) {
-            if all && (!matches!(e.kind.as_str(), "play" | "miss") || !confirmed) {
-                continue;
-            }
-            if !all && person != uid && !matches!(e.kind.as_str(), "play" | "seen" | "miss") {
-                continue;
-            }
-            let entry = entries.entry(e.number.as_str()).or_insert_with(|| Item {
-                number: &e.number,
-                prime: e.prime,
-                first: e.at,
-                first_kind: &e.kind,
-                ..Default::default()
-            });
-            if e.at < entry.first {
-                entry.first = e.at;
-                entry.first_kind = &e.kind;
-            }
-            entry.last = entry.last.max(e.at);
-            entry.count += 1;
-            entry.hnp |= e.hnp;
-            entry.discovery |= e.discovery;
-            entry.kinds.insert(e.kind.as_str());
-            if !e.cards.is_empty() && e.kind == "play" {
-                entry.recipes.insert(e.cards.as_str());
-                if confirmed && e.prime && short_play(&e.cards) {
-                    pairs.remove(&e.number);
-                }
-            }
-        }
-    }
-    let mut entries = entries.into_values().collect::<Vec<_>>();
-    entries.sort_by_key(|v| std::cmp::Reverse((v.last, v.number.len(), v.number)));
-    let mut missing = pairs.into_iter().collect::<Vec<_>>();
-    missing.sort_by_key(|s| s.parse::<u32>().unwrap());
-    Ok(json!({"entries":entries,"missing":missing,"total":total,"owner":identity(db,person)}))
-}
 fn numbers(db: &Db, uid: &str, data: &Value, replies: Option<tactics::ReplyQuery>) -> Reply {
     let mut explorer = tactics::Explorer::default();
     let all = data["scope"] == "all";
@@ -308,7 +293,7 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             Ok(own)
         }
         "stats.detail" => details(db, uid, data),
-        "stats.book" => book(db, uid, data),
+        "stats.book" => book::read(db, uid, data),
         "stats.history" => history::history(db, uid, data),
         "stats.numbers" => numbers(db, uid, data, None),
         "stats.replies" => numbers(db, uid, data, Some(tactics::ReplyQuery::parse(data)?)),

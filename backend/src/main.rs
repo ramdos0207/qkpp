@@ -78,6 +78,10 @@ pub struct Db {
     pub learning: Shared<learning::Learning>,
     social: Shared<social::Social>,
     stats: Shared<stats::Stats>,
+    #[serde(skip)]
+    site_book: Arc<tokio::sync::OnceCell<stats::BookIndex>>,
+    #[serde(skip)]
+    site_numbers: Arc<tokio::sync::OnceCell<Value>>,
     events: Shared<events::Events>,
     #[serde(skip)]
     pub online: Shared<HashSet<String>>,
@@ -131,6 +135,7 @@ struct Server {
     db: RwLock<Db>,
     traq: Option<auth::traq::Provider>,
     changed: watch::Sender<u64>,
+    activity: tokio::sync::broadcast::Sender<Arc<play::Activity>>,
     revocations: tokio::sync::broadcast::Sender<transport::Revocation>,
     compute: Arc<Semaphore>,
     seed: std::sync::Mutex<play::seed::Progress>,
@@ -147,6 +152,7 @@ impl Server {
             db: RwLock::new(db),
             traq,
             changed,
+            activity: tokio::sync::broadcast::channel(64).0,
             revocations: tokio::sync::broadcast::channel(64).0,
             compute: Arc::new(Semaphore::new(4)),
             seed: Default::default(),
@@ -177,6 +183,11 @@ impl Server {
                 .collect()
         };
         let revoked = updated.pending.as_ref().and_then(|p| p.revoke.clone());
+        let activity = if change.play_only {
+            updated.play.activity(&change.before.play)
+        } else {
+            None
+        };
         self.store
             .save(current, change, updated)
             .await
@@ -189,6 +200,8 @@ impl Server {
         }
         if let Some(uid) = private {
             current.refresh_user(uid);
+        } else if let Some(activity) = activity {
+            let _ = self.activity.send(Arc::new(activity));
         } else {
             self.refresh();
         }
@@ -199,7 +212,8 @@ impl Server {
         db.builds.expire();
         if let Some(next) = play::tick(&mut db) {
             let mut writer = self.store.writer().await;
-            if let Ok(change) = writer.begin(&db).await {
+            if let Ok(mut change) = writer.begin(&db).await {
+                change.play_only = true;
                 let _ = self.commit(&mut db, change, next, None).await;
             }
         }

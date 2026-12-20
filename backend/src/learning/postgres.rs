@@ -74,9 +74,10 @@ pub(crate) async fn load(
         }
         store.students.insert(uid.into(), student);
     }
-    if let Some(r) = tx
-        .query_opt("SELECT attempt FROM qk_attempts WHERE uid=$1", &[&uid])
-        .await?
+    if op != "learn.catalog"
+        && let Some(r) = tx
+            .query_opt("SELECT attempt FROM qk_attempts WHERE uid=$1", &[&uid])
+            .await?
     {
         let attempt: puzzles::Attempt = r.try_get::<_, Json<_>>(0)?.0;
         ids.push(attempt.puzzle.clone());
@@ -85,12 +86,13 @@ pub(crate) async fn load(
     let mut authors = vec![];
     for r in tx
         .query(
-            "SELECT puzzle FROM qk_puzzles WHERE $1 OR id=ANY($2) OR ($3 AND author=$4)",
+            "SELECT puzzle FROM qk_puzzles WHERE ($1 AND (NOT $5 OR author IS NULL)) OR id=ANY($2) OR ($3 AND author=$4)",
             &[
                 &(op == "learn.catalog"),
                 &ids,
                 &(op == "learn.publish"),
                 &uid,
+                &(data["dailyOnly"]==true),
             ],
         )
         .await?

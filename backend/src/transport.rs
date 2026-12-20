@@ -269,6 +269,7 @@ async fn process(
         change.load(token, uid, Some(&op), &data).await?;
         let mut db = change.before.clone();
         let result = db.write(uid, &op, &data)?;
+        change.play_only = matches!(op.as_str(), "play.action" | "play.chat" | "play.resume");
         let admin;
         let private = match op.as_str() {
             "feedback.add" => {
@@ -284,6 +285,9 @@ async fn process(
                 admin = auth::admin_id();
                 Some(admin.as_deref().unwrap_or(uid))
             }
+            "learn.start" | "learn.race" | "learn.draw" => Some(uid),
+            "learn.apply" if result["finished"] == false => Some(uid),
+            "learn.play" if result["record"] == false => Some(uid),
             "math.mark"
             | "play.saveTemplate"
             | "play.deleteTemplate"
@@ -326,6 +330,7 @@ async fn process(
             | "play.estimates"
             | "play.decisions"
             | "stats.book"
+            | "stats.detail"
             | "stats.history"
             | "stats.leaders"
             | "stats.numbers"
@@ -372,6 +377,8 @@ async fn run(
     let uid = session.uid;
     let mut trials = Trials::new();
     let mut changes = server.changed.subscribe();
+    let mut activity = server.activity.subscribe();
+    let mut table = None;
     let mut personal = {
         let mut db = server.db.write().await;
         if db.online.insert(uid.clone()) {
@@ -398,7 +405,14 @@ async fn run(
                         if count>60{break}
                         let Ok(req)=serde_json::from_str::<Request>(&bytes) else{break};
                         let id=req.id;
+                        let room = req.op == "play.room" && req.data.get("form").is_none()
+                            && req.data.get("replayIndex").is_none();
                         let result=process(&server,&uid,&token,ip,req,&mut trials).await;
+                        if room {
+                            table = result.as_ref().ok()
+                                .filter(|view| view["phase"] == "playing")
+                                .and_then(|view| view["id"].as_str()).map(str::to_owned);
+                        }
                         if !send(&mut socket,Message::Text(response(id,result).to_string().into())).await {break}
                     }
                     Message::Close(_)=>break,
@@ -408,6 +422,26 @@ async fn run(
             _=async {tokio::select! { _=changes.changed()=>{}, _=personal.changed()=>{} }}=>{
                 if session.expires<=crate::now(){break}
                 if !send(&mut socket,Message::Text(r#"{"changed":true}"#.into())).await {break}
+            }
+            update=activity.recv()=>{
+                if session.expires<=crate::now(){break}
+                // A slow socket may miss several turns. Fall back to a complete refresh.
+                let message = match update {
+                    Ok(update) => {
+                        let watching = table.as_ref().is_some_and(|id| update.rooms.contains(id));
+                        let participant = update.players.contains(&uid);
+                        if !watching && !participant && !update.paused_changed {
+                            continue;
+                        }
+                        json!({"changed":true,"play":{
+                            "table":watching,
+                            "notices":participant,
+                            "lobby":update.paused_changed || participant,
+                        }})
+                    }
+                    Err(_) => json!({"changed":true}),
+                };
+                if !send(&mut socket, Message::Text(message.to_string().into())).await {break}
             }
             revoked=revocations.recv()=>match revoked {
                 Ok((user,tokens)) if user.as_ref()==Some(&uid) || tokens.contains(&token)=>break,

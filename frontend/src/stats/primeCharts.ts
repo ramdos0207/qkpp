@@ -40,9 +40,10 @@ let charts: ReturnType<typeof buildCharts> | undefined
 export function primeCollections(book: Book) {
   charts ??= buildCharts()
   const played = new Map<string, string[]>()
-  for (const entry of book.entries) {
-    // A guest's temporary plays also have recipes, but do not count toward completion.
-    if (entry.hnp && entry.number.length <= 2 * maxCards) played.set(entry.number, entry.recipes)
+  for (const [number, recipe] of book.played) {
+    const recipes = played.get(number) ?? []
+    recipes.push(recipe)
+    played.set(number, recipes)
   }
   return charts.map(({ slug, cards, recipes, numbers }) => {
     // The server already reports the two-card collection. Longer plays must fit this page's limit.

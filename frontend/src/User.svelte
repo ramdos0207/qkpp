@@ -15,7 +15,8 @@
   } from './app'
   import { query, mutate } from './query'
   import Trend from './stats/Trend.svelte'
-  import { ratingGroups, type Sheet } from './stats/model'
+  import { ratingGroups } from './stats/model'
+  import { rankedHistory } from './stats/find'
   import Avatar from './Avatar.svelte'
   import { iconTypes, prepareIcon } from './icon'
   import UserHeader from './UserHeader.svelte'
@@ -93,11 +94,8 @@
   $: contacts = query<any[]>('users.search', { filter, q }, section === 'search')
   $: current = $person.data
   $: profile = current?.profile
-  $: history = query<Sheet[]>(
-    'stats.history',
-    { handle: publicHandle },
-    features.stats && !!profile?.ratedGames,
-  )
+  $: hasRatedGames = features.stats && !!profile?.ratedGames
+  $: history = rankedHistory(publicHandle, hasRatedGames)
   async function copyText(value: string, message: string) {
     try {
       await navigator.clipboard.writeText(value)
@@ -538,7 +536,9 @@
             {:else}<p class="muted">
                 レート戦の記録はまだありません。各区分で5局指すと段級位が付きます。
               </p>{/if}
-            {#if $history.data?.length}
+            {#if $history.error}
+              <p class="error">{$history.error}</p>
+            {:else if $history.data?.length}
               <Trend history={$history.data} compact />
             {/if}
             <h2>獲得した実績</h2>

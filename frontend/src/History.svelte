@@ -1,15 +1,16 @@
 <script lang="ts">
   import { features } from './features'
-  import { tick } from 'svelte'
-  import { call, route, me, dateText, jstDay } from './app'
+  import { tick, onDestroy } from 'svelte'
+  import { call, route, me, dateText, jstDay, toast } from './app'
   import { query } from './query'
   import type { Sheet } from './stats/model'
   import { presets } from './rules/types'
   import Trend from './stats/Trend.svelte'
   import {
     initialFilters,
-    matching,
-    order,
+    batchSize,
+    historyFilter,
+    remaining,
     strategyFilter,
     moveLabels,
     type Filters,
@@ -75,57 +76,56 @@
     results.focus({ preventScroll: true })
     results.scrollIntoView({ block: 'start' })
   }
-  // The public feed is paged by the last room, so a new finish cannot shift the next page.
-  const batchSize = 100
   let games: Sheet[] = []
   let more = false
   let loading = false
   let loadError = ''
-  function firstPage(rows: Sheet[] | undefined, all: boolean) {
+  let exporting = false
+  let active = true
+  onDestroy(() => (active = false))
+
+  function firstPage(rows: Sheet[] | undefined) {
     games = rows ?? []
-    more = all && games.length === batchSize
+    more = games.length === batchSize
     loading = false
     loadError = ''
   }
-  async function nextBatch(previous: Sheet[], firstCards?: number) {
+  async function nextBatch(previous: Sheet[], params: object, complete: boolean) {
     loading = true
     try {
-      const rows = await call<Sheet[]>('stats.history', {
-        scope: 'all',
-        before: previous.at(-1)!.id,
-        firstCards,
-      })
+      const next = complete
+        ? await remaining(previous, params, () => active && previous === games)
+        : await call<Sheet[]>('stats.history', { ...params, before: previous.at(-1)!.id })
       if (previous !== games) return
-      more = rows.length === batchSize
-      games = previous.concat(rows)
+      more = !complete && next.length === batchSize
+      games = complete ? next : previous.concat(next)
     } catch (error) {
       if (previous !== games) return
       loadError = (error as Error).message
     }
     loading = false
   }
-  $: cards = firstCards ?? undefined
-  $: request = query<Sheet[]>('stats.history', {
+  $: params = {
     ...(all ? { scope: 'all' } : { handle, search }),
-    firstCards: cards,
-  })
-  $: firstPage($request.data, all)
-  $: list = games.filter((g) => matching(g, filters))
-  // A different sort order needs every page. Otherwise stop once the next row is known.
-  $: if (
-    more &&
-    !loading &&
-    !loadError &&
-    (filters.sort || list.length <= requestedPage * perPage)
-  ) {
-    void nextBatch(games, cards)
+    firstCards: firstCards ?? undefined,
+    filter: historyFilter(complete ? { ...filters, sort: '' } : filters),
   }
-  $: sizes = more
-    ? Array.from({ length: 15 }, (_, i) => i + 2)
-    : Array.from(new Set(games.map((g) => g.players.length).concat(filters.players || []))).sort(
-        (a, b) => a - b,
-      )
-  $: sorted = order(list, filters.sort)
+  $: request = query<Sheet[]>('stats.history', params, true, filters.q ? 180 : 0)
+  $: firstPage($request.data)
+  $: complete = filters.sort === 'search' || (features.stats && !all && filters.rating === 'rated')
+  $: if (more && !loading && !loadError && (complete || games.length <= requestedPage * perPage)) {
+    void nextBatch(games, params, complete)
+  }
+  const sizes = Array.from({ length: 15 }, (_, i) => i + 2)
+  $: list = games
+  $: sorted =
+    filters.sort === 'search'
+      ? list.slice().sort((a, b) => (b.search?.total ?? 0) - (a.search?.total ?? 0))
+      : complete && filters.sort === 'old'
+        ? list.slice().reverse()
+        : complete && filters.sort === 'turns'
+          ? list.slice().sort((a, b) => b.turns - a.turns)
+          : list
   $: pageCount = Math.max(1, Math.ceil(sorted.length / perPage))
   $: page = more ? requestedPage : Math.min(requestedPage, pageCount)
   $: start = (page - 1) * perPage
@@ -135,8 +135,22 @@
     !!search ||
     firstCards != null ||
     Object.entries(initialFilters()).some(([key, value]) => filters[key as keyof Filters] !== value)
-  function exportGames() {
-    const games = sorted.map(
+  async function exportGames() {
+    const current = params
+    exporting = true
+    try {
+      const rows = more
+        ? await remaining(sorted, current, () => active && current === params)
+        : sorted
+      if (active && current === params) saveGames(rows)
+    } catch (error) {
+      if (active) toast((error as Error).message, true)
+    } finally {
+      exporting = false
+    }
+  }
+  function saveGames(rows: Sheet[]) {
+    const games = rows.map(
       ({
         id,
         at,
@@ -308,7 +322,7 @@
       {#if $request.data && (list.length || !more)}
         <strong class="row totals" aria-live="polite">
           <span class="num">{all ? '公開対局 ' : ''}{list.length}局{more ? '以上' : ''}</span>
-          {#if !all && list.length}<span class="num">{wins}勝</span>{/if}
+          {#if !all && list.length}<span class="num">{wins}勝{more ? '以上' : ''}</span>{/if}
           {#if search}<span class="num">{hits}手{more ? '以上' : ''}</span>{/if}
         </strong>
       {/if}
@@ -326,10 +340,10 @@
       終了日が開始日より前です。日付を入れ直してください。
     </p>{/if}
   {#if $request.error}<p class="error">{$request.error}</p>
-  {:else if !$request.data || (loading && filters.sort)}
+  {:else if !$request.data || (loading && complete)}
     <p class="muted" role="status">対局を読み込んでいます。</p>
   {:else if $request.data}
-    {#if features.stats && !all && filters.rating === 'rated' && list.length}
+    {#if features.stats && !all && filters.rating === 'rated' && list.length && !more}
       <Trend history={list} />
     {/if}
     <div class="results" bind:this={results} tabindex="-1">
@@ -424,9 +438,16 @@
       <section class="stack panel">
         <h2>対局履歴を書き出す</h2>
         <small>
-          絞り込み中の{sorted.length}局の日時、対局者名、順位、レート、ターン数、序盤の場を含みます。招待リンクやチャットは含みません。
+          絞り込み中の{more
+            ? '全対局'
+            : sorted.length +
+              '局'}の日時、対局者名、順位、レート、ターン数、序盤の場を含みます。招待リンクやチャットは含みません。
         </small>
-        <div><button on:click={exportGames}>JSONを保存</button></div>
+        <div>
+          <button disabled={exporting || (complete && more)} on:click={exportGames}>
+            {exporting ? '読み込み中…' : 'JSONを保存'}
+          </button>
+        </div>
       </section>
     {/if}
   {/if}
@@ -510,6 +531,20 @@
   }
   .rating {
     margin-left: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .players .row {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 480px) {
+    .game > .button {
+      grid-column: 1 / -1;
+    }
+    .players {
+      grid-column: 1 / -1;
+    }
   }
   @media (max-width: 767px) {
     .game {

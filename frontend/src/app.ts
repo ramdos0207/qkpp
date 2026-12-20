@@ -1,3 +1,4 @@
+import { queueRefresh } from './play/refresh'
 import { noticeEnabled } from './features'
 import { defaults, ink, normalize, quietNow, readable, type Preferences } from './preferences'
 export * from './preferences'
@@ -37,6 +38,9 @@ export const traqEnabled = writable(false)
 export const identityVersion = writable(0)
 export const online = writable(false)
 export const revision = writable(0)
+export const lobbyRevision = writable(0)
+export const tableRevision = writable(0)
+export const noticeRevision = writable(0)
 // All daily deals and provisional guest records roll over at midnight JST.
 // Keep a long-lived tab current even if the browser suspended its timers.
 const dayMs = 86400000
@@ -198,7 +202,15 @@ setInterval(() => {
   beat++
 }, 640)
 
-type Reply = { id: number; ok: boolean; error?: string; data: any; changed?: boolean }
+type PlayChange = { table: boolean; lobby: boolean; notices: boolean }
+type Reply = {
+  id: number
+  ok: boolean
+  error?: string
+  data: any
+  changed?: boolean
+  play?: PlayChange
+}
 let socket: WebSocket | undefined
 let generation = 0
 export const connectionId = () => generation
@@ -314,17 +326,35 @@ function updateMe(user: Me, initial = false) {
     lastNoticeTime = Math.max(lastNoticeTime, n.at)
   }
 }
+const accountRefresh = queueRefresh(async () => {
+  if (get(online)) updateMe(await call<Me>('me'))
+})
 let refreshTimer: number | undefined
-function refresh() {
-  // Trailing-only debounce can starve the table on a busy site.
+let full = false
+let pendingPlay: PlayChange = { table: false, lobby: false, notices: false }
+function publish(play?: PlayChange) {
+  if (!play) revision.update((n) => n + 1)
+  if (!play || play.table) tableRevision.update((n) => n + 1)
+  if (!play || play.lobby) lobbyRevision.update((n) => n + 1)
+  if (!play || play.notices) noticeRevision.update((n) => n + 1)
+}
+function refresh(play?: PlayChange) {
+  // Merge hints during a burst. A full refresh always takes precedence.
+  if (!play) full = true
+  else {
+    pendingPlay.table ||= play.table
+    pendingPlay.lobby ||= play.lobby
+    pendingPlay.notices ||= play.notices
+  }
   if (refreshTimer !== undefined) return
   refreshTimer = window.setTimeout(() => {
     refreshTimer = undefined
+    const changes = full ? undefined : pendingPlay
+    full = false
+    pendingPlay = { table: false, lobby: false, notices: false }
     if (!get(online)) return
-    revision.update((n) => n + 1)
-    call<Me>('me')
-      .then((user) => updateMe(user))
-      .catch(() => {})
+    publish(changes)
+    if (!changes || changes.notices) void accountRefresh.load().catch(() => {})
   }, 120)
 }
 checkDay()
@@ -404,7 +434,7 @@ export async function connect() {
       lastFrame = performance.now()
       const message: Reply = JSON.parse(data)
       if (message.changed) {
-        refresh()
+        refresh(message.play)
         return
       }
       const task = pending.get(message.id)
@@ -441,7 +471,7 @@ function verifyConnection() {
       clearTimeout(probe)
       probe = undefined
       updateMe(user)
-      revision.update((n) => n + 1)
+      publish()
     })
     .catch(() => {
       if (socket === ws) disconnect()
@@ -472,11 +502,13 @@ window.setInterval(() => {
   )
     verifyConnection()
 }, 10000)
-export const dateText = (ms: number, short = false) =>
+const formatter = (short: boolean) =>
   new Intl.DateTimeFormat('ja-JP', {
     year: short ? undefined : 'numeric',
     month: 'numeric',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  }).format(ms)
+  })
+const formats = [formatter(false), formatter(true)]
+export const dateText = (ms: number, short = false) => formats[short ? 1 : 0].format(ms)

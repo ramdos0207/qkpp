@@ -25,6 +25,49 @@ pub struct Play {
     templates: Shared<HashMap<String, Vec<Template>>>,
 }
 
+// Only used inside the server. Never broadcast private room IDs or seat lists.
+#[derive(Default)]
+pub(crate) struct Activity {
+    pub rooms: std::collections::HashSet<String>,
+    pub players: std::collections::HashSet<String>,
+    pub paused_changed: bool,
+}
+
+impl Play {
+    pub(crate) fn activity(&self, before: &Play) -> Option<Activity> {
+        if self.rooms.len() != before.rooms.len() {
+            return None;
+        }
+        let mut activity = Activity::default();
+        for (id, room) in self.rooms.iter() {
+            let old = before.rooms.get(id)?;
+            if room.same(old) {
+                continue;
+            }
+            // Finishing a game can change records, ratings and tournaments.
+            if room.done() || !room.started() {
+                return None;
+            }
+            activity.rooms.insert(id.clone());
+            activity.paused_changed |= room.paused != old.paused;
+            if room
+                .event_game
+                .as_ref()
+                .map(|g| (g.turn_number(), g.turn()))
+                != old.event_game.as_ref().map(|g| (g.turn_number(), g.turn()))
+            {
+                activity.players.extend(
+                    room.players
+                        .iter()
+                        .filter(|p| p.level == 0)
+                        .map(|p| p.uid.clone()),
+                );
+            }
+        }
+        Some(activity)
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Template {
     id: String,

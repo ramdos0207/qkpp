@@ -99,10 +99,7 @@ fn only_the_playable_cards_count_in_a_single_turn_puzzle() {
         .unwrap()
         .remove("single_turn");
     let mut db = serde_json::from_value(saved).unwrap();
-    assert_eq!(
-        write(&mut db, &uid, "learn.start", &puzzle).unwrap(),
-        start
-    );
+    assert_eq!(write(&mut db, &uid, "learn.start", &puzzle).unwrap(), start);
     let shown = write(&mut db, &uid, "learn.reveal", &start).unwrap();
     assert_eq!(shown["position"]["hands"], start["hands"]);
     assert_eq!(shown["hands"], start["hands"]);
@@ -352,6 +349,14 @@ fn registration_drops_stale_guest_puzzles_and_keeps_new_results() {
     assert_eq!(catalog["rating"], 1200 + new["delta"].as_i64().unwrap());
     assert_eq!(db.learning.puzzles.items["cut"].attempts, 0);
     assert_eq!(db.learning.puzzles.items["single"].attempts, 1);
+}
+
+#[test]
+fn daily_catalog_includes_only_the_selected_puzzle() {
+    let (db, uid) = setup();
+    let daily = read(&db, &uid, "learn.catalog", &json!({"dailyOnly":true})).unwrap();
+    assert_eq!(daily["items"].as_array().unwrap().len(), 1);
+    assert_eq!(daily["items"][0]["id"], daily["today"]);
 }
 
 #[test]

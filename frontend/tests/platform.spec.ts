@@ -1,6 +1,7 @@
 import { requireFeatures } from './features'
 import { test, expect, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { withPreview } from '../scripts/test-server.mjs'
 
 // Each account scenario gets its own store and per-IP authentication limit.
@@ -599,8 +600,8 @@ test('history pages show the opening fields and filter across public batches', a
       handle: name,
       id: name,
       rank: i + 1,
-      rating: null,
-      delta: null,
+      rating: 2451,
+      delta: -123,
     })),
   }))
   await page.routeWebSocket('**/api/ws', (client) => {
@@ -609,13 +610,12 @@ test('history pages show the opening fields and filter across public batches', a
       if (typeof frame !== 'string') return server.send(frame)
       const { id, op, data } = JSON.parse(frame)
       if (op !== 'stats.history') return server.send(frame)
-      const first = games.findIndex((g) => g.id === data.before) + 1
-      const rows = games
+      const sorted = data.filter?.sort === 'turns' ? games.slice().reverse() : games
+      const first = sorted.findIndex((g) => g.id === data.before) + 1
+      const rows = sorted
         .slice(first)
         .filter((g) => !data.firstCards || g.fields[0].cards === data.firstCards)
-      client.send(
-        JSON.stringify({ id, ok: true, data: data.scope === 'all' ? rows.slice(0, 100) : rows }),
-      )
+      client.send(JSON.stringify({ id, ok: true, data: rows.slice(0, 100) }))
     })
   })
   await page.addInitScript(() =>
@@ -664,12 +664,18 @@ test('history pages show the opening fields and filter across public batches', a
   await page.getByLabel('並べ方').selectOption('turns')
   await expect(rows.first()).toContainText('114ターン')
   await link(page, '自分の対局').click()
-  await expect(pages).toContainText('1 / 4')
+  await expect(pages).toContainText('1 ページ')
+  await expect(page.locator('.totals')).toContainText('100局以上')
+  const download = page.waitForEvent('download')
+  await button(page, 'JSONを保存').click()
+  const file = await (await download).path()
+  const saved = JSON.parse(await readFile(file, 'utf8'))
+  expect(saved.games.map((g: { id: string }) => g.id)).toEqual(games.map((g) => g.id))
   await next.click()
   await expect(rows.first()).toContainText('42ターン')
   await page.getByText('絞り込み', { exact: true }).click()
   await page.getByLabel('最初の場の枚数').fill('4')
-  await expect(pages).toContainText('1 / 4')
+  await expect(pages).toContainText('1 ページ')
   await expect(rows.first()).toContainText('12ターン')
 })
 
@@ -925,13 +931,13 @@ test('credential changes invalidate open devices and withdrawal requires separat
 async function mockPrimePlays(page: Page, plays: Record<string, string[]>) {
   await page.routeWebSocket('**/api/ws', (client) => {
     const server = client.connectToServer()
-    server.onMessage((frame) => {
-      if (typeof frame !== 'string') return client.send(frame)
-      const reply = JSON.parse(frame)
-      const book = reply.data
-      if (!book?.missing) return client.send(frame)
+    client.onMessage((frame) => {
+      if (typeof frame !== 'string') return server.send(frame)
+      const { id, op, data } = JSON.parse(frame)
+      if (op !== 'stats.book') return server.send(frame)
       const at = Date.now()
-      book.entries = Object.entries(plays).map(([number, recipes]) => ({
+      const filter = data.filter ?? {}
+      const entries = Object.entries(plays).map(([number, recipes]) => ({
         number,
         prime: true,
         count: recipes.length,
@@ -943,7 +949,34 @@ async function mockPrimePlays(page: Page, plays: Record<string, string[]>) {
         kinds: ['play'],
         recipes,
       }))
-      book.missing = book.missing.filter(
+      const matches = entries.filter(
+        (e) =>
+          (!filter.size || filter.size === e.number.length) &&
+          (!filter.cards || e.recipes.some((r) => r.length === filter.cards)) &&
+          !filter.excludePlayed,
+      )
+      const offset = filter.offset ?? 0
+      const book = {
+        matched: matches.length,
+        entries: matches.slice(offset, offset + 36),
+        sizes: [...new Set(entries.map((e) => e.number.length))],
+        cards: [...new Set(entries.flatMap((e) => e.recipes.map((r) => r.length)))],
+        found: entries.length,
+        discoveries: 0,
+        played: entries.flatMap((e) => e.recipes.map((r) => [e.number, r])),
+      }
+      // Retain the server's full list of two-card targets.
+      pending.set(id, book)
+      server.send(frame)
+    })
+    const pending = new Map<number, object>()
+    server.onMessage((frame) => {
+      if (typeof frame !== 'string') return client.send(frame)
+      const reply = JSON.parse(frame)
+      if (!pending.has(reply.id)) return client.send(frame)
+      Object.assign(reply.data, pending.get(reply.id))
+      pending.delete(reply.id)
+      reply.data.missing = reply.data.missing.filter(
         (n: string) => !plays[n]?.some((recipe) => recipe.length <= 2 && !recipe.includes('X')),
       )
       client.send(JSON.stringify(reply))
@@ -1139,7 +1172,10 @@ test('a custom AA deck against a bot stays self-reported after guest registratio
   await operation(page, 'play.action', {
     ...practice,
     index: 0,
-    action: { id: 'play', cards: { cards: table.eventView.hands[0].map((c: { id: number }) => c.id) } },
+    action: {
+      id: 'play',
+      cards: { cards: table.eventView.hands[0].map((c: { id: number }) => c.id) },
+    },
   })
   await page.goto('/#/stats/pairs')
   const remaining = page.getByRole('region', { name: '未達成の素数' })

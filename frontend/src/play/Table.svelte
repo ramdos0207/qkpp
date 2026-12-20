@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
-  import { call, go, online, prefs, quietNow, revision, toast, sound } from '../app'
+  import { call, go, online, prefs, quietNow, tableRevision, toast, sound } from '../app'
   import { roomEnabled, type Room, type Active } from './api'
   import { queueRefresh } from './refresh'
   import ClockWarning from './ClockWarning.svelte'
@@ -30,7 +30,7 @@
 
   $: syncing = !$online || !synchronized
   $: locked = busy || syncing
-  $: if ($online) void load($revision)
+  $: if ($online) void load($tableRevision)
   else invalidate()
 
   // A reply already in flight when a phone sleeps can describe a previous

@@ -1,3 +1,6 @@
+import { derived } from 'svelte/store'
+import { call } from '../app'
+import { query, type Result } from '../query'
 import type { Sheet } from './model'
 
 export const moveLabels: Record<string, string> = {
@@ -43,38 +46,57 @@ export const initialFilters = () => ({
 })
 export type Filters = ReturnType<typeof initialFilters>
 const date = (day: number) => new Date(day * 86400000).toISOString().slice(0, 10)
-export const dayOf = (ms: number) => date(Math.floor((ms + 9 * 3600000) / 86400000))
+export const batchSize = 100
 
-export function matching(game: Sheet, filters: Filters) {
-  const f = filters
-  const q = f.q.trim().replace(/^@/, '').toLocaleLowerCase()
-  return (
-    (!f.preset || game.preset === f.preset) &&
-    (!f.rating || game.ranked === (f.rating === 'rated')) &&
-    (!f.players || game.players.length === f.players) &&
-    (!f.custom || (f.custom === 'custom' ? !game.official : game.official)) &&
-    (!f.start || dayOf(game.at) >= f.start) &&
-    (!f.end || dayOf(game.at) <= f.end) &&
-    (!f.against || (f.against === 'bot' ? game.bot : !game.bot)) &&
-    (!f.outcome ||
-      (f.outcome === 'won'
-        ? game.won
-        : f.outcome === 'lost'
-          ? !game.won && !game.left
-          : game.left)) &&
-    (!q ||
-      game.players.some(
-        (p) => p.name.toLocaleLowerCase().includes(q) || p.handle.toLowerCase().includes(q),
-      ))
+export function historyFilter({ rating, ...f }: Filters) {
+  const midnight = (date: string) => Date.parse(date + 'T00:00:00+09:00')
+  return {
+    ...f,
+    ranked: rating === 'rated',
+    casual: rating === 'casual',
+    sort: f.sort === 'search' ? '' : f.sort,
+    start: f.start ? midnight(f.start) : undefined,
+    end: f.end ? midnight(f.end) + 86400000 : undefined,
+  }
+}
+
+// A trend needs every ranked match in commit order, even if the list is
+// sorted by turns. Stop loading when the profile is closed or replaced.
+export function rankedHistory(handle: string, enabled: boolean) {
+  const params = { handle, filter: { ranked: true } }
+  return derived(
+    query<Sheet[]>('stats.history', params, enabled),
+    (first, set) => {
+      if (first.data?.length !== batchSize) return set(first)
+      let active = true
+      set({})
+      void remaining(first.data, params, () => active)
+        .then((data) => {
+          if (active) set({ data })
+        })
+        .catch((error) => {
+          if (active) set({ error: error.message })
+        })
+      return () => {
+        active = false
+      }
+    },
+    {} as Result<Sheet[]>,
   )
 }
 
-export function order(games: Sheet[], key: string) {
-  if (key === 'old') return games.slice().reverse()
-  if (key === 'turns') return games.slice().sort((a, b) => b.turns - a.turns)
-  if (key === 'search')
-    return games.slice().sort((a, b) => (b.search?.total ?? 0) - (a.search?.total ?? 0))
-  return games
+export async function remaining(first: Sheet[], params: object, active: () => boolean) {
+  const rows = first.slice()
+  while (active() && rows.length && rows.length % batchSize === 0) {
+    // Leave room for other requests under the connection's 60 messages/s limit.
+    const started = performance.now()
+    const next = await call<Sheet[]>('stats.history', { ...params, before: rows.at(-1)!.id })
+    rows.push(...next)
+    if (next.length < batchSize) break
+    const pause = 30 - (performance.now() - started)
+    if (pause > 0) await new Promise((resolve) => setTimeout(resolve, pause))
+  }
+  return rows
 }
 
 export function strategyFilter(path: string, day: number) {

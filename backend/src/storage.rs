@@ -1,6 +1,6 @@
-//! PostgreSQL is authoritative. Only live rooms and transient connection state
-//! survive a request. Each operation gets a private working set; only changes
-//! to rows actually loaded (or created) by that operation can be persisted.
+//! PostgreSQL is authoritative. Live rooms, transient connection state and
+//! anonymous site aggregates survive a request. Each operation gets a
+//! private working set and can only persist rows it loaded or created.
 mod accounts;
 
 use crate::{Db, Reply, Server, events, learning, play, social, stats};
@@ -58,6 +58,7 @@ pub enum Store {
 pub struct Postgres {
     writer: Mutex<Client>,
     readers: [Mutex<Client>; 4],
+    aggregates: tokio::sync::Semaphore,
     closed: Arc<AtomicBool>,
 }
 
@@ -100,6 +101,7 @@ impl Postgres {
             Self {
                 writer: Mutex::new(writer),
                 readers,
+                aggregates: tokio::sync::Semaphore::new(2),
                 closed,
             },
             live,
@@ -192,6 +194,12 @@ impl Server {
     ) -> std::result::Result<(Db, Option<Reply>), String> {
         let Store::Postgres(pg) = &self.store else {
             return Ok((self.db.read().await.clone(), None));
+        };
+        // Leave readers available for live tables even during site-wide reports.
+        let _permit = if op.starts_with("stats.") {
+            Some(pg.aggregates.acquire().await.expect("open semaphore"))
+        } else {
+            None
         };
         let mut client = pg.reader().await;
         let tx = client
@@ -293,6 +301,7 @@ impl Store {
                 let tx = change.tx.take().ok_or("Missing writer transaction")?;
                 persist(&tx, &change.before, &db).await?;
                 tx.commit().await?;
+                stats::postgres::invalidate(current, &change.before, &db);
                 play::postgres::publish(current, db.play);
                 return Ok(());
             }
@@ -327,6 +336,7 @@ impl Store {
 pub(crate) struct Writer<'a>(Option<MutexGuard<'a, Client>>);
 pub(crate) struct Change<'a> {
     pub before: Db,
+    pub play_only: bool,
     tx: Option<Transaction<'a>>,
 }
 impl Writer<'_> {
@@ -342,6 +352,7 @@ impl Writer<'_> {
         };
         Ok(Change {
             before: live.clone(),
+            play_only: false,
             tx,
         })
     }

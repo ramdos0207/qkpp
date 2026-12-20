@@ -1,9 +1,9 @@
 import { derived, readable } from 'svelte/store'
 import { queueRefresh } from './play/refresh'
-import { call, online, ready, revision, toast } from './app'
+import { call, online, ready, revision, lobbyRevision, noticeRevision, toast } from './app'
 
 export type Result<T> = { data?: T; error?: string }
-export function query<T = any>(op: string, params: object = {}, enabled = true) {
+export function query<T = any>(op: string, params: object = {}, enabled = true, delay = 0) {
   if (!enabled) return readable<Result<T>>({})
   return readable<Result<T>>({}, (set) => {
     let started = false
@@ -31,8 +31,20 @@ export function query<T = any>(op: string, params: object = {}, enabled = true) 
         started = status
       },
     )
-    const change = revision.subscribe(queue.load)
+    const updates =
+      op === 'notices.list' ? noticeRevision : op === 'play.lobby' ? lobbyRevision : revision
+    // Let rapid search edits cancel the pending first read. Keep live updates immediate.
+    let timer: number | undefined
+    const change = updates.subscribe(() => {
+      if (delay && !loaded) {
+        timer ??= window.setTimeout(() => {
+          timer = undefined
+          void queue.load()
+        }, delay)
+      } else void queue.load()
+    })
     return () => {
+      clearTimeout(timer)
       queue.stop()
       connection()
       change()

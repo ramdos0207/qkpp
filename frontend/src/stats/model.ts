@@ -20,7 +20,20 @@ export type Entry = {
   kinds: string[]
   recipes: string[]
 }
-export type Book = { entries: Entry[]; total: number; missing: string[]; owner: Identity }
+export type BookPage = { entries: Entry[]; matched: number }
+export type Book = BookPage & {
+  total: number
+  missing: string[]
+  owner: Identity
+  found: number
+  discoveries: number
+  sizes: number[]
+  cards: number[]
+  played: [string, string][]
+}
+export type SkyBook = {
+  stars: [string, boolean, number, string, number, boolean, boolean][]
+}
 export const percent = (n: number, d: number) => (d ? ((100 * n) / d).toFixed(1) + '%' : '—')
 export const numeric = (a: string, b: string) => a.length - b.length || a.localeCompare(b)
 

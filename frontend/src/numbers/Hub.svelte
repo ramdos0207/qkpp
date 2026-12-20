@@ -13,7 +13,7 @@
   $: daily = catalog?.items.find((p) => p.id === catalog?.today)
   async function load(_day: number) {
     try {
-      catalog = await call('learn.catalog')
+      catalog = await call('learn.catalog', { dailyOnly: true })
       error = ''
     } catch (e) {
       error = (e as Error).message

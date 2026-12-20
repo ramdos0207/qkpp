@@ -15,13 +15,17 @@
   let offset = 0
   const owner = $modalOwner
   const handle = owner === '*' ? '' : owner
+  let recordOffset = 0
+  const recordPage = 50
   let showSite = owner === '*'
-  $: request = query('stats.detail', { number, handle }, features.stats)
+  $: request = query('stats.detail', { number, handle, offset: recordOffset }, features.stats)
   $: detail = $request.data
-  $: first = detail?.personal.at(-1)
-  $: achieved = new Set<string>(
-    detail?.personal.filter((e: any) => e.kind === 'play').map((e: any) => e.cards),
-  )
+  $: first = detail?.earliest
+  $: achieved = new Set<string>(detail?.recipes)
+  $: if (detail && recordOffset && recordOffset >= detail.total) resetRecords()
+  function resetRecords() {
+    recordOffset = 0
+  }
   const labels: Record<string, string> = {
     play: '対局で出した',
     seen: '相手が出した',
@@ -136,6 +140,22 @@
           公開対局
         </button>
       </div>
+      {#if !showSite && detail.total > recordPage}
+        <nav class="row" aria-label="出会いの記録">
+          <button disabled={!recordOffset} on:click={() => (recordOffset -= recordPage)}>
+            前へ
+          </button>
+          <span aria-live="polite" class="number">
+            {recordOffset + 1}〜{recordOffset + detail.personal.length}件 / {detail.total}件
+          </span>
+          <button
+            disabled={recordOffset + recordPage >= detail.total}
+            on:click={() => (recordOffset += recordPage)}
+          >
+            次へ
+          </button>
+        </nav>
+      {/if}
       {#each showSite ? detail.site : detail.personal as entry}
         <div class="spread">
           <div>

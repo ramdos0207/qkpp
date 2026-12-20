@@ -298,6 +298,7 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             let rows = store
                 .items
                 .values()
+                .filter(|p| data["dailyOnly"] != true || Some(&p.id) == today)
                 .map(|p| info(db, uid, p, student))
                 .collect::<Vec<_>>();
             Ok(

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Pager from './Pager.svelte'
   import { route, me, go, toast, type Identity } from './app'
   import { query, mutate } from './query'
   import { create, enterRoom, roomEnabled, roomEntry, roomName, type Lobby } from './play/api'
@@ -106,6 +107,16 @@
       return
     if (await mutate('clubs.leave', { id: key })) go('/clubs')
   }
+  $: filtered = ($clubs.data || []).filter(
+    (c) => (!mineOnly || c.joined) && c.name.includes(filter),
+  )
+  const pageSize = 30
+  let page = 0
+  $: resetPage(filter, mineOnly, key)
+  function resetPage(..._inputs: unknown[]) {
+    page = 0
+  }
+  $: shown = filtered.slice(page * pageSize, (page + 1) * pageSize)
 </script>
 
 <div class="page">
@@ -152,7 +163,8 @@
     </div>
     {#if $clubs.error}<p role="alert" class="error">{$clubs.error}</p>
     {:else if $clubs.data}
-      {#each $clubs.data.filter((c) => (!mineOnly || c.joined) && c.name.includes(filter)) as c}
+      <Pager label="クラブのページ送り" total={filtered.length} size={pageSize} bind:page />
+      {#each shown as c (c.id)}
         <div class="spread panel">
           <div class="stack">
             <h2><a href={'#/clubs/' + c.id}>{c.name}</a></h2>

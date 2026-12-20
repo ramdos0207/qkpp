@@ -13,6 +13,25 @@ use serde_json::Value;
 use std::collections::HashMap;
 use tokio_postgres::{Row, Transaction, types::Json};
 
+// Run after commit under the live state lock. In-flight readers keep the
+// aggregates belonging to their own repeatable-read snapshots.
+pub(crate) fn invalidate(current: &mut Db, before: &Db, db: &Db) {
+    if before.stats.games.len() != db.stats.games.len() {
+        current.site_numbers = Default::default();
+    }
+    if db.pending.as_ref().is_some_and(|p| p.transfer.is_some())
+        || (!before.stats.logs.same(&db.stats.logs)
+            && db.stats.logs.iter().any(|(uid, rows)| {
+                let offset = before.stats.logs.get(uid).map_or(0, |v| v.len());
+                rows.iter()
+                    .skip(offset)
+                    .any(|e| matches!(e.kind.as_str(), "play" | "miss"))
+            }))
+    {
+        current.site_book = Default::default();
+    }
+}
+
 fn start(day: i64) -> i64 {
     day * 86_400_000 - 9 * 3_600_000
 }
@@ -244,6 +263,14 @@ pub(crate) async fn transfer(tx: &Transaction<'_>, db: &mut Db, uid: &str) -> Re
 // Configured tables are self-reported in the book, so use server match
 // records for achievements. Guests only claim a number on registration.
 async fn prior_plays(tx: &Transaction<'_>, db: &mut Db, numbers: &[String]) -> Result {
+    // Recorded discoveries already count as seen in awards::History.
+    let numbers = numbers
+        .iter()
+        .filter(|n| !db.stats.first.contains_key(*n))
+        .collect::<Vec<_>>();
+    if numbers.is_empty() {
+        return Ok(());
+    }
     for r in tx
         .query(
             "SELECT DISTINCT n FROM unnest($1::text[]) n WHERE EXISTS (
@@ -284,8 +311,14 @@ pub(crate) async fn prepare(
     );
     let members: Vec<_> = players
         .iter()
-        .filter(|id| db.users.get(*id).is_some_and(|u| u.registered()))
+        .filter(|id| {
+            db.users.get(*id).is_some_and(|u| u.registered())
+                && !super::awards::collection_complete(db, id)
+        })
         .collect();
+    if members.is_empty() {
+        return Ok(());
+    }
     let cutoffs: Vec<_> = members.iter().map(|id| cutoff(db, id)).collect();
     // At most 100 distinct primes per player, prioritizing the complete set
     // of one- and two-card targets even with an alternate radix.
@@ -381,7 +414,7 @@ pub(crate) async fn load(
             match op {
                 "stats.history" => return Ok(Some(views::history(tx, db, uid, data).await?)),
                 "stats.book" => return Ok(Some(views::book(tx, db, uid, data).await?)),
-                _ => views::details(tx, db, uid, data).await?,
+                _ => return Ok(Some(views::details(tx, db, uid, data).await?)),
             }
         }
         "stats.numbers" | "stats.replies" => {

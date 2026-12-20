@@ -1,7 +1,7 @@
 <script lang="ts">
   import { LocateFixed, Minus, Plus } from 'lucide-svelte'
   import { prefs } from '../app'
-  import type { Book } from './model'
+  import type { SkyBook } from './model'
   import {
     drawSky,
     fullSkySide,
@@ -16,7 +16,7 @@
   } from './sky'
   import SkyDetail from './SkyDetail.svelte'
 
-  export let book: Book | undefined
+  export let book: SkyBook | undefined
   export let error: string | undefined
   export let individual: string
   export let playedPrimesLabel: string
@@ -35,7 +35,17 @@
   let dragged = false
   const pointers = new Map<number, Point>()
 
-  $: known = knownStars(book?.entries ?? [])
+  $: known = knownStars(
+    book?.stars.map(([number, prime, first, firstKind, count, hnp, discovery]) => ({
+      number,
+      prime,
+      first,
+      firstKind,
+      count,
+      hnp,
+      discovery,
+    })) ?? [],
+  )
   $: field = skyField(known, showing, '1')
   $: stars = visibleStars(field, view, width, height)
   $: active = book && selected ? stars.find((s) => s.n === selected) : undefined
