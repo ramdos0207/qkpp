@@ -277,13 +277,6 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
     }
 }
 
-fn approve(db: &mut Db, uid: &str, kind: &str, person: &Summary, sheet: &str) {
-    let path = format!("/math/import/{sheet}");
-    for (n, cards) in &person.numbers {
-        encounter(db, uid, kind, n, cards, &path)
-    }
-}
-
 pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
     registered(db, uid)?;
     if op == "math.decide" {
@@ -306,7 +299,10 @@ pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
             let row = stats
                 .get(name)
                 .ok_or("名前がありません。記録係に確認してください。")?;
-            approve(db, uid, "offline", row, &id);
+            let path = format!("/math/records/{id}");
+            for (n, cards) in &row.numbers {
+                encounter(db, uid, "offline", n, cards, &path);
+            }
             return Ok(json!({"count":row.numbers.len()}));
         }
         party.decision = "declined".into();
@@ -315,13 +311,12 @@ pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
     let text = field(data, "text");
     let stats = summarize(text)?;
     let title = field(data, "title").chars().take(60).collect();
-    let record = op == "math.record";
     let mut sheet = Sheet {
         id: id(),
         at: now(),
         title,
         text: text.into(),
-        offline: record,
+        offline: true,
         parties: BTreeMap::new(),
         recorder: uid.into(),
     };
@@ -330,63 +325,48 @@ pub(super) fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
         .records
         .sheets
         .iter()
-        .any(|s| s.text == text && s.recorder == uid && s.offline == record)
+        .any(|s| s.text == text && s.recorder == uid && s.offline)
     {
         return Err("同じ数譜が登録済みです。保存した記録を確認してください。".into());
     }
-    if record {
-        let members = data["members"]
-            .as_object()
-            .ok_or("参加者を指定してください。")?;
-        for (name, handle) in members {
-            let handle = handle.as_str().unwrap_or("").trim().trim_start_matches('@');
-            if handle.is_empty() {
-                continue;
-            }
-            let user = db
-                .users
-                .values()
-                .find(|u| u.registered() && u.handle.eq_ignore_ascii_case(handle))
-                .ok_or_else(|| {
-                    format!("「{name}」のアカウントが見つかりません。IDを確認してください。")
-                })?;
-            if !stats.contains_key(name) || sheet.parties.values().any(|p| p.uid == user.id) {
-                return Err("参加者が不正か重複しています。名前とIDを確認してください。".into());
-            }
-            sheet.parties.insert(
-                name.clone(),
-                Party {
-                    uid: user.id.clone(),
-                    decision: "pending".into(),
-                },
-            );
+    let members = data["members"]
+        .as_object()
+        .ok_or("参加者を指定してください。")?;
+    for (name, handle) in members {
+        let handle = handle.as_str().unwrap_or("").trim().trim_start_matches('@');
+        if handle.is_empty() {
+            continue;
         }
-        if sheet.parties.is_empty() {
-            return Err("参加者が空欄です。少なくとも1人のIDを入力してください。".into());
+        let user = db
+            .users
+            .values()
+            .find(|u| u.registered() && u.handle.eq_ignore_ascii_case(handle))
+            .ok_or_else(|| {
+                format!("「{name}」のアカウントが見つかりません。IDを確認してください。")
+            })?;
+        if !stats.contains_key(name) || sheet.parties.values().any(|p| p.uid == user.id) {
+            return Err("参加者が不正か重複しています。名前とIDを確認してください。".into());
         }
-        let message = format!("{}さんから対面対局の記録が届きました。", db.users[uid].name);
-        for party in sheet.parties.values() {
-            notify(
-                db,
-                &party.uid,
-                "other",
-                &message,
-                &format!("/math/import/{}", sheet.id),
-            );
-        }
-    } else {
-        let name = field(data, "name");
-        let person = stats
-            .get(name)
-            .ok_or("対局者が見つかりません。自分の名前を選んでください。")?;
         sheet.parties.insert(
-            name.into(),
+            name.clone(),
             Party {
-                uid: uid.into(),
-                decision: "approved".into(),
+                uid: user.id.clone(),
+                decision: "pending".into(),
             },
         );
-        approve(db, uid, "import", person, &sheet.id)
+    }
+    if sheet.parties.is_empty() {
+        return Err("参加者が空欄です。少なくとも1人のIDを入力してください。".into());
+    }
+    let message = format!("{}さんから対面対局の記録が届きました。", db.users[uid].name);
+    for party in sheet.parties.values() {
+        notify(
+            db,
+            &party.uid,
+            "other",
+            &message,
+            &format!("/math/records/{}", sheet.id),
+        );
     }
     let response = json!({"id":sheet.id,"count":sheet.parties.len()});
     db.learning.records.sheets.push(sheet);
@@ -442,15 +422,6 @@ mod tests {
         );
         let sheet = json!({"text":"A:QK","members":{"A":"member"}});
         assert!(write(&mut db, uid, "math.record", &sheet).is_err());
-        assert!(
-            write(
-                &mut db,
-                uid,
-                "math.import",
-                &json!({"text":"A:QK","name":"A"})
-            )
-            .is_err()
-        );
         db.users.get_mut(uid).unwrap().handle = "member".into();
         crate::learning::transfer(&mut db, uid);
         assert!(db.learning.records.sheets.is_empty());

@@ -23,9 +23,13 @@
     setup = { ...setup, minutes, increment, mode: increment ? 'total' : 'turn' }
     reset()
   }
-  let seat = frame.seat
+  let turn = frame.seat
+  let seat = turn
   let seconds = 0
-  $: if (seat >= frame.values.length || places.includes(seat)) seat = frame.seat
+  $: if (turn !== frame.seat || seat >= frame.values.length || places.includes(seat)) {
+    turn = frame.seat
+    seat = turn
+  }
   $: remaining = frame.values[seat]
   $: seconds = Math.ceil(remaining / 1000)
   $: locked = disabled || frame.running
@@ -84,48 +88,42 @@
       先手を抽選
     </button>{/if}
 </div>
-<details
-  on:toggle={(event) => {
-    if (event.currentTarget.open) seat = frame.seat
-  }}
->
-  <summary>1人の残り時間を直す</summary>
-  <div class="stack correction">
-    {#if frame.running}<small>時計を止めてから修正してください。</small>{/if}
-    <label class="field">
-      修正する席
-      <select bind:value={seat} disabled={locked}>
-        {#each setup.players as player, i}
-          <option value={i} disabled={places.includes(i)}>
-            {player.name}　{clock(frame.values[i])}
-          </option>
-        {/each}
-      </select>
-    </label>
-    <div class="row">
-      {#each [-30, -5, 5, 30] as by}
-        <button
-          disabled={locked || (!remaining && by < 0)}
-          on:click={() => adjust(seat, Math.max(0, remaining + by * 1000))}
-        >
-          {by > 0 ? '+' : ''}{by}秒
-        </button>
+<section class="stack correction">
+  <h3>1人の残り時間を直す</h3>
+  {#if frame.running}<small>時計を止めてから修正してください。</small>{/if}
+  <label class="field">
+    修正する席
+    <select bind:value={seat} disabled={locked}>
+      {#each setup.players as player, i}
+        <option value={i} disabled={places.includes(i)}>
+          {player.name}　{clock(frame.values[i])}
+        </option>
       {/each}
-    </div>
-    <div class="row apply">
-      <label class="field">
-        残り時間（秒）
-        <input type="number" disabled={locked} bind:value={seconds} min="0" step="1" />
-      </label>
+    </select>
+  </label>
+  <div class="row">
+    {#each [-30, -5, 5, 30] as by}
       <button
-        disabled={locked || !Number.isSafeInteger(seconds * 1000) || seconds < 0}
-        on:click={() => adjust(seat, seconds * 1000)}
+        disabled={locked || (!remaining && by < 0)}
+        on:click={() => adjust(seat, Math.max(0, remaining + by * 1000))}
       >
-        反映
+        {by > 0 ? '+' : ''}{by}秒
       </button>
-    </div>
+    {/each}
   </div>
-</details>
+  <div class="row apply">
+    <label class="field">
+      残り時間（秒）
+      <input type="number" disabled={locked} bind:value={seconds} min="0" step="1" />
+    </label>
+    <button
+      disabled={locked || !Number.isSafeInteger(seconds * 1000) || seconds < 0}
+      on:click={() => adjust(seat, seconds * 1000)}
+    >
+      反映
+    </button>
+  </div>
+</section>
 <ScreenAwake running={frame.running} />
 
 <style>
@@ -140,9 +138,6 @@
   }
   .formats button {
     padding: 8px;
-  }
-  .correction {
-    padding-top: 12px;
   }
   .apply {
     align-items: end;

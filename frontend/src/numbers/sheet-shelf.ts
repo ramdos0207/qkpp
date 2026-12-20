@@ -77,7 +77,7 @@ function save(owner: string, data: Sheet) {
   if (rows.some((row) => sameSheet(row.data, data))) return false
   if (rows.length >= copiesLimit)
     throw new Error(
-      '控えは' + copiesLimit + '件までです。「取り込む」で不要な控えを削除してください。',
+      '控えは' + copiesLimit + '件までです。「対面の記録」で不要な控えを削除してください。',
     )
   const bytes = crypto.getRandomValues(new Uint8Array(16))
   const id = Array.from(bytes, (n) => n.toString(16).padStart(2, '0')).join('')
@@ -92,7 +92,7 @@ export function keepCopy(data: Sheet) {
     const done = save(owner, data)
     toast(
       done
-        ? 'この端末に控えを保存しました。「取り込む」で開けます。'
+        ? 'この端末に控えを保存しました。「対面の記録」で開けます。'
         : '同じ内容の控えを保存済みです。',
     )
     return true
@@ -102,12 +102,12 @@ export function keepCopy(data: Sheet) {
   }
 }
 
-// Protect the active draft when opening a file, another local copy, or a
+// Protect the active draft when opening another local copy or a
 // fresh recording from the clock. Do not silently clear it on quota error.
 export function replaceable(current: Sheet, incoming: Sheet) {
   if (!current.text.trim() || sameSheet(current, incoming)) return true
   try {
-    if (save(ownerOf(get(me)), current)) toast('入力中だった数譜をこの端末の控えに残しました。')
+    if (save(ownerOf(get(me)), current)) toast('表示中だった数譜をこの端末の控えに残しました。')
     return true
   } catch (e) {
     toast((e as Error).message, true)

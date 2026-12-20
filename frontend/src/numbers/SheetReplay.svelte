@@ -21,7 +21,6 @@
 
   export let score: Score
   export let source: Sheet | undefined
-  export let correct: ((line: number) => void) | undefined
   export let text: string
   export let title: string
   export let index: number | undefined
@@ -229,9 +228,6 @@
       </p>
       <div class="row">
         <button class="link" on:click={() => select(count)}>止まった手を見る</button>
-        {#if correct}<button class="link" on:click={() => correct?.(next.line)}>
-            止まった行を直す
-          </button>{/if}
       </div>
     {/if}
     {#if features.learn}<div class="row">

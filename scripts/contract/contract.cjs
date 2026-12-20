@@ -267,6 +267,11 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     cards: permutation.me.cards,
     probable: permutation.me.probable,
   })
+  assert.equal(permutation.me.hasMore, true)
+  assert.equal(permutation.me.total, null)
+  const ten = await post('/api/math', { op: 'permutation', input: '1579' })
+  assert.equal(ten.me.total, 10)
+  assert.equal(ten.me.hasMore, false)
   assert.equal(permutation.me.reason, null)
   assert.equal(permutation.me.partial, false)
   for (const [input, reason] of [['57', 'multipleOf3'], ['25', 'multipleOf2Or5'], ['49', null]]) {
@@ -1101,7 +1106,6 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   })
   const text = 'East:QK\nWest:6=2*3'
   await owner('math.preview', { text })
-  await owner('math.import', { text, name: 'East' })
   const sheet = await owner('math.record', {
     text,
     members: { West: 'other1' },
@@ -1143,7 +1147,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.equal(draws.find((g) => g.id === room.id).search.hits[0].step, 1)
   await owner('stats.numbers')
   const personal = await owner('stats.numbers', {days: 7, imports: true})
-  assert.deepEqual(personal.supplemental, [0, 1])
+  assert.deepEqual(personal.supplemental, [0, 0])
   const confirmed = await peer('stats.numbers', {onsite: true})
   assert.deepEqual(confirmed.supplemental, [1, 0])
   const competitive = await peer('stats.numbers', {onsite: true, matchType: 'rated'})

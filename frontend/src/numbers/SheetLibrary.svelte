@@ -54,7 +54,7 @@
         </div>
       {/if}
       <small>
-        控えは{copiesLimit}件までです。開くと入力中の数譜も控えに残します。{scope === 'guest'
+        控えは{copiesLimit}件までです。開くと表示中の数譜も控えに残します。{scope === 'guest'
           ? 'ゲストの控えは同じブラウザを使う人も開けます。'
           : 'この端末で同じアカウントから開けます。'}
       </small>
@@ -80,11 +80,11 @@
               <small>
                 {data.offline ? '対面' : '自己申告'}　{data.text.trimEnd().split('\n').length}行
               </small>
-              {#if saved}<a href={'#/math/import/' + saved.id}>登録した記録へ</a>{/if}
+              {#if saved}<a href={'#/math/records/' + saved.id}>登録した記録へ</a>{/if}
             </div>
             <div class="row">
               <button disabled={busy || here} on:click={() => open(structuredClone(data))}>
-                {here ? '編集中' : '控えを開く'}
+                {here ? '表示中' : '控えを開く'}
               </button>
               <button disabled={busy} on:click={() => download(data.text, caption(data))}>
                 ファイル保存

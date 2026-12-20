@@ -92,6 +92,91 @@ test('realtime lookup waits for complete inputs and respects manual mode', async
   await expect(page.locator('main details tbody tr')).toHaveCount(1)
 })
 
+// Hold selected Wasm requests, leaving other operations and their real
+// results undisturbed. Tests can release them in a deterministic order.
+async function pauseCalculations(page: Page, tasks: Record<string, string[]>) {
+  await page.addInitScript((tasks) => {
+    const BrowserWorker = window.Worker
+    window.Worker = class extends BrowserWorker {
+      postMessage(message: { request: { input: string; op: string } }) {
+        const { op, input } = message.request
+        if (tasks[input]?.includes(op)) {
+          Object.assign(window, { ['resume_' + op]: () => super.postMessage(message) })
+        } else super.postMessage(message)
+      }
+    }
+  }, tasks)
+}
+
+test('realtime lookup keeps the previous result and shows each completed calculation', async ({
+  page,
+}) => {
+  await pauseCalculations(page, { '57': ['info', 'factors'] })
+  await page.goto('/#/math')
+  const input = page.getByLabel('数または式')
+  const output = page.locator('main .output')
+  await input.fill('QK')
+  await expect(output).toContainText('No.198')
+  await expect(output.locator('.permutation')).toContainText('1213')
+  await input.fill('57')
+  await expect(output.locator('.large')).toHaveText('1213')
+  await expect(output.getByText('計算中…', { exact: true })).toBeVisible()
+  await expect(output).toContainText('No.198')
+  await page.evaluate(() => (window as any).resume_info())
+  await expect(output.locator('.large')).toHaveText('57')
+  await expect(output).toContainText('3の倍数です')
+  await expect(output).toContainText('グロタンカット')
+  await expect(output).toContainText('素因数分解を計算中')
+  await expect(output).not.toContainText('計算上限')
+  await expect(output.locator('.factorization')).toHaveCount(0)
+  await page.evaluate(() => (window as any).resume_factors())
+  await expect(output.locator('.factorization button')).toHaveText(['3', '19'])
+  await expect(output).not.toContainText('計算中')
+  await expect(page.locator('main summary')).toHaveCount(0)
+  await expect(input).toBeFocused()
+})
+
+test('a pending search keeps the previous list labelled and never mixes input values', async ({
+  page,
+}) => {
+  await pauseCalculations(page, { '1729': ['permutation'], '6=2*3': ['check'] })
+  await page.goto('/#/math')
+  const input = page.getByLabel('数または式')
+  const output = page.locator('main .output')
+  const list = output.locator('.permutation')
+  await input.fill('QK')
+  await expect(list).toContainText('1213')
+  await input.fill('1729')
+  await expect(output.locator('.factorization button')).toHaveText(['7', '13', '19'])
+  await expect(list).toContainText('並べ替えを計算中')
+  await expect(list).toContainText('前の入力　QK')
+  await expect(list).toContainText('1213')
+  await input.fill('Q=2^2*3')
+  await expect(output).toContainText('右辺の積　12')
+  await expect(list).toHaveCount(0)
+  await input.fill('6=2*3')
+  await expect(output).toContainText('計算中')
+  await expect(output.locator('.expression')).toContainText('12')
+  await expect(output).toContainText('右辺の積　12')
+  await input.clear()
+  await expect(output).toBeEmpty()
+})
+
+test('a slow permutation count leaves the known primes visible and never reports a partial total', async ({
+  page,
+}) => {
+  await pauseCalculations(page, { '1779K': ['permutationCount'] })
+  await page.goto('/#/math/lookup/1779K')
+  const results = page.locator('main .permutation')
+  await expect(results.getByRole('status')).toHaveText('通り数を計算中…')
+  await expect(results.locator('button, strong')).toHaveCount(10)
+  await expect(results.getByRole('status')).toHaveCount(0)
+  await expect(results.locator('p')).toHaveText('ほか')
+  await expect(results).not.toContainText('通り')
+  await page.getByLabel('数または式').fill('QK')
+  await expect(results).toContainText('全1通り')
+})
+
 test('a delayed local preview cannot replace a newer result', async ({ page }) => {
   await page.addInitScript(() => {
     const BrowserWorker = window.Worker
@@ -305,7 +390,7 @@ test('Exponent towers are checked right to left on the device', async ({ page })
 test('live judging and score entry at 360px', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/math/live')
-  await button(page, '記録係').click()
+  await button(page, '審判+記録').click()
   await button(page, '対局を始める').click()
   await page.getByLabel('宣言された数または式').fill('QK')
   await button(page, '判定する').click()
@@ -472,7 +557,7 @@ test('a score with a draw and penalty can be checked and reopened on a server ta
   page,
 }) => {
   requireFeatures('learn')
-  await page.goto('/#/math/import')
+  await page.goto('/#/math/records')
   await page.getByText('数譜の書き方と検討例').click()
   await page.getByText('例の手順を振り返る').click()
   await button(page, '手順を再現').click()
@@ -814,16 +899,24 @@ test('registered participants approve the record themselves and can publish veri
       await expect(p).toHaveURL(/#\/user$/)
       await expect(p.locator('header')).toContainText(handle)
     }
-    await page.goto('/#/math/import')
-    await page.locator('main textarea').fill('東:QK\n西:%')
-    await page.getByLabel('記録係つきの対面').check()
+    await page.goto('/#/math/live')
+    await button(page, '審判+記録').click()
+    await page.getByLabel('第1席の名前').fill('東')
+    await page.getByLabel('第2席の名前').fill('西')
+    await button(page, '対局を始める').click()
+    await page.getByLabel('宣言された数または式').fill('QK')
+    await button(page, '判定する').click()
+    await button(page, '記録する').click()
+    await button(page, 'パスを記録').click()
+    await button(page, '記録を確認').click()
     await button(page, '内容を確認').click()
     await page.getByLabel('東 のID').fill('guest' + session)
     await button(page, '承認を依頼').click()
-    await expect(page).toHaveURL(/#\/math\/import\/[a-z0-9]+/)
+    await expect(page).toHaveURL(/#\/math\/records\/[a-z0-9]+/)
     await expect(page.locator('main pre')).toContainText('東:QK')
     await expect(button(page, '東 として承認')).toHaveCount(0)
-    await other.goto(page.url())
+    // Links in previously saved notifications retain access to their record.
+    await other.goto(page.url().replace('/math/records/', '/math/import/'))
     await button(other, '東 として承認').click()
     await expect(other.locator('main')).toContainText('承認済み')
     await expect(page.locator('main')).toContainText('承認済み')
@@ -863,7 +956,7 @@ test('local judging and score entry work without connectivity', async ({ context
     await context.setOffline(true)
     if (installed) await page.reload()
     await button(page, '設定に戻る').click()
-    await button(page, '記録係').click()
+    await button(page, '審判+記録').click()
     await button(page, '対局を始める').click()
     await page.getByLabel('宣言された数または式').fill('6=2*3')
     await button(page, '判定する').click()
@@ -925,10 +1018,15 @@ test('permutations show the ten largest distinct primes and explain empty result
     '719713',
   ])
   await expect(results).toContainText('97A7K')
+  await expect(results).toContainText('ほか13通り（全23通り）')
   await values.first().press('Enter')
   await expect(input).toHaveValue('97A7K')
   await expect(results.locator('strong')).toHaveText('971713')
   await expect(values).toHaveCount(10)
+  await input.fill('1579')
+  await expect(results).toContainText('全10通り')
+  await expect(values).toHaveCount(10)
+  await expect(results).not.toContainText('ほか')
   await input.fill('1J37')
   await input.press('Enter')
   await expect(values).toHaveText(['13711', '11731', '11317', '11173'])
@@ -945,18 +1043,14 @@ test('permutations show the ten largest distinct primes and explain empty result
   await mobileSize(page)
 })
 
-test('four calculator tabs and tournament-only verdicts', async ({ page }) => {
+test('three calculator tabs and tournament-only verdicts', async ({ page }) => {
   await page.goto('/#/math/lookup/A23456789TJQK')
   const tabs = page.locator('main nav[aria-label="素数判定"]')
-  await expect(tabs.getByRole('link')).toHaveText([
-    '素数判定',
-    '手札から探す',
-    '対局支援',
-    '取り込む',
-  ])
+  await expect(tabs.getByRole('link')).toHaveText(['素数判定', '手札から探す', '対局支援'])
   await expect(tabs.locator('[aria-current]')).toHaveText('素数判定')
   const permutations = page.locator('main .permutation')
   await expect(permutations).toContainText('98765432131121011')
+  await expect(permutations.locator('p')).toHaveText('ほか')
   const input = page.getByLabel('数または式')
   await input.fill('57')
   await input.press('Enter')

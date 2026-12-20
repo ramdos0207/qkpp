@@ -8,12 +8,10 @@
 
   export let name: string
   export let text: string
-  export let preview: Summary | undefined = undefined
   let busy = false
   let error = ''
-  let loaded: Summary | undefined
+  let summary: Summary | undefined
   let limit = 12
-  $: summary = preview ?? loaded
 
   // Use the server's exact approval rules. Offline analysis of an arbitrary
   // rule set can include moves that do not count as book encounters.
@@ -24,7 +22,7 @@
     try {
       const people = await call<Record<string, Summary>>('math.preview', { text })
       if (!Object.hasOwn(people, name)) throw new Error('この席の手を確認できません。')
-      loaded = people[name]
+      summary = people[name]
     } catch (e) {
       error = (e as Error).message
     } finally {

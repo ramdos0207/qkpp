@@ -10,7 +10,7 @@ const paths = [
   'math',
   'math/lookup/1213',
   'math/live',
-  'math/import',
+  'math/records',
   'stats',
   'stats/sky',
   'stats/pairs',

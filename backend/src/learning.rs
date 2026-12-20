@@ -1,5 +1,5 @@
 //! Learning and in-person games are intentionally isolated from ranked rooms.
-//! A self-reported score sheet never becomes a verified online achievement.
+//! In-person scores never become verified online achievements.
 pub(crate) mod postgres;
 mod puzzles;
 mod race;
@@ -84,7 +84,7 @@ pub fn write(db: &mut Db, uid: &str, op: &str, data: &Value) -> Reply {
             encounter(db, uid, kind, n, "", path);
             Ok(json!({}))
         }
-        "math.import" | "math.record" | "math.decide" => records::write(db, uid, op, data),
+        "math.record" | "math.decide" => records::write(db, uid, op, data),
         "learn.race" | "learn.play" | "learn.draw" => race::write(db, uid, op, data),
         _ => puzzles::write(db, uid, op, data),
     }

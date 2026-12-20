@@ -5,7 +5,7 @@ QK++ では、オンライン対局や対面の記録、学習で出会った数
 | 知りたいこと | 資料 |
 | --- | --- |
 | 卓を作る・観戦する・対局を振り返る | [対局](play-notes.md)・[大会](events-notes.md)・[レート](engine-notes.md#レートと順位) |
-| 素数を調べる・対面で記録する・詰めを解く | [素数判定と学習](numbers-notes.md)・[数譜の書き出しと取り込み](rule-notation.md#書き出しと取り込み) |
+| 素数を調べる・対面で記録する・詰めを解く | [素数判定と学習](numbers-notes.md)・[数譜の書き出しと検討](rule-notation.md#書き出しと検討) |
 | ルールを作る | [作成手順](../rules/README.md)・[プリセットの設定](rule-preset.md)・[イベントの実行順](rule-events.md)・[組み込み API](rule-api.md) |
 | bot を選ぶ・作る | [強さと戦略の実装](bot.md)・[候補手と推定勝率](engine-notes.md#局後検討で考える範囲) |
 | エンジンの仕組みを調べる | [実行経路と検討](engine-notes.md)・[Rust API と制限値を含む詳細版（HTML）](engine-specification.html) |

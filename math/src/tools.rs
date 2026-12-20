@@ -336,6 +336,20 @@ pub fn evaluate(data: &Value) -> Result<Value, String> {
         "book" => book(&input, &data["offset"]),
         "number" | "info" if input.contains('X') => jokers(&input),
         "number" | "info" => Ok(number(&parse(&input)?, offset, op == "number")),
+        #[cfg(any(target_arch = "wasm32", test))]
+        "factors" => {
+            let parts = factor(&parse(&input)?)
+                .map(|parts| parts.iter().map(BigUint::to_string).collect::<Vec<_>>());
+            Ok(json!({"factors":parts}))
+        }
+        // The browser can stop this separate pass without losing the top ten.
+        #[cfg(any(target_arch = "wasm32", test))]
+        "permutationCount" => Ok(crate::permutation::find(
+            &input,
+            digits(&input)?.len(),
+            1_000_000,
+            true,
+        )),
         "permutation" => Ok(crate::permutation::largest(
             &input,
             digits(&input)?.len(),
@@ -364,6 +378,15 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn local_factors_match_number_details() {
+        for input in ["57", "Q", "1729", "1001"] {
+            let full = evaluate(&json!({"op":"number","input":input})).unwrap();
+            let parts = evaluate(&json!({"op":"factors","input":input})).unwrap();
+            assert_eq!(parts["factors"], full["factors"]);
+        }
+    }
+
     #[test]
     fn ranking() {
         for (n, count) in [

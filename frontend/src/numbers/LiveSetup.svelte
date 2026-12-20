@@ -21,7 +21,7 @@
           審判
         </button>
         <button disabled={locked} aria-pressed={recording} on:click={() => (recording = true)}>
-          記録係
+          審判+記録
         </button>
       </div>
       <label class="field">
@@ -84,7 +84,7 @@
           共有中は配札と手順をサーバーで分析します。候補手から手札が分かることがあるため、競技者に見せないでください。
         </p>
       {:else if !canAnalyze}
-        <small class="muted">分析には記録係のフル数譜と2〜16席の初期手札が必要です。</small>
+        <small class="muted">分析には「審判+記録」のフル数譜と2〜16席の初期手札が必要です。</small>
       {/if}
     </section>
   </div>

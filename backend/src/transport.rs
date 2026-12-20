@@ -303,7 +303,6 @@ async fn process(
                 Some(admin.as_deref().unwrap_or(uid))
             }
             "math.mark"
-            | "math.import"
             | "play.saveTemplate"
             | "play.deleteTemplate"
             | "notices.read"

@@ -1165,23 +1165,6 @@ paths:
             result:
               type: object
               additionalProperties: {$ref: '#/components/schemas/SheetSummary'}
-          math.import:
-            summary: 選択した名前の記録を自己申告として取り込む
-            access: 登録者
-            effect: write
-            request:
-              type: object
-              required: [text, name]
-              properties:
-                text: {$ref: '#/components/schemas/SheetText'}
-                title: {type: string}
-                name: {type: string}
-            result:
-              type: object
-              required: [id, count]
-              properties:
-                id: {type: string}
-                count: {type: integer, minimum: 0}
           math.record:
             summary: 記録係として対局者に承認を依頼する。membersは数譜の表示名から公開のユーザーIDへの対応
             access: 登録者
@@ -1573,7 +1556,6 @@ components:
             - stats.awards
             - math.mark
             - math.preview
-            - math.import
             - math.record
             - math.inbox
             - math.records
@@ -1927,7 +1909,7 @@ components:
         - {type: object, required: [prime], properties: {prime: {type: boolean}}, maxProperties: 1}
         - type: object
           description: 並べ替えて作れる素数を大きい順に最大10件返します。number、cards、probableは先頭の結果です。見つからないときはnumberがnull、探索上限に達したときはpartialが真です。
-          required: [number, cards, probable, primes, reason, partial]
+          required: [number, cards, probable, primes, reason, partial, hasMore, total]
           properties:
             number:
               anyOf:
@@ -1945,6 +1927,14 @@ components:
                   number: {$ref: '#/components/schemas/Decimal'}
                   cards: {type: string}
                   probable: {type: boolean}
+            hasMore:
+              type: boolean
+              description: 異なる素数が11件以上見つかった場合に真です。
+            total:
+              description: 探索が完了した場合の異なる素数の総数。11件目で打ち切った場合や探索上限に達した場合はnullです。
+              anyOf:
+                - {type: integer, minimum: 0}
+                - {type: 'null'}
             reason:
               description: どの並びでも2または5の倍数、または3の倍数になるため素数を作れない場合の理由。それ以外はnullです。
               enum: [multipleOf2Or5, multipleOf3, null]
@@ -3194,7 +3184,7 @@ components:
               items: {type: string}
         score:
           type: object
-          description: 記録係モードで現在の場を特定できるときのみ。空の場ではcountは0でvalueは空文字です。
+          description: 「審判+記録」で現在の場を特定できるときのみ。空の場ではcountは0でvalueは空文字です。
           required: [count, value, revolution, places]
           properties:
             count: {type: integer, minimum: 0, maximum: 128}

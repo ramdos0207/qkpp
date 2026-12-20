@@ -3,7 +3,7 @@ import { playedCards } from '../rules/expression'
 // the same line represents two separate engine actions. Retain both the
 // source line and the offset for opening a position before either action.
 // This reader is for local study only. Account records always go through
-// the separate math.preview / math.import / math.record server checks.
+// the separate math.preview / math.record server checks.
 import { draft, readPlay } from '../play/draft'
 import type { Position } from '../play/api'
 import { preset, type Action, type Preset } from '../rules/types'

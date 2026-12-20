@@ -3,7 +3,7 @@
   import { mathTabs } from '../destinations'
   import Lookup from './Lookup.svelte'
   import Live from './Live.svelte'
-  import Import from './Import.svelte'
+  import Records from './Records.svelte'
   import Mirror from './Mirror.svelte'
   import Hub from './Hub.svelte'
   import Editor from './Editor.svelte'
@@ -19,7 +19,9 @@
   import Puzzles from './Puzzles.svelte'
   let analyzing = false
   $: page = $route[1] || ''
-  $: mathPath = !page || ['lookup', 'check'].includes(page) ? 'math' : 'math/' + page
+  // Old notifications and book entries can still point to a saved record.
+  $: records = page === 'records' || (page === 'import' && !!$route[2])
+  $: mathPath = records || page === 'live' ? 'math/live' : page === 'hand' ? 'math/hand' : 'math'
   $: playing =
     (page === 'editor' && analyzing) ||
     [
@@ -77,8 +79,8 @@
     </nav>
     {#if $route[1] === 'live'}
       {#key $route.join('/')}<Live />{/key}
-    {:else if $route[1] === 'import'}
-      <Import />
+    {:else if records}
+      <Records />
     {:else}<Lookup />{/if}
   </div>
 {/if}

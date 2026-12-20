@@ -36,9 +36,9 @@ async fn sheets(tx: &Transaction<'_>, db: &mut Db, uid: &str, op: &str, data: &V
                 storage::handles(tx, db, &handles).await?;
             }
             tx.query(
-                "SELECT sheet FROM qk_sheets WHERE recorder=$1 AND offline=$2 AND
-                        md5(sheet->>'text')=md5($3::text) AND sheet->>'text'=$3 LIMIT 1",
-                &[&uid, &(op == "math.record"), &field(data, "text")],
+                "SELECT sheet FROM qk_sheets WHERE recorder=$1 AND offline AND
+                        md5(sheet->>'text')=md5($2::text) AND sheet->>'text'=$2 LIMIT 1",
+                &[&uid, &field(data, "text")],
             )
             .await?
         }
@@ -102,7 +102,7 @@ pub(crate) async fn load(
     data: &Value,
 ) -> Result {
     match op {
-        "math.import" | "math.record" | "math.decide" | "math.inbox" | "math.records" => {
+        "math.record" | "math.decide" | "math.inbox" | "math.records" => {
             return sheets(tx, db, uid, op, data).await;
         }
         "learn.scores" | "learn.draw" | "learn.race" | "learn.play" => {

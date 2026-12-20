@@ -12,7 +12,7 @@
 | ルール | `engine/src/`、`rules/` | Rust の対局状態と探索、AssemblyScript の公式ルール、Wasm の実行と検証 |
 | コンパイル | `rules/compiler/server.mjs`、`backend/src/compiler.rs` | 自作ルールとbotのビルド、検証、ビルドIDの発行 |
 | 数の計算 | `math/src/` | Rust。サーバーとブラウザの Web Worker で共用。大きな数は文字列で通信 |
-| 学習・対面 | `backend/src/learning.rs`、`frontend/src/numbers/` | デイリー、詰め、対面記録、インポート |
+| 学習・対面 | `backend/src/learning.rs`、`frontend/src/numbers/` | デイリー、詰め、対面記録と承認 |
 | 大会・コミュニティ | `backend/src/events.rs`、`social.rs` | 組み合わせ、進行、クラブ、フォロー、通知、フィードバック |
 | 図鑑・成績 | `backend/src/stats/` | 出会い、実績、レート、統計と公開範囲 |
 | 保存 | `backend/src/storage.rs` | Compose は PostgreSQL 16。単体起動で `DATABASE_URL` がない場合はローカルファイル |

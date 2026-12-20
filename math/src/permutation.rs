@@ -25,22 +25,33 @@ impl State {
 // same remaining multiset. Retain just one witness for each continuation.
 type Paths = BTreeMap<State, String>;
 
+#[derive(Default)]
+struct Matches {
+    primes: Vec<Value>,
+    found: usize,
+    count_all: bool,
+}
+
 fn search(
     paths: Paths,
     prefix: &mut String,
     length: usize,
     budget: &mut usize,
-    primes: &mut Vec<Value>,
+    matches: &mut Matches,
 ) -> Result<(), ()> {
     *budget = budget.checked_sub(paths.len()).ok_or(())?;
     if prefix.len() == length {
         let number: BigUint = prefix.parse().unwrap();
         if is_prime(&number) {
-            primes.push(json!({
-                "number":prefix,
-                "cards":paths.into_values().next().unwrap(),
-                "probable":number >= BigUint::from(DETERMINISTIC_BOUND),
-            }));
+            // A leaf is one distinct decimal value, even with multiple splits.
+            matches.found += 1;
+            if matches.found <= LIMIT {
+                matches.primes.push(json!({
+                    "number":prefix,
+                    "cards":paths.into_values().next().unwrap(),
+                    "probable":number >= BigUint::from(DETERMINISTIC_BOUND),
+                }));
+            }
         }
         return Ok(());
     }
@@ -93,9 +104,10 @@ fn search(
     for (digit, child) in children.into_iter().enumerate().rev() {
         if !child.is_empty() {
             prefix.push((b'0' + digit as u8) as char);
-            search(child, prefix, length, budget, primes)?;
+            search(child, prefix, length, budget, matches)?;
             prefix.pop();
-            if primes.len() == LIMIT {
+            // Look one past the display limit before claiming there are more.
+            if !matches.count_all && matches.found > LIMIT {
                 break;
             }
         }
@@ -103,7 +115,11 @@ fn search(
     Ok(())
 }
 
-pub(super) fn largest(input: &str, length: usize, mut budget: usize) -> Value {
+pub(super) fn largest(input: &str, length: usize, budget: usize) -> Value {
+    find(input, length, budget, false)
+}
+
+pub(super) fn find(input: &str, length: usize, mut budget: usize, count_all: bool) -> Value {
     let mut start = State {
         left: [0; 14],
         second: None,
@@ -130,22 +146,29 @@ pub(super) fn largest(input: &str, length: usize, mut budget: usize) -> Value {
     } else {
         None
     };
-    let mut primes = Vec::new();
+    let mut matches = Matches {
+        count_all,
+        ..Default::default()
+    };
     let partial = reason.is_none()
         && search(
             Paths::from([(start, String::new())]),
             &mut String::new(),
             length,
             &mut budget,
-            &mut primes,
+            &mut matches,
         )
         .is_err();
     // Keep the maximum available to existing clients.
-    let mut result = primes
+    let mut result = matches
+        .primes
         .first()
         .cloned()
         .unwrap_or_else(|| json!({"number":null, "cards":"", "probable":false}));
-    result["primes"] = Value::Array(primes);
+    result["primes"] = Value::Array(matches.primes);
+    result["hasMore"] = json!(matches.found > LIMIT);
+    let complete = !partial && (count_all || matches.found <= LIMIT);
+    result["total"] = json!(complete.then_some(matches.found));
     result["partial"] = json!(partial);
     result["reason"] = json!(reason);
     result
@@ -204,6 +227,24 @@ mod tests {
         );
         // Both AJ73 and JA73 produce 11173.
         assert_eq!(numbers("1J37"), ["13711", "11731", "11317", "11173"]);
+    }
+
+    #[test]
+    fn counts_distinct_values_only_when_the_search_finishes() {
+        let ten = largest("1579", 4, 50_000);
+        assert_eq!(ten["hasMore"], false);
+        assert_eq!(ten["total"], 10);
+        let more = largest("1779K", 6, 50_000);
+        assert_eq!(more["hasMore"], true);
+        assert!(more["total"].is_null());
+        for (input, total) in [("1779K", 23), ("1J37", 4), ("57", 0)] {
+            let result = evaluate(&json!({"op":"permutationCount","input":input})).unwrap();
+            assert_eq!(result["total"], total);
+        }
+        let partial = find("123457", 6, 500, true);
+        assert_eq!(partial["hasMore"], true);
+        assert_eq!(partial["partial"], true);
+        assert!(partial["total"].is_null());
     }
 
     #[test]

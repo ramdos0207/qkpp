@@ -511,8 +511,10 @@ test('all games shows finished public tables and keeps filters after review', as
     await expect(viewer.getByLabel('プレイヤー名・IDで検索')).toHaveValue('@' + host.handle)
     await expect(game).toBeVisible()
     await viewer.goto('/#/math')
-    await viewer.getByRole('navigation', { name: '素数判定' }).getByText('取り込む').press('Enter')
-    await expect(viewer).toHaveURL(/#\/math\/import$/)
+    await expect(viewer.getByRole('navigation', { name: '素数判定' })).not.toContainText('取り込む')
+    await viewer.goto('/#/math/import')
+    await expect(viewer.getByLabel('数または式')).toBeVisible()
+    await expect(viewer.locator('main textarea, main input[type=file]')).toHaveCount(0)
   } finally {
     await viewer.close()
     await other.close()
@@ -711,7 +713,7 @@ test('three- and four-player games share one rating, trend and leaderboard', asy
   }
 })
 
-test('verified and self-reported scores can supplement frequencies without granting HNP', async ({
+test('confirmed scores supplement frequencies without allowing new self-reports or granting HNP', async ({
   page,
 }) => {
   requireFeatures('stats')
@@ -720,12 +722,14 @@ test('verified and self-reported scores can supplement frequencies without grant
   const text = 'east:QK\nwest:6=2*3'
   const { id } = await operation(page, 'math.record', { text, members: { east: account.handle } })
   await operation(page, 'math.decide', { id, approve: true })
-  await operation(page, 'math.import', { text, name: 'west' })
+  await expect(operation(page, 'math.import', { text, name: 'west' })).rejects.toThrow(
+    /math.import/,
+  )
   await page.goto('/#/stats/numbers')
   await page.getByRole('checkbox', { name: '承認済みの対面記録' }).check()
   await page.getByRole('checkbox', { name: '自己申告の数譜' }).check()
   await expect(button(page, '1213')).toBeVisible()
-  await expect(button(page, '6')).toBeVisible()
+  await expect(button(page, '6')).toHaveCount(0)
   await expect(page.locator('main')).toContainText('0局')
   await fits(page)
   await page.getByRole('combobox', { name: '対局の種類' }).selectOption('rated')

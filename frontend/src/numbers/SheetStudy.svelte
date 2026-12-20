@@ -15,7 +15,6 @@
   export let participant: string | null
   export let score: Score
   export let source: Sheet | undefined
-  export let correct: ((line: number) => void) | undefined
   export let resume: SheetSelection | undefined
   export let remember: (selection: SheetSelection) => void
   const kinds = ['すべての手', '出した札', '誤宣言', '合成数出し', 'ジョーカー', 'ドロー', '上がり']
@@ -134,11 +133,7 @@
     <div class="stack focus">
       <div class="spread" aria-live="polite">
         <strong>{index + 1}手目　{seats[step.seat].name}</strong>
-        {#if correct}
-          <button class="link" on:click={() => correct?.(step.line)}>
-            数譜の{step.line}行目を直す
-          </button>
-        {:else}<small>数譜の{step.line}行目</small>{/if}
+        <small>数譜の{step.line}行目</small>
       </div>
       {#if step.action.type === 'play'}
         <Played action={step.action} base={10} classic={false} size={38} />
@@ -173,7 +168,6 @@
       {index}
       {select}
       {source}
-      {correct}
       resume={resume?.replay}
       remember={(replay) => remember({ who, kind, cursor: index ?? cursor, replay })}
     />

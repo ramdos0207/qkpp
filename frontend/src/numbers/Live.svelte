@@ -103,12 +103,13 @@
   let configuring =
     saved?.configuring ?? !(log.length || saved?.edit?.record || frame.reading.number)
   let remaining = saved?.remaining ?? ''
-  let options: LiveOptions = saved?.options ?? {
+  let options: LiveOptions = {
     detail: true,
-    auto: !saved?.recording,
+    auto: true,
     full: !!saved?.recording,
     later: !!saved?.recording,
     audience: 'players',
+    ...saved?.options,
   }
   let before = saved?.edit?.before
   let analysis: Analysis | undefined
@@ -121,7 +122,6 @@
   let attached = true
   let winner = ''
   let copyFailed = false
-  let clockSettings: HTMLDetailsElement
   let screen: HTMLElement
   let fullscreen = false
   let busy = false
@@ -376,7 +376,6 @@
       error = '時計の設定を確認してください。持ち時間は0.1分以上、加算は0秒以上にしてください。'
       return
     }
-    clockSettings.open = false
     if (!fullScore || options.later) forgetHands()
     configuring = false
     screen.scrollIntoView({ block: 'start' })
@@ -725,7 +724,7 @@
     if (!replaceable(draft(), sheet)) return
     leaveTable(path, text)
     saveDraft(sheet)
-    go('/math/import')
+    go('/math/records')
   }
   async function updateAnalysis(
     enabled: boolean,
@@ -872,7 +871,7 @@
       </div>
     </div>
     <div class="spread">
-      <strong>{recording ? (fullScore ? '記録係・フル数譜' : '記録係') : '審判'}</strong>
+      <strong>{recording ? (fullScore ? '審判+記録・フル数譜' : '審判+記録') : '審判'}</strong>
       <button class="link" disabled={busy || editing || !!key || sharing} on:click={configure}>
         設定に戻る
       </button>
@@ -1069,8 +1068,90 @@
       <a href={'#/events/' + eventId}>大会に戻る</a>
     </div>
   {/if}
-  <details bind:this={clockSettings}>
-    <summary>卓と時計の設定</summary>
+  {#if !configuring}
+    <details>
+      <summary>画面をミラーリング</summary>
+      <div class="stack panel">
+        <p>
+          <strong>{audiences[options.audience]}</strong>　リンクを知っている人に共有します。{$online
+            ? '別端末でも開けます。'
+            : '通信がない間はこの端末の別タブで開けます。'}
+        </p>
+        <div>
+          {#if options.audience === 'analysis'}
+            <p class="warning">
+              配札と手順をサーバーで分析し、推定勝率と候補手を共有します。競技者には見せないでください。
+            </p>
+          {/if}
+          {#if key}<small>共有範囲を変えるには共有を停止して設定に戻ってください。</small>{/if}
+          <button on:click={share} disabled={sharing}>{key ? '共有を停止' : 'リンクを作る'}</button>
+        </div>
+        {#if shareUrl}
+          <a href={shareUrl} target="_blank" rel="noreferrer">{shareUrl}</a>
+          <div>
+            <button
+              on:click={() =>
+                navigator.clipboard
+                  .writeText(shareUrl)
+                  .then(() => toast('リンクをコピーしました。'))
+                  .catch(() => toast('リンクを選択してコピーしてください。', true))}
+            >
+              リンクをコピー
+            </button>
+          </div>
+        {/if}
+      </div>
+    </details>
+  {/if}
+  {#if log.length && !configuring}
+    <h2>数譜　{log.length}手</h2>
+    {#if recovered}
+      {@const last = setup.players.findIndex((_, i) => !places.includes(i))}
+      <div class="stack panel">
+        <h3>数譜から初期手札を補完</h3>
+        <label class="field">
+          {setup.players[last].name}の残った札
+          <input class="number" bind:value={remaining} placeholder="例　35X" maxlength="256" />
+        </label>
+        {#if recovered.error}
+          <p class="error" role="alert">{recovered.error}</p>
+        {:else if remaining}
+          <p role="status">全席の初期手札を数譜に反映しました。</p>
+        {/if}
+      </div>
+    {/if}
+    {#if complete || options.detail}
+      <pre class="panel number">{text}</pre>
+    {/if}
+    {#if complete}
+      <SheetReview {text} {title} names={setup.players.map((p) => p.name)} source={sheet} {path} />
+    {/if}
+    <div class="row">
+      <button disabled={busy} on:click={review}>記録を確認</button>
+      <button on:click={() => download(text, title)}>数譜を保存</button>
+      <button disabled={busy} on:click={() => keepCopy(sheet)}>控えを保存</button>
+      {#if resetConfirm}
+        <button
+          class="primary"
+          disabled={busy}
+          on:click={() => {
+            if (keepCopy(sheet)) clearLog()
+          }}
+        >
+          控えを残して次へ
+        </button>
+        <button class="danger" disabled={busy} on:click={clearLog}>数譜を消して次の対局へ</button>
+        <button on:click={() => (resetConfirm = false)}>戻る</button>
+      {:else}<button disabled={busy} on:click={() => (resetConfirm = true)}>次の対局</button>{/if}
+    </div>
+    <small>
+      控えは<a href="#/math/records">対面の記録</a>から開けます。{$me.guest
+        ? 'ゲストの控えはこのブラウザを使う人も開けます。'
+        : '控えはこのブラウザでアカウントごとに保存します。'}
+    </small>
+  {/if}
+  <section class="stack">
+    <h2>卓と時計の設定</h2>
     <div class="panel stack">
       <label class="field">対局名<input bind:value={title} maxlength="60" /></label>
       {#each setup.players as _, i}
@@ -1122,93 +1203,13 @@
         {adjust}
       />
     </div>
-  </details>
+  </section>
   {#if configuring}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <button class="primary" on:click={begin}>{log.length ? '対局に戻る' : '対局を始める'}</button>
-  {:else}
-    <details>
-      <summary>画面をミラーリング</summary>
-      <div class="stack panel">
-        <p>
-          <strong>{audiences[options.audience]}</strong>　リンクを知っている人に共有します。{$online
-            ? '別端末でも開けます。'
-            : '通信がない間はこの端末の別タブで開けます。'}
-        </p>
-        <div>
-          {#if options.audience === 'analysis'}
-            <p class="warning">
-              配札と手順をサーバーで分析し、推定勝率と候補手を共有します。競技者には見せないでください。
-            </p>
-          {/if}
-          {#if key}<small>共有範囲を変えるには共有を停止して設定に戻ってください。</small>{/if}
-          <button on:click={share} disabled={sharing}>{key ? '共有を停止' : 'リンクを作る'}</button>
-        </div>
-        {#if shareUrl}
-          <a href={shareUrl} target="_blank" rel="noreferrer">{shareUrl}</a>
-          <div>
-            <button
-              on:click={() =>
-                navigator.clipboard
-                  .writeText(shareUrl)
-                  .then(() => toast('リンクをコピーしました。'))
-                  .catch(() => toast('リンクを選択してコピーしてください。', true))}
-            >
-              リンクをコピー
-            </button>
-          </div>
-        {/if}
-      </div>
-    </details>
+    <div><a href="#/math/records">対面の記録と承認依頼</a></div>
   {/if}
   <OfflineReady />
-  {#if log.length && !configuring}
-    <h2>数譜　{log.length}手</h2>
-    {#if recovered}
-      {@const last = setup.players.findIndex((_, i) => !places.includes(i))}
-      <div class="stack panel">
-        <h3>数譜から初期手札を補完</h3>
-        <label class="field">
-          {setup.players[last].name}の残った札
-          <input class="number" bind:value={remaining} placeholder="例　35X" maxlength="256" />
-        </label>
-        {#if recovered.error}
-          <p class="error" role="alert">{recovered.error}</p>
-        {:else if remaining}
-          <p role="status">全席の初期手札を数譜に反映しました。</p>
-        {/if}
-      </div>
-    {/if}
-    {#if complete || options.detail}
-      <pre class="panel number">{text}</pre>
-    {/if}
-    {#if complete}
-      <SheetReview {text} {title} names={setup.players.map((p) => p.name)} source={sheet} {path} />
-    {/if}
-    <div class="row">
-      <button disabled={busy} on:click={review}>記録を確認</button>
-      <button on:click={() => download(text, title)}>数譜を保存</button>
-      <button disabled={busy} on:click={() => keepCopy(sheet)}>控えを保存</button>
-      {#if resetConfirm}
-        <button
-          class="primary"
-          disabled={busy}
-          on:click={() => {
-            if (keepCopy(sheet)) clearLog()
-          }}
-        >
-          控えを残して次へ
-        </button>
-        <button class="danger" disabled={busy} on:click={clearLog}>数譜を消して次の対局へ</button>
-        <button on:click={() => (resetConfirm = false)}>戻る</button>
-      {:else}<button disabled={busy} on:click={() => (resetConfirm = true)}>次の対局</button>{/if}
-    </div>
-    <small>
-      控えは「取り込む」から開けます。{$me.guest
-        ? 'ゲストの控えはこのブラウザを使う人も開けます。'
-        : '控えはこのブラウザでアカウントごとに保存します。'}
-    </small>
-  {/if}
 </section>
 
 <style>

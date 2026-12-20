@@ -43,9 +43,10 @@ test('venue readiness checks cache contents and repairs a missing judge module',
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready
   })
-  const ready = page.getByText('必要なファイルはすべて保存されています。')
-  await page.getByText('通信がない会場で使う').click()
+  const ready = page.getByText('オフラインでの判定に必要なファイルがすべて保存されています。')
   await expect(ready).toBeVisible()
+  await expect(page.getByText('通信がない会場で使う')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '保存状況を確認' })).toHaveCount(0)
   const removed = await page.evaluate(async () => {
     const names = (await caches.keys()).filter((k) => k.startsWith('qkpp-'))
     const cache = await caches.open(names[0])
@@ -57,14 +58,13 @@ test('venue readiness checks cache contents and repairs a missing judge module',
     return cache.delete('/qk_math.wasm')
   })
   expect(removed).toBe(true)
-  await page.getByRole('button', { name: '保存状況を確認' }).click()
+  await page.reload()
   await expect(page.getByText('保存されていないファイルが1件あります。')).toBeVisible()
   await page.getByRole('button', { name: '不足分を保存' }).click()
   await expect(ready).toBeVisible()
   await context.setOffline(true)
   try {
     await page.reload()
-    await page.getByText('通信がない会場で使う').click()
     await expect(ready).toBeVisible()
     await page.getByRole('button', { name: '対局を始める' }).click()
     await page.getByLabel('宣言された数または式').fill('57')

@@ -7,8 +7,8 @@
   import { cached, dateText, remember, sound, me, route } from '../app'
   import Keypad from './Keypad.svelte'
   import {
-    compute,
-    type NumberResult,
+    Calculator,
+    type Info,
     type Permutation,
     type Wildcards,
     type Verification,
@@ -27,8 +27,14 @@
   let details = !cached('math.simple', false)
   let realtime = cached('math.realtime', true)
   let judgment: { prime: boolean; number: string; probable?: boolean } | undefined
-  let permutations: Promise<Permutation> | undefined
-  let answer: NumberResult | undefined
+  const calculator = new Calculator()
+  const search = new Calculator()
+  let answer: Info | undefined
+  let factors: { number: string; values: string[] | null } | undefined
+  let permutations: (Permutation & { input: string }) | undefined
+  let permutationError = false
+  let searching = false
+  let shown = ''
   let wildcard: Wildcards | undefined
   let check: Verification | undefined
   let hand: Hand | undefined
@@ -36,6 +42,8 @@
   let expanded = 32
   let busy: 'preview' | 'submit' | undefined
   let previewTimer: number | undefined
+  let slowTimer: number | undefined
+  let slow = false
   let error = ''
   let current = ''
   let resultArea: HTMLElement
@@ -49,7 +57,7 @@
     const query = ($route[2] ?? '').slice(0, 128)
     if (isHand) setInput(query)
     else if ($route[1] === 'lookup' || $route[1] === 'check') setInput(query)
-    else if (!$route[1]) setInput('')
+    else setInput('')
   }
   $: cardCount = Math.min(32, normalize(input).length)
   $: if (manualLimit !== undefined && manualLimit >= cardCount) manualLimit = undefined
@@ -59,18 +67,35 @@
   $: minimal = !details && !isHand
   $: recent = history.filter((item) => (item.mode === 'hand') === isHand)
   $: if (!isHand) schedulePreview(normalize(input), realtime)
-  onDestroy(resetResult)
+  onDestroy(() => {
+    cancel()
+    calculator.close()
+    search.close()
+  })
 
   function modeFor(value: string, hand: boolean): Mode {
     return hand ? 'hand' : value.includes('=') ? 'check' : 'number'
   }
-  function resetResult() {
-    clearTimeout(previewTimer)
+  function cancel() {
     ++responseId
+    clearTimeout(previewTimer)
+    clearTimeout(slowTimer)
+    calculator.cancel()
+    search.cancel()
     busy = undefined
-    judgment = permutations = answer = wildcard = check = hand = undefined
+    slow = searching = false
     error = ''
     current = ''
+  }
+  function clearOutput() {
+    judgment = answer = wildcard = check = hand = undefined
+    permutations = factors = undefined
+    permutationError = false
+    shown = ''
+  }
+  function resetResult() {
+    cancel()
+    clearOutput()
   }
   function setInput(sample: string, size?: number) {
     input = sample
@@ -81,54 +106,86 @@
   function schedulePreview(value: string, enabled: boolean) {
     // Links and history entries already submit their input synchronously.
     if (value && value === current && (enabled || busy !== 'preview')) return
-    resetResult()
-    if (enabled && value && !/[=*^]$/.test(value)) {
-      previewTimer = window.setTimeout(() => void submit(true), 150)
-    }
+    if (!enabled || !value || /[=*^]$/.test(value)) return resetResult()
+    // Keep the displayed input and its results together during the debounce.
+    cancel()
+    previewTimer = window.setTimeout(() => void submit(true), 150)
   }
   function display(show: boolean) {
     details = show
     remember('math.simple', !show)
+    clearOutput()
     if (current && current === normalize(input)) void submit(true)
   }
+  async function findPermutations(input: string, request: number) {
+    if (permutations?.input === input && permutations.total !== null) return
+    searching = true
+    permutationError = false
+    try {
+      const result = await search.run<Permutation>({ op: 'permutation', input })
+      if (request !== responseId) return
+      permutations = { ...result, input }
+      if (result.hasMore) {
+        // Counting is optional. Keep the ten known values if it times out.
+        const count = await search.run<Permutation>({ op: 'permutationCount', input }, 1000)
+        if (request === responseId) permutations.total = count.total
+      }
+    } catch {
+      if (request === responseId && permutations?.input !== input) {
+        permutations = undefined
+        permutationError = true
+      }
+    } finally {
+      if (request === responseId) searching = false
+    }
+  }
   async function submit(preview = false) {
-    resetResult()
+    cancel()
+    if (isHand || hand || !realtime) clearOutput()
     const request = responseId
     current = normalize(input)
     const mode = modeFor(current, isHand)
-    expanded = 32
     resultCount = isHand ? Math.min(manualLimit ?? 32, current.length) : 0
     if (!current) {
+      clearOutput()
       error = isHand ? '手札を入力してください。' : '数または式を入力してください。'
       return
     }
     const only = !details && !isHand
     if (only && current.includes('X')) {
+      clearOutput()
       error = '「詳細を表示」をオンにするか、Xを宣言した値に置き換えてください。'
       return
     }
     busy = preview ? 'preview' : 'submit'
+    slowTimer = window.setTimeout(() => {
+      if (busy || searching) slow = true
+    }, 250)
     try {
       if (only && mode === 'number') {
         const number = digits(current)
         // Above 24 digits the shared library also reports whether the result is probabilistic.
-        const result = await compute<{ prime: boolean; probable?: boolean }>({
+        const result = await calculator.run<{ prime: boolean; probable?: boolean }>({
           op: number.length > 24 ? 'info' : 'prime',
           input: current,
         })
         if (request !== responseId) return
+        clearOutput()
         judgment = { number, prime: result.prime, probable: result.probable }
         if (!preview) reveal()
         return
       }
-      const data = await compute<NumberResult | Wildcards | Verification | Hand>({
-        op: mode === 'hand' ? 'handRange' : mode,
+      const data = await calculator.run<Info | Wildcards | Verification | Hand>({
+        op: mode === 'hand' ? 'handRange' : mode === 'number' ? 'info' : 'check',
         input: current,
         count: resultCount,
       })
       if (request !== responseId) return
+      if (!('prime' in data)) clearOutput()
+      shown = current
       let label = ''
       if ('matches' in data) {
+        expanded = 32
         wildcard = data
         label = data.matches.length + '通り'
       } else if ('moves' in data) {
@@ -139,10 +196,21 @@
         label = data.valid ? '正しい式' : '誤った式'
         if (!preview && !only) mark(data.number)
       } else {
+        judgment = wildcard = check = hand = undefined
         answer = data
-        permutations = compute<Permutation>({ op: 'permutation', input: current })
         label = verdict(data.number, data.prime)
-        if (!preview) mark(data.number, 'lookup', data.prime ? [] : (data.factors ?? []))
+        void findPermutations(current, request)
+        if (data.prime || data.number === '0' || data.number === '1') {
+          factors = undefined
+        } else if (factors?.number !== data.number) {
+          const result = await calculator.run<{ factors: string[] | null }>({
+            op: 'factors',
+            input: current,
+          })
+          if (request !== responseId) return
+          factors = { number: data.number, values: result.factors }
+        }
+        if (!preview) mark(data.number, 'lookup', factors?.values ?? [])
       }
       if (preview) return
       if (!only) {
@@ -159,11 +227,14 @@
       }
       reveal()
     } catch (e) {
-      if (request === responseId)
+      if (request === responseId) {
+        if (shown !== current) clearOutput()
+        else factors = undefined
         error =
           e instanceof Error && /[ぁ-龠]/.test(e.message)
             ? e.message
             : '端末で計算できませんでした。再読み込みしてお試しください。'
+      }
     } finally {
       if (request === responseId) busy = undefined
     }
@@ -223,7 +294,7 @@
         <small class="muted">合成数出しは左辺の札だけを数えます。</small>
       {/if}
       <button class="primary" disabled={busy === 'submit'}>
-        {busy === 'submit'
+        {busy === 'submit' && (slow || isHand)
           ? '計算中…'
           : inputMode === 'number'
             ? '判定する'
@@ -235,6 +306,9 @@
     </form>
   </div>
   <div class="stack output" bind:this={resultArea} aria-live="polite">
+    {#if slow && busy === 'preview' && shown !== current}
+      <small role="status">計算中…</small>
+    {/if}
     {#if judgment}
       <div class="stack summary" class:prime={judgment.prime}>
         <h2 class:accent={judgment.prime}>
@@ -251,17 +325,24 @@
         <p class="large number">{answer.number}</p>
         {#if answer.probable}<small>確率的判定です。</small>{/if}
         {#if !answer.prime && answer.number !== '0' && answer.number !== '1'}
-          {#if answer.factors}
+          {#if slow && busy && shown === current}<small role="status">
+              素因数分解を計算中…
+            </small>{/if}
+          {#if factors?.values}
+            {@const values = factors.values}
             <div class="row number factorization">
-              {#each [...new Set(answer.factors)] as p, i}
-                {@const exponent = answer.factors.filter((x) => x === p).length}
+              {#if factors.number !== answer.number}
+                <small class="muted">前の結果　{factors.number}</small>
+              {/if}
+              {#each [...new Set(values)] as p, i}
+                {@const exponent = values.filter((x) => x === p).length}
                 {#if i > 0}×{:else}={/if}
                 <button class="link" on:click={() => openNumber(p)}>
                   {p}{exponent > 1 ? formula('^' + exponent) : ''}
                 </button>
               {/each}
             </div>
-          {:else}
+          {:else if factors?.number === answer.number}
             <small>分解の計算上限に達しました。判定結果のみ表示しています。</small>
           {/if}
         {/if}
@@ -271,46 +352,62 @@
           </div>
         {/if}
       </div>
-      {#if permutations}
-        <section class="stack permutation">
+      <section class="stack permutation">
+        <div class="spread">
           <h3>並べ替えで作れる素数</h3>
-          {#await permutations}
-            <small>大きい数から調べています…</small>
-          {:then result}
-            {#each result.primes as prime}
-              <div class="row">
-                {#if prime.number === answer?.number}
-                  <strong class="number" aria-current="true">{prime.number}</strong>
-                {:else}
-                  <button class="link number" on:click={() => openNumber(prime.cards)}>
-                    {prime.number}
-                  </button>
-                {/if}
-                {#if prime.cards !== prime.number}<span class="number muted">
-                    {prime.cards}
-                  </span>{/if}
-                {#if prime.probable}<small>確率的判定です。</small>{/if}
-              </div>
-            {/each}
-            {#if result.partial}
-              <small class="warning">探索の上限に達しました。</small>
-            {:else if !result.primes.length}
-              {#if result.reason === 'multipleOf2Or5'}
-                <p>2または5の倍数です</p>
-              {:else if result.reason === 'multipleOf3'}
-                <p>3の倍数です</p>
+          {#if permutations && permutations.input !== shown}
+            <small class="muted">前の入力　<span class="number">{permutations.input}</span></small>
+          {/if}
+        </div>
+        {#if slow && searching}<small role="status">
+            {permutations?.input === shown && permutations.hasMore
+              ? '通り数を計算中…'
+              : '並べ替えを計算中…'}
+          </small>{/if}
+        {#if permutations}
+          {@const result = permutations}
+          {@const original = digits(result.input)}
+          {#each result.primes as prime}
+            <div class="row">
+              {#if prime.number === original}
+                <strong class="number" aria-current="true">{prime.number}</strong>
               {:else}
-                <p>素数になりません</p>
+                <button class="link number" on:click={() => openNumber(prime.cards)}>
+                  {prime.number}
+                </button>
               {/if}
+              {#if prime.cards !== prime.number}<span class="number muted">
+                  {prime.cards}
+                </span>{/if}
+              {#if prime.probable}<small>確率的判定です。</small>{/if}
+            </div>
+          {/each}
+          {#if result.hasMore}
+            <p>
+              ほか{#if result.total !== null}{result.total -
+                  result.primes.length}通り（全{result.total}通り）{/if}
+            </p>
+          {:else if result.total}
+            <small class="muted">全{result.total}通り</small>
+          {/if}
+          {#if result.partial}
+            <small class="warning">探索の上限に達しました。</small>
+          {:else if !result.primes.length}
+            {#if result.reason === 'multipleOf2Or5'}
+              <p>2または5の倍数です</p>
+            {:else if result.reason === 'multipleOf3'}
+              <p>3の倍数です</p>
+            {:else}
+              <p>素数になりません</p>
             {/if}
-          {:catch}
-            <small class="error">並べ替えを調べられませんでした。もう一度判定してください。</small>
-          {/await}
-        </section>
-      {/if}
+          {/if}
+        {:else if permutationError}
+          <small class="error">並べ替えを調べられませんでした。もう一度判定してください。</small>
+        {/if}
+      </section>
     {:else if wildcard}
       <h2>素数になる宣言 <span class="muted">{wildcard.matches.length}通り</span></h2>
-      <p class="number">{current}</p>
+      <p class="number">{shown}</p>
       {#if wildcard.matches.length}
         <DrillRange
           name="Xを含む素数"
@@ -345,7 +442,7 @@
         <h2 class:error={!check.valid} class:accent={check.valid}>
           {check.valid ? '正しい合成数出しです' : '式が正しくありません'}
         </h2>
-        <strong class="number expression"><Expression text={digits(current)} /></strong>
+        <strong class="number expression"><Expression text={digits(shown)} /></strong>
         {#if !minimal}
           <p class="number">右辺の積　{check.product}</p>
           {#if check.invalid.length}<p class="error">

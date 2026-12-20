@@ -11,7 +11,7 @@
     '後手:%',
     '先手:2#',
   ].join('\n')
-  let visible = !!selectionAt('/math/import', sample, names)
+  let visible = !!selectionAt('/math/records', sample, names)
 </script>
 
 <details bind:open={visible}>
@@ -42,7 +42,7 @@
         {names}
         title="検討例"
         label="例の手順を振り返る"
-        path="/math/import"
+        path="/math/records"
       />
     </div>
   {/if}

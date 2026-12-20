@@ -66,8 +66,9 @@ try {
   await button(client, '退室').click()
   await client.waitForURL('**/#/play')
   await client.goto('/#/math/live')
-  await client.getByText('通信がない会場で使う').click()
-  await expect(client.getByText('必要なファイルはすべて保存されています。')).toBeVisible({
+  await expect(
+    client.getByText('オフラインでの判定に必要なファイルがすべて保存されています。'),
+  ).toBeVisible({
     timeout: 12000,
   })
   await context.setOffline(true)
