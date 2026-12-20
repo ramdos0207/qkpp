@@ -83,3 +83,34 @@ jobs:
       - name: Remove test containers and volumes
         if: always()
         run: docker compose down --volumes
+
+  publish:
+    name: Publish images to GHCR
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [verify, compose]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      COMPOSE_PROJECT_NAME: qkpp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build application images
+        run: docker compose build
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Push commit tags, then update latest
+        run: |
+          for tag in "$GITHUB_SHA" latest; do
+            for service in frontend backend compiler; do
+              image="ghcr.io/${GITHUB_REPOSITORY,,}-$service:$tag"
+              docker tag "$COMPOSE_PROJECT_NAME-$service" "$image"
+              docker push "$image"
+            done
+          done
