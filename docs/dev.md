@@ -205,12 +205,14 @@ VITE_FEATURES=stats,learn npm --prefix frontend run test:browser -- features.spe
 
 ### GitHub Actions
 
-[CI](../.github/workflows/ci.yml) はプルリクエストと `main` への push で次の2ジョブを並行して実行します。Actions 画面から手動でも実行できます。
+[CI](../.github/workflows/ci.yml) はプルリクエストと `main` への push で次の2種類のジョブを並行して実行します。Actions 画面から手動でも実行できます。
 
 - **Verify** は `mise.toml` のツールを使い、`setup`、Chromium のインストール、`verify`、PostgreSQL 版の `contract` を実行します。Playwright の `test.only` が残っていると CI は失敗します。ブラウザテストの失敗箇所は GitHub 上で確認でき、スクリーンショットなどは実行結果の `playwright-results` に7日間保存されます。
-- **Docker Compose** は配布用イメージをビルドし、全サービスの起動後に nginx 経由で API、Service Worker、Wasm、アイコンを取得します。失敗時はサービスのログを表示し、終了時に CI 専用のコンテナとボリュームを削除します。
+- **Docker Compose** は linux/amd64 と linux/arm64 のそれぞれで全機能を有効にした配布用イメージをビルドし、全サービスの起動後に nginx 経由で API、Service Worker、Wasm、アイコンを取得します。失敗時はサービスのログを表示し、終了時に CI 専用のコンテナとボリュームを削除します。
 
-`main` への push で両ジョブが成功すると、**Publish images to GHCR** が Compose で再ビルドし、`ghcr.io/ramdos0207/qkpp-frontend`、`ghcr.io/ramdos0207/qkpp-backend`、`ghcr.io/ramdos0207/qkpp-compiler` に公開します。3つのイメージにコミット SHA（全文）のタグを付けて push してから、`latest` を更新します。プルリクエストと手動実行では公開しません。
+`main` への push では、上記の検証と並行して **Build GHCR images** が linux/amd64 と linux/arm64 向けのイメージをビルドします。フロントエンドでは `stats,learn,events,clubs` の全機能を有効にします。各ビルドが終わると、`ghcr.io/ramdos0207/qkpp-frontend`、`ghcr.io/ramdos0207/qkpp-backend`、`ghcr.io/ramdos0207/qkpp-compiler` に `<SHA>-amd64` または `<SHA>-arm64` のタグで push します。
+
+**Publish multi-platform images to GHCR** はすべての検証とビルドが成功した後に、両アーキテクチャをまとめたタグをコミット SHA（全文）、`latest` の順に公開します。プルリクエストと手動実行では GHCR に push しません。
 
 ### 実時間での追加検証
 

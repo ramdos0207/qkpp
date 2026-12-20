@@ -56,19 +56,27 @@ jobs:
         run: mise run --skip-tools contract
 
   compose:
-    name: Docker Compose
-    runs-on: ubuntu-24.04
+    name: Docker Compose (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
       COMPOSE_PROJECT_NAME: qkpp-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      VITE_FEATURES: stats,learn,events,clubs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check frontend feature flags in Compose build arguments
         run: |
-          VITE_FEATURES=stats docker compose config --format json |
-            jq -e '.services.frontend.build.args.VITE_FEATURES == "stats"'
+          docker compose config --format json |
+            jq -e '.services.frontend.build.args.VITE_FEATURES == "stats,learn,events,clubs"'
       - name: Build and wait for healthy services
         run: docker compose up --build --detach --wait --wait-timeout 120
       - name: Check API and offline assets through nginx
@@ -84,17 +92,24 @@ jobs:
         if: always()
         run: docker compose down --volumes
 
-  publish:
-    name: Publish images to GHCR
+  build-images:
+    name: Build GHCR images (${{ matrix.arch }})
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [verify, compose]
-    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     env:
       COMPOSE_PROJECT_NAME: qkpp
+      VITE_FEATURES: stats,learn,events,clubs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,12 +120,34 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - name: Push commit tags, then update latest
+      - name: Push platform images
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          for service in frontend backend compiler; do
+            image="ghcr.io/${GITHUB_REPOSITORY,,}-$service:$GITHUB_SHA-$ARCH"
+            docker tag "$COMPOSE_PROJECT_NAME-$service" "$image"
+            docker push "$image"
+          done
+
+  publish:
+    name: Publish multi-platform images to GHCR
+    needs: [verify, compose, build-images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Publish commit tags, then update latest
         run: |
           for tag in "$GITHUB_SHA" latest; do
             for service in frontend backend compiler; do
-              image="ghcr.io/${GITHUB_REPOSITORY,,}-$service:$tag"
-              docker tag "$COMPOSE_PROJECT_NAME-$service" "$image"
-              docker push "$image"
+              image="ghcr.io/${GITHUB_REPOSITORY,,}-$service"
+              docker buildx imagetools create --tag "$image:$tag" \
+                "$image:$GITHUB_SHA-amd64" "$image:$GITHUB_SHA-arm64"
             done
           done
