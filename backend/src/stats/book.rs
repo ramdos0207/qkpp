@@ -4,6 +4,12 @@ use std::collections::BTreeSet;
 
 pub(super) const PAGE: usize = 36;
 
+static TARGETS: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    short_prime_groups()
+        .filter_map(|group| group.into_iter().max())
+        .collect()
+});
+
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Entry {
@@ -58,7 +64,7 @@ pub(crate) struct Index {
 
 impl Index {
     pub(super) fn new(mut entries: Vec<Entry>, confirmed: bool) -> Self {
-        let mut pairs = short_primes();
+        let mut pairs = TARGETS.clone();
         let total = pairs.len();
         if confirmed {
             for e in &entries {

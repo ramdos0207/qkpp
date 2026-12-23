@@ -1,19 +1,17 @@
 <script lang="ts">
   import { numberInfo, prefs } from '../app'
-  import { primePages } from '../destinations'
   import { label } from '../numbers/notation'
   import { cardRanks, endings, primeRows, type PrimeCollection } from './primeCharts'
 
   export let collection: PrimeCollection
   export let subject: string
 
-  let count = collection.cards
+  const count = collection.cards
   let places: number = count
   let section = ''
   let limit = 60
   $: numeric = $prefs.notation === 'numbers'
-  $: ({ cards, recipes, played, missing, total, collected, percent } = collection)
-  $: remaining = new Set(missing)
+  $: ({ recipes, played, missing, targets } = collection)
   $: plain = count === places
   $: rows = count === 2 ? [] : primeRows(recipes, count, places)
   // Each of these charts has more than 700 plays.
@@ -35,14 +33,15 @@
 </script>
 
 {#snippet cell(recipe: string, number: string, text = number, column?: number)}
-  {@const done = !remaining.has(number)}
-  {@const exact = done && played.get(number)?.includes(recipe)}
-  {@const other = done && !exact}
+  {@const excluded = !targets.has(number)}
+  {@const exact = played.get(number)?.includes(recipe)}
+  {@const other = played.has(number) && !exact}
   {@const status = exact ? 'この並びで達成' : other ? '別の並びで達成' : '未達成'}
   {@const spelling =
     recipe.length > 2 ? text : Array.from(recipe, (rank) => label(rank, numeric)).join('と')}
   <button
     class="num"
+    class:excluded
     class:exact
     class:other
     style:grid-column={column}
@@ -50,7 +49,8 @@
     aria-label={(spelling === number ? '' : spelling + (column ? 'を付けて' : 'で')) +
       number +
       ' ' +
-      status}
+      status +
+      (excluded ? ' 達成率の対象外' : '')}
     on:click={() => numberInfo(number, subject)}
   >
     {text}
@@ -60,18 +60,11 @@
 
 <div class="prime-view">
   <div class="panel stack">
-    <div>
-      <div class="spread">
-        <h3>集めた素数</h3>
-        <b class="num">{percent}%（{collected}/{total}）</b>
-      </div>
-      <progress aria-label="数の種類" max={total} value={collected}></progress>
-    </div>
     <small>
-      ジョーカーを使わずに{cards}枚以下で出した素数を数えます。113は{label('A', numeric)}・{label(
-        'K',
-        numeric,
-      )}と{label('J', numeric)}・3のどちらで出しても1種類です。
+      ジョーカーを使わず、同じ札の組み合わせで作れる最大の素数を数えます。たとえば、3と7では73だけが達成率の対象です。
+    </small>
+    <small>
+      実績「2枚の達人」には37と73の両方を含む全42種類が必要です。ルールを調整した対局も実績に含みます。
     </small>
   </div>
   <div class="chart stack">
@@ -79,6 +72,7 @@
       <span class="exact">この並びで達成</span>
       <span class="other">別の並びで達成</span>
       <span>未達成</span>
+      <span class="excluded">達成率の対象外</span>
     </small>
     <h3>1枚で出せる素数</h3>
     <div class="row singles">
@@ -87,26 +81,7 @@
         {#if number}{@render cell(rank, number)}{/if}
       {/each}
     </div>
-    {#if cards === 2}
-      <h3>2枚で出せる素数</h3>
-    {:else}
-      <div class="tabs" role="group" aria-label="早見表の枚数">
-        {#each primePages as { cards: size }}
-          {#if size <= cards}
-            <button
-              class:active={size === count}
-              aria-pressed={size === count}
-              on:click={() => {
-                count = size
-                showDigits(size)
-              }}
-            >
-              {size}枚
-            </button>
-          {/if}
-        {/each}
-      </div>
-    {/if}
+    <h3>{count}枚で出せる素数</h3>
     {#if count === 2}
       <div class="scroll">
         <table aria-label="先頭と末尾の札で引く素数の早見表">
@@ -179,7 +154,7 @@
     {/if}
   </div>
   <section class="stack" aria-label="未達成の素数">
-    <h3>未達成の素数（{missing.length}種類）</h3>
+    <h3>{count}枚以下の未達成の素数（{missing.length}種類）</h3>
     <div class="row">
       {#each missing.slice(0, limit) as n}
         <button class="num" on:click={() => numberInfo(n, subject)}>{n}</button>
@@ -191,7 +166,7 @@
       <button on:click={() => (limit += 60)}>さらに表示（残り{missing.length - limit}種類）</button>
     {/if}
     <small class="muted">
-      図鑑では登録者が素数大富豪系の公式プリセットを既定のルールで遊んだ対局を集計します。{#if cards === 2}実績「2枚の達人」にはルールを調整した対局も含みます。{/if}
+      図鑑では登録者が素数大富豪系の公式プリセットを既定のルールで遊んだ対局を集計します。
     </small>
   </section>
 </div>
@@ -294,14 +269,14 @@
     z-index: 1;
     background: var(--bg);
   }
-  .legend span::before {
+  .legend span:not(.excluded)::before {
     content: '';
     width: 16px;
     height: 16px;
     border: 2px solid transparent;
     border-radius: var(--radius);
   }
-  .legend span::before,
+  .legend span:not(.excluded)::before,
   .chart button.num {
     border-color: transparent;
     background: var(--surface);
@@ -333,10 +308,9 @@
     border: 2px dashed var(--accent);
     font-weight: 700;
   }
-  progress {
-    width: 100%;
-    accent-color: var(--accent);
-    height: 8px;
+  .excluded {
+    text-decoration: underline dotted;
+    text-underline-offset: 0.2em;
   }
   @media (max-width: 767px) {
     .prime-view {

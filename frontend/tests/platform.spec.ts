@@ -842,15 +842,10 @@ test('withdrawing book access removes the previous encounter from an open dialog
     })
     await operation(page, 'play.leave', room)
     await visitor.goto('/#/stats/book/' + owner.handle)
-    for (const [cards, slug] of [
-      [2, 'pairs'],
-      [3, 'triples'],
-      [4, 'quads'],
-    ]) {
-      await expect(
-        visitor.getByRole('link', { name: new RegExp(cards + '枚以下の素数') }),
-      ).toHaveAttribute('href', '#/stats/' + slug + '/' + owner.handle)
-    }
+    await expect(visitor.getByRole('link', { name: /^素数の早見表/ })).toHaveAttribute(
+      'href',
+      '#/stats/primes/' + owner.handle,
+    )
     await visitor.locator('button.item').first().click()
     const dialog = visitor.getByRole('dialog')
     await expect(dialog).toContainText('最初の出会い')
@@ -1010,21 +1005,43 @@ test('the book counts short primes once and keeps filters visible on the overvie
   await page.getByLabel('図鑑の範囲').selectOption('all')
   await expect(page.getByLabel('発見された素数を除く')).toBeChecked()
   await page.getByLabel('図鑑の範囲').selectOption('me')
-  const progress = page.getByRole('link', { name: /2枚以下の素数/ })
-  await expect(progress).toHaveAccessibleName('2枚以下の素数 4% （2/42）')
+  const progress = page.getByRole('link', { name: /^素数の早見表/ })
+  await expect(progress).toContainText('2枚以下の素数 2% （1/38）')
   await progress.press('Enter')
-  await expect(page).toHaveURL(/#\/stats\/pairs$/)
-  for (const name of ['Jで11', 'AとKで113']) {
-    await expect(button(page, name + ' この並びで達成')).toBeVisible()
-  }
-  for (const name of ['AとAで11', 'Jと3で113']) {
-    await expect(button(page, name + ' 別の並びで達成')).toHaveCSS('border-top-style', 'dashed')
-  }
-  await expect(page.getByRole('progressbar')).toHaveAttribute('value', '2')
+  await expect(page).toHaveURL(/#\/stats\/primes$/)
+  await expect(button(page, 'Jで11 この並びで達成')).toBeVisible()
+  await expect(button(page, 'AとKで113 この並びで達成 達成率の対象外')).toBeVisible()
+  await expect(button(page, 'AとAで11 別の並びで達成')).toHaveCSS('border-top-style', 'dashed')
+  await expect(button(page, 'Jと3で113 別の並びで達成 達成率の対象外')).toHaveCSS(
+    'border-top-style',
+    'dashed',
+  )
+  await expect(page.getByRole('progressbar', { name: '2枚以下の素数' })).toHaveAttribute(
+    'value',
+    '1',
+  )
   const remaining = page.getByRole('region', { name: '未達成の素数' })
-  await expect(remaining.getByRole('button')).toHaveCount(40)
+  await expect(remaining.getByRole('button')).toHaveCount(37)
   await expect(remaining.getByRole('button', { name: /^(11|113)$/ })).toHaveCount(0)
   await fits(page)
+})
+
+test('only the larger prime counts, while both orders remain in the chart', async ({ page }) => {
+  requireFeatures('stats')
+  await mockPrimePlays(page, { '37': ['37'] })
+  await page.goto('/#/stats/primes')
+  const remaining = page.getByRole('region', { name: '未達成の素数' })
+  await expect(button(page, '3と7で37 この並びで達成 達成率の対象外')).toBeVisible()
+  await expect(button(page, '7と3で73 未達成')).toBeVisible()
+  await expect(page.getByText(/全42種類/)).toBeVisible()
+  for (const total of [38, 220, 1101]) {
+    const choice = page.getByRole('button', { name: new RegExp('0% （0/' + total + '）') })
+    await choice.click()
+    await expect(remaining).toContainText('未達成の素数（' + total + '種類）')
+    await expect(remaining.getByRole('button', { name: '37', exact: true })).toHaveCount(0)
+    await expect(remaining.getByRole('button', { name: '73', exact: true })).toBeVisible()
+  }
+  await expect(page).toHaveURL('/#/stats/primes')
 })
 
 test('three- and four-card charts count distinct primes within the selected limit', async ({
@@ -1039,18 +1056,21 @@ test('three- and four-card charts count distinct primes within the selected limi
     '13111211': ['KJQJ'],
   })
   await page.goto('/#/stats/book')
-  await expect(link(page, '2枚以下の素数 2% （1/42）')).toBeVisible()
-  const triples = link(page, '3枚以下の素数 0.5% （2/337）')
-  const quads = link(page, '4枚以下の素数 0.13% （4/3049）')
-  await expect(quads).toBeVisible()
-  await triples.press('Enter')
-  await expect(page).toHaveURL(/#\/stats\/triples$/)
-  await expect(page.getByRole('heading', { name: '自分の3枚以下の素数' })).toBeVisible()
-  await expect(page.getByRole('progressbar')).toHaveAttribute('value', '2')
+  const chart = page.getByRole('link', { name: /^素数の早見表/ })
+  await expect(chart).toContainText('2枚以下の素数 2% （1/38）')
+  await expect(chart).toContainText('3枚以下の素数 0.9% （2/220）')
+  await expect(chart).toContainText('4枚以下の素数 0.27% （3/1101）')
+  await chart.press('Enter')
+  await expect(page.getByRole('heading', { name: '自分の素数の早見表' })).toBeVisible()
+  await button(page, '3枚以下の素数 0.9% （2/220）').press('Enter')
+  await expect(page.getByRole('progressbar', { name: '3枚以下の素数' })).toHaveAttribute(
+    'value',
+    '2',
+  )
   const remaining = page.getByRole('region', { name: '未達成の素数' })
-  await expect(remaining).toContainText('未達成の素数（335種類）')
+  await expect(remaining).toContainText('未達成の素数（218種類）')
   await expect(remaining.getByRole('combobox')).toHaveCount(0)
-  await expect(button(page, '3を付けて113 未達成')).toBeVisible()
+  await expect(button(page, '3を付けて113 未達成 達成率の対象外')).toBeVisible()
   const prefix = page
     .getByRole('group', { name: '3枚3桁の素数' })
     .locator('.group')
@@ -1062,24 +1082,23 @@ test('three- and four-card charts count distinct primes within the selected limi
   await button(page, '4桁').click()
   await expect(button(page, 'A2Kで1213 この並びで達成')).toHaveText('A2K')
   await expect(button(page, 'QA3で1213 別の並びで達成')).toBeVisible()
-  await expect(button(page, 'JA7で1117 未達成')).toBeVisible()
+  await expect(button(page, 'JA7で1117 未達成 達成率の対象外')).toBeVisible()
   await button(page, '6桁').click()
   await expect(page.getByRole('group', { name: '3枚6桁の素数' }).getByRole('button')).toHaveCount(
     10,
   )
-  await button(page, '2枚').click()
+  await button(page, '2枚以下の素数 2% （1/38）').click()
   await expect(page.getByRole('group', { name: '十進数の桁数' })).toHaveCount(0)
   await expect(button(page, 'Kで13 この並びで達成')).toBeVisible()
   await expect(button(page, 'Aと3で13 この並びで達成')).toBeVisible()
-  await expect(button(page, 'QとKで1213 別の並びで達成')).toBeVisible()
+  await expect(button(page, 'QとKで1213 未達成')).toBeVisible()
   await page.getByLabel('図鑑の範囲').selectOption('all')
-  await link(page, '図鑑').last().click()
-  await quads.click()
-  await expect(page).toHaveURL(/#\/stats\/quads$/)
-  await expect(page.getByRole('heading', { name: 'サイト全体の4枚以下の素数' })).toBeVisible()
-  await expect(remaining).toContainText('未達成の素数（3045種類）')
+  await button(page, '4枚以下の素数 0.27% （3/1101）').click()
+  await expect(page).toHaveURL('/#/stats/primes')
+  await expect(page.getByRole('heading', { name: 'サイト全体の素数の早見表' })).toBeVisible()
+  await expect(remaining).toContainText('未達成の素数（1098種類）')
   await expect(remaining.getByRole('combobox')).toHaveCount(0)
-  await expect(button(page, '7を付けて1117 この並びで達成')).toBeVisible()
+  await expect(button(page, '7を付けて1117 この並びで達成 達成率の対象外')).toBeVisible()
   await expect(button(page, '3を付けて1213 この並びで達成')).toBeVisible()
   await page.getByRole('group', { name: '先頭の数字' }).getByRole('button', { name: '9' }).click()
   await expect(page.getByRole('group', { name: '4枚4桁の素数' }).getByRole('button')).toHaveCount(
@@ -1104,7 +1123,7 @@ test('three- and four-card charts count distinct primes within the selected limi
     'TTQ9',
   ])
   await expect(seven.filter({ hasText: 'TQQ:' })).toContainText('QQT3')
-  await expect(remaining).toContainText('未達成の素数（3045種類）')
+  await expect(remaining).toContainText('未達成の素数（1098種類）')
   await button(page, '8桁').click()
   await button(page, 'KJQJで13111211 この並びで達成').press('Enter')
   await expect(page.getByRole('dialog')).toContainText('13111211')
@@ -1113,7 +1132,8 @@ test('three- and four-card charts count distinct primes within the selected limi
   const numbers = await remaining.locator('button.num').allTextContents()
   expect(numbers.length).toBeGreaterThan(60)
   expect(numbers).toEqual([...new Set(numbers)].sort((a, b) => Number(a) - Number(b)))
-  expect(numbers).toContain('113')
+  expect(numbers).not.toContain('113')
+  expect(numbers).toContain('131')
   expect(numbers).not.toContain('13')
   await fits(page)
 })
@@ -1125,7 +1145,7 @@ test('a custom AA deck against a bot stays self-reported after guest registratio
   await page.setViewportSize({ width: 360, height: 760 })
   await page.goto('/#/stats')
   await expect(link(page, '2枚素数表')).toHaveCount(0)
-  await page.getByRole('link', { name: /2枚以下の素数/ }).click()
+  await page.getByRole('link', { name: /^素数の早見表/ }).click()
   const chart = page.getByRole('table', { name: /先頭と末尾の札/ })
   await expect(chart.getByRole('button')).toHaveCount(39)
   await expect(chart.getByText('113', { exact: true })).toHaveCount(2)
@@ -1178,14 +1198,20 @@ test('a custom AA deck against a bot stays self-reported after guest registratio
   })
   await page.goto('/#/stats/pairs')
   const remaining = page.getByRole('region', { name: '未達成の素数' })
-  await expect(remaining.getByRole('button')).toHaveCount(42)
-  await expect(remaining.getByRole('button', { name: '113', exact: true })).toHaveCount(1)
+  await expect(remaining.getByRole('button')).toHaveCount(38)
+  await expect(remaining.getByRole('button', { name: '113', exact: true })).toHaveCount(0)
   await expect(button(page, 'Jで11 未達成')).toBeVisible()
   await expect(button(page, 'Kで13 未達成')).toBeVisible()
   await expect(chart.getByRole('button', { name: 'AとAで11 未達成' })).toBeVisible()
-  await expect(chart.getByRole('button', { name: 'AとKで113 未達成' })).toBeVisible()
-  await expect(page.getByRole('progressbar', { name: '数の種類' })).toHaveAttribute('max', '42')
-  await expect(page.getByRole('progressbar', { name: '数の種類' })).toHaveAttribute('value', '0')
+  await expect(chart.getByRole('button', { name: 'AとKで113 未達成 達成率の対象外' })).toBeVisible()
+  await expect(page.getByRole('progressbar', { name: '2枚以下の素数' })).toHaveAttribute(
+    'max',
+    '38',
+  )
+  await expect(page.getByRole('progressbar', { name: '2枚以下の素数' })).toHaveAttribute(
+    'value',
+    '0',
+  )
   await expect(page.getByRole('progressbar', { name: '札の並び' })).toHaveCount(0)
   await expect(remaining.getByRole('combobox')).toHaveCount(0)
   await expect(remaining.getByRole('button', { name: '1213' })).toBeVisible()

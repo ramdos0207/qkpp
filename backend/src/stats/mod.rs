@@ -201,12 +201,20 @@ pub fn club_rating(db: &Db, uid: &str) -> i64 {
         .unwrap_or(i64::from(INITIAL_RATING))
 }
 
-fn short_primes() -> HashSet<String> {
-    (1..=13)
-        .flat_map(|a| (1..=13).map(move |b| format!("{a}{b}")))
-        .chain((1..=13).map(|a| a.to_string()))
-        .filter(|n| social::valid_prime(n))
-        .collect()
+// Both orders of the same two cards have equal decimal length, so max() compares
+// their values. Deduplicate across hands afterwards (e.g. K and A3 both make 13).
+fn short_prime_groups() -> impl Iterator<Item = Vec<String>> {
+    (1..=13).flat_map(|a| {
+        (0..=a).map(move |b| {
+            let mut values = if b == 0 {
+                vec![a.to_string()]
+            } else {
+                vec![format!("{a}{b}"), format!("{b}{a}")]
+            };
+            values.retain(|n| social::valid_prime(n));
+            values
+        })
+    })
 }
 
 fn short_play(cards: &str) -> bool {
@@ -867,8 +875,9 @@ mod tests {
             ("113", "AK"),
             ("113", "J3"),
             ("47", "47"),
+            ("37", "37"),
             ("7", "X"),
-            ("17", "AX"),
+            ("19", "AX"),
             ("1213", "A2K"),
         ] {
             encounter(&mut db, "alice", "play", number, cards, "/replay/1/1");
@@ -878,15 +887,20 @@ mod tests {
         for data in [json!({}), json!({"scope":"all"})] {
             let book = read(&db, "alice", "stats.book", &data).unwrap();
             let missing = book["missing"].as_array().unwrap();
-            assert_eq!(book["total"], 42);
-            assert_eq!(missing.len(), 37);
-            for n in ["2", "11", "13", "113", "47"] {
+            assert_eq!(book["total"], 38);
+            assert_eq!(missing.len(), 34);
+            for n in ["2", "11", "13", "47", "17", "37", "79", "113"] {
                 assert!(!missing.contains(&json!(n)));
             }
-            for n in ["3", "5", "7", "17", "1213"] {
+            for n in ["3", "5", "7", "19", "71", "73", "97", "131", "311", "1213"] {
                 assert!(missing.contains(&json!(n)));
             }
         }
+        encounter(&mut db, "alice", "play", "73", "73", "/replay/1/2");
+        let book = read(&db, "alice", "stats.book", &json!({})).unwrap();
+        let missing = book["missing"].as_array().unwrap();
+        assert_eq!(missing.len(), 33);
+        assert!(!missing.contains(&json!("73")));
     }
 
     #[test]

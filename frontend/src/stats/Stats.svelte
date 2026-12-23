@@ -7,7 +7,7 @@
   import Replies from './Replies.svelte'
   import Book from './Book.svelte'
   import { certificate } from '../certificate'
-  import { primePages, statsTabs } from '../destinations'
+  import { statsTabs } from '../destinations'
   let scope = 'me'
   let people = 0
   let preset = ''
@@ -30,7 +30,6 @@
     ['puzzles', '詰め問題'],
   ]
   $: page = statsTabs.some(([slug]) => slug === $route[1]) ? $route[1] : 'book'
-  $: primePage = primePages.find(({ slug }) => slug === $route[1])
   $: owner = $route[2] || ''
   $: filters = { scope, people, preset, matchType, days }
   $: summary = query('stats.numbers', filters, page === 'numbers')
@@ -68,7 +67,7 @@
     {/each}
   </nav>
   {#if page === 'book' || page === 'sky'}
-    <Book sky={page === 'sky'} maxCards={primePage?.cards} />
+    <Book sky={page === 'sky'} />
   {:else if page === 'numbers'}
     {@const filtered = people || preset || matchType || days}
     {#if scope === 'me' && !filtered && $summary.data?.games === 0}

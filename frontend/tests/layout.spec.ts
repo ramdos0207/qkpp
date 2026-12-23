@@ -13,7 +13,7 @@ const enabledPaths = [
   'math/live',
   'stats',
   'stats/sky',
-  'stats/pairs',
+  'stats/primes',
   'stats/triples',
   'stats/quads',
   'stats/numbers',

@@ -98,7 +98,7 @@ test('disabled deep links cannot load a feature, including event scorekeeping', 
   page,
 }) => {
   const paths = {
-    stats: ['stats', 'stats/sky', 'stats/triples', 'stats/quads', 'guide/book'],
+    stats: ['stats', 'stats/sky', 'stats/primes', 'guide/book'],
     learn: ['learn', 'learn/editor', 'learn/puzzles/cut', '%6cearn/tutorial'],
     events: ['events', 'events/new', 'math/live/example/table'],
     clubs: ['clubs', 'clubs/example'],
@@ -124,9 +124,7 @@ test('cross-links from guides, settings, profiles and other features respect the
     'guide/review',
     'settings/home',
     'settings/notices',
-    ...(flags.stats
-      ? ['stats/book', 'stats/pairs', 'stats/triples', 'stats/quads', 'guide/book']
-      : []),
+    ...(flags.stats ? ['stats/book', 'stats/primes', 'guide/book'] : []),
     ...(flags.learn ? ['learn', 'learn/solo', 'learn/puzzles', 'learn/tutorial'] : []),
     ...(flags.events ? ['events'] : []),
   ]) {
@@ -141,8 +139,8 @@ test('cross-links from guides, settings, profiles and other features respect the
       await expect(page.getByText('大会の開始・呼び出し')).toHaveCount(Number(flags.events))
       await expect(page.getByText('クラブの参加申請・承認')).toHaveCount(Number(flags.clubs))
     }
-    if (path === 'stats/pairs') {
-      await expect(page.getByRole('heading', { name: '自分の2枚以下の素数' })).toBeVisible()
+    if (path === 'stats/primes') {
+      await expect(page.getByRole('heading', { name: '自分の素数の早見表' })).toBeVisible()
       await expect(page.getByText(/この範囲で練習/)).toHaveCount(0)
     }
     await checkLinks(page)

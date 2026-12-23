@@ -5,12 +5,13 @@
   import { sources, type Book, type BookPage, type SkyBook } from './model'
   import Pager from '../Pager.svelte'
   import Sky from './Sky.svelte'
-  import { primeCollections } from './primeCharts'
+  import { legacyPrimeCharts } from '../destinations'
+  import { primeCollections, type PrimeCollection } from './primeCharts'
   import PrimeChart from './PrimeChart.svelte'
   import { ChevronRight, Search } from 'lucide-svelte'
 
   export let sky = false
-  export let maxCards: number | undefined = undefined
+  $: maxCards = $route[1] === 'primes' ? 2 : legacyPrimeCharts.get('stats/' + $route[1])
   let scope = 'me'
   let filter = 'all'
   let search = ''
@@ -73,6 +74,14 @@
   }
 </script>
 
+{#snippet progress(c: PrimeCollection)}
+  <span id={'limit-' + c.cards}>{c.cards}枚以下の素数</span>
+  <b class="num" id={'progress-' + c.cards}>
+    {c.percent}% <small>（{c.collected}/{c.total}）</small>
+  </b>
+  <progress aria-label={c.cards + '枚以下の素数'} max={c.total} value={c.collected}></progress>
+{/snippet}
+
 <div class="page" class:night={sky}>
   {#if !sky}
     <div class="spread">
@@ -82,7 +91,7 @@
             ? 'サイト全体'
             : own
               ? '自分'
-              : (book?.owner.name || '') + 'さん'}の{maxCards ? maxCards + '枚以下の素数' : '図鑑'}
+              : (book?.owner.name || '') + 'さん'}の{maxCards ? '素数の早見表' : '図鑑'}
         </h2>
       {/if}
       <div class="row">
@@ -107,6 +116,18 @@
     <p class="error">{$request.error}</p>
   {:else if book}
     {#if collection}
+      <div class="progress-grid" role="group" aria-label="早見表の枚数">
+        {#each collections as c}
+          <button
+            class="progress-item"
+            aria-labelledby={'limit-' + c.cards + ' progress-' + c.cards}
+            aria-pressed={c.cards === maxCards}
+            on:click={() => (maxCards = c.cards)}
+          >
+            {@render progress(c)}
+          </button>
+        {/each}
+      </div>
       {#key collection.cards}
         <PrimeChart {collection} {subject} />
       {/key}
@@ -124,24 +145,14 @@
             </b>
           </div>
         </div>
-        <div class="progress-links">
-          {#each collections as { slug, cards, total, collected, percent }}
-            <a
-              class="button progress-link"
-              href={'#/stats/' + slug + suffix}
-              aria-labelledby={slug + '-label ' + slug + '-count'}
-            >
-              <span class="spread" id={slug + '-label'}>
-                {cards}枚以下の素数<ChevronRight size={20} />
-              </span>
-              <b class="num" id={slug + '-count'}>
-                {percent}%
-                <small>（{collected}/{total}）</small>
-              </b>
-              <progress aria-labelledby={slug + '-label'} max={total} value={collected}></progress>
-            </a>
-          {/each}
-        </div>
+        <a class="button chart-link" href={'#/stats/primes' + suffix}>
+          <span class="spread">素数の早見表<ChevronRight size={20} /></span>
+          <span class="progress-grid">
+            {#each collections as c}
+              <span class="progress-item">{@render progress(c)}</span>
+            {/each}
+          </span>
+        </a>
       </div>
       {#if $me.guest && own}
         <div class="row">
@@ -293,32 +304,36 @@
   .totals .num {
     white-space: normal;
   }
-  .progress-links {
+  .overview .chart-link {
+    display: grid;
     flex: 3 1 40rem;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-    min-width: 0;
-  }
-  .overview .progress-link {
-    display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 1fr auto;
-    align-items: start;
-    gap: 4px;
     color: var(--accent);
     padding: 12px;
   }
-  .progress-link .spread {
-    flex-wrap: nowrap;
+  .progress-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    min-width: 0;
+  }
+  .progress-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 4px;
+    color: var(--text);
     text-align: left;
   }
-  .progress-link b {
-    color: var(--text);
+  .progress-item[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--subtle);
+    color: var(--accent);
+  }
+  .progress-item b {
+    font-size: var(--xl);
     white-space: normal;
   }
-  .progress-link small {
+  .progress-item small {
     white-space: nowrap;
   }
   .overview b {
@@ -387,8 +402,20 @@
     margin-top: 16px;
   }
   @media (max-width: 767px) {
-    .progress-links {
+    .progress-grid {
       grid-template-columns: 1fr;
+      gap: 8px;
+    }
+    .progress-item {
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      column-gap: 8px;
+    }
+    .progress-item b {
+      font-size: var(--md);
+    }
+    .progress-item progress {
+      grid-column: 1 / -1;
     }
     form {
       flex-basis: 100%;

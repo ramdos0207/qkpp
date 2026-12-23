@@ -70,7 +70,7 @@ test('large lists keep a bounded page and reset after filtering', async ({ page 
           matched: 24001,
           owner,
           missing: [],
-          total: 42,
+          total: 38,
           cards: [1],
           sizes: [1, 2, 3, 4, 5],
           played: [],

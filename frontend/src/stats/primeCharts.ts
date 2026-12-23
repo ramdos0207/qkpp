@@ -1,10 +1,10 @@
-import { primePages } from '../destinations'
 import { digits, ranks } from '../numbers/notation'
 import type { Book } from './model'
 
 export const cardRanks = Array.from(ranks.slice(0, 13))
 export const endings = Array.from('A379JK')
-const maxCards = Math.max(...primePages.map(({ cards }) => cards))
+const limits = [2, 3, 4]
+const maxCards = Math.max(...limits)
 
 // Even KKKK is only 13131313. Test the possible hands, not every integer up to it.
 function isPrime(n: number) {
@@ -15,23 +15,29 @@ function isPrime(n: number) {
 
 function buildCharts() {
   const recipes = new Map<string, string>()
+  const largest = new Map<string, string>()
   function visit(prefix: string) {
     for (const last of prefix ? endings : cardRanks) {
       const recipe = prefix + last
       const number = digits(recipe)
-      if (isPrime(Number(number))) recipes.set(recipe, number)
+      if (!isPrime(Number(number))) continue
+      recipes.set(recipe, number)
+      // Sort ranks, not decimal digits: K is one card, distinct from A and 3.
+      const hand = [...recipe].sort().join('')
+      if (Number(number) > Number(largest.get(hand) ?? 0)) largest.set(hand, number)
     }
     if (prefix.length + 1 < maxCards) {
       for (const rank of cardRanks) visit(prefix + rank)
     }
   }
   visit('')
-  return primePages.map(({ slug, cards }) => {
-    const numbers = new Set<string>()
-    for (const [recipe, number] of recipes) {
-      if (recipe.length <= cards) numbers.add(number)
+  return limits.map((cards) => {
+    const numbers: string[] = []
+    for (const [hand, number] of largest) {
+      if (hand.length <= cards) numbers.push(number)
     }
-    return { slug, cards, recipes, numbers: [...numbers].sort((a, b) => Number(a) - Number(b)) }
+    const targets = new Set(numbers.sort((a, b) => Number(a) - Number(b)))
+    return { cards, recipes, targets }
   })
 }
 
@@ -39,27 +45,22 @@ let charts: ReturnType<typeof buildCharts> | undefined
 
 export function primeCollections(book: Book) {
   charts ??= buildCharts()
-  const played = new Map<string, string[]>()
-  for (const [number, recipe] of book.played) {
-    const recipes = played.get(number) ?? []
-    recipes.push(recipe)
-    played.set(number, recipes)
-  }
-  return charts.map(({ slug, cards, recipes, numbers }) => {
-    // The server already reports the two-card collection. Longer plays must fit this page's limit.
-    const missing =
-      cards === 2
-        ? book.missing
-        : numbers.filter(
-            (n) =>
-              !played.get(n)?.some((recipe) => recipe.length <= cards && recipes.get(recipe) === n),
-          )
-    const total = cards === 2 ? book.total : numbers.length
+  return charts.map(({ cards, recipes, targets }) => {
+    // Keep all valid plays visible, including primes outside the progress targets.
+    const played = new Map<string, string[]>()
+    for (const [number, recipe] of book.played) {
+      if (recipe.length > cards || recipes.get(recipe) !== number) continue
+      const matches = played.get(number) ?? []
+      matches.push(recipe)
+      played.set(number, matches)
+    }
+    const missing = cards === 2 ? book.missing : [...targets].filter((n) => !played.has(n))
+    const total = cards === 2 ? book.total : targets.size
     const collected = total - missing.length
     // Keep the existing whole percentages for pairs and show even one new prime for larger sets.
     const scale = 10 ** (cards - 2)
     const percent = Math.floor((collected * 100 * scale) / total) / scale
-    return { slug, cards, recipes, played, missing, total, collected, percent }
+    return { cards, recipes, targets, played, missing, total, collected, percent }
   })
 }
 

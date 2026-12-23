@@ -115,6 +115,30 @@ test('searching for a first prime finds the book and its recording rules', async
   await expect(page.locator('main')).toContainText('「初めて出した素数」')
 })
 
+test('saved prime charts share one shortcut and old URLs select their card limit', async ({
+  page,
+}) => {
+  requireFeatures('stats')
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'qk.v1.prefs',
+      JSON.stringify({ homeLinks: 'stats/pairs,stats/triples,stats/quads' }),
+    ),
+  )
+  await page.goto('/')
+  const shortcuts = page.getByRole('navigation', { name: 'よく使う機能' })
+  await expect(shortcuts.getByRole('link', { name: '素数の早見表' })).toHaveAttribute(
+    'href',
+    '#/stats/primes',
+  )
+  for (const [i, slug] of ['pairs', 'triples', 'quads'].entries()) {
+    await page.goto('/#/stats/' + slug)
+    const group = page.getByRole('group', { name: '早見表の枚数' })
+    await expect(group.getByRole('button')).toHaveCount(3)
+    await expect(group.getByRole('button', { pressed: true })).toContainText(i + 2 + '枚以下の素数')
+  }
+})
+
 test('bot SDK keeps the guide tabs available', async ({ page }) => {
   await page.goto('/#/guide')
   const tabs = page.getByRole('navigation', { name: '使い方を選ぶ' })

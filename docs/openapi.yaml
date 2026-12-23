@@ -2691,7 +2691,7 @@ components:
           items: {type: string}
     Book:
       type: object
-      description: ジョーカーなしで1枚か2枚で作れる素数が対象です。登録者が既定の公式ルールでその枚数の範囲で出した素数を、札の並びにかかわらず1種類と数えます。
+      description: 達成率の対象は、ジョーカーなしの1枚または2枚の札の組み合わせごとに作れる最大の素数です。登録者が既定の公式ルールでその枚数の範囲で出した素数を、札の並びにかかわらず1種類と数えます。
       required: [entries, missing, total, owner]
       properties:
         entries:
@@ -2732,7 +2732,7 @@ components:
           description: 未達成の素数を小さい順に返します。
           uniqueItems: true
           items: {$ref: '#/components/schemas/Decimal'}
-        total: {type: integer, const: 42}
+        total: {type: integer, const: 38}
         owner: {$ref: '#/components/schemas/Identity'}
     Award:
       type: object

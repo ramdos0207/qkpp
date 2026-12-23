@@ -142,6 +142,23 @@ fn classic_and_guest_custom_wins_cannot_trigger_awards() {
 }
 
 #[test]
+fn two_cards_requires_both_orders_of_37_and_73() {
+    assert_eq!(SHORT_PRIMES.len(), 42);
+    for last in ["37", "73"] {
+        let mut collection = Collection::default();
+        for number in SHORT_PRIMES.iter().filter(|n| *n != last) {
+            collection.add(number, true);
+        }
+        let mut earned = HashSet::new();
+        collection.check(&mut earned);
+        assert!(!earned.contains(&Pairs));
+        collection.add(last, true);
+        collection.check(&mut earned);
+        assert!(earned.contains(&Pairs));
+    }
+}
+
+#[test]
 fn two_cards_needs_all_single_digit_primes_and_hundred_counts_distinct_values() {
     let mut collection = Collection::default();
     for number in SHORT_PRIMES.iter().filter(|n| n.len() > 1) {

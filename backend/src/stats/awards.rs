@@ -1,4 +1,4 @@
-use super::{Db, Game, Hand, Match, User, day, games, now, play, short_play, short_primes};
+use super::{Db, Game, Hand, Match, User, day, games, now, play, short_play, short_prime_groups};
 use num_bigint::BigUint;
 use qk_engine::Action;
 use serde_json::{Value, json};
@@ -100,8 +100,10 @@ pub(super) fn collection_complete(db: &Db, uid: &str) -> bool {
     })
 }
 
-pub(super) static SHORT_PRIMES: LazyLock<Vec<String>> =
-    LazyLock::new(|| short_primes().into_iter().collect());
+pub(super) static SHORT_PRIMES: LazyLock<Vec<String>> = LazyLock::new(|| {
+    let primes: HashSet<_> = short_prime_groups().flatten().collect();
+    primes.into_iter().collect()
+});
 
 // Only the first 100 distinct values and the short recipes matter for progress.
 // The book uses stricter rules for personal and site-wide first plays of a prime.
