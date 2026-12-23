@@ -261,6 +261,7 @@ impl Table {
         if t.finished() {
             return Err("この局面では決着しています。前の手順を選んでください。".into());
         }
+        capacity::check(&t.games, &mut t.pos)?;
         Ok(t)
     }
 
@@ -268,6 +269,7 @@ impl Table {
     pub fn practice(g: &Game, names: Vec<String>) -> Result<Self> {
         let mut t = Self::from_board(g)?;
         t.set_names(names)?;
+        capacity::check(&t.games, &mut t.pos)?;
         Ok(t)
     }
 

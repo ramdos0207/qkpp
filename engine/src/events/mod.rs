@@ -1,6 +1,7 @@
 //! Transactional turn engine for TOML presets. Serialize Table only to trusted
 //! storage. All live views go through the same per-viewer projection.
 pub mod bot;
+mod capacity;
 mod history;
 mod host;
 mod standard;
@@ -11,6 +12,7 @@ use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 use wasmi::{Config, Engine, Module};
 
 type Result<T> = std::result::Result<T, String>;
@@ -89,6 +91,8 @@ struct Record {
     elapsed: u32,
     lines: Vec<String>,
     join_next: bool,
+    #[serde(skip)]
+    recorded_bytes: OnceLock<usize>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -107,6 +111,8 @@ struct Position {
     seed: u64,
     ranks: Vec<usize>,
     history: Vec<Record>,
+    #[serde(skip)]
+    archived_bytes: OnceLock<usize>,
 }
 impl Position {
     fn row(&self, id: i32) -> Option<&Play> {
@@ -359,6 +365,7 @@ impl Table {
         }
         r.p.number = 1;
         r.events("onTurnStart", Phase::Turn)?;
+        capacity::check(&self.games, &mut r.p)?;
         self.pos = r.p;
         self.replay.clear();
         Ok(())
@@ -509,15 +516,16 @@ impl Table {
         {
             return Ok(());
         }
-        self.remember();
-        let p = &mut self.pos;
+        let mut p = self.pos.clone();
         let turn = p.number;
         let leave = id == "$leave";
         if leave {
             p.seats[seat].left = true;
         }
         let remaining = p.seats.iter().filter(|s| s.active()).count();
-        let stop = remaining <= 1 || p.history.len() >= 2047;
+        let stop = remaining <= 1
+            || p.history.len() >= 2047
+            || !capacity::can_recover_twice(&self.games, &mut p);
         if stop {
             let first = 1 + p.seats.iter().filter(|s| s.place > 0).count();
             for player in &mut p.seats {
@@ -545,8 +553,11 @@ impl Table {
             lines: vec![format!("% {label}（ルール実行失敗）"); self.names.len() + 1],
             ..Default::default()
         });
+        capacity::check(&self.games, &mut p)?;
+        self.remember();
+        self.pos = p;
         if stop {
-            self.games.push(p.clone());
+            self.games.push(self.pos.clone());
             self.series = Some(vec![]);
         }
         Ok(())
@@ -666,6 +677,7 @@ impl Table {
         if !r.p.ranks.is_empty() {
             r.events("onGameEnd", Phase::End)?;
         }
+        capacity::check(&self.games, &mut r.p)?;
         let (p, series) = (r.p, r.series);
         if !simulation {
             self.remember();
