@@ -16,7 +16,13 @@
     {#each members as id, i}
       {@const label = items.find((x) => x.id === id)?.label}
       <div class="spread">
-        <span>{typeof label === 'string' ? label : ''} <small class="muted">{id}</small></span>
+        <span>
+          {#if typeof label === 'string' && label && label !== id}
+            {label} <small class="muted">{id}</small>
+          {:else}
+            {id}
+          {/if}
+        </span>
         <EntryButtons
           label={title + ' ' + id}
           index={i}

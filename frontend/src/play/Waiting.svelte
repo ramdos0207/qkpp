@@ -351,12 +351,11 @@
                     取消
                   </button>
                 </div>
-                <small class="muted">
-                  {room.round > 1
-                    ? '席順は変わりません。連戦は終了し、通算勝数はリセットされます。'
-                    : '席順は変わりません。'}
-                  {#if !alone}ほかの参加者の準備を解除します。{/if}
-                </small>
+                {#if room.round > 1 || !alone}
+                  <small class="muted">
+                    {#if room.round > 1}連戦は終了し、通算勝数はリセットされます。{/if}{#if !alone}ほかの参加者の準備を解除します。{/if}
+                  </small>
+                {/if}
               </form>
             {/if}
           </li>
@@ -376,24 +375,22 @@
         </form>
       {/if}
       {#if mine}
-        <div class="spread">
+        <div class="spread action">
           {#if owner}
-            <small class="muted">
-              {room.players.length === 1
-                ? '対局相手を招待するか、botを追加してください。'
-                : ready
-                  ? '全員の準備が整いました。'
+            {#if room.players.length === 1 || !ready}
+              <small class="muted">
+                {room.players.length === 1
+                  ? '対局相手を招待するか、botを追加してください。'
                   : 'ほかの人の準備を待っています。'}
-            </small>
+              </small>
+            {/if}
             <button class="primary start" disabled={busy || !ready} on:click={() => send('start')}>
               {room.eventPreset ? '対局を始める' : '対局開始'}
             </button>
           {:else}
-            <small class="muted">
-              {room.tournament
-                ? '全員が準備完了すると自動で開始します。'
-                : '設定を確認したら準備完了を押してください。'}
-            </small>
+            {#if room.tournament}
+              <small class="muted">全員が準備完了すると自動で開始します。</small>
+            {/if}
             <button
               class:primary={!mine.ready}
               disabled={busy}
@@ -493,9 +490,7 @@
             <button disabled={busy} on:click={() => openRules('edit')}>複製して編集</button>{/if}
         </div>
         {#if !room.official && !room.eventPreset}
-          <small class="muted">
-            ルール画面でコピーを開きます。待合室の設定や参加者は変わりません。
-          </small>
+          <small class="muted">待合室の設定や参加者は変わりません。</small>
         {/if}
         {#if mine || spectator}
           <StreamLinks {room} accessKey={key} />
@@ -578,6 +573,9 @@
     width: 36px;
     min-height: 36px;
     padding: 4px;
+  }
+  .action button {
+    margin-left: auto;
   }
   .start {
     min-width: 120px;

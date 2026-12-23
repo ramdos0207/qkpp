@@ -67,13 +67,6 @@
       </div>
     </div>
     {#if current.about}<p class="about">{current.about}</p>{/if}
-    {#if team}
-      <p>
-        {current.roles.join('・')}がそれぞれ対局します。先に{current.teamSize === 3
-          ? 2
-          : 3}勝したクラブが勝利し、全卓の終了後に次へ進みます。
-      </p>
-    {/if}
     <div class="spread">
       {#if open}
         <strong>
@@ -132,8 +125,7 @@
     </div>
   </div>
   {#if host && (open || playing)}
-    <section class="stack">
-      <h2>主催者メニュー</h2>
+    <div class="stack">
       <div class="row">
         <button
           class:primary={current.canAdvance}
@@ -158,17 +150,15 @@
           </button>
         {/if}
       </div>
-      {#if open}<small class="muted">
+      {#if open && !current.canAdvance}<small class="muted">
           {team
             ? '2クラブ以上の全選手がチェックインすると開始できます。受付が終わったクラブだけが出場します。'
             : '2人以上のチェックイン後に開始できます。未受付の選手は組み合わせに含めません。'}
         </small>
-      {:else if missing.length}<small class="muted">
-          {current.onsite
-            ? 'すべての結果を入力してください。現在の回戦に限り、大会終了前まで結果を訂正できます。'
-            : '結果は終局時に反映します。不戦勝を登録できるのは対局開始前だけです。'}
+      {:else if playing && current.onsite}<small class="muted">
+          現在の回戦に限り、大会終了前まで結果を訂正できます。
         </small>{/if}
-    </section>
+    </div>
   {/if}
   {#if current.round}
     <div class="tabs">

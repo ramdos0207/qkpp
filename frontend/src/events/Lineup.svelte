@@ -10,7 +10,6 @@
   export let change: Change
 
   const details = query<{ members: Identity[] }>('clubs.get', { id: club })
-  let expanded = !existing || existing.members.includes('')
   let members = [...(existing?.members || event.roles.map(() => ''))]
   $: registered = new Set(event.teams.filter((t) => t.id !== club).flatMap((t) => t.members))
   $: available = $details.data?.members.filter((p) => !registered.has(p.id)) || []
@@ -48,75 +47,84 @@
   }
 </script>
 
+{#snippet lineup()}
+  <form class="stack" class:nested={!!existing} on:submit|preventDefault={save}>
+    <small class="muted">
+      1人につき1つのクラブ、1つの役割で出場できます。登録すると選手に通知します。
+    </small>
+    {#if available.length < event.teamSize}
+      <p class="warning">
+        出場できる選手は{available.length}人です。<a href={'#/clubs/' + club}>
+          クラブのメンバー
+        </a>と他のクラブでの登録を確認してください。
+      </p>
+    {/if}
+    {#each event.roles as role, i}
+      <div class="order">
+        <label>
+          <strong>{role}</strong>
+          <select required bind:value={members[i]}>
+            <option value="">選手を選択</option>
+            {#each available as player (player.id)}
+              <option
+                value={player.id}
+                disabled={members.includes(player.id) && members[i] !== player.id}
+              >
+                {names.get(player.id)}
+              </option>
+            {/each}
+          </select>
+        </label>
+        <button
+          type="button"
+          class="icon"
+          aria-label={role + 'を上へ'}
+          disabled={!i || saving}
+          on:click={() => swap(i, i - 1)}
+        >
+          <ArrowUp size={16} />
+        </button>
+        <button
+          type="button"
+          class="icon"
+          aria-label={role + 'を下へ'}
+          disabled={i === members.length - 1 || saving}
+          on:click={() => swap(i, i + 1)}
+        >
+          <ArrowDown size={16} />
+        </button>
+      </div>
+    {/each}
+    <div class="row">
+      <button class="primary" disabled={saving || !valid || !changed}>
+        {existing ? '出場順を更新' : '出場順を登録'}
+      </button>
+      {#if existing}<button type="button" class="danger" disabled={saving} on:click={remove}>
+          クラブの参加を取り消す
+        </button>{/if}
+    </div>
+  </form>
+{/snippet}
+
 {#if $details.error}
   <p class="error" role="alert">{$details.error}</p>
 {:else if $details.data}
-  <details bind:open={expanded}>
-    <summary>{existing ? '選手を変更する' : '出場選手を選ぶ'}</summary>
-    <form class="stack" on:submit|preventDefault={save}>
-      <small class="muted">
-        1人につき1つのクラブ、1つの役割で出場できます。登録すると選手に通知します。
-      </small>
-      {#if available.length < event.teamSize}
-        <p class="warning">
-          出場できる選手は{available.length}人です。<a href={'#/clubs/' + club}>
-            クラブのメンバー
-          </a>と他のクラブでの登録を確認してください。
-        </p>
-      {/if}
-      {#each event.roles as role, i}
-        <div class="order">
-          <label>
-            <strong>{role}</strong>
-            <select required bind:value={members[i]}>
-              <option value="">選手を選択</option>
-              {#each available as player (player.id)}
-                <option
-                  value={player.id}
-                  disabled={members.includes(player.id) && members[i] !== player.id}
-                >
-                  {names.get(player.id)}
-                </option>
-              {/each}
-            </select>
-          </label>
-          <button
-            type="button"
-            class="icon"
-            aria-label={role + 'を上へ'}
-            disabled={!i || saving}
-            on:click={() => swap(i, i - 1)}
-          >
-            <ArrowUp size={16} />
-          </button>
-          <button
-            type="button"
-            class="icon"
-            aria-label={role + 'を下へ'}
-            disabled={i === members.length - 1 || saving}
-            on:click={() => swap(i, i + 1)}
-          >
-            <ArrowDown size={16} />
-          </button>
-        </div>
-      {/each}
-      <div class="row">
-        <button class="primary" disabled={saving || !valid || !changed}>
-          {existing ? '出場順を更新' : '出場順を登録'}
-        </button>
-        {#if existing}<button type="button" class="danger" disabled={saving} on:click={remove}>
-            クラブの参加を取り消す
-          </button>{/if}
-      </div>
-    </form>
-  </details>
+  {#if existing}
+    <details>
+      <summary>選手を変更する</summary>
+      {@render lineup()}
+    </details>
+  {:else}
+    {@render lineup()}
+  {/if}
 {/if}
 
 <style>
-  details {
+  details,
+  form {
     max-width: 640px;
   }
-  form {
+  form.nested {
     padding-top: 16px;
   }
   .order {

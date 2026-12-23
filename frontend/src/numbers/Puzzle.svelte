@@ -121,11 +121,7 @@
               : '場は空です',
           }
         : undefined}
-      subtitle={attempt.gaveUp
-        ? 'ここまで' + attempt.log.length + '手'
-        : attempt.log.length
-          ? ''
-          : '詰め素数大富豪'}
+      subtitle={attempt.gaveUp ? 'ここまで' + attempt.log.length + '手' : ''}
     >
       <div class:form-grid={!p.noCpuTurn} slot="above">
         {#if !p.noCpuTurn}
@@ -217,17 +213,15 @@
       {/if}
       {#if error}<p role="alert" class="error">{error}</p>{/if}
       <div class="stack" slot="side">
-        <h3>手順</h3>
         {#if attempt.log.length}
+          <h3>手順</h3>
           <Moves
             label="自分とCPUの手順"
             moves={attempt.log}
             inspect={attempt.finished && !classic}
             {classic}
           />
-        {:else if p.noCpuTurn}
-          <p class="muted">自分の手番が続く間に、すべての札を出し切ってください。</p>
-        {:else}<p class="muted">自分の手番です。先にすべての札を出し切ってください。</p>{/if}
+        {/if}
       </div>
     </LearningTable>
     {#if attempt.solution}

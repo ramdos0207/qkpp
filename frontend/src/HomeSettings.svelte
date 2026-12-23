@@ -55,7 +55,7 @@
     <h2>よく使う機能</h2>
     <span>{links.length} / 6件</span>
   </div>
-  <p>ホームと「機能を探す」に表示します。下の例から一括で選べます。</p>
+  <p>ホームと「機能を探す」に表示します。</p>
   <div class="row">
     {#each groups as [title, paths]}
       <button
@@ -124,8 +124,6 @@
         </div>
       </div>
     </details>
-  {:else}
-    <small>別の機能を追加するときは、先にどれかを外してください。</small>
   {/if}
   <label class="check">
     <input type="checkbox" bind:checked={form.findShortcut} />Ctrl / ⌘ + K で「機能を探す」を開く

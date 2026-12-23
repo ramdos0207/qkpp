@@ -164,11 +164,13 @@
       </div>
     </div>
   </details>
-  <small class="muted">
-    {#if deck === score.deck}山札は数譜にある{score.deck
-        .length}枚だけです。{:else}検討用に山札を変更しました。{/if}
-    未知の札は補いません。
-  </small>
+  {#if !expanded}
+    <small class="muted">
+      {#if deck === score.deck}山札は数譜にある{score.deck
+          .length}枚だけです。{:else}検討用に山札を変更しました。{/if}
+      未知の札は補いません。
+    </small>
+  {/if}
   {#if !setup.value}
     <p class="warning">{setup.error}</p>
   {:else}

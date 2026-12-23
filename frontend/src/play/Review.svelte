@@ -475,7 +475,6 @@
               <button class="link mobile" on:click={() => jump(board)}>再生位置へ</button>
             </div>
             {#if masked}
-              <p>{room.players[pos.view.turn].name}の手番です。どの札を使いますか？</p>
               <button
                 disabled={busy || cursor !== index}
                 on:click={() => {
@@ -485,9 +484,7 @@
               >
                 次の手と候補を見る
               </button>
-              <small class="muted">
-                出題リンクでは手番の人から見える札だけを表示します。答えはいつでも確認できます。
-              </small>
+              <small class="muted">出題リンクでは手番の人から見える札だけを表示します。</small>
             {:else if next}
               <div class="row">
                 <b>{room.players[next.seat].name}</b>
@@ -531,9 +528,9 @@
                   </select>
                 </label>
               </div>
-              <small class="muted">
-                {classic ? 'そのレベルの候補探索で見つけた手を表示します。' : knowledge[repertoire]}
-              </small>
+              {#if !classic && knowledge[repertoire]}
+                <small class="muted">{knowledge[repertoire]}</small>
+              {/if}
 
               {#key [cursor, loadedLevel].join(':')}
                 <ReviewCandidates

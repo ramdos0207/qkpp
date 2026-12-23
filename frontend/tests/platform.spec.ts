@@ -417,7 +417,7 @@ test('in-person event runs from enrollment to a PDF award', async ({ page, brows
     await expect(page.locator('main')).not.toContainText(/承認|控え/)
     await expect(button(page, '数譜を保存')).toBeVisible()
     await link(page, '大会に戻る').click()
-    await expect(other.getByRole('heading', { name: '最終順位' })).toBeVisible()
+    await expect(other.getByRole('columnheader', { name: '賞状' })).toBeVisible()
     await expect(other.locator('tbody tr').first()).toContainText(winner)
     await fits(other)
     const pending = page.waitForEvent('download')
@@ -485,7 +485,7 @@ test('all games shows finished public tables and keeps filters after review', as
     await expect(page.getByRole('article')).toHaveCount(2)
     await expect(filters.getByLabel('開始日')).toBeHidden()
     await filters.locator('summary').press('Enter')
-    const rating = filters.getByLabel('レート戦の指定')
+    const rating = filters.getByLabel('レート戦')
     await rating.selectOption('casual')
     await expect(page.getByRole('article')).toHaveCount(1)
     await expect(page.getByRole('article').getByRole('link')).toHaveAttribute(
@@ -709,7 +709,7 @@ test('ranked history keeps a progression, rank, and links after five games', asy
     expect((await operation(second, 'stats.profile')).rank).toBe('1級')
     await page.goto('/#/history')
     await page.getByText('絞り込み', { exact: true }).click()
-    await page.getByLabel('レート戦の指定').selectOption('rated')
+    await page.getByLabel('レート戦').selectOption('rated')
     const trend = page.getByRole('region', { name: 'レートの推移' })
     await expect(trend).toContainText('通算5局')
     await expect(trend).toContainText('第5局')
@@ -792,7 +792,7 @@ test('personal frequencies count only moves in matches', async ({ page }) => {
   await page.getByLabel('集計範囲').selectOption('me')
   await expect(button(page, 'サイト全体を見る')).toBeVisible()
   await page.goto('/#/stats/awards')
-  await expect(page.getByRole('heading', { name: /実績.*0.*[1-9]/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /獲得済み.*0.*[1-9]/ })).toBeVisible()
   await expect(page.locator('main')).not.toContainText(/未獲得|取得率 —/)
   await operation(page, 'math.mark', { kind: 'lookup', number: '1213' })
   const room = await operation(page, 'play.solo', {
@@ -813,7 +813,6 @@ test('personal frequencies count only moves in matches', async ({ page }) => {
   await expect(page.locator('main')).toContainText('1局')
   await fits(page)
   await page.getByRole('combobox', { name: '対局の種類' }).selectOption('rated')
-  await expect(page.locator('main')).toContainText('0局')
   await expect(button(page, '3')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'よく出す素数' })).toHaveCount(0)
   await expect(page.getByText(/条件に合う対局はありません/)).toBeVisible()
@@ -849,7 +848,7 @@ test('withdrawing book access removes the previous encounter from an open dialog
       [4, 'quads'],
     ]) {
       await expect(
-        visitor.getByRole('link', { name: new RegExp(cards + '枚以下の素数の達成率') }),
+        visitor.getByRole('link', { name: new RegExp(cards + '枚以下の素数') }),
       ).toHaveAttribute('href', '#/stats/' + slug + '/' + owner.handle)
     }
     await visitor.locator('button.item').first().click()
@@ -1011,8 +1010,8 @@ test('the book counts short primes once and keeps filters visible on the overvie
   await page.getByLabel('図鑑の範囲').selectOption('all')
   await expect(page.getByLabel('発見された素数を除く')).toBeChecked()
   await page.getByLabel('図鑑の範囲').selectOption('me')
-  const progress = page.getByRole('link', { name: /2枚以下の素数の達成率/ })
-  await expect(progress).toHaveAccessibleName('2枚以下の素数の達成率 4% （2/42）')
+  const progress = page.getByRole('link', { name: /2枚以下の素数/ })
+  await expect(progress).toHaveAccessibleName('2枚以下の素数 4% （2/42）')
   await progress.press('Enter')
   await expect(page).toHaveURL(/#\/stats\/pairs$/)
   for (const name of ['Jで11', 'AとKで113']) {
@@ -1040,9 +1039,9 @@ test('three- and four-card charts count distinct primes within the selected limi
     '13111211': ['KJQJ'],
   })
   await page.goto('/#/stats/book')
-  await expect(link(page, '2枚以下の素数の達成率 2% （1/42）')).toBeVisible()
-  const triples = link(page, '3枚以下の素数の達成率 0.5% （2/337）')
-  const quads = link(page, '4枚以下の素数の達成率 0.13% （4/3049）')
+  await expect(link(page, '2枚以下の素数 2% （1/42）')).toBeVisible()
+  const triples = link(page, '3枚以下の素数 0.5% （2/337）')
+  const quads = link(page, '4枚以下の素数 0.13% （4/3049）')
   await expect(quads).toBeVisible()
   await triples.press('Enter')
   await expect(page).toHaveURL(/#\/stats\/triples$/)
@@ -1126,7 +1125,7 @@ test('a custom AA deck against a bot stays self-reported after guest registratio
   await page.setViewportSize({ width: 360, height: 760 })
   await page.goto('/#/stats')
   await expect(link(page, '2枚素数表')).toHaveCount(0)
-  await page.getByRole('link', { name: /2枚以下の素数の達成率/ }).click()
+  await page.getByRole('link', { name: /2枚以下の素数/ }).click()
   const chart = page.getByRole('table', { name: /先頭と末尾の札/ })
   await expect(chart.getByRole('button')).toHaveCount(39)
   await expect(chart.getByText('113', { exact: true })).toHaveCount(2)
@@ -1155,7 +1154,7 @@ test('a custom AA deck against a bot stays self-reported after guest registratio
   expect(registered.entries[0]).toMatchObject({ number: '11', hnp: false, kinds: ['custom'] })
   expect(registered.missing).toContain('11')
   await page.goto('/#/stats/awards')
-  await expect(page.getByRole('heading', { name: /実績.*\/ 23/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /獲得済み.*\/ 23/ })).toBeVisible()
   await expect(page.getByText(/ルールを調整した対局やbot戦/)).toBeVisible()
   await expect(page.getByRole('heading', { name: '？？？' })).toHaveCount(2)
   await expect(page.getByRole('heading', { name: 'グロタンディーク' })).toBeVisible()

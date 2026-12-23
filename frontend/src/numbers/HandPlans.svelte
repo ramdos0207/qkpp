@@ -89,9 +89,7 @@
     {#if !result.immediate && !result.options.length}
       <p>手札を使い切る組み方が見つかりませんでした。上限枚数や初手の条件を変えてください。</p>
     {:else if result.options.length}
-      <small class="muted">
-        場流しと、同じ枚数の中で強い数を優先します。パス待ちの手は全員がパスした場合の手順です。
-      </small>
+      <small class="muted">場流しと、同じ枚数の中で強い数を優先します。</small>
     {/if}
     {#if hand.partial || result.partial}
       <small class="warning">

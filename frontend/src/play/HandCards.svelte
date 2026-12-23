@@ -6,6 +6,7 @@
   import { cardSymbol, remapOrder, sorted } from './draft'
   import { origins, type Arrivals } from './arrivals'
 
+  export let heading = '手札'
   export let hand: string[]
   export let handVersion: number
   export let syncing = false
@@ -237,7 +238,7 @@
 </script>
 
 <div class="spread handinfo">
-  <h2>手札　<span class="num">{hand.length}枚</span></h2>
+  <h2>{heading}　<span class="num">{hand.length}枚</span></h2>
   <div class="row">
     {#if sorting}
       <button

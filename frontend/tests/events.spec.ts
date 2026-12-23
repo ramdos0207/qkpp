@@ -131,15 +131,14 @@ test('club tournament accepts a changed lineup and issues team and individual aw
     await other.goto(eventUrl)
     for (const [seat, winner] of [users[0], users[1], users[5]].entries()) {
       const board = boards.nth(seat)
-      await expect(board.getByText('結果入力', { exact: true })).toBeVisible()
       await board.getByRole('combobox', { name: '勝者' }).selectOption({ label: winner })
       await board.getByRole('button', { name: '結果を確定' }).click()
       if (seat === 1) {
-        await expect(other.getByText(names[0] + 'の勝利', { exact: false })).toBeVisible()
-        await expect(other.getByRole('heading', { name: '最終順位' })).toHaveCount(0)
+        await expect(other.getByText('勝　' + names[0], { exact: true })).toBeVisible()
+        await expect(other.getByRole('columnheader', { name: '賞状' })).toHaveCount(0)
       }
     }
-    await expect(other.getByRole('heading', { name: '最終順位' })).toBeVisible()
+    await expect(other.getByRole('columnheader', { name: '賞状' })).toBeVisible()
     await expect(other.locator('tbody tr').first()).toContainText(names[0])
     await expect(other.locator('tbody tr').first()).toContainText('個人の合計 2勝1敗')
     await fits(other)
@@ -191,11 +190,10 @@ test('online team boards feed standings, support spectating and resolve unstarte
     await expect(boards.nth(1).getByRole('link', { name: '局後検討' })).toBeVisible()
     for (const seat of [0, 2]) {
       const table = boards.nth(seat)
-      await expect(table.getByText('開始前の不戦勝', { exact: true })).toBeVisible()
       await table.getByRole('combobox', { name: '勝者' }).selectOption({ label: users[seat] })
-      await table.getByRole('button', { name: '結果を確定' }).click()
+      await table.getByRole('button', { name: '不戦勝を確定' }).click()
     }
-    await expect(page.getByRole('heading', { name: '最終順位' })).toBeVisible()
+    await expect(page.getByRole('columnheader', { name: '賞状' })).toBeVisible()
     for (const name of ['個人の合計勝数', '個人の合計敗数'])
       await expect(page.getByRole('columnheader', { name })).toBeVisible()
     await expect(page.locator('tbody tr').first()).toContainText(names[0])

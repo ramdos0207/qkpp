@@ -65,11 +65,12 @@
   <summary>2人の詰めを切り出す</summary>
   {#if expanded}
     <div class="stack">
-      <p>
-        手番の{zoneName(value.turn)}を解く側にして、別の草案を開きます。
-        {#if value.revolution}革命を引き継ぎます。{/if}
-        {#if modified(value.settings)}ルールの変更は引き継ぎません。{/if}
-      </p>
+      {#if value.revolution || modified(value.settings)}
+        <p>
+          {#if value.revolution}革命を引き継ぎます。{/if}
+          {#if modified(value.settings)}ルールの変更は引き継ぎません。{/if}
+        </p>
+      {/if}
       <label class="field">
         詰めの公式プリセット
         <select bind:value={official} on:change={() => (error = '')}>
@@ -90,7 +91,7 @@
           </select>
         </label>
       {/if}
-      <small>残す手札を選びます。札を押すと外れ、もう一度押すと戻ります。</small>
+      <small>残す手札</small>
       {#each hands as cards, i}
         <section>
           <b>{i === 0 ? '解く側' : '相手'}　{zoneName(seats[i])}　{kept[i].length}枚</b>

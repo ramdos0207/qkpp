@@ -203,7 +203,6 @@
           {#if !loaded}<span class="muted">ロビーに接続しています。</span>
           {:else}
             <p>現在、公開中の部屋はありません。</p>
-            <small class="muted">部屋を作ると、招待リンクで友達を呼べます。</small>
           {/if}
         </div>
       {/if}

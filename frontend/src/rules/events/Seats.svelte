@@ -25,10 +25,7 @@
 </script>
 
 <section aria-label="対局者">
-  <div class="spread">
-    <h2>対局者</h2>
-    <small class="muted">残り手札</small>
-  </div>
+  <h2>対局者</h2>
   <ul bind:this={list}>
     {#each view.names as name, i}
       {@const p = view.players[i]}
@@ -85,8 +82,6 @@
 <style>
   h2 {
     font-size: var(--md);
-  }
-  .spread {
     margin-bottom: 8px;
   }
   ul {
@@ -165,7 +160,7 @@
     max-height: 64dvh;
   }
   @media (max-width: 767px) {
-    .spread {
+    h2 {
       display: none;
     }
     ul {

@@ -10,10 +10,12 @@
 
 <div class="spread">
   <h1>{mine ? 'ユーザー' : 'プロフィール'}</h1>
-  <div class="row">
-    <a href="#/user/search">ユーザーを探す</a>
-    {#if features.clubs && !showTabs}<a href="#/clubs">クラブ</a>{/if}
-  </div>
+  {#if !showTabs}
+    <div class="row">
+      <a href="#/user/search">ユーザーを探す</a>
+      {#if features.clubs}<a href="#/clubs">クラブ</a>{/if}
+    </div>
+  {/if}
 </div>
 {#if showTabs}
   <nav class="tabs" aria-label="ユーザー">

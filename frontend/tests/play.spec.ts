@@ -1038,7 +1038,8 @@ test('Signed-in players start rated official bot games from home, lobby and lear
     await expect(start).toBeEnabled()
     await expect(page.getByText('公開・1手60秒・レート戦')).toBeVisible()
     await start.press('Enter')
-    await expect(page.getByText(/第1局.*レート戦.*1手1分/)).toBeVisible()
+    await expect(page.getByText('レート戦', { exact: true })).toBeVisible()
+    await expect(page.getByText(/第1局.*1手1分/)).toBeVisible()
     await expect(page.getByRole('timer')).toBeVisible()
     await leave(page)
   }

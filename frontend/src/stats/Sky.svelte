@@ -207,9 +207,7 @@
       </span>
       <span class="sr-only" aria-live="polite">{active?.n ?? ''}</span>
       {#if !stars.length}
-        <p class="empty" role="status">
-          この範囲に星はありません。表示する星や範囲を変えてください。
-        </p>
+        <p class="empty" role="status">この範囲に星はありません。</p>
       {/if}
       {#each [active, hovered] as marker, i}
         {#if marker && (!i || marker !== active)}

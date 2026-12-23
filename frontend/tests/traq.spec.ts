@@ -15,7 +15,9 @@ test('traQ is optional and requires a configured server', async ({ page }) => {
   expect((await response.json()).ok).toBe(false)
 })
 
-test('the direct link starts traQ login once and skips it for signed-in users', async ({ page }) => {
+test('the direct link starts traQ login once and skips it for signed-in users', async ({
+  page,
+}) => {
   const traq = await mockTraq()
   try {
     await withPreview(async (origin: string) => {

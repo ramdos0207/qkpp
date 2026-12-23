@@ -185,7 +185,7 @@
           </span>
         {:else if room.config.spectatorHands}<span class="tag">観戦者に手札を公開</span>{/if}
         <small class="muted">
-          第{room.round}局 ・ {room.config.ranked ? 'レート戦' : '非レート'} ・ {clockLabel(
+          第{room.round}局{room.config.ranked ? '' : ' ・ 非レート'} ・ {clockLabel(
             room.config.clock,
           )}
         </small>

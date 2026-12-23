@@ -36,13 +36,14 @@
 <div class="columns">
   <div class="stack main">
     <div class="stack selection">
-      <h3>ルール</h3>
-      <label class="field">
-        公式プリセット
-        <select value={config.preset} on:change={(e) => select(e.currentTarget.value as Preset)}>
-          {#each Object.entries(presets) as [id, name]}<option value={id}>{name}</option>{/each}
-        </select>
-      </label>
+      <h3>公式プリセット</h3>
+      <select
+        aria-label="公式プリセット"
+        value={config.preset}
+        on:change={(e) => select(e.currentTarget.value as Preset)}
+      >
+        {#each Object.entries(presets) as [id, name]}<option value={id}>{name}</option>{/each}
+      </select>
       {#if changed}
         <div class="spread">
           <small class="accent">公式の設定から変更あり</small>

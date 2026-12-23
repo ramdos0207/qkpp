@@ -102,7 +102,7 @@
             {@const href = path + (entry ? '/shared/' : '/compose/' + item.id + '/') + chosen.id}
             <article class="panel stack" aria-label={item.name}>
               <h3>{item.name}</h3>
-              {#if entry}
+              {#if entry && !entry.own}
                 <small class="muted">作者　{entry.author}</small>
               {/if}
               {#if chosen.summary}<p>{chosen.summary}</p>{/if}
@@ -113,7 +113,9 @@
                   on:change={(e) => (selection[item.id] = e.currentTarget.value)}
                 >
                   {#each choices as choice, i}
-                    <option value={choice.id}>{choice.label}{i === 0 ? '（最新版）' : ''}</option>
+                    <option value={choice.id}>
+                      {choice.label}{choices.length > 1 && i === 0 ? '（最新版）' : ''}
+                    </option>
                   {/each}
                 </select>
                 <a class="button" {href}>

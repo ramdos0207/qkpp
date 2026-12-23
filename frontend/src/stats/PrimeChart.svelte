@@ -108,7 +108,6 @@
       </div>
     {/if}
     {#if count === 2}
-      <small>左の札から上の札へ読みます。</small>
       <div class="scroll">
         <table aria-label="先頭と末尾の札で引く素数の早見表">
           <thead>
@@ -160,9 +159,6 @@
           {/each}
         </div>
       {/if}
-      <small class="muted">
-        {plain ? '左の数に右の数字を1つ付けます。' : '絵札の組み合わせごとに札の並びを示します。'}
-      </small>
       <div class="groups" class:plain role="group" aria-label={count + '枚' + places + '桁の素数'}>
         {#each visible as { key, items }}
           <div class="group">

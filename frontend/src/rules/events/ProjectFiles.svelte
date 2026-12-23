@@ -93,7 +93,7 @@
       <Save size={16} />この端末に下書き保存
     </button>
     <small class="muted">この端末の下書き1件を更新します。ほかの人には公開されません。</small>
-    <h3>書き出し</h3>
+    <hr />
     <div class="row">
       <button
         on:click={() =>

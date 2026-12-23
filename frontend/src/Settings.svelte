@@ -380,9 +380,7 @@
         <label class="check">
           <input type="checkbox" bind:checked={form.musicInPlay} />卓でのみBGMを流す
         </label>
-        <small class="muted">
-          音量を0にすると消音します。BGMは画面を表示している間に流れます。
-        </small>
+        <small class="muted">BGMは画面を表示している間に流れます。</small>
       {:else if panel === 'notices'}
         <fieldset class="stack">
           <legend>新しい通知を画面に表示する</legend>
@@ -425,14 +423,12 @@
         <hr />
         <section class="stack">
           <h2>ファイルから読み込む</h2>
-          <label class="field">
-            設定ファイル
-            <input
-              type="file"
-              accept=".json,application/json"
-              on:change={(event) => importFile(event.currentTarget)}
-            />
-          </label>
+          <input
+            type="file"
+            aria-label="設定ファイル"
+            accept=".json,application/json"
+            on:change={(event) => importFile(event.currentTarget)}
+          />
           <p>読み込んだ内容は「設定を保存」を押すと確定します。</p>
         </section>
       {:else}
@@ -465,7 +461,6 @@
         {#each selectedLinks(form.homeLinks) as link, i}
           <div class="row"><b class="accent num">{i + 1}</b>{link.name}</div>
         {/each}
-        <small>「設定を保存」でホームに反映します。</small>
         <a href="#/">ホームを見る</a>
       </aside>
     {:else if preview}

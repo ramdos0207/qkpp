@@ -1019,7 +1019,7 @@
       <div class="stack panel">
         <p>
           <strong>{audiences[options.audience]}</strong>　リンクを知っている人に共有します。{$online
-            ? '別端末でも開けます。'
+            ? ''
             : '通信がない間はこの端末の別タブで開けます。'}
         </p>
         <div>

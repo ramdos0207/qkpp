@@ -238,7 +238,7 @@
       数譜と照合できた手順を再現しました。山札は検討用の配置です。ここでの着手は元の対局や図鑑に記録されません。
     </p>
   {:else}
-    <p class="muted">サーバーで手を試せます。対局や図鑑には記録されません。</p>
+    <p class="muted">対局や図鑑には記録されません。</p>
   {/if}
   <RuleDetails {settings} />
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -299,17 +299,14 @@
         {#key current}
           <Hand {room} {busy} {send} localHints={async () => current?.candidates || []} />
         {/key}
-        <fieldset>
-          <legend>botで数手進める</legend>
-          <div class="row">
-            <select aria-label="自動で進める手数" disabled={busy} bind:value={count}>
-              {#each [2, 3, 5, 10, 20] as n}<option value={n}>{n}手</option>{/each}
-            </select>
-            <button disabled={busy} on:click={() => send('auto', { level, count })}>
-              botで{count}手
-            </button>
-          </div>
-        </fieldset>
+        <div class="row">
+          <select aria-label="自動で進める手数" disabled={busy} bind:value={count}>
+            {#each [2, 3, 5, 10, 20] as n}<option value={n}>{n}手</option>{/each}
+          </select>
+          <button disabled={busy} on:click={() => send('auto', { level, count })}>
+            botで{count}手
+          </button>
+        </div>
       {:else}
         <div class="row">
           <h3>順位</h3>
@@ -417,9 +414,7 @@
                   <Played action={candidate.action} classic={symbolsOnly} base={settings.base} />
                   <small>{candidate.reason}</small>
                 </section>
-              {:else}<p class="muted">
-                  候補が見つかりませんでした。手札から試してください。
-                </p>{/each}
+              {:else}<p class="muted">候補が見つかりませんでした。</p>{/each}
             {/key}
           {/if}
         {:else if panel === '手順'}
@@ -510,9 +505,6 @@
                   </label>
                 {/if}
                 <p class="preview number">{snippet}</p>
-                <small>
-                  この手順を想定手順・解説の末尾に足します。公開すると解答後に読めます。
-                </small>
                 {#if intended.includes(snippet)}
                   <small role="status">この手順は解説に含まれています。</small>
                 {:else if extended.length > 1000}

@@ -179,7 +179,7 @@
             />
           </div>
         {/if}
-      {:else}<small>条件に合う候補がありません。絞り込みを変えてください。</small>{/if}
+      {:else}<small>条件に合う候補がありません。</small>{/if}
     {/if}
   </div>
 </dialog>

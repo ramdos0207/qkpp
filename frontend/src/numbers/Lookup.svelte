@@ -423,7 +423,7 @@
         {#if expanded < wildcard.matches.length}<button on:click={() => (expanded += 32)}>
             続きを表示
           </button>{/if}
-      {:else}<p>組み合わせを変えて試してください。</p>{/if}
+      {/if}
     {:else if check}
       <div class="stack summary" class:prime={check.valid}>
         <h2 class:error={!check.valid} class:accent={check.valid}>

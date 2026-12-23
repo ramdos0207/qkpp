@@ -89,7 +89,7 @@
   <div class="stack">
     <h2>詰め素数大富豪</h2>
     <p>
-      両者の手札と山札が見える局面から、CPUより先に札を出し切ると正解です。手番を渡せない作品には条件を表示します。問題ごとの最初の勝敗でレートが変わります。
+      両者の手札と山札が見える局面から、CPUより先に札を出し切ると正解です。問題ごとの最初の勝敗でレートが変わります。
     </p>
     {#if $me.guest}
       <small>
@@ -132,7 +132,7 @@
     </div>
     <div id="puzzle-filters" class="form-grid" class:collapsed={!expanded}>
       <label class="field">
-        題名・作者<input type="search" bind:value={query} placeholder="作品を探す" />
+        題名・作者<input type="search" bind:value={query} />
       </label>
       <label class="field">
         作品集

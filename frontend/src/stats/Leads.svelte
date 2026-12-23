@@ -55,7 +55,7 @@
   <label class="field">
     対局の先手・後手
     <select bind:value={side}>
-      <option value="all">先手・後手</option>
+      <option value="all">すべて</option>
       <option value="first">先手</option>
       <option value="later">後手</option>
     </select>
@@ -106,9 +106,7 @@
         <h3>{size}枚出しの結果</h3>
         <strong class="num">{count}手 ・ 選択率 {percent(count, total)}</strong>
       </div>
-      <small class="muted">
-        各結果と最終勝敗の割合は、{size}枚出し{count}手を100%として計算しています。
-      </small>
+      <small class="muted">勝敗も{size}枚出し全体に対する割合です。</small>
       {#each result as item}
         {@const times = item.wins + item.losses}
         <div class="outcome">
@@ -128,17 +126,16 @@
     </section>
   </div>
 {:else}
-  <p class="empty">条件に合う手がありません。集計範囲や絞り込みを変更してください。</p>
+  <p class="empty">条件に合う手がありません。</p>
 {/if}
-<section class="guide">
-  <h3>集計の見方</h3>
+<div class="guide">
   <p>
-    オンライン対局で空の場に出した回数を数えます。後手は先手以外の全員です。最初の場の枚数は、その局で初めて場に札が残ったときの枚数です。
+    オンライン対局が対象です。後手は先手以外の全員です。最初の場の枚数は、その局で初めて場に札が残ったときの枚数です。
   </p>
   <p>
-    場が流れた後に誰が手番を取ったかで分類します。相手のパスや誤宣言は返しに含みません。次の手番がないまま終局した場合などは「その他」です。botの手は応酬の判定にだけ使います。
+    相手のパスや誤宣言は返しに含みません。次の手番がないまま終局した場合などは「その他」です。botの手は応酬の判定にだけ使います。
   </p>
-</section>
+</div>
 
 <style>
   .filters {
@@ -199,7 +196,7 @@
     color: var(--muted);
     font-size: var(--sm);
   }
-  .guide p {
+  .guide p + p {
     margin-top: 8px;
   }
   @media (max-width: 767px) {

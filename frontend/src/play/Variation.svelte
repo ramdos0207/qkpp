@@ -193,16 +193,17 @@
     {:else if end}
       <p>検討の上限に達しました。続きをbotと指すか、前の手順に戻れます。</p>
     {:else}
-      <div class="spread">
-        <h2>{room.players[hand].name}の手札</h2>
-        {#if !ready}
-          <small class="muted">1手試すと、本譜と見比べられます。</small>
-        {:else}
-          <small class="muted">検討中の手は戦績に残りません。</small>
-        {/if}
-      </div>
+      {#if !ready}
+        <small class="muted">1手試すと、本譜と見比べられます。</small>
+      {/if}
       {#key hand}
-        <Hand room={sample} busy={frozen} {send} localHints={async () => pos.candidates} />
+        <Hand
+          room={sample}
+          busy={frozen}
+          {send}
+          heading={room.players[hand].name + 'の手札'}
+          localHints={async () => pos.candidates}
+        />
       {/key}
     {/if}
     {#if ready}
@@ -266,18 +267,11 @@
                     <div class="scroll num">{move.text}</div>
                     <small class:error={move.penalty}>{eventLabel(move)}</small>
                   {:else}
-                    <p class="muted">手を選んでください。</p>
+                    <p class="muted">未選択</p>
                   {/if}
                 </div>
               {/each}
             </div>
-            {#if tried[0]}
-              <small class="muted">
-                {tried[0].seat === written.seat && tried[0].text === written.text
-                  ? '本譜と同じ手です。'
-                  : '本譜とは異なる手を選びました。'}
-              </small>
-            {/if}
           </section>
         {/if}
         <div class="row">
@@ -364,7 +358,7 @@
       {:else}
         <section class="panel stack">
           <h2>次の1手</h2>
-          <p>本譜の手を伏せています。手番の人の立場で考えてください。</p>
+          <p>本譜の手を伏せています。</p>
           {#each view.hands as cards, i}
             {@const shown = position.visibleSeats?.includes(i)
               ? cards

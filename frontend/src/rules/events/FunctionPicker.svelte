@@ -163,8 +163,8 @@
     {/if}
   </div>
   {#if selected === ':fixed' && key !== 'options'}
-    <label class="field">
-      {key === 'label'
+    {@const fixedLabel =
+      key === 'label'
         ? row.type === 'button'
           ? 'ボタン名'
           : row.type === 'text'
@@ -175,28 +175,31 @@
           : key === 'min'
             ? '最小値'
             : '最大値'}
-      {#if type === 'i32'}
-        <input
-          type="number"
-          {value}
-          on:change={(e) =>
-            editor.set(row, key, e.currentTarget.value === '' ? null : +e.currentTarget.value)}
-        />
-      {:else}
-        <input {value} on:change={(e) => editor.set(row, key, e.currentTarget.value)} />
-      {/if}
-    </label>
+    {#if type === 'i32'}
+      <input
+        type="number"
+        aria-label={fixedLabel}
+        {value}
+        on:change={(e) =>
+          editor.set(row, key, e.currentTarget.value === '' ? null : +e.currentTarget.value)}
+      />
+    {:else}
+      <input
+        aria-label={fixedLabel}
+        {value}
+        on:change={(e) => editor.set(row, key, e.currentTarget.value)}
+      />
+    {/if}
   {:else if selected === ':state'}
-    <label class="field">
-      State<select
-        value={value.state}
-        on:change={(e) => editor.set(value, 'state', e.currentTarget.value)}
-      >
-        {#each ['gameState', 'turnState', 'fieldState', 'playerState'] as state}<option>
-            {state}
-          </option>{/each}
-      </select>
-    </label>
+    <select
+      aria-label="State"
+      value={value.state}
+      on:change={(e) => editor.set(value, 'state', e.currentTarget.value)}
+    >
+      {#each ['gameState', 'turnState', 'fieldState', 'playerState'] as state}<option>
+          {state}
+        </option>{/each}
+    </select>
     <label class="field">
       キー<input
         value={value.key}
@@ -221,8 +224,6 @@
       />
       {current.id}.ts に固定
     </label>
-  {:else if current}
-    <small class="muted">{current.id}.ts</small>
   {/if}
 </div>
 {#if creating}

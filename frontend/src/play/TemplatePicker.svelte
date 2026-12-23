@@ -114,9 +114,7 @@
                   すべて適用
                 </button>{/if}
             </div>
-            <small class="muted">
-              ルールだけ読み込むと、部屋名や時計、参加者を保ったまま保存前に確認できます。
-            </small>
+            <small class="muted">「ルールだけ読み込む」は保存前に設定画面で確認できます。</small>
             {#if alone}
               <small class="warning">
                 すべて適用すると、部屋の設定・bot・招待リンクが置き換わり、チャット履歴が消えます。
@@ -126,7 +124,7 @@
         {/if}
       </article>
     {:else}
-      <p class="empty" role="status">一致するテンプレートがありません。検索語を変えてください。</p>
+      <p class="empty" role="status">一致するテンプレートがありません。</p>
     {/each}
   </div>
 {/if}

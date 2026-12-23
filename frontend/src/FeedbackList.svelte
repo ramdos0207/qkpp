@@ -12,8 +12,8 @@
 <div class="page">
   {#if canRead}<UserHeader active="feedback/admin" />{/if}
   <section class="page feedback">
-    <div class="spread">
-      {#if canRead}<h2>フィードバック一覧</h2>{:else}<h1>フィードバック一覧</h1>{/if}
+    <div class={canRead ? 'row' : 'spread'}>
+      {#if !canRead}<h1>フィードバック一覧</h1>{/if}
       <button aria-haspopup="dialog" on:click={() => feedbackOpen.set(true)}>
         送信フォームを開く
       </button>

@@ -6,7 +6,6 @@
   import type { Position, Send } from '../play/api'
   import type { View } from '../rules/types'
   import { PositionLab } from './position-lab'
-  import { zoneName } from './position'
   import {
     orders,
     filters,
@@ -111,11 +110,7 @@
   <summary>札を選んで並べ方を調べる</summary>
   {#if expanded}
     <div class="stack inset">
-      <p>
-        手番の{zoneName(
-          view.turn,
-        )}から1〜5枚を選びます。選んだ札を全部使い、式を付けずに今の場へ出す手を調べます。
-      </p>
+      <p>1〜5枚を選び、式を付けずに全部出す手を調べます。</p>
       <div class="row cards">
         {#each view.hands[view.turn] as card, index}
           {@const selected = picked.some((p) => p.index === index)}
@@ -162,9 +157,7 @@
       {:else if picked.length && !possibilities.length}
         <p class="warning">先頭が0になります。Xの値を変更してください。</p>
       {:else if possibilities.length}
-        <small class="muted">
-          同じ並びと同じ宣言はまとめます。スートの違う札は区別します。判定はサーバーで行います。
-        </small>
+        <small class="muted">同じ並びと同じ宣言はまとめます。スートの違う札は区別します。</small>
         {#if analysis}
           <div><button on:click={() => stop('一時停止しました。')}>一時停止</button></div>
         {:else if checked.length < possibilities.length}

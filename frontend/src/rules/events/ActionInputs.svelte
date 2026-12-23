@@ -75,8 +75,7 @@
           <small class="muted">{f.name} ・ {types[f.type]}</small>
         </summary>
         <div class="stack body">
-          <div class="spread">
-            <h4>{key === 'fields' ? '行の中の入力欄' : '入力欄'} {i + 1}</h4>
+          <div class="order">
             <EntryButtons
               label={f.name + '欄'}
               index={i}
@@ -104,15 +103,15 @@
                 {#each choices as type}<option value={type}>{types[type]}</option>{/each}
               </select>
             </label>
-            <FunctionPicker {editor} row={f} key="label" label="ラベルの指定" />
+            <FunctionPicker {editor} row={f} key="label" label="ラベル" />
             <FunctionPicker {editor} row={f} key="visible" label="欄の表示条件" />
             {#if f.type !== 'repeat'}
               <FunctionPicker {editor} row={f} key="required" label="必須条件" />
             {/if}
           </div>
           <div class="grid">
-            <FunctionPicker {editor} row={f} key="min" label="下限の指定" />
-            <FunctionPicker {editor} row={f} key="max" label="上限の指定" />
+            <FunctionPicker {editor} row={f} key="min" label="下限" />
+            <FunctionPicker {editor} row={f} key="max" label="上限" />
           </div>
           {#if f.type === 'cards'}
             <label class="check">
@@ -161,13 +160,13 @@
               {/if}
             {/if}
           {:else if f.type === 'select'}
-            <FunctionPicker {editor} row={f} key="options" label="選択肢の指定" />
+            <FunctionPicker {editor} row={f} key="options" label="選択肢" />
             {#if Array.isArray(f.options)}
               {#each f.options as item, j}
                 {@const value = item.value ?? item}
                 <div class="row option">
                   <label class="field">
-                    選択肢の値<input
+                    <span class:sr-only={j > 0}>値</span><input
                       type="number"
                       {value}
                       min="-2147483648"
@@ -176,7 +175,7 @@
                     />
                   </label>
                   <label class="field">
-                    選択肢の表示名<input
+                    <span class:sr-only={j > 0}>表示名</span><input
                       value={item.label ?? ''}
                       placeholder={String(value)}
                       on:change={(e) => option(f.options, j, value, e.currentTarget.value)}
@@ -236,6 +235,10 @@
   }
   .body {
     padding: 0 12px 12px;
+  }
+  .order {
+    display: flex;
+    justify-content: end;
   }
   .grid {
     display: grid;

@@ -36,13 +36,10 @@
 </script>
 
 {#if initial}
-  <div class="stack presets">
-    <strong>時計を選ぶ</strong>
-    <div class="formats">
-      {#each formats as f}
-        <button disabled={locked} on:click={() => apply(f.minutes, f.increment)}>{f.title}</button>
-      {/each}
-    </div>
+  <div class="formats" role="group" aria-label="時計のプリセット">
+    {#each formats as f}
+      <button disabled={locked} on:click={() => apply(f.minutes, f.increment)}>{f.title}</button>
+    {/each}
   </div>
 {/if}
 <div class="row time-settings">
@@ -122,11 +119,8 @@
 <ScreenAwake running={frame.running} />
 
 <style>
-  .presets,
   .correction {
     gap: 8px;
-  }
-  .correction {
     margin-top: 8px;
   }
   .time-settings {

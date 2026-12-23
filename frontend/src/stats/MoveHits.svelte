@@ -47,9 +47,7 @@
       </button>
     {/if}
     {#if game.search.total > game.search.hits.length}
-      <small class="muted">
-        {game.search.total}手のうち先頭20手までです。続きは局後検討の数譜から探せます。
-      </small>
+      <small class="muted">{game.search.total}手のうち先頭20手までです。</small>
     {/if}
   </div>
 {/if}

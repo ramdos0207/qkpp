@@ -248,13 +248,13 @@
         <label class="field">
           ルール
           <select bind:value={filters.preset}>
-            <option value="">すべてのルール</option>
+            <option value="">すべて</option>
             <option value="custom">自作プリセット</option>
             {#each Object.entries(presets) as [k, v]}<option value={k}>{v}</option>{/each}
           </select>
         </label>
         <label class="field">
-          レート戦の指定
+          レート戦
           <select bind:value={filters.rating}>
             <option value="">すべて</option>
             <option value="rated">レート戦</option>
@@ -438,8 +438,7 @@
         <small>
           絞り込み中の{more
             ? '全対局'
-            : sorted.length +
-              '局'}の日時、対局者名、順位、レート、ターン数、序盤の場を含みます。招待リンクやチャットは含みません。
+            : sorted.length + '局'}を書き出します。招待リンクやチャットは含みません。
         </small>
         <div>
           <button disabled={exporting || (complete && more)} on:click={exportGames}>

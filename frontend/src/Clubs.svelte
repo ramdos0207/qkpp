@@ -120,15 +120,21 @@
 </script>
 
 <div class="page">
-  {#if !$me.guest}<UserHeader active="clubs" />{/if}
-  <div class="spread">
-    {#if $me.guest}<h1>クラブ</h1>{:else}<h2>クラブ</h2>{/if}
-    {#if key}<a href="#/clubs">一覧へ戻る</a>
-    {:else if !$me.guest}<button class="primary" on:click={edit}>
-        <Plus size={20} />クラブを作る
-      </button>
-    {:else}<a href="#/user/login">ログインして参加</a>{/if}
-  </div>
+  {#if $me.guest}
+    <div class="spread">
+      <h1>クラブ</h1>
+      {#if key}<a href="#/clubs">一覧へ戻る</a>
+      {:else}<a href="#/user/login">ログインして参加</a>{/if}
+    </div>
+  {:else}
+    <UserHeader active="clubs" />
+    <div class="row">
+      {#if key}<a href="#/clubs">一覧へ戻る</a>
+      {:else}<button class="primary" on:click={edit}>
+          <Plus size={20} />クラブを作る
+        </button>{/if}
+    </div>
+  {/if}
   {#if editing}
     <form class="panel stack" on:submit|preventDefault={() => run(submit)}>
       <label class="field">クラブ名<input bind:value={name} required maxlength="32" /></label>

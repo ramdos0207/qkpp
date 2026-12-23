@@ -372,20 +372,18 @@
           </div>
         {/if}
       {/if}
-      <div class="spread">
-        <small class="muted">
+      {#if replacing || remaining.length || tokens.includes('=')}
+        <div class="spread">
           {#if replacing}
-            {pos + 1}枚目と入れ替える札を選んでください。
+            <small class="muted">{pos + 1}枚目と入れ替える札を選んでください。</small>
           {:else if remaining.length}
-            {pos + 1}枚目の後に手札を追加できます。
-          {:else}
-            すべての札を選びました。
+            <small class="muted">{pos + 1}枚目の後に手札を追加できます。</small>
           {/if}
-        </small>
-        {#if tokens.includes('=')}
-          <button class="link" on:click={() => change(chosen)}>記号を全解除</button>
-        {/if}
-      </div>
+          {#if tokens.includes('=')}
+            <button class="link clear" on:click={() => change(chosen)}>記号を全解除</button>
+          {/if}
+        </div>
+      {/if}
     {/if}
     {#if remaining.length}
       <div class="spread">
@@ -522,6 +520,9 @@
     .key {
       display: none;
     }
+  }
+  .clear {
+    margin-left: auto;
   }
   .footer {
     position: sticky;

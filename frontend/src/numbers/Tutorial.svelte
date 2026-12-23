@@ -179,13 +179,8 @@
         quiz={result ?? {
           title: lesson.field ? '場の札　' + lesson.field.length + '枚' : '場は空です',
           cards: Array.from(lesson.field),
-          text: lesson.field
-            ? digits(lesson.field)
-            : drew
-              ? '素数を作る'
-              : (lesson.prompt ?? lesson.name),
+          text: lesson.field ? digits(lesson.field) : drew ? '素数を作る' : (lesson.prompt ?? ''),
         }}
-        subtitle={result ? lesson.name + '　完了' : lesson.pass ? 'この手番はパスできます' : ''}
       >
         {#if result}
           <div class="stack panel">

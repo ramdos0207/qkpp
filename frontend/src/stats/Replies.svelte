@@ -64,9 +64,6 @@
       <span>さらに返された手 {answered}手（{percent(answered, total)}）</span>
     </div>
   </div>
-  <small class="muted">
-    出現率は{size}枚で正しく返した全{total}手に占める割合です。各行の返された割合は、そのうち同じ場で相手がさらに札を出した割合です。
-  </small>
   <table aria-label="桁数別の返し">
     <thead><tr><th>数の大きさ</th><th>出現率</th><th>返された割合</th></tr></thead>
     <tbody>
@@ -129,7 +126,7 @@
         </tbody>
       </table>
     {:else}
-      <p class="empty">一致する手がありません。札の並びか数を変えてください。</p>
+      <p class="empty">一致する手がありません。</p>
     {/if}
     {#if page.total > limit || offset > 0}
       <div class="row" role="group" aria-label="返しのページ送り">
@@ -147,7 +144,7 @@
     オンライン対局が対象です。パスと誤宣言は返しに含みません。botの手は返されたかどうかの判定にだけ使います。
   </small>
 {:else}
-  <p class="empty">札のある場に返した記録がありません。集計範囲や絞り込みを変更してください。</p>
+  <p class="empty">札のある場に返した記録がありません。</p>
 {/if}
 
 <style>

@@ -158,7 +158,7 @@
       </button>
     </div>
   {:else}
-    <p class="muted">自分がホストの待合室がありません。「新しい部屋」から作成できます。</p>
+    <p class="muted">自分がホストの待合室がありません。</p>
   {/if}
   <small class="muted">このロビーを離れると、ここに持ち込んだコピーは消えます。</small>
 </section>

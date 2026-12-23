@@ -335,14 +335,10 @@
         <input type="checkbox" disabled={busy} bind:checked={openHands} />{openHandsLabel}で試す
       </label>
       {#if manual}
-        <small class="muted">
-          配札番号は自動入力とbotの手の選択に使います。指定した手番から始めます。
-        </small>
+        <small class="muted">配札番号は自動入力とbotの手の選択に使います。</small>
         {#if features.learn}<section class="stack">
             <h2>学習の局面エディタへ</h2>
-            <p class="muted">
-              札の配置・手番・革命・ルール設定をコピーして移動します。ドロー状態、試す手、未保存のソースは引き継ぎません。
-            </p>
+            <p class="muted">ドロー状態、試す手、未保存のソースは引き継ぎません。</p>
             <button type="button" disabled={busy} on:click={copyToLearning}>
               局面をコピーして開く
             </button>

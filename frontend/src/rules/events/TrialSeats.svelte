@@ -155,7 +155,7 @@
         </div>
       {/each}
     </div>
-    <small>人間の席はこの端末で操作します。全席をbotにすると連戦もできます。</small>
+    <small>全席をbotにすると連戦もできます。</small>
     <hr />
     <strong>比較用bot</strong>
     <small>

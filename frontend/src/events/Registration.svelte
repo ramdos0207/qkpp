@@ -32,11 +32,7 @@
       {/if}
     </section>
   {:else if !event.joined}
-    <p>
-      <a href="#/clubs">
-        クラブ
-      </a>の管理者が選手を登録します。所属クラブの管理者に登録を依頼してください。
-    </p>
+    <p>出場登録は<a href="#/clubs">クラブ</a>の管理者が行います。</p>
   {/if}
 {/if}
 

@@ -139,12 +139,7 @@
     </small>{/if}
   <div class="save">
     <label class="field">
-      保存名<input
-        maxlength="40"
-        placeholder="試したい局面の名前"
-        bind:value={title}
-        on:input={() => (sure = false)}
-      />
+      保存名<input maxlength="40" bind:value={title} on:input={() => (sure = false)} />
     </label>
     <button type="button" disabled={!title.trim()} on:click={() => store()}>
       {exists ? '局面を更新' : '端末に保存'}

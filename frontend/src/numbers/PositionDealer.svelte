@@ -117,14 +117,12 @@
     <div>
       <button on:click={() => deal()}>配置を入れ替えて配る</button>
     </div>
-    <small class="muted">すべての札と手番を入れ替えます。上の「元に戻す」で取り消せます。</small>
     {#if !hasRule(value.settings, 'dealAll') || hasRule(value.settings, 'draw')}
       <div>
         <button on:click={() => deal(true)}>残りの札だけ山札に足す</button>
       </div>
       <small class="muted">
-        今の{value.hands
-          .length}席で使うデッキから配置済みの札を引き、残りを山札の末尾に追加します。スート未指定の札は同じ数字の札に対応させます。
+        山札の末尾に追加します。スート未指定の札は同じ数字の札に対応させます。
       </small>
     {/if}
     {#if dealing}<small role="status">配札を計算しています…</small>{/if}

@@ -82,15 +82,11 @@
     </label>
   {/if}
   {#if teamSize > 1}
-    <section class="panel stack">
-      <h2>{teamSize === 3 ? '先鋒・中堅・大将' : '先鋒・次鋒・中堅・副将・大将'}</h2>
-      <p>
-        各クラブの管理者が選手{teamSize}人を登録します。出場順は大会開始時に固定します。同じ役割の選手同士で対局し、{teamSize ===
-        3
-          ? 2
-          : 3}勝したクラブが勝利します。
-      </p>
-    </section>
+    <small class="muted">
+      各クラブの管理者が{teamSize === 3
+        ? '先鋒・中堅・大将'
+        : '先鋒・次鋒・中堅・副将・大将'}を登録し、大会開始時に出場順を固定します。
+    </small>
   {/if}
   <div class="form-grid">
     <label class="field">
@@ -102,13 +98,9 @@
         回戦数<input type="number" min="1" max="32" required bind:value={rounds} />
       </label>{/if}
   </div>
-  <small class="muted">
-    {mode === 'swiss'
-      ? '勝数が近い相手と対戦します。回戦数は総当たりに必要な回戦数が上限です。'
-      : mode === 'league'
-        ? 'すべての相手と1回ずつ対戦します。'
-        : '勝ち上がり式です。参加数に応じて初戦に不戦勝を設けます。'}
-  </small>
+  {#if mode === 'swiss'}
+    <small class="muted">回戦数は総当たりに必要な回戦数が上限です。</small>
+  {/if}
   <label class="field">
     大会の説明<textarea
       bind:value={about}

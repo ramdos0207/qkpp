@@ -37,6 +37,7 @@
   export let busy: boolean
   export let send: Send
   export let localHints: (() => Promise<Candidate[]>) | undefined = undefined
+  export let heading = '手札'
 
   let tokens: Token[] = []
   let declared: Declared = {}
@@ -465,15 +466,11 @@
               {:else if $prefs.smartHints}出すとすぐ場が流れます。{/if}
             {/if}
           </small>
-        {:else}
+        {:else if $prefs.smartHints && mine && required && required > hand.length}
           <small class="muted">
-            {#if $prefs.smartHints && mine && required && required > hand.length}
-              場は{required}枚です。{canDraw
-                ? '1枚引くかパスできます。'
-                : '枚数が足りません。パスしてください。'}
-            {:else}
-              出す順に手札を選んでください。
-            {/if}
+            場は{required}枚です。{canDraw
+              ? '1枚引くかパスできます。'
+              : '枚数が足りません。パスしてください。'}
           </small>
         {/if}
       </div>
@@ -535,6 +532,7 @@
     </JokerValues>
   {/if}
   <HandCards
+    {heading}
     {hand}
     {handVersion}
     {classic}
@@ -613,7 +611,9 @@
         {/if}
       </div>
       {#if advisedAt === view.log.length}
-        <small class="muted">候補を押すと手札からその組み合わせを選択します。</small>
+        {#if advice.length}
+          <small class="muted">押すと手札から選択します。</small>
+        {/if}
         {#each advice as candidate}
           <div class="row">
             <button on:click={() => choose(candidate.action)} class="num scroll">
@@ -621,11 +621,7 @@
             </button><small>{candidate.reason}</small>
           </div>
         {:else}
-          <p>
-            この局面では候補が見つかりませんでした。{canDraw
-              ? '1枚引くか、パスしてください。'
-              : 'パスして次の機会を待ちましょう。'}
-          </p>
+          <p>この局面では候補が見つかりませんでした。</p>
         {/each}
       {/if}
     </section>
@@ -729,9 +725,9 @@
     {/if}
     {#if mistake}<p class="error" role="alert">{mistake}</p>{/if}
     <button class="primary">札を選択</button>
-    <small>
-      手札の選択だけを変更します。{#if room.timer?.deadline}入力中も時計は進みます。{/if}
-    </small>
+    {#if room.timer?.deadline}
+      <small>入力中も時計は進みます。</small>
+    {/if}
     <small class="muted">
       {#if numberInput}
         1〜13とXを空白かカンマで区切ります。<span class="num">12 13</span> はQとKの2枚です。

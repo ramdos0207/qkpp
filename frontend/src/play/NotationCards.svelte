@@ -92,7 +92,7 @@
         </button>
       {/each}
     </div>
-    <small class="muted">使う札を選んでください。ほかの位置で選択済みなら入れ替えます。</small>
+    <small class="muted">ほかの位置で選択済みの札を選ぶと入れ替わります。</small>
   {:else if changeable}
     <small class="muted">線のある札を押してスートを変更できます。</small>
   {/if}

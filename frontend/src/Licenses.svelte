@@ -35,7 +35,7 @@
       <input type="search" bind:value={query} placeholder="例：Svelte、MIT" />
     </label>
     {#if !matches.length}
-      <p role="status">該当する項目がありません。別の名前やライセンスでお試しください。</p>
+      <p role="status">該当する項目がありません。</p>
     {/if}
     {#each groups as [key, label]}
       {@const items = matches.filter((entry) => entry.group === key)}

@@ -84,8 +84,6 @@
       <div>
         {#if local}
           <p>この端末専用のURLです。ほかの端末からは開けません。</p>
-        {:else}
-          <p>スマホのカメラで読み取ってください。</p>
         {/if}
         <small class="muted">{link.host}</small>
       </div>

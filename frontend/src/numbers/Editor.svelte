@@ -435,11 +435,6 @@
       <div class="page">
         <section class="stack">
           <h3>サーバーで検討</h3>
-          <p>
-            {current.noCpuTurn
-              ? '自分の手札'
-              : '全員の手札'}と山札を見ながら手を試せます。別の手と比較し、「手順」から下書きに残せます。
-          </p>
           <div class="row">
             {#if recording}
               <button
@@ -473,7 +468,7 @@
         {#if !current.noCpuTurn}
           <section class="panel stack">
             <h3>botと指し直す</h3>
-            <small>招待制・時間無制限の練習対局です。自分以外の席をbotが担当します。</small>
+            <small>招待制・時間無制限の練習対局です。</small>
             <div class="form-grid">
               <label class="field">
                 自分の席<select bind:value={current.own}>
@@ -499,7 +494,7 @@
               : '2人'}で合計16枚まで。公式ルールで第1席が解く側です。現在は{count}枚です。
           </small>
           {#if issues.length}
-            <p>検証には、{issues.join('、')}が必要です。今の局面も下書きに保存できます。</p>
+            <p>検証には、{issues.join('、')}が必要です。</p>
             {#key JSON.stringify( [current.hands, current.field, current.seat, current.turn, current.deck, current.settings.preset, current.noCpuTurn] )}
               <PositionCut value={current} accept={cut} />
             {/key}
@@ -522,7 +517,7 @@
                   : proof.winner === null
                     ? '双方に必勝手順はありません。'
                     : '必勝手順はありません。'}
-                {#if !storageError}下書きに保存しました。{/if}札を変えてみましょう。
+                {#if !storageError}下書きに保存しました。{/if}
               </p>
             {/if}
             {#if !current.noCpuTurn || proof.winner === 0}
@@ -535,9 +530,6 @@
                 <button bind:this={proofButton} on:click={() => analyze(proof)}>
                   検証手順を卓で見る
                 </button>
-                <small class="muted">
-                  着手をたどり、別の手を試したり、手順を解説に追記したりできます。
-                </small>
               {/if}
             {/if}
             {#if proof.winner === 0}

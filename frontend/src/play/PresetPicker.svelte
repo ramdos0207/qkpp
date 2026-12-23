@@ -75,9 +75,7 @@
     <p class="muted" role="status">公開プリセットを読み込んでいます。</p>
   {:else if !matches.length && !showDraft}
     <p class="empty" role="status">
-      {term
-        ? '一致するプリセットがありません。検索語を変えてください。'
-        : 'この端末の下書きや公開プリセットはありません。'}
+      {term ? '一致するプリセットがありません。' : 'この端末の下書きや公開プリセットはありません。'}
     </p>
   {/if}
   {#each groups as group}

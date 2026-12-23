@@ -76,13 +76,15 @@
 <div class="page" class:night={sky}>
   {#if !sky}
     <div class="spread">
-      <h2>
-        {scope === 'all'
-          ? 'サイト全体'
-          : own
-            ? '自分'
-            : (book?.owner.name || '') + 'さん'}の{maxCards ? maxCards + '枚以下の素数' : '図鑑'}
-      </h2>
+      {#if maxCards || (scope !== 'all' && !own)}
+        <h2>
+          {scope === 'all'
+            ? 'サイト全体'
+            : own
+              ? '自分'
+              : (book?.owner.name || '') + 'さん'}の{maxCards ? maxCards + '枚以下の素数' : '図鑑'}
+        </h2>
+      {/if}
       <div class="row">
         <select aria-label="図鑑の範囲" bind:value={scope}>
           <option value="me">{!handle || handle === $me.handle ? '自分' : '個人'}</option>
@@ -130,7 +132,7 @@
               aria-labelledby={slug + '-label ' + slug + '-count'}
             >
               <span class="spread" id={slug + '-label'}>
-                {cards}枚以下の素数の達成率<ChevronRight size={20} />
+                {cards}枚以下の素数<ChevronRight size={20} />
               </span>
               <b class="num" id={slug + '-count'}>
                 {percent}%

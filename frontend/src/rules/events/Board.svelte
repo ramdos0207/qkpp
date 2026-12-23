@@ -744,9 +744,9 @@
                 }
               }}
             >
-              数譜をコピー
+              コピー
             </button>
-            <button on:click={downloadLog}>数譜を書き出す</button>
+            <button on:click={downloadLog}>書き出す</button>
           </div>
         </section>
       {/if}

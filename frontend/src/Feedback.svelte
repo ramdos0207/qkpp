@@ -67,14 +67,8 @@
       </div>
     {:else}
       <form class="stack" on:submit|preventDefault={send}>
-        <p>QK++へのご意見やご要望、不具合をお知らせください。</p>
         <div class="field">
-          <div class="spread">
-            <label for="feedback">内容</label>
-            <small class="muted num" class:error={length > limit} id="feedback-count">
-              {length} / {limit}文字
-            </small>
-          </div>
+          <label class="sr-only" for="feedback">内容</label>
           <textarea
             id="feedback"
             bind:this={field}
@@ -85,6 +79,9 @@
             disabled={sending}
             bind:value={message}
             on:input={() => (error = '')}></textarea>
+          <small class="muted num count" class:error={length > limit} id="feedback-count">
+            {length} / {limit}文字
+          </small>
         </div>
         <small class="muted" id="feedback-privacy">
           {#if $me.guest}
@@ -118,5 +115,8 @@
   }
   small {
     font-weight: 400;
+  }
+  .count {
+    justify-self: end;
   }
 </style>

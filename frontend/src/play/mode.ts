@@ -37,9 +37,7 @@ export function response(settings: Settings, field: Field, revolution: boolean, 
   }
   if (hasRule(settings, 'numberOrder')) {
     if (field.value === 'X')
-      return hasRule(settings, 'jokerCut')
-        ? 'もう1枚のXで場を流す'
-        : 'Xには返せません。パスしてください。'
+      return hasRule(settings, 'jokerCut') ? 'もう1枚のXで場を流す' : 'Xには返せません'
     return prefix + (prefix ? '、' : '') + 'これより' + (revolution ? '小さい' : '大きい') + '数'
   }
   if (!count) return opening(settings)

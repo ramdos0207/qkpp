@@ -90,7 +90,7 @@
         key === 'displays'
           ? (positions[item.position] ?? item.position)
           : key === 'groups'
-            ? (item.visible?.fn ?? 'グループ')
+            ? (item.visible?.fn ?? '')
             : item.id === 'play'
               ? 'onPlay'
               : item.onClick,
@@ -588,11 +588,11 @@
           <span class="tag">{events[event]}</span>
           <button class="link back" on:click={backToList}>一覧へ</button>
         </div>
-        <small class="muted">
-          {event === 'onPlay'
-            ? '上から順に判定し、accept または reject で打ち切ります。return だけなら次に進みます。'
-            : '上から順に実行します。'}
-        </small>
+        {#if event === 'onPlay'}
+          <small class="muted">
+            上から順に判定し、accept または reject で打ち切ります。return だけなら次に進みます。
+          </small>
+        {/if}
         {#key event}
           <RuleOrder {order} rules={placements} move={(from, to) => move(order, from, to)} {edit} />
         {/key}
@@ -672,6 +672,7 @@
             <h2>{group.label}</h2>
             <div class="choices">
               {#each controls.filter((entry) => entry.key === group.key) as entry}
+                {@const hint = entry.hint ?? entry.item.id}
                 <button
                   aria-pressed={selected.id === entry.id}
                   on:click={() => {
@@ -680,13 +681,17 @@
                   }}
                 >
                   {entry.title}
-                  <small>{entry.hint ?? entry.item.id}</small>
+                  {#if hint && hint !== entry.title}<small>{hint}</small>{/if}
                 </button>
               {/each}
             </div>
             <div class="row add">
-              <label class="field">{group.noun}ID<input bind:value={newIds[group.key]} /></label>
-              <button on:click={() => addControl(group.key)}>{group.button}を追加</button>
+              <label class="field">
+                ID<input aria-label={group.noun + 'ID'} bind:value={newIds[group.key]} />
+              </label>
+              <button aria-label={group.button + 'を追加'} on:click={() => addControl(group.key)}>
+                追加
+              </button>
             </div>
           </section>
         {/each}
@@ -696,7 +701,9 @@
           {@const i = selected.index}
           <div class="row">
             <h2>{selected.title}</h2>
-            <span class="tag">{selected.item.id}</span>
+            {#if selected.title !== selected.item.id}<span class="tag">
+                {selected.item.id}
+              </span>{/if}
             <button class="link back" on:click={backToList}>一覧へ</button>
           </div>
           {@const item = selected.item}
@@ -711,7 +718,7 @@
           {/if}
           {#if selected.key === 'actions'}
             <div class="grid">
-              <FunctionPicker {editor} row={item} key="label" label="ラベルの指定" />
+              <FunctionPicker {editor} row={item} key="label" label="ラベル" />
               <label class="field">
                 1手番の回数制限<input
                   type="number"
@@ -729,8 +736,8 @@
               {#if item.id !== 'play'}
                 <FunctionPicker {editor} row={item} key="onClick" label="押したときの関数" />
               {/if}
-              <FunctionPicker {editor} row={item} key="visible" label="表示条件の関数" />
-              <FunctionPicker {editor} row={item} key="enabled" label="押せる条件の関数" />
+              <FunctionPicker {editor} row={item} key="visible" label="表示条件" />
+              <FunctionPicker {editor} row={item} key="enabled" label="押せる条件" />
               <FunctionPicker {editor} row={item} key="notation" label="数譜の関数" />
               <label class="check">
                 <input
@@ -752,12 +759,12 @@
                   {#each Object.entries(positions) as [k, l]}<option value={k}>{l}</option>{/each}
                 </select>
               </label>
-              <FunctionPicker {editor} row={item} key="visible" label="表示条件の関数" />
-              <FunctionPicker {editor} row={item} key="label" label="ラベルの指定" />
+              <FunctionPicker {editor} row={item} key="visible" label="表示条件" />
+              <FunctionPicker {editor} row={item} key="label" label="ラベル" />
               <FunctionPicker {editor} row={item} key="value" label="表示する値" />
             </div>
           {:else}
-            <FunctionPicker {editor} row={item} key="visible" label="グループの表示条件" />
+            <FunctionPicker {editor} row={item} key="visible" label="表示条件" />
             <GroupMembers {editor} group={item} preset={p} />
           {/if}
           <div class="row reorder">
@@ -837,9 +844,11 @@
         />
       {/if}
     {/key}
-    <small class="muted">
-      画面の設定を変更すると TOML の書式が変わり、コメントは削除されます。
-    </small>
+    {#if !file}
+      <small class="muted">
+        画面の設定を変更すると TOML の書式が変わり、コメントは削除されます。
+      </small>
+    {/if}
   </div>
   {#if tab === 3}
     {@render addRule()}
@@ -869,7 +878,7 @@
           </option><option value="common"> 共通関数 </option>
         </select>
       </label>
-      <button>ルールを追加</button>
+      <button aria-label="ルールを追加">追加</button>
     </form>
   </section>
 {/snippet}

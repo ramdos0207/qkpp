@@ -172,7 +172,7 @@
     />{noCpuTurnLabel}
   </label>
   {#if value.noCpuTurn}
-    <small>CPUの手札は使いません。自分の手番が続く間に上がってください。</small>
+    <small>CPUの手札は使いません。</small>
   {/if}
 {/snippet}
 
@@ -189,8 +189,7 @@
     </div>
   </div>
   <PositionDealer {value} bind:dealing place={change} />
-  <section class="palette stack">
-    <h4>札を選んで追加</h4>
+  <section class="palette stack" aria-label="札を選んで追加">
     <div class="form-grid">
       <label class="field">
         追加先

@@ -150,10 +150,6 @@
           </div>
           <svelte:fragment slot="side">
             <MoveLog {room} title="手順" labelFor={describe} />
-            <div class="panel stack">
-              <h3>加算時間</h3>
-              <p>{racePenalties}毎回、場は空です。</p>
-            </div>
           </svelte:fragment>
         </LearningTable>
       {/key}

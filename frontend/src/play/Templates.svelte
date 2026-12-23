@@ -111,7 +111,7 @@
           </div>
         </div>
       {:else}
-        <p class="muted">一致するテンプレートがありません。検索語を変えてください。</p>
+        <p class="muted">一致するテンプレートがありません。</p>
       {/each}
     </div>
   {/if}

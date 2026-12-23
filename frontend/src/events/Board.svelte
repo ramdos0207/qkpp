@@ -72,22 +72,17 @@
     </div>
   {/if}
   {#if manage && (event.onsite || !table.winner)}
-    <fieldset>
-      <legend>
-        {table.winner ? '結果を訂正' : event.onsite ? '結果入力' : '開始前の不戦勝'}
-      </legend>
-      <div class="row">
-        <select bind:value={winner} aria-label="勝者">
-          <option value="">勝者を選択</option>
-          {#each table.players as p}<option value={p} disabled={p === table.winner}>
-              {names.get(p)}
-            </option>{/each}
-        </select>
-        <button disabled={saving || !winner || winner === table.winner} on:click={decide}>
-          {table.winner ? '訂正を確定' : '結果を確定'}
-        </button>
-      </div>
-    </fieldset>
+    <div class="row">
+      <select bind:value={winner} aria-label="勝者">
+        <option value="">勝者を選択</option>
+        {#each table.players as p}<option value={p} disabled={p === table.winner}>
+            {names.get(p)}
+          </option>{/each}
+      </select>
+      <button disabled={saving || !winner || winner === table.winner} on:click={decide}>
+        {table.winner ? '訂正を確定' : event.onsite ? '結果を確定' : '不戦勝を確定'}
+      </button>
+    </div>
   {/if}
 </div>
 
@@ -109,9 +104,6 @@
   }
   .players > div:last-child {
     text-align: right;
-  }
-  fieldset {
-    font-size: var(--sm);
   }
   select {
     flex: 1 1 136px;

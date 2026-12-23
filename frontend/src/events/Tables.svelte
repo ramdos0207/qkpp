@@ -37,8 +37,8 @@
 <div class="row filters">
   {#if !bracket}
     <select aria-label="表示する回戦" bind:value={round}>
-      <option value={0}>最新の回戦</option>
-      {#each Array.from({ length: event.round }) as _, i}<option value={i + 1}>
+      <option value={0}>第{event.round}回戦（最新）</option>
+      {#each Array.from({ length: Math.max(0, event.round - 1) }) as _, i}<option value={i + 1}>
           第{i + 1}回戦
         </option>{/each}
     </select>
@@ -54,7 +54,7 @@
 <div class:bracket class:team class="page">
   {#each rounds as number}
     <section class="stack">
-      <h2>第{number}回戦</h2>
+      {#if bracket}<h2>第{number}回戦</h2>{/if}
       <div class="matches">
         {#each groups.get(number) || [] as fixture (fixture.id)}
           <article class="fixture stack" class:mine={fixture.sides.includes(owned)}>
@@ -66,20 +66,13 @@
               {#if team}
                 <div class="pair">
                   <strong class:accent={fixture.winner === fixture.sides[0]}>
-                    {clubs.get(fixture.sides[0])}
+                    {#if fixture.winner === fixture.sides[0]}勝　{/if}{clubs.get(fixture.sides[0])}
                   </strong>
                   <strong class="num">{fixture.wins[0]} – {fixture.wins[1]}</strong>
                   <strong class:accent={fixture.winner === fixture.sides[1]}>
-                    {clubs.get(fixture.sides[1])}
+                    {#if fixture.winner === fixture.sides[1]}勝　{/if}{clubs.get(fixture.sides[1])}
                   </strong>
                 </div>
-                {#if fixture.winner}
-                  <small class="accent">
-                    {clubs.get(fixture.winner)}の勝利{fixture.complete
-                      ? ''
-                      : '（残りの卓は対局中）'}
-                  </small>
-                {/if}
               {/if}
               {#each fixture.tables as key (key)}
                 {@const table = tables.get(key)}

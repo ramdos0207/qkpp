@@ -192,7 +192,7 @@
         </dl>
       </section>
     {:else}
-      <p role="status">該当する項目がありません。検索語を変えてください。</p>
+      <p role="status">該当する項目がありません。</p>
     {/each}
   </section>
   <section class="stack">

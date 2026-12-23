@@ -54,11 +54,13 @@
     <small role="status" class="muted">
       {feedback || '部屋の情報・招待キー・参加者・ソースコードは含みません。'}
     </small>
-    <label class="field">
-      ルール説明のプレビュー
-      <textarea bind:this={preview} readonly rows="8" value={sheet.text} spellcheck="false"
-      ></textarea>
-    </label>
+    <textarea
+      aria-label="ルール説明のプレビュー"
+      bind:this={preview}
+      readonly
+      rows="8"
+      value={sheet.text}
+      spellcheck="false"></textarea>
   </div>
 {:else}
   <p class="muted">設定の入力を完了するとルール説明を作れます。</p>

@@ -285,7 +285,7 @@ test('the library opens a specific official version and the guide keeps edits in
   await expect(item(page, '合成数大富豪')).toContainText('素因数分解の式')
   await expect(page.getByLabel('ゲーム名')).toHaveCount(0)
   const choices = page.getByRole('region', { name: '公式プリセット' }).locator('option')
-  await expect(choices).toHaveText(Array(5).fill('v1（最新版）'))
+  await expect(choices).toHaveText(Array(5).fill('v1'))
   await openPreset(page, standard)
   await expect(page).toHaveURL(/#\/rules\/compose\/standard\/v1$/)
   await expect(page.getByRole('heading', { name: standard + ' v1' })).toBeVisible()
@@ -844,7 +844,7 @@ test('action function picker creates, assigns and opens handlers and conditions'
   await page.goto('/#/rules/compose/standard')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   const handler = page.getByRole('combobox', { name: '押したときの関数', exact: true })
-  const enabled = page.getByRole('combobox', { name: '押せる条件の関数', exact: true })
+  const enabled = page.getByRole('combobox', { name: '押せる条件', exact: true })
   const dialog = page.getByRole('dialog')
   const create = { label: '新規作成...' }
   await button('ボタン・表示').click()

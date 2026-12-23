@@ -465,7 +465,7 @@ test('an old list bookmark opens the searchable book', async ({ page }) => {
   await page.goto('/#/math/lookup/QK')
   await expect(page.getByText('No.198', { exact: true })).toBeVisible()
   await page.goto('/#/stats/goals')
-  await expect(page.getByRole('heading', { name: '自分の図鑑' })).toBeVisible()
+  await expect(page.getByLabel('図鑑の範囲')).toHaveValue('me')
   await page.getByLabel('数で絞り込み').fill('1213')
   await expect(page.locator('main button.item')).toContainText('1213')
   await expect(page.getByText(/この範囲で練習/)).toHaveCount(0)

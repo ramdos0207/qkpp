@@ -102,9 +102,7 @@
       {#if $summary.error}<p class="error">{$summary.error}</p>
       {:else if $summary.data?.games === 0}
         <p role="status">
-          {filtered
-            ? '0局　条件に合う対局はありません。絞り込みを変更してください。'
-            : 'まだ対局の記録がありません。'}
+          {filtered ? '条件に合う対局はありません。' : 'まだ対局の記録がありません。'}
         </p>
       {:else if $summary.data}
         {@const s = $summary.data}
@@ -193,7 +191,9 @@
     </table>
   {:else if page === 'awards'}
     <div class="spread">
-      <h2>実績　{$awards.data?.filter((a) => a.at).length || 0} / {$awards.data?.length || 0}</h2>
+      <h2>
+        獲得済み　{$awards.data?.filter((a) => a.at).length || 0} / {$awards.data?.length || 0}
+      </h2>
       {#if $me.guest}<a href="#/user/register">登録して実績を記録</a>{/if}
     </div>
     <p>
@@ -218,10 +218,7 @@
     </div>
   {:else if page === 'certificate' && $profile.data}
     <div class="panel spread">
-      <div>
-        <small>現在の段級位</small>
-        <h2>{$profile.data.rank}</h2>
-      </div>
+      <h2>{$profile.data.rank}</h2>
       {#if $profile.data.rank !== '未認定'}
         <button class="primary" on:click={print}>免状をPDFで保存</button>
       {:else}<a href="#/play">レート戦を探す</a>{/if}

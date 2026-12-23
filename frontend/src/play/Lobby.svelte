@@ -263,11 +263,11 @@
         <p class="empty">部屋を確認しています。</p>
       {:else if !list.length}
         <div class="panel empty">
-          {#if search}一致する部屋がありません。検索語を変えてください。
-          {:else if filter === 'mine'}参加中の部屋と招待された部屋がここに並びます。
+          {#if search}一致する部屋がありません。
+          {:else if filter === 'mine'}参加・招待された部屋はありません。
           {:else if filter === 'playing'}対局中の部屋はありません。
-          {:else if onlyAvailable}参加できる部屋はありません。絞り込みを解除すると、ほかの部屋を観戦できます。
-          {:else}募集中の部屋はありません。部屋を作ると、待合室でフレンドやbotを招待できます。
+          {:else if onlyAvailable}参加できる部屋はありません。
+          {:else}募集中の部屋はありません。
           {/if}
         </div>
       {:else}

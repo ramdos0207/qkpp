@@ -13,7 +13,7 @@
 </script>
 
 <section class="stack">
-  <h2>{event.round ? '出場選手' : '登録クラブ'}</h2>
+  {#if !event.round}<h2>登録クラブ</h2>{/if}
   {#if teams.length}
     <div class="rosters">
       {#each teams as team (team.id)}

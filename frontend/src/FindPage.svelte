@@ -87,7 +87,7 @@
         <h3>{i < top.length ? 'よく使う機能' : item.group}</h3>
       {/if}
       {#snippet label()}
-        <span>{item.name}</span>
+        <span class="name">{item.name}</span>
         {#if filter.trim()}<small class="muted">{item.group}</small>{/if}
         <ArrowRight size={16} />
       {/snippet}
@@ -115,11 +115,11 @@
         </a>
       {/if}
     {:else}
-      <p>見つかりませんでした。別の言葉でお試しください。</p>
+      <p>見つかりませんでした。</p>
     {/each}
   </nav>
   <small class="muted" role="status">
-    {active?.name ?? ''}　{matches.length}件　 ↑↓で選択　Enterで開く
+    {#if active}<span class="sr-only">{active.name}　</span>{/if}{matches.length}件
   </small>
 </dialog>
 
@@ -169,7 +169,7 @@
     color: var(--accent);
     background: var(--surface);
   }
-  span {
+  .name {
     flex: 1;
     overflow-wrap: anywhere;
   }

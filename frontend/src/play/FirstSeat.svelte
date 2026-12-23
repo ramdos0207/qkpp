@@ -36,7 +36,9 @@
   {#if open}
     <form class="stack" on:submit|preventDefault={save}>
       <label class="field">
-        {fallback ? 'ダイヤの3がないときの先手' : '最初に出す人'}
+        <span class:sr-only={!fallback}>
+          {fallback ? 'ダイヤの3がないときの先手' : '最初に出す人'}
+        </span>
         <select bind:value={chosen}>
           <option value={null}>ランダム</option>
           {#each room.players as p, i}
@@ -58,10 +60,10 @@
         </div>
       {/if}
       <div class="spread">
-        <small class="muted">
-          {#if reset}変更すると、ほかの参加者の準備を解除します。{:else}席順は変わりません。{/if}
-        </small>
-        <button disabled={busy || chosen === original}>先手を変更</button>
+        {#if reset}
+          <small class="muted">変更すると、ほかの参加者の準備を解除します。</small>
+        {/if}
+        <button class="submit" disabled={busy || chosen === original}>先手を変更</button>
       </div>
     </form>
   {/if}
@@ -81,5 +83,8 @@
     font-size: var(--sm);
     padding: 4px 8px;
     min-height: 36px;
+  }
+  .submit {
+    margin-left: auto;
   }
 </style>
