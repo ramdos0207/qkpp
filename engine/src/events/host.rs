@@ -1,6 +1,7 @@
 use super::*;
 use num_bigint::BigInt;
 use num_traits::Zero;
+use std::cell::Cell;
 use wasmi::{Caller, Error, Linker, Memory, Store, StoreLimits, StoreLimitsBuilder};
 type Vm<T> = std::result::Result<T, Error>;
 fn bad() -> Error {
@@ -89,16 +90,48 @@ impl Run<'_> {
     }
 }
 fn invoke(mut c: Caller<'_, Host>, key: i32, a: i32, b: i32, d: i32) -> Vm<i32> {
-    // Account for work done by imports as well as Wasm instructions.
-    let fuel = c.get_fuel()?;
-    c.set_fuel(fuel.checked_sub(100).ok_or_else(bad)?)?;
+    // While memory and Host are borrowed we cannot access the store. Settle
+    // all charges, including early returns and traps, before returning to Wasm.
+    let fuel = Cell::new(c.get_fuel()?);
     let mem: Memory = c
         .get_export("memory")
         .and_then(|e| e.into_memory())
         .ok_or_else(bad)?;
     let (memory, h) = mem.data_and_store_mut(&mut c);
+    let result = dispatch(memory, h, key, a, b, d, |cost| {
+        let left = fuel.get().checked_sub(cost);
+        fuel.set(left.unwrap_or(0));
+        require(left.is_some())
+    });
+    c.set_fuel(fuel.get())?;
+    result
+}
+
+// Count fixed 64-bit words independently of the host's pointer width.
+fn words(n: &BigInt) -> u64 {
+    n.bits().div_ceil(64).max(1)
+}
+
+fn division_cost(x: &BigInt, y: &BigInt) -> u64 {
+    // Each quotient word takes one pass over the divisor.
+    let divisor = words(y);
+    let quotient = words(x).saturating_sub(divisor) + 1;
+    40 + 4 * divisor * quotient
+}
+
+fn dispatch(
+    memory: &mut [u8],
+    h: &mut Host,
+    key: i32,
+    a: i32,
+    b: i32,
+    d: i32,
+    charge: impl Fn(u64) -> Vm<()>,
+) -> Vm<i32> {
+    charge(100)?;
     let key = read(memory, key)?;
     if key == "copy" {
+        charge(h.buffer.len() as u64)?;
         let start = a as usize;
         memory
             .get_mut(start..start.checked_add(h.buffer.len()).ok_or_else(bad)?)
@@ -106,9 +139,14 @@ fn invoke(mut c: Caller<'_, Host>, key: i32, a: i32, b: i32, d: i32) -> Vm<i32> 
             .copy_from_slice(&h.buffer);
         return Ok(0);
     }
-    let s = |i| read(memory, i);
+    let s = |i| -> Vm<String> {
+        let v = read(memory, i)?;
+        charge(v.len() as u64)?;
+        Ok(v)
+    };
     let mut text = |v: &str| -> Vm<i32> {
         require(v.len() <= 4096)?;
+        charge(v.len() as u64)?;
         h.buffer = v.encode_utf16().flat_map(u16::to_le_bytes).collect();
         Ok(h.buffer.len() as i32)
     };
@@ -315,6 +353,8 @@ fn invoke(mut c: Caller<'_, Host>, key: i32, a: i32, b: i32, d: i32) -> Vm<i32> 
         }
         "move" => {
             require(write && r.generations.get(i) == Some(&d) && r.pending.moves.len() < 4096)?;
+            // remove searches the zones and shifts the remaining cards.
+            charge(p.cards.len() as u64)?;
             let from = remove(p, i)?;
             match b {
                 -1 => p.deck.push(i),
@@ -399,10 +439,12 @@ fn invoke(mut c: Caller<'_, Host>, key: i32, a: i32, b: i32, d: i32) -> Vm<i32> 
         }
         "random" => {
             require(write && a > 0)?;
+            charge(200)?;
             Ok(p.rng().gen_range(0..a))
         }
         "shuffle" => {
             require(write)?;
+            charge(200 + 10 * p.deck.len() as u64)?;
             let mut rng = p.rng();
             p.deck.shuffle(&mut rng);
             Ok(0)
@@ -411,28 +453,41 @@ fn invoke(mut c: Caller<'_, Host>, key: i32, a: i32, b: i32, d: i32) -> Vm<i32> 
             let number = |ptr| {
                 let v = s(ptr)?;
                 require(v.len() <= 512)?;
+                charge(3 * v.len() as u64)?;
                 v.parse::<BigInt>().map_err(|_| bad())
             };
             let mut x = number(a)?;
             let out = match key.as_str() {
-                "semiprime" => {
-                    r.primes += 127;
+                "prime" | "semiprime" => {
+                    let semi = key == "semiprime";
+                    r.primes += if semi { 127 } else { 1 };
                     require(r.primes <= 128 && x.bits() <= 1024)?;
-                    return Ok(qk_math::check_semiprime(&x.to_biguint().ok_or_else(bad)?)
-                        .ok_or_else(bad)? as i32);
-                }
-                "prime" => {
-                    r.primes += 1;
-                    require(r.primes <= 128 && x.bits() <= 1024)?;
+                    // Above u64 the test switches to multi-precision modpow.
+                    // Leave room for one prime + semiprime pair in a callback.
+                    let cost = x.bits().pow(2) + if x.bits() > 64 { 64_000 } else { 100 };
+                    charge(cost + if semi { 500_000 } else { 0 })?;
+                    if semi {
+                        return Ok(qk_math::check_semiprime(&x.to_biguint().ok_or_else(bad)?)
+                            .ok_or_else(bad)? as i32);
+                    }
                     return Ok(x.to_biguint().is_some_and(|v| qk_math::is_prime(&v)) as i32);
                 }
                 "integer" => x,
                 "pow" => {
                     require((0..=2048).contains(&b) && x.bits() * b as u64 <= 2048)?;
+                    // Repeated squaring grows to at most this many words.
+                    let width = (x.bits() * b as u64).div_ceil(64);
+                    let steps = u64::from(i32::BITS - b.leading_zeros());
+                    charge(40 * steps + 4 * width.pow(2))?;
                     x.pow(b as u32)
                 }
                 _ => {
                     let mut y = number(b)?;
+                    charge(match key.as_str() {
+                        "*" => 4 * words(&x) * words(&y),
+                        "/" | "%" => division_cost(&x, &y),
+                        _ => words(&x).max(words(&y)),
+                    })?;
                     match key.as_str() {
                         "cmp" => return Ok(x.cmp(&y) as i32),
                         "+" => x + y,
@@ -440,6 +495,7 @@ fn invoke(mut c: Caller<'_, Host>, key: i32, a: i32, b: i32, d: i32) -> Vm<i32> 
                         "*" => x * y,
                         "gcd" => {
                             while !y.is_zero() {
+                                charge(division_cost(&x, &y))?;
                                 let z = x % &y;
                                 x = y;
                                 y = z
@@ -458,6 +514,7 @@ fn invoke(mut c: Caller<'_, Host>, key: i32, a: i32, b: i32, d: i32) -> Vm<i32> 
                 }
             };
             require(out.bits() <= 1697)?;
+            charge(2 * out.bits())?;
             text(&out.to_string())
         }
         _ => Err(bad()),

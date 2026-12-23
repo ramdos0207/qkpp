@@ -51,6 +51,10 @@ fn saved_tables_require_a_known_format_and_one_rule_sdk_marker() {
 }
 
 fn table_with_second_rank(rank: usize) -> Table {
+    table_with_play(rank, "", "")
+}
+
+fn table_with_play(rank: usize, data: &str, after_move: &str) -> Table {
     let wasm = wat::parse_str(format!(
         r#"(module (@custom "qk.rule.sdk" "\01")
         (import "events" "call" (func $call (param i32 i32 i32 i32) (result i32)))
@@ -59,6 +63,7 @@ fn table_with_second_rank(rank: usize) -> Table {
         (data (i32.const 16) "\08\00\00\00m\00o\00v\00e\00")
         (data (i32.const 32) "\0c\00\00\00a\00c\00c\00e\00p\00t\00")
         (data (i32.const 48) "\0c\00\00\00f\00i\00n\00i\00s\00h\00")
+        {data}
         (func $move (param $from i32) (param $to i32)
             i32.const 20
             i32.const 4 local.get $from i32.const 0 i32.const 0 call $call
@@ -70,6 +75,7 @@ fn table_with_second_rank(rank: usize) -> Table {
             i32.const 0)
         (func (export "onPlay_0") (param i32) (result i32)
             local.get 0 i32.const -3 call $move
+            {after_move}
             i32.const 36 i32.const 68 i32.const 0 i32.const 0 call $call)
         (func (export "onResolve_0") (param i32) (result i32)
             local.get 0 if
@@ -89,6 +95,85 @@ fn table_with_second_rank(rank: usize) -> Table {
         on_play_slots: vec![],
     };
     Table::new(bundle, vec!["A".into(), "B".into()], 57, Some(0)).unwrap()
+}
+
+fn play_with_calls(op: &str, x: &str, y: &str, repeats: usize) -> Result<(), String> {
+    fn string(s: &str) -> String {
+        let bytes = s.encode_utf16().flat_map(u16::to_le_bytes);
+        ((s.encode_utf16().count() * 2) as u32)
+            .to_le_bytes()
+            .into_iter()
+            .chain(bytes)
+            .map(|b| format!("\\{b:02x}"))
+            .collect()
+    }
+    let data = format!(
+        r#"(data (i32.const 128) "{}")
+           (data (i32.const 256) "{}")
+           (data (i32.const 1536) "{}")"#,
+        string(op),
+        string(x),
+        string(y)
+    );
+    let b = if op == "pow" {
+        y.parse().unwrap()
+    } else {
+        1540
+    };
+    let calls = format!(
+        "i32.const {repeats} local.set 0
+         loop
+            i32.const 132 i32.const 260 i32.const {b} i32.const 0 call $call drop
+            local.get 0 i32.const 1 i32.sub local.tee 0 br_if 0
+         end"
+    );
+    let mut table = table_with_play(2, &data, &calls);
+    let view = table.view(Some(0), Input::default()).unwrap();
+    let card = &view["hands"][0][0]["id"];
+    let input = serde_json::from_value(json!({"id":"play","cards":{"cards":[card]}})).unwrap();
+    let before = json!(table);
+    let result = table.act(0, 0, input, 0);
+    if let Err(err) = &result {
+        assert!(err.contains("処理量"), "{err}");
+        assert_eq!(json!(table), before);
+    }
+    result
+}
+
+#[test]
+fn gcd_charges_each_remainder_and_exhaustion_rolls_back_the_move() {
+    use num_bigint::BigUint;
+    let (mut a, mut b) = (BigUint::from(1u32), BigUint::from(1u32));
+    for _ in 0..2001 {
+        (a, b) = (&a + &b, a);
+    }
+    let (a, b) = (a.to_string(), b.to_string());
+    assert_eq!(a.len(), b.len());
+    // Equal operands take just one remainder. Consecutive Fibonacci numbers
+    // of the same size fit once, but repeated division exhausts the callback.
+    play_with_calls("gcd", &a, &a, 40).unwrap();
+    play_with_calls("gcd", &a, &b, 1).unwrap();
+    assert!(play_with_calls("gcd", &a, &b, 40).is_err());
+}
+
+#[test]
+fn arithmetic_fuel_scales_with_prime_size_and_power_growth() {
+    // Below the separate limit of 128 primality checks in either case.
+    play_with_calls("prime", "17", "", 10).unwrap();
+    let large = "9".repeat(250);
+    play_with_calls("prime", &large, "", 1).unwrap();
+    assert!(play_with_calls("prime", &large, "", 10).is_err());
+    play_with_calls("pow", "2", "0", 1000).unwrap();
+    play_with_calls("pow", "2", "1000", 1).unwrap();
+    assert!(play_with_calls("pow", "2", "1000", 1000).is_err());
+}
+
+#[test]
+fn long_strings_and_deck_shuffles_cost_more_than_simple_calls() {
+    play_with_calls("emit", "x", "", 6000).unwrap();
+    assert!(play_with_calls("emit", &"x".repeat(512), "", 6000).is_err());
+    play_with_calls("shuffle", "", "", 1).unwrap();
+    assert!(play_with_calls("shuffle", "", "", 6000).is_err());
 }
 
 #[test]
