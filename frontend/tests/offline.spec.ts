@@ -1,5 +1,5 @@
 import { flags } from './features'
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test('after one visit, a cold offline reload can judge a number and run the clock', async ({
   context,

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 import { withPreview } from '../scripts/test-server.mjs'
 import { mockTraq } from '../../scripts/contract/traq.cjs'
 import { flags } from './features'

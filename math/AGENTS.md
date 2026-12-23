@@ -5,4 +5,4 @@
 - 計算量の上限に達したときの扱いをテストしてください。未完了の因数分解を確定結果として返さず、候補探索の部分結果は区別できるようにします。
 - Wasm の入出力を変えたら `src/wasm.rs` と [ブラウザの Worker](../frontend/src/numbers/math.worker.ts) の関数名・バッファ長・エラー処理を照合してください。
 
-`cargo test --locked -p qk-math` で検証します。ブラウザへの影響は [フロントエンドの手順](../frontend/AGENTS.md) で Wasm と画面を再ビルドし、`numbers.spec.ts` で確認してください。
+`cargo test --locked -p qk-math` で検証します。ブラウザへの影響は [フロントエンドの手順](../frontend/AGENTS.md) で Wasm と画面を再ビルドし、`numbers.spec.ts` の該当ケースを `-g` や行番号で指定して確認してください。

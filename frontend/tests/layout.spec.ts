@@ -1,9 +1,9 @@
 import { pageEnabled } from '../src/features'
 import { requireFeatures, flags } from './features'
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 import AxeBuilder from '@axe-core/playwright'
 
-const paths = [
+const enabledPaths = [
   '',
   'licenses',
   'play',
@@ -50,6 +50,16 @@ const paths = [
   'notices',
 ].filter((path) => pageEnabled(path, flags))
 
+// Fail on typos and disabled routes instead of passing an empty audit.
+const selection = process.env.QK_LAYOUT_PATHS
+const paths =
+  selection?.split(',').map((route) => {
+    const path = route.trim().replace(/^\//, '')
+    if (!route.trim() || !enabledPaths.includes(path))
+      throw new Error(`Unknown or disabled layout route: ${route} (check VITE_FEATURES)`)
+    return path
+  }) ?? enabledPaths
+
 for (const [width, textSize, theme] of [
   [360, 100, 'light'],
   [768, 100, 'dark'],
@@ -57,7 +67,8 @@ for (const [width, textSize, theme] of [
   [768, 140, 'light'],
   [1280, 100, 'light'],
 ] as const) {
-  test(`site-wide accessibility at ${width}px and ${textSize}% (${theme})`, async ({ page }) => {
+  const scope = selection ?? 'site-wide'
+  test(`${scope} accessibility at ${width}px and ${textSize}% (${theme})`, async ({ page }) => {
     test.setTimeout(180000)
     await page.setViewportSize({ width, height: 820 })
     await page.addInitScript((data) => localStorage.setItem('qk.v1.prefs', JSON.stringify(data)), {
@@ -71,10 +82,12 @@ for (const [width, textSize, theme] of [
       if (path === 'feedback') {
         await expect(page.getByRole('dialog', { name: 'フィードバック' })).toBeVisible()
       }
+      // Allow hash navigation to replace the previous heading before measuring.
+      await page.evaluate(() => new Promise(requestAnimationFrame))
       const heading = page.locator('main h1').first()
       await heading.waitFor()
+      await expect(heading).not.toHaveText('ページが見つかりません')
       await page.evaluate(() => document.fonts.ready)
-      await page.waitForTimeout(100)
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
         const parts = await page.evaluate(() =>

@@ -2,7 +2,7 @@ import { requireFeatures } from './features'
 import { defaults } from '../src/numbers/position'
 import { importSetup, portable } from '../src/numbers/position-share'
 import { finish } from '../src/plans/finish'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page } from './fixtures'
 
 function button(page: Page, name: string) {
   return page.locator('main').getByRole('button', { name, exact: true })

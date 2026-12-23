@@ -1,5 +1,5 @@
 import { requireFeatures, flags } from './features'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './fixtures'
 import AxeBuilder from '@axe-core/playwright'
 import { randomUUID } from 'node:crypto'
 import {

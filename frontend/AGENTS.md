@@ -9,7 +9,10 @@
 
 ## 確認
 
-1. `npm --prefix frontend run check` で型と Svelte の診断を確認します。
-2. ブラウザテストの前に `npm --prefix frontend run build` で本番ビルドを作ります。初回や `math/` の変更後は、ビルドに先立って `mise run --skip-tools wasm` で数の計算用 Wasm を更新してください。
-3. 変更に対応する `frontend/tests/` のテストを実行します。レイアウトなら `npm --prefix frontend run test:browser -- layout.spec.ts` です。このコマンドはビルド済みの画面と一時サーバーを使います。
-4. UI を変えたら、幅 360px、768px の前後、PC 幅で表示と操作を確認してください。文字や札の拡大、配色の変更、キーボード操作でも内容が読めて操作できるか確認します。
+`test:browser` はファイル内も最大4並列で実行します。新しいテストも `import { test, expect } from './fixtures'` でワーカー専用の一時サーバーを使い、他のケースの実行順やデータに依存させないでください。直列で再現するには `--workers=1` を指定します。
+
+1. Svelte・TypeScript の実装を変えたら `npm --prefix frontend run check` で診断を確認します。
+2. `npm --prefix frontend run test:e2e -- tests/play.spec.ts --list` でケース名と行番号を調べられます。純粋な関数だけのテストは `npm --prefix frontend run test:e2e -- tests/play.spec.ts -g 'Timer warnings'` のようにビルドなしで実行できます。
+3. 画面や API を使うケースには一時サーバー付きの `test:browser` を使います。初回や `math/` の変更後は `mise run --skip-tools wasm`、初回や画面・Wasm・機能フラグの変更後は `npm --prefix frontend run build` を実行します。[VITE_FEATURES](../docs/dev.md#フロントエンドの機能フラグ) はビルドとテストで揃え、対象がスキップされていないか確認します。
+4. 操作の確認は `npm --prefix frontend run test:browser -- tests/navigation.spec.ts -g 'header links'` のように絞ります。特に `play`、`platform`、`numbers`、`event-presets` はファイル単位で長くかかります。ファイル名は部分一致するので `tests/` から指定し、関連するケースを一度の起動にまとめます。
+5. レイアウトは `QK_LAYOUT_PATHS=/settings/display npm --prefix frontend run test:browser -- layout.spec.ts -g accessibility` で変更画面を確認します。[複数画面の指定方法](../docs/dev.md#テスト) も参照してください。共通レイアウトの変更では指定を外して全画面を確認します。幅 360px、768px の前後、PC 幅での表示と操作、文字や札の拡大、配色、キーボード操作は関連ケースで足りない部分を補います。

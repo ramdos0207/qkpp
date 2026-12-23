@@ -1,5 +1,5 @@
 import { requireFeatures, flags } from './features'
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 test('header links reveal one list at a time and still open the section on click', async ({
   page,

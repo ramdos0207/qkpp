@@ -1,6 +1,6 @@
 // End-to-end contract for the actual compiler, Wasmi host and shipped presets.
 import { readFileSync, readdirSync } from 'node:fs'
-import { after, before, test } from 'node:test'
+import { after, beforeEach, test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { startServer } from './test-server.mjs'
 import { create } from './local-client.mjs'
@@ -8,7 +8,12 @@ import assert from 'node:assert/strict'
 import { strategySource } from '../../rules/bots/source.js'
 import { parse, stringify } from 'smol-toml'
 import { playSeries, summarize } from '../src/rules/events/trial-bots.ts'
-import { example as project, titles, presetVersion, placedFiles } from '../src/rules/events/catalog.js'
+import {
+  example as project,
+  titles,
+  presetVersion,
+  placedFiles,
+} from '../src/rules/events/catalog.js'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const dir = '../../rules/presets/'
@@ -17,26 +22,22 @@ const files = Object.fromEntries(
     .filter((f) => /\.(ts|toml)$/.test(f))
     .map((f) => ['/' + f, read(dir + f)]),
 )
+// Each test has its own guest and trial. Leave room for a whole author's
+// quota (45 builds) within the server's 90 builds per IP, even on fast runs.
 let server, client
-before(async () => {
-  server = await startServer()
-  client = await create(true, server.origin)
-})
-after(async () => {
-  client?.disconnect()
-  await server?.stop()
-})
-
-// Keep the integration run within the same per-author window as the editor.
-let windowStart = 0,
-  builds = 0
-async function build(project) {
-  if (builds === 40 && Date.now() - windowStart < 61000)
-    await wait(61000 - (Date.now() - windowStart))
-  if (Date.now() - windowStart >= 61000) {
-    windowStart = Date.now()
+let builds = 0
+beforeEach(async (t) => {
+  if (!server || builds >= 45) {
+    await server?.stop()
+    server = await startServer()
     builds = 0
   }
+  client = await create(true, server.origin)
+  t.after(client.disconnect)
+})
+after(() => server?.stop())
+
+async function build(project) {
   builds++
   return (await client.request('rules.build', { project })).buildId
 }

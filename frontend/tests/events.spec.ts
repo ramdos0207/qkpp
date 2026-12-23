@@ -1,5 +1,5 @@
 import { requireFeatures } from './features'
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Page } from './fixtures'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { calendar } from '../src/events/calendar'

@@ -7,4 +7,6 @@
 - 手番や判定を変えたら、同じ配札と操作列で局面を再現できること、過去の数譜やリプレイが当時の挙動を保つことを `engine/tests/` で確認してください。
 - ゲームエンジンに特定のゲームだけのad hocな実装を入れるのではなく、ゲームエンジンは汎用性を保ち、個別のゲームのAssemblyScriptで挙動を制御できるようにしてください。
 
-Rust 側は `cargo test --locked -p qk-engine` で検証します。試し対局に影響する場合は、一時サーバーを使う `node frontend/scripts/event-presets.mjs` を実行してください。
+Rust 側は `cargo test --locked -p qk-engine --test events` のように対象の統合テストを選びます。単体テストは `cargo test --locked -p qk-engine --lib trial::` のように絞ります。エンジン全体に影響する場合は `cargo test --locked -p qk-engine` を使います。
+
+試し対局に影響する場合は、一時サーバーで [該当するケース](../docs/dev.md#テスト) を実行してください。

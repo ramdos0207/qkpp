@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test('one example supports all five levels, including after editing the book', async ({ page }) => {
   await page.goto('/#/rules')

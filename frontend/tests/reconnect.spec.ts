@@ -1,5 +1,5 @@
 import { requireFeatures } from './features'
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test('an unresponsive open socket is replaced without repeating a submitted room creation', async ({
   page,

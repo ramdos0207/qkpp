@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page } from './fixtures'
 
 const standard = '素数大富豪（標準）'
 const item = (page: Page, name: string) => page.getByRole('article', { name, exact: true })

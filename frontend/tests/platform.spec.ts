@@ -1,5 +1,5 @@
 import { requireFeatures } from './features'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page } from './fixtures'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { withPreview } from '../scripts/test-server.mjs'

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test, type Page, type Locator } from '@playwright/test'
+import { expect, test, type Page, type Locator } from './fixtures'
 import { parse } from 'smol-toml'
 
 const button = (scope: Page | Locator, name: string) =>

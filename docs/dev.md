@@ -189,12 +189,34 @@ Docker Compose で設定を保存するには、リポジトリのルートに�
 
 ## テスト
 
+### 変更箇所の確認
+
+ブラウザテストは名前または行番号（例 `tests/navigation.spec.ts:4`）で選べます。`settings.spec.ts` は `room-settings.spec.ts` にも一致するため、1ファイルに絞るときは `tests/settings.spec.ts` と指定します。関連するケースを一度に指定すると、ブラウザと一時サーバーの起動をまとめられます。画面と機能フラグが同じなら、テストだけを直した後もビルドを再利用できます。
+
+```sh
+# サーバーを起動せず名前と行番号を調べる
+npm --prefix frontend run test:e2e -- navigation.spec.ts --list
+
+# ビルド済みの画面を一時サーバーで開き、ヘッダーとフッターを確認する
+npm --prefix frontend run test:browser -- navigation.spec.ts -g 'header links|guide link'
+
+# 設定の2画面で幅、文字サイズ、配色を変えて検査する
+QK_LAYOUT_PATHS=/settings,/settings/display npm --prefix frontend run test:browser -- layout.spec.ts -g accessibility
+```
+
+`QK_LAYOUT_PATHS` は [layout.spec.ts](../frontend/tests/layout.spec.ts) の巡回先をカンマ区切りで指定します。ホームは `/` です。未登録の経路や無効な機能を指定すると失敗します。指定を省くと有効な全経路を巡回します。`verify` では常に全機能の全経路を確認します。
+
+一時サーバーでの試し対局も `node --test --test-name-pattern='^doubt' frontend/scripts/event-presets.mjs` のように名前で選べます。全件は `node frontend/scripts/event-presets.mjs` です。各ケースは別のゲストで開始し、ビルド回数の上限に合わせてケースの合間に一時サーバーを切り替えます。
+
+### まとめて検証する場合
+
 - `mise run --skip-tools check` はルールの再現性、一時サーバーでの試し対局、Rust のテスト、Svelte の型、フロントのビルドを確認します。
 - `mise run --skip-tools verify` は `check` に加え、書式、Clippy、JSON ファイルを使った API 契約、Chromium を使ったブラウザ操作を確認します。API 契約とブラウザの各テストが専用のサーバーを起動します。通常ビルドで機能フラグを検査した後、全機能を有効にしたテスト用ビルドを `frontend/.vite/test` に作成し、ブラウザテストを一通り実行します。
 - `QK_CONTRACT_POSTGRES=1 mise run --skip-tools contract` は専用の PostgreSQL 16 を Docker で起動し、[初期化・ロールバックと API 契約](../scripts/contract/README.md) を確認します。
 - 1年分の記録で集計を検査する場合は、テスト専用の PostgreSQL 16 のソケットディレクトリを `QK_TEST_POSTGRES_SOCKET` に設定し、`cargo test --locked -p qk-server storage::tests::postgres_year_of_activity -- --ignored --exact --nocapture` を実行します。専用スキーマに50人が1日4局ずつ対戦した想定で36,500局、365,000手の集計用データを生成し、ページ間の重複や応答サイズ、50セッションでの図鑑と成績の同時取得を確認します。リプレイの本体やブラウザとの通信は含みません。所要時間は環境で変わるため合否の判定には使いません。
-- ビルド済みの画面だけ再検査する場合は `npm --prefix frontend run test:browser -- platform.spec.ts` のようにファイル名を指定できます。Service Worker は本番ビルドで生成します。`test:browser` では、登録やログインの回数制限がほかのテストに影響しないよう、`platform.spec.ts` の各テストで個別の一時サーバーを起動します。
-- `mise run --skip-tools e2e` は起動中の開発用インスタンスにデータを書き込みます。初期の接続先は `http://127.0.0.1:5173` です。
+- `npm --prefix frontend run test:browser` はビルド済みの画面を使い、同じファイルのケースも並列で実行します。既定のワーカー数は利用可能な CPU 数に応じて最大4です。`npm --prefix frontend run test:browser -- tests/play.spec.ts --workers=1` のように並列数を指定できます。Service Worker は本番ビルドで生成します。
+- [共通のテスト設定](../frontend/tests/fixtures.ts) でワーカーごとに一時サーバー、保存先、コンパイラを分けます。同じワーカーのケース間ではサーバーを再利用します。登録やログインの回数制限を共有できない `platform.spec.ts` はケースごとに専用サーバーを使います。
+- `mise run --skip-tools e2e` は起動中の開発用インスタンスにデータを書き込むため、既定では直列実行です。初期の接続先は `http://127.0.0.1:5173` です。
 
 ブラウザテストを個別に実行するときは、ビルドまたは開発サーバーと同じ `VITE_FEATURES` をテストにも設定します。無効な機能が必要なテストはスキップします。
 

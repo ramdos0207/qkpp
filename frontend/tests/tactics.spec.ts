@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 import { requireFeatures } from './features'
 
 for (const enlarged of [false, true]) {

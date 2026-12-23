@@ -1,4 +1,4 @@
-import { test } from '@playwright/test'
+import { test } from './fixtures'
 import { parseFeatures } from '../src/features'
 
 // Assert the requested build configuration independently of the rendered UI.

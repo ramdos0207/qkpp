@@ -1,5 +1,5 @@
 import { requireFeatures } from './features'
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 import { exactPosition, position, type Entry } from '../src/stats/model'
 import { initialView, knownStars, skyField, visibleStars } from '../src/stats/sky'
 
