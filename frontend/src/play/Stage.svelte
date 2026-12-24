@@ -165,16 +165,20 @@
         </div>
         {#if !hideDeck && hasDeck}
           {#if draw}
-            <button class="bare num deck" aria-label="山札から1枚引く" on:click={draw}>
+            <button
+              class="bare num deck"
+              aria-label="山札から1枚引く（引ける枚数 {view.remaining}枚）"
+              on:click={draw}
+            >
               <span class="backs" aria-hidden="true"><Card card="?" size={20} /></span>
-              山札 {view.remaining}枚
+              引ける枚数 {view.remaining}枚
             </button>
           {:else}
             <small class="num deck">
               {#if view.remaining}<span class="backs" aria-hidden="true">
                   <Card card="?" size={20} />
                 </span>{/if}
-              山札 {view.remaining}枚
+              引ける枚数 {view.remaining}枚
             </small>
           {/if}
         {/if}

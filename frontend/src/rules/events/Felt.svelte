@@ -2,7 +2,7 @@
   import { prefs } from '../../app'
   import { clockText, renderBase } from '../../play/draft'
   import { opening } from '../../play/mode'
-  import { isClassic, type Settings } from '../types'
+  import { drawableCount, isClassic, type Settings } from '../types'
   import type { EventView } from './types'
   import FieldCards from './FieldCards.svelte'
 
@@ -80,7 +80,14 @@
         </b>
       </span>
     {/if}
-    <span class="num stock">山札 {view.deck.length}枚</span>
+    {#if !settings || numbers}
+      <div class="row stock">
+        <span class="num">山札 {view.deck.length}枚</span>
+        {#if settings}
+          <strong class="num">引ける枚数 {drawableCount(settings, view)}枚</strong>
+        {/if}
+      </div>
+    {/if}
   </div>
 </section>
 
@@ -129,6 +136,8 @@
   }
   .stock {
     margin-left: auto;
+    justify-content: flex-end;
+    gap: 4px 12px;
   }
   .adaptive {
     min-height: clamp(156px, 27dvh, 240px);

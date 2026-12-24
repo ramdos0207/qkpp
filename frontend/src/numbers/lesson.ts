@@ -2,7 +2,14 @@ import type { Active } from '../play/api'
 import { beatsField } from '../play/draft'
 import { localTable } from '../play/local'
 import { factorText } from '../rules/expression'
-import { hasRule, preset, type Action, type MoveRecord, type View } from '../rules/types'
+import {
+  drawableCount,
+  hasRule,
+  preset,
+  type Action,
+  type MoveRecord,
+  type View,
+} from '../rules/types'
 import { declared } from './board'
 import { compute, type Verification } from './compute'
 import { digits, formula, sequence } from './notation'
@@ -30,9 +37,7 @@ export function puzzleRoom(attempt: Attempt) {
   const view = layout(attempt.hands)
   const settings = preset(attempt.puzzle.preset)
   view.noDraw = !hasRule(settings, 'draw')
-  view.remaining =
-    attempt.deck.length +
-    (hasRule(settings, 'refill') && settings.refill !== 'none' ? attempt.discard.length : 0)
+  view.remaining = drawableCount(settings, attempt)
   view.log = attempt.log
   view.revolution = attempt.revolution
   view.field = attempt.field

@@ -11,7 +11,7 @@ import {
   remapOrder,
   writePlay,
 } from '../src/play/draft'
-import { preset, type MoveRecord, type View } from '../src/rules/types'
+import { drawableCount, preset, type MoveRecord, type View } from '../src/rules/types'
 import { handFlow } from '../src/play/flow'
 import { arrivals } from '../src/play/arrivals'
 import { RuleHistory, settingsKey } from '../src/play/ruleHistory'
@@ -31,6 +31,17 @@ test('short rule sheets use the same names as the table and the preset editor', 
   const classic = ruleSheet(preset('classic'), true).text
   expect(classic).toContain('スペ3返し')
   expect(classic).toContain('すべての札を配る')
+})
+
+test('Drawable cards include only discards that the preset can recycle', () => {
+  const piles = { deck: ['?'], discard: ['2s', '3h'] }
+  for (const id of ['standard', 'beginner', 'composite', 'semiprime'] as const) {
+    const settings = preset(id)
+    expect(drawableCount(settings, piles)).toBe(3)
+    expect(drawableCount({ ...settings, refill: 'shuffle' }, piles)).toBe(3)
+    expect(drawableCount({ ...settings, refill: 'none' }, piles)).toBe(1)
+  }
+  expect(drawableCount(preset('classic'), { ...piles, deck: [] })).toBe(0)
 })
 
 test('Hand counts follow draws, failed declarations and plays after the starting position', () => {
@@ -492,7 +503,7 @@ test('The current play, declarations, seats and revolution stay visible across t
   await config.getByLabel('時計').selectOption('fischer')
   await button(page, 'ルールを調整').click()
   await config.getByLabel(/配札/).fill('7')
-  await config.getByLabel(/1組の札のリスト/).fill('20*X')
+  await config.getByLabel(/1組の札のリスト/).fill('14*X')
   await button(page, '設定を保存').click()
   const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
   async function playJokers(player: Page, values: string[]) {
@@ -538,6 +549,8 @@ test('The current play, declarations, seats and revolution stay visible across t
     await expect(field.getByRole('img')).toHaveCount(4)
     await expect(field.getByRole('img', { name: 'ジョーカーを0として宣言' })).toHaveCount(2)
     await expect(field).toContainText('対局相手の札')
+    await expect(field).toContainText('引ける枚数 0枚')
+    await expect(button(page, '1枚引く')).toBeDisabled()
     const history = page.locator('details').filter({ hasText: '場の履歴' })
     await expect(history).toHaveJSProperty('open', false)
     await history.locator('summary').press('Enter')
@@ -558,6 +571,11 @@ test('The current play, declarations, seats and revolution stay visible across t
     await button(page, 'パス').click()
     await expect(field).toContainText('場は空です')
     await expect(field).toContainText('革命中')
+    await expect(field).toContainText('山札 0枚')
+    await expect(field).toContainText('引ける枚数 8枚')
+    await button(other, '1枚引く').click()
+    await expect(field).toContainText('山札 7枚')
+    await expect(field).toContainText('引ける枚数 7枚')
     await expect(page.getByText(/場の履歴/)).toHaveCount(0)
     await leave(page)
   } finally {
@@ -1195,6 +1213,7 @@ test('An explicitly open table can hide both hands and names on a prepared strea
   await config.getByLabel('公開範囲').selectOption('private')
   await button(page, 'ルールを調整').click()
   await config.getByLabel('手札公開（オープン戦）').check()
+  await config.getByLabel(/1組の札のリスト/).fill('23*X')
   await button(page, '設定を保存').click()
   await expect(config).toBeHidden()
   await expect(page.getByText(/対局中は全員の手札/)).toBeVisible()
@@ -1231,6 +1250,11 @@ test('An explicitly open table can hide both hands and names on a prepared strea
     await button(page, '並べ替え').click()
     await button(page, '新しい札を前へ').click()
     await expect(page.locator('.card-btn').first()).toContainText('引')
+    await button(page, '完了').click()
+    await page.locator('.card-btn').first().click()
+    await button(page, '出す').click()
+    await expect(overlay.getByText('山札 0枚')).toBeVisible()
+    await expect(overlay.getByText('引ける枚数 1枚')).toBeVisible()
     await noOverflow(overlay)
     await overlay.goto(original)
     await expect(overlay.getByRole('group', { name: /の公開手札/ })).toHaveCount(2)
@@ -1719,6 +1743,7 @@ test('Review navigates from the score and retains a masked URL', async ({ page, 
     await expect(other.locator('.card-btn')).toHaveCount(2)
     await expect(button(other, 'パス')).toBeEnabled()
     await expect(other.getByText('場は空です')).toBeVisible()
+    await expect(other.getByText('引ける枚数 2枚')).toBeVisible()
     await expect(button(page, 'パス')).toHaveCount(0)
     for (const card of await other.locator('.card-btn').all()) await card.click()
     await expect(other.getByLabel('宣言')).toHaveCount(2)
@@ -1737,8 +1762,10 @@ test('Review navigates from the score and retains a masked URL', async ({ page, 
     await log.getByRole('button', { name: 'この手を見直す' }).last().click()
     await expect(page).toHaveURL(/\/replay\/[a-f0-9]+\/3$/)
     await expect(page.getByText('場は空です')).toBeVisible()
+    await expect(page.getByText('引ける枚数 2枚')).toBeVisible()
     await button(page, '1手戻る').click()
     await expect(page).toHaveURL(/\/replay\/[a-f0-9]+\/2$/)
+    await expect(page.getByText('引ける枚数 1枚')).toBeVisible()
     await page.setViewportSize({ width: 360, height: 780 })
     await button(page, '最後へ').click()
     await expect(page).toHaveURL(/\/replay\/[a-f0-9]+\/5$/)

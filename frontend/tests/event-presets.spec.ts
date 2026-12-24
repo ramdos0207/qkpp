@@ -231,6 +231,7 @@ test('classic play keeps the rank order and the field free of numeric declaratio
   await expect(field.getByRole('img', { name: 'ダイヤ3' })).toBeVisible()
   await expect(field).not.toContainText('場の数')
   await expect(field).not.toContainText('大きい数')
+  await expect(field).not.toContainText(/山札|引ける枚数/)
 })
 
 test('rapid rank keys preserve order, undo and submit the final preview', async ({ page }) => {

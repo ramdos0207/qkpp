@@ -38,7 +38,7 @@
           ? v.log.slice(-stream.recent)
           : [],
       deck: v.deck.map(() => '?'),
-      discard: masked ? [] : v.discard,
+      discard: masked ? v.discard.map(() => '?') : v.discard,
     }
   }
   export let spectator: boolean

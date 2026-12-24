@@ -142,6 +142,10 @@ export function hasRule(cfg: Settings, id: PresetFeature) {
 export function isClassic(cfg: Settings) {
   return hasRule(cfg, 'classicGroups')
 }
+export function drawableCount(cfg: Settings, piles: { deck: string[]; discard: string[] }) {
+  const refill = hasRule(cfg, 'refill') && cfg.refill !== 'none'
+  return piles.deck.length + (refill ? piles.discard.length : 0)
+}
 export function presetLabel(cfg: Settings) {
   return presets[cfg.preset]
 }
