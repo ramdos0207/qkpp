@@ -247,6 +247,7 @@ paths:
             result: {const: true}
           play.lobby:
             summary: 入室・観戦できる未終局の部屋を一覧する
+            description: 休止中の卓は参加者だけに返します。
             access: 全員
             effect: read
             request: {$ref: '#/components/schemas/Empty'}
@@ -352,7 +353,7 @@ paths:
             result: {$ref: '#/components/schemas/Id'}
           play.solo:
             summary: 公開卓で1手番60秒のbot対局を開始する
-            description: ログイン済みの利用者が公式プリセットの既定構成で公式botと対局するときだけレート戦になる。
+            description: ログイン済みの利用者が公式プリセットの既定構成で公式botと対局するときだけレート戦になる。相手が全員botのレート戦でまだ指せる間は、同種の対局を開始できない。
             access: 全員
             effect: write
             request:
@@ -443,7 +444,7 @@ paths:
                 setupRevision: {type: integer, minimum: 0}
             result: {$ref: '#/components/schemas/Id'}
           play.resume:
-            summary: 切断やbotの手詰まりによる休止状態から対局を再開する
+            summary: 手番の停滞や時間切れ、botの手詰まりで休止した対局を再開する
             access: 参加者
             effect: write
             request: {$ref: '#/components/schemas/RoomId'}
@@ -585,6 +586,7 @@ paths:
             result: {$ref: '#/components/schemas/Id'}
           play.start:
             summary: 対局を開始する
+            description: 相手が全員botのレート戦でまだ指せる間は、同種の対局を開始できません。
             access: 待合室のホスト
             effect: write
             request:
@@ -1810,7 +1812,7 @@ components:
               summary: {type: string}
     Clock:
       type: object
-      description: 手番ごと・フィッシャーの持ち時間は5〜86400秒。フィッシャーの加算は1〜3600秒。通信対局は3600〜2592000秒。
+      description: 手番ごと・フィッシャーの持ち時間は5〜86400秒。フィッシャーの加算は1〜3600秒。通信対局は3600〜2592000秒。相手が全員botのレート戦では、人間の席は2手番連続の時間切れで自動投了します。none の場合は人間の手番開始から24時間で自動投了し、timer.deadline にその期限を返します。
       required: [mode, seconds, increment]
       properties:
         mode: {type: string, enum: [perTurn, fischer, correspondence, none]}

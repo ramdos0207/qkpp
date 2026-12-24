@@ -162,6 +162,7 @@ fn solo_rates_only_registered_players_using_official_settings_and_bots() {
         let timer = &db.play.rooms[created["id"].as_str().unwrap()].timer;
         assert_eq!(timer.deadline, Some(timer.since + 60_000));
         assert_eq!(room["config"]["first"], 0);
+        write(&mut db, uid, "play.leave", &created).unwrap();
     }
 }
 
@@ -793,6 +794,186 @@ fn practice_position_plays_through_the_server_with_declared_factors() {
     assert_eq!(result["view"]["rank"], json!([1, 0]));
     assert!(result["score"].as_str().unwrap().contains("6=2*3#"));
     assert_eq!(result["result"], json!({}));
+}
+
+#[test]
+fn untimed_rated_bot_game_forfeits_once_even_after_chat_draw_and_restart() {
+    let (mut db, id) = setup();
+    let room = json!({"id":id});
+    let config = json!({"ranked":true,"first":0,"clock":{"mode":"none","seconds":0,"increment":0}});
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":config}),
+    )
+    .unwrap();
+    write(&mut db, "alice", "play.bot", &json!({"id":id,"level":1})).unwrap();
+    write(&mut db, "alice", "play.start", &room).unwrap();
+    let end = db.play.rooms[&id].timer.since + 86_400_000;
+    assert_eq!(
+        read(&db, "alice", "play.room", &room).unwrap()["timer"]["deadline"],
+        end
+    );
+    let solo = json!({"level":1});
+    assert!(write(&mut db, "alice", "play.solo", &solo).is_err());
+    write_at(
+        &mut db,
+        "alice",
+        "play.chat",
+        &json!({"id":id,"body":"hello"}),
+        end - 2,
+    )
+    .unwrap();
+    write_at(
+        &mut db,
+        "alice",
+        "play.action",
+        &json!({"id":id,"index":0,"action":{"id":"draw"}}),
+        end - 1,
+    )
+    .unwrap();
+    let mut db: Db = serde_json::from_slice(&serde_json::to_vec(&db).unwrap()).unwrap();
+    db.online.insert("alice".into());
+    assert!(!tick_at(&mut db, end - 1));
+    assert!(
+        write_at(
+            &mut db,
+            "alice",
+            "play.action",
+            &json!({"id":id,"index":1,"action":{"id":"pass"}}),
+            end
+        )
+        .is_err()
+    );
+    assert!(tick_at(&mut db, end));
+    assert!(!tick_at(&mut db, end + 1));
+    assert_eq!(game(&db, &id).left, [0]);
+    assert_eq!(
+        read(&db, "alice", "play.lobby", &json!({})).unwrap()["rooms"],
+        json!([])
+    );
+    let history = crate::stats::read(&db, "alice", "stats.history", &json!({})).unwrap();
+    assert_eq!(history.as_array().unwrap().len(), 1);
+    assert_eq!(history[0]["ranked"], true);
+    assert_eq!(history[0]["left"], true);
+    assert_eq!(history[0]["rank"], 2);
+    assert!(history[0]["delta"].as_i64().unwrap() < 0);
+    write(&mut db, "alice", "play.solo", &solo).unwrap();
+}
+
+#[test]
+fn rated_bot_games_block_another_deal_only_while_the_human_can_play() {
+    let (mut db, id) = setup();
+    let solo = json!({"level":1,"seats":3});
+    let first = write(&mut db, "alice", "play.solo", &solo).unwrap();
+    write(&mut db, "alice", "play.bot", &json!({"id":id,"level":1})).unwrap();
+    let room = json!({"id":id});
+    assert!(write(&mut db, "alice", "play.start", &room).is_err());
+    assert!(!db.play.rooms[&id].started());
+    write(&mut db, "bob", "play.solo", &solo).unwrap();
+    write(
+        &mut db,
+        "alice",
+        "play.solo",
+        &json!({"level":1,"settings":{"handSize":5}}),
+    )
+    .unwrap();
+    write(&mut db, "alice", "play.leave", &first).unwrap();
+    assert!(!db.play.rooms[first["id"].as_str().unwrap()].done());
+    write(&mut db, "alice", "play.start", &room).unwrap();
+}
+
+#[test]
+fn rated_bot_game_times_out_once_then_forfeits_instead_of_pausing() {
+    let (mut db, _) = setup();
+    let room = write(&mut db, "alice", "play.solo", &json!({"level":1})).unwrap();
+    let id = room["id"].as_str().unwrap();
+    let at = db.play.rooms[id].timer.since;
+    // Force the bot's own deadline too. Its timeout never resigns for the human.
+    for n in 1..=3 {
+        assert!(tick_at(&mut db, at + n * 60_000));
+        assert_eq!(db.play.rooms[id].done(), n == 3);
+    }
+    assert_eq!(game(&db, id).left, [0]);
+    assert_eq!(game(&db, id).log[0].action, Action::Timeout);
+}
+
+#[test]
+fn previously_paused_rated_bot_game_resumes_and_a_completed_turn_clears_misses() {
+    let (mut db, _) = setup();
+    let room = write(&mut db, "alice", "play.solo", &json!({"level":1})).unwrap();
+    let id = room["id"].as_str().unwrap();
+    let at = db.play.rooms[id].timer.since;
+    assert!(tick_at(&mut db, at + 60_000));
+    // Recreate the old pause immediately after a second missed human turn.
+    let old = db.play.rooms.get_mut(id).unwrap();
+    old.timer.misses[0] = 2;
+    old.paused = true;
+    let mut db: Db = serde_json::from_slice(&serde_json::to_vec(&db).unwrap()).unwrap();
+    let restart = at + 600_000;
+    assert!(tick_at(&mut db, restart));
+    assert!(!db.play.rooms[id].paused);
+    assert_eq!(db.play.rooms[id].timer.deadline, Some(restart + 60_000));
+    assert!(tick_at(&mut db, restart + 60_000));
+    write_at(
+        &mut db,
+        "alice",
+        "play.action",
+        &json!({"id":id,"index":2,"action":{"id":"pass"}}),
+        restart + 61_000,
+    )
+    .unwrap();
+    assert_eq!(db.play.rooms[id].timer.misses[0], 0);
+    for n in 1..=2 {
+        assert!(tick_at(&mut db, restart + 61_000 + n * 60_000));
+    }
+    assert_eq!(db.play.rooms[id].timer.misses[0], 1);
+    assert!(!db.play.rooms[id].done());
+}
+
+#[test]
+fn open_lobby_tabs_do_not_prevent_a_pause_or_forfeit_a_human_match() {
+    let (mut db, id) = setup();
+    start(&mut db, &id, true);
+    db.online.insert("alice".into());
+    db.online.insert("bob".into());
+    let at = db.play.rooms[&id].timer.since;
+    for n in 1..=4 {
+        assert!(tick_at(&mut db, at + n * 60_000));
+    }
+    assert!(db.play.rooms[&id].paused);
+    assert!(!db.play.rooms[&id].done());
+    assert!(game(&db, &id).left.is_empty());
+}
+
+#[test]
+fn idle_untimed_table_is_listed_only_for_players_until_resumed() {
+    let (mut db, id) = setup();
+    let room = json!({"id":id});
+    let config = json!({"first":0,"clock":{"mode":"none","seconds":0,"increment":0}});
+    write(
+        &mut db,
+        "alice",
+        "play.config",
+        &json!({"id":id,"config":config}),
+    )
+    .unwrap();
+    write(&mut db, "alice", "play.bot", &json!({"id":id,"level":1})).unwrap();
+    write(&mut db, "alice", "play.start", &room).unwrap();
+    db.online.insert("alice".into());
+    let at = db.play.rooms[&id].timer.since;
+    let list = |db: &Db, uid| read(db, uid, "play.lobby", &json!({})).unwrap()["rooms"].clone();
+    assert!(!tick_at(&mut db, at + 899_999));
+    assert_eq!(list(&db, "bob")[0]["id"], id);
+    assert!(tick_at(&mut db, at + 900_000));
+    assert_eq!(list(&db, "bob"), json!([]));
+    assert_eq!(list(&db, "alice")[0]["paused"], true);
+    assert!(!tick_at(&mut db, at + 86_400_000));
+    write_at(&mut db, "alice", "play.resume", &room, at + 86_400_000).unwrap();
+    assert!(!tick_at(&mut db, at + 86_400_001));
+    assert_eq!(list(&db, "bob")[0]["paused"], false);
+    assert!(game(&db, &id).log.is_empty());
 }
 
 #[test]

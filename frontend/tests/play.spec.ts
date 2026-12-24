@@ -1080,6 +1080,28 @@ test('A rated game identifies the bot in the waiting room, on the table, and at 
   await expect(label).toBeVisible()
 })
 
+test('An untimed rated bot game explains the deadline and blocks a second deal', async ({
+  page,
+}) => {
+  await registerPlayer(page)
+  await page.setViewportSize({ width: 360, height: 780 })
+  const settings = await room(page)
+  await settings.getByLabel('時計').selectOption('none')
+  await expect(settings.getByText(/24時間以内/)).toBeVisible()
+  await button(page, '設定を保存').click()
+  await button(page, 'botを追加').click()
+  await expect(page.getByText(/24時間以内/)).toBeVisible()
+  await button(page, '対局開始').click()
+  await expect(page.getByRole('timer')).toBeVisible()
+  await expect(page.getByText(/24時間以内/)).toBeVisible()
+  await noOverflow(page)
+  await page.getByRole('link', { name: 'ロビーへ', exact: true }).click()
+  await button(page, '入門（1425）のbotと対局').click()
+  await expect(page.getByText(/進行中のbotとのレート戦/)).toBeVisible()
+  await page.getByRole('button', { name: /^参加・招待/ }).click()
+  await expect(page.getByText('1手24時間で投了')).toBeVisible()
+})
+
 test('Personal chat, drag, timer, vibration and replay preferences survive reload', async ({
   page,
   browser,

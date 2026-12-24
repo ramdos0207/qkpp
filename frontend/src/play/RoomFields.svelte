@@ -78,7 +78,12 @@
         {#each seats as p, i}<option value={i}>{i + 1}. {p.name}</option>{/each}
       </select>
     </label>
-    <ClockPicker bind:clock={draft.clock} guest={$me.guest} {friendsOnly} />
+    <ClockPicker
+      bind:clock={draft.clock}
+      guest={$me.guest}
+      {friendsOnly}
+      ranked={canRank && draft.ranked}
+    />
     <div>
       <label class="check">
         <input

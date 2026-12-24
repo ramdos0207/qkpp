@@ -199,10 +199,10 @@ export function duration(seconds: number) {
   if (seconds % 60 === 0) return seconds / 60 + '分'
   return seconds + '秒'
 }
-export function clockLabel(clock: Clock): string {
+export function clockLabel(clock: Clock, ratedSolo = false): string {
   switch (clock.mode) {
     case 'none':
-      return '時間無制限'
+      return ratedSolo ? '1手24時間で投了' : '時間無制限'
     case 'perTurn':
       return '1手' + duration(clock.seconds)
     case 'correspondence':
@@ -211,6 +211,21 @@ export function clockLabel(clock: Clock): string {
       return duration(clock.seconds) + '＋' + duration(clock.increment)
   }
 }
+export function ratedBotNotice(clock: Clock) {
+  return clock.mode === 'none'
+    ? '自分の手番を24時間以内に終えないと、自動で投了します。'
+    : '自分の手番で2回続けて時間切れになると、自動で投了します。'
+}
+
+export function ratedBotGame(room: Room | Summary) {
+  if ('bots' in room) return room.ranked && room.bots > 0 && room.seats === room.bots + 1
+  return (
+    room.config.ranked &&
+    room.players.length > 1 &&
+    room.players.filter((p) => !p.level).length === 1
+  )
+}
+
 export function roomName(room: Pick<Summary, 'title' | 'host'>) {
   return room.title || room.host + 'の部屋'
 }

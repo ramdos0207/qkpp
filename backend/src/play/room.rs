@@ -614,6 +614,9 @@ impl Room {
             "timer": self.timer,
             "view": view,
         });
+        if let Some(deadline) = self.solo_deadline() {
+            out["timer"]["deadline"] = json!(deadline);
+        }
         // Never turn a stream link or an invitation to one table into an
         // invitation to another. Guest aliases must not link to new accounts.
         if let Some(id) = self.previous_id.as_ref()

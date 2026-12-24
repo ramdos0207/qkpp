@@ -1,7 +1,16 @@
 <script lang="ts">
   import { ArrowUp, ArrowDown, Settings, X } from 'lucide-svelte'
   import { call, me, toast } from '../app'
-  import { levels, accessLabels, clockLabel, previousResult, type Room, type Send } from './api'
+  import {
+    levels,
+    accessLabels,
+    clockLabel,
+    previousResult,
+    ratedBotGame,
+    ratedBotNotice,
+    type Room,
+    type Send,
+  } from './api'
   import BotSelect from './BotSelect.svelte'
   import { botRequest } from './bots'
   import Chat from './Chat.svelte'
@@ -375,6 +384,9 @@
         </form>
       {/if}
       {#if mine}
+        {#if ratedBotGame(room)}
+          <small class="muted">{ratedBotNotice(cfg.clock)}</small>
+        {/if}
         <div class="spread action">
           {#if owner}
             {#if room.players.length === 1 || !ready}
@@ -437,7 +449,7 @@
         </div>
         <dl>
           <dt>時計</dt>
-          <dd>{clockLabel(cfg.clock)}</dd>
+          <dd>{clockLabel(cfg.clock, ratedBotGame(room))}</dd>
           <dt>レート</dt>
           <dd>{cfg.ranked ? 'あり' : 'なし'}</dd>
           <dt>先手</dt>

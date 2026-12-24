@@ -9,8 +9,43 @@ use qk_engine::{
     events::{Bundle, Table},
 };
 
+const IDLE_MS: i64 = 15 * 60_000;
+const DAY_MS: i64 = 24 * 60 * 60_000;
+
 impl Room {
+    // Use the original seats, even if other humans have since left or won.
+    fn rated_solo(&self) -> bool {
+        self.config.ranked && self.players.iter().filter(|p| p.level == 0).count() == 1
+    }
+
+    fn playing_solo(&self, uid: &str) -> bool {
+        self.host == uid
+            && self.event_game.as_ref().is_some_and(|game| {
+                !game.finished()
+                    && self.rated_solo()
+                    && self.seat(uid).is_some_and(|i| game.active(i))
+            })
+    }
+
+    // Derive this from the persisted turn start, including for existing games.
+    // Chat, draws and reconnects must not move the deadline.
+    pub(super) fn solo_deadline(&self) -> Option<i64> {
+        let game = self.event_game.as_ref()?;
+        (self.config.clock.mode == Mode::None
+            && !game.finished()
+            && self.players[game.turn()].level == 0
+            && self.rated_solo())
+        .then(|| self.timer.since + DAY_MS)
+    }
+
+    pub(super) fn expired(&self, now: i64) -> bool {
+        self.timer.expired(now) || self.solo_deadline().is_some_and(|end| now >= end)
+    }
+
     pub fn start(&mut self, db: &mut Db, now: i64) -> Result<(), String> {
+        if self.rated_solo() && db.play.rooms.values().any(|r| r.playing_solo(&self.host)) {
+            return Err("進行中のbotとのレート戦があります。ロビーの「参加・招待」から再開するか、投了してください。".into());
+        }
         self.start_with_seed(db, now, rand::random())
     }
 
@@ -212,10 +247,10 @@ impl Room {
         remaining >= 2 && idle > 0 && idle.is_multiple_of(remaining * 2)
     }
 
-    /// A room whose human participants have all disconnected must not produce
-    /// timeout records forever. Pause only on the boundary between turns.
+    /// A lobby tab can keep a player online indefinitely. In ordinary games
+    /// use missed turns, leaving tournament reconnection rules unchanged.
     fn abandoned(&self, db: &Db) -> bool {
-        if self.config.clock.mode == Mode::Correspondence {
+        if self.config.clock.mode == Mode::Correspondence || self.rated_solo() {
             return false;
         }
         let table = self.event_game.as_ref().unwrap();
@@ -224,7 +259,7 @@ impl Room {
             if p.level > 0 || !table.active(i) {
                 continue;
             }
-            if self.timer.misses[i] < 2 || db.online.contains(&p.uid) {
+            if self.timer.misses[i] < 2 || self.tournament && db.online.contains(&p.uid) {
                 return false;
             }
             absent = true;
@@ -261,6 +296,7 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
     // Poll only ephemeral state in place. No game, user or log needs to be
     // copied to advance an idle clock. Stage persistent edits separately.
     let mut expired = vec![];
+    let mut pauses = vec![];
     let mut moves = vec![];
     for (id, room) in current.play.rooms.iter_mut() {
         let Some(game) = &room.event_game else {
@@ -271,9 +307,9 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
                     }
                 } else {
                     let grace = if room.config.clock.mode == Mode::Correspondence {
-                        7 * 86_400_000
+                        7 * DAY_MS
                     } else {
-                        900_000
+                        IDLE_MS
                     };
                     if now - *room.empty_since.get_or_insert(now) >= grace {
                         expired.push(id.clone());
@@ -282,13 +318,29 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
             }
             continue;
         };
-        if game.finished() || room.paused {
+        if game.finished() {
+            continue;
+        }
+        if room.paused {
+            // Older servers paused rated solo games after two misses, often
+            // on a bot turn. Give the player a chance to finish the game.
+            if room.playing_solo(&room.host) && room.timer.misses.iter().any(|&m| m >= 2) {
+                pauses.push((id.clone(), false));
+            }
             continue;
         }
         let turn = game.turn();
         let level = room.players[turn].level;
-        if room.timer.expired(now) {
+        if room.expired(now) {
             moves.push((id.clone(), turn, None));
+        } else if level == 0
+            && room.config.clock.mode == Mode::None
+            && !room.practice
+            && !room.tournament
+            && !room.rated_solo()
+            && now - room.timer.since >= IDLE_MS
+        {
+            pauses.push((id.clone(), true));
         } else if level > 0 {
             if let Some(job) = &room.bot {
                 if let Some(request) = job.poll(now) {
@@ -300,14 +352,22 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
             }
         }
     }
-    if expired.is_empty() && moves.is_empty() {
+    if expired.is_empty() && moves.is_empty() && pauses.is_empty() {
         return None;
     }
     let mut staged = current.clone();
     let db = &mut staged;
-    let mut changed = !expired.is_empty();
+    let mut changed = !expired.is_empty() || !pauses.is_empty();
     for id in expired {
         db.play.rooms.remove(&id);
+    }
+    for (id, pause) in pauses {
+        let room = db.play.rooms.get_mut(&id).unwrap();
+        if pause {
+            room.paused = true;
+        } else {
+            room.resume(now);
+        }
     }
     for (id, seat, request) in moves {
         if let Some(mut request) = request {
@@ -337,7 +397,10 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
             }
         } else {
             let mut room = db.play.rooms[&id].clone();
-            if room.event_step(db, seat, None, true, now).is_err()
+            let resign = room.players[seat].level == 0
+                && room.rated_solo()
+                && (room.config.clock.mode == Mode::None || room.timer.misses[seat] >= 1);
+            if room.event_step(db, seat, None, !resign, now).is_err()
                 || !room.done() && room.abandoned(db)
             {
                 room.paused = true;

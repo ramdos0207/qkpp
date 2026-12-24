@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { call, go, toast, route, me as user } from '../../app'
-  import { clockLabel, type Room, type Send } from '../../play/api'
+  import { clockLabel, ratedBotGame, ratedBotNotice, type Room, type Send } from '../../play/api'
   import { openHandsLabel } from '../types'
   import type { Form, EventView, WinEstimates } from './types'
   import WinGraph from '../../play/WinGraph.svelte'
@@ -187,6 +187,7 @@
         <small class="muted">
           第{room.round}局{room.config.ranked ? '' : ' ・ 非レート'} ・ {clockLabel(
             room.config.clock,
+            ratedBotGame(room),
           )}
         </small>
       </div>
@@ -200,7 +201,7 @@
         <p>
           {botsOnly
             ? '残ったbotだけで札が動かない手番が2巡続いたため、対局を休止しました。現在の手札と順位から再開できます。同じ状態が2巡続けば、再び休止します。'
-            : '対局者の切断と時間切れが続いたため、対局を休止しました。対局者が戻ると再開します。'}
+            : '手番が進まないか、時間切れが続いたため、対局を休止しました。参加者が再開できます。'}
         </p>
         {#if room.me != null}<button
             class="primary"
@@ -210,6 +211,8 @@
             対局を再開
           </button>{/if}
       </div>
+    {:else if !overlay && room.phase === 'playing' && room.me != null && view.players[room.me]?.active && ratedBotGame(room)}
+      <small class:warning={room.timer?.misses[room.me]}>{ratedBotNotice(room.config.clock)}</small>
     {/if}
     {#if overlay}
       <Board

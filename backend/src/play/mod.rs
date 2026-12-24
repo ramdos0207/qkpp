@@ -166,7 +166,9 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
                 .play
                 .rooms
                 .values()
-                .filter(|r| !r.done() && r.visible(db, uid, ""))
+                .filter(|r| {
+                    !r.done() && (!r.paused || r.seat(uid).is_some()) && r.visible(db, uid, "")
+                })
                 .collect();
             rooms.sort_by_key(|r| std::cmp::Reverse((r.seat(uid).is_some(), r.created)));
             let rooms: Vec<_> = rooms.into_iter().map(|r| r.summary(db, uid)).collect();
@@ -946,7 +948,7 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                 room.resume(now);
             }
             "play.action" if room.started() => {
-                if room.paused || room.timer.expired(now) {
+                if room.paused || room.expired(now) {
                     return Err("手番が終了しています。".into());
                 }
                 let index = parse(&data["index"])?;

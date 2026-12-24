@@ -17,6 +17,7 @@
   import {
     accessLabels,
     clockLabel,
+    ratedBotGame,
     roomName,
     enterRoom,
     roomEntry,
@@ -101,7 +102,7 @@
       event: room.custom ? room.eventPreset : undefined,
       info: [
         accessLabels[room.config.access],
-        clockLabel(room.config.clock),
+        clockLabel(room.config.clock, ratedBotGame(room)),
         room.players.length + '人',
         room.config.spectatorHands ? '観戦者に手札を公開' : '',
       ]
@@ -148,7 +149,7 @@
   let onlyAvailable = false
   $: ordered = state.rooms.filter(roomEnabled).sort((a, b) => priority(b) - priority(a))
   $: waiting = ordered.filter((r) => r.phase === 'waiting')
-  $: playing = ordered.filter((r) => r.phase === 'playing')
+  $: playing = ordered.filter((r) => r.phase === 'playing' && !r.paused)
   $: mine = ordered.filter((r) => r.joined || r.invited)
   $: available = waiting.filter((r) => roomEntry(r).action === 'join')
   $: selected =
@@ -165,7 +166,7 @@
       r.host,
       r.label,
       accessLabels[r.access],
-      clockLabel(r.clock),
+      clockLabel(r.clock, ratedBotGame(r)),
       r.ranked ? 'レート戦' : '',
       r.tournament ? '大会' : '',
       r.bots ? 'bot' : '',
@@ -305,7 +306,7 @@
                 </button>
                 {#if row.openHands}<span class="tag">{openHandsLabel}</span>
                 {:else if row.spectatorHands}<span class="tag">観戦者に手札を公開</span>{/if}
-                <div class="muted"><small>{clockLabel(row.clock)}</small></div>
+                <div class="muted"><small>{clockLabel(row.clock, ratedBotGame(row))}</small></div>
               </div>
               <b class="num">
                 {row.seats}{row.capacity ? '/' + row.capacity : ''}人{row.bots

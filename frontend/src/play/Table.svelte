@@ -93,9 +93,16 @@
         } else if (old && old.revision < current.revision) sound('card')
       }
       if (room && room.phase !== next.phase) window.scrollTo(0, 0)
+      const returning = !synchronized && !document.hidden
       room = next
       synchronized = true
-      if (next.paused && next.me != null && next.eventView?.players[next.me]?.active && !busy)
+      if (
+        returning &&
+        next.paused &&
+        next.me != null &&
+        next.eventView?.players[next.me]?.active &&
+        !busy
+      )
         void send('resume')
     } catch (e) {
       if (queue.active && $online && request === generation) {

@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { clockLabel, duration, modeLabels, type Clock } from './api'
+  import { clockLabel, duration, modeLabels, ratedBotNotice, type Clock } from './api'
 
   export let clock: Clock
   export let guest: boolean
   export let friendsOnly: boolean
+  export let ranked: boolean
 
   type Mode = Clock['mode']
   const initial: Record<Mode, number> = {
@@ -100,9 +101,11 @@
     </div>
   {/if}
   {#if clock.mode === 'fischer'}
-    <small class="muted">1局分の持ち時間に、手番を終えるたび加算します。時間切れはパスです。</small>
+    <small class="muted">1局分の持ち時間に、手番を終えるたび加算します。</small>
   {:else if clock.mode === 'none'}
-    <small class="muted">相手が切断しても時間切れになりません。</small>
+    <small class="muted">
+      {ranked ? '対人戦では、' : ''}手番が15分間進まないと休止します。参加者は再開できます。
+    </small>
   {:else if clock.mode === 'correspondence'}
     {#if friendsOnly}
       <small class="muted">通信対局にはフレンドだけが参加できます。手番ごとに通知します。</small>
@@ -111,6 +114,9 @@
         フレンド以外の参加者がいます。時計を変えるか、参加者を確認してください。
       </small>
     {/if}
+  {/if}
+  {#if ranked}
+    <small class="muted">相手が全員botのレート戦では、{ratedBotNotice(clock)}</small>
   {/if}
 </div>
 

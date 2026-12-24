@@ -24,6 +24,7 @@
     solo,
     roomName,
     clockLabel,
+    ratedBotGame,
   } from './play/api'
   import { call, jstDay } from './app'
   import { onDestroy } from 'svelte'
@@ -97,7 +98,9 @@
     void run(() => solo(preset($prefs.botPreset), opponent, $prefs.botSeats))
   }
   $: links = selectedLinks($prefs.homeLinks)
-  $: rooms = lobby.rooms.filter(roomEnabled).sort((a, b) => priority(b) - priority(a))
+  $: rooms = lobby.rooms
+    .filter((r) => !r.paused && roomEnabled(r))
+    .sort((a, b) => priority(b) - priority(a))
   function priority(r: Summary) {
     return r.myTurn ? 5 : r.joined ? 4 : r.invited ? 3 : roomEntry(r).action === 'join' ? 2 : 1
   }
@@ -171,6 +174,7 @@
                 <small class="muted">
                   {room.label}{room.official ? '' : '（改変）'} ・ {clockLabel(
                     room.clock,
+                    ratedBotGame(room),
                   )}{room.ranked ? ' ・ レート戦' : ''}
                 </small>
                 {#if entry.reason}<small class="muted">{entry.reason}</small>{/if}
