@@ -57,8 +57,9 @@ test('TOML presets compile and play on the server, with per-viewer cards and und
   await expect(button('1枚伏せる')).toBeDisabled({ timeout: 25000 })
   await button('推定勝率を表示').click()
   const rates = page.getByRole('region', { name: '推定勝率' })
-  await expect(rates).toContainText(/bot対局[1-9]/, { timeout: 15000 })
-  await expect(rates.locator('b')).toHaveCount(3)
+  // 時間内に1位が確定した局がなければ、手札枚数と手番から概算する。
+  await expect(rates).toContainText(/bot対局[1-9]\d*局|手札枚数と手番から概算/, { timeout: 15000 })
+  await expect(rates.locator('b')).toHaveText(Array(3).fill(/^\d{1,3}\.\d%$/))
   await expect(button('因数を追加')).toHaveCount(0)
   await expect(button('伏せる札　0枚')).toBeVisible()
   await page.locator('.hand button').first().focus()
