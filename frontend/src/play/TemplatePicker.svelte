@@ -3,14 +3,7 @@
   import { me } from '../app'
   import { query } from '../query'
   import { hasRule, modified, openHandsLabel, presetLabel } from '../rules/types'
-  import {
-    accessLabels,
-    clockLabel,
-    matchesTemplate,
-    templateBot,
-    templateEnabled,
-    type Template,
-  } from './api'
+  import { accessLabels, clockLabel, matchesTemplate, templateBot, type Template } from './api'
   import RuleGuide from './RuleGuide.svelte'
 
   export let alone: boolean
@@ -22,7 +15,7 @@
   let selected: string | undefined
   let preview: Template | undefined
   let search = ''
-  $: templates = ($request.data ?? []).filter(templateEnabled)
+  $: templates = $request.data ?? []
   $: items = templates.filter((t) => matchesTemplate(t, search)).reverse()
 
   function first(t: Template) {

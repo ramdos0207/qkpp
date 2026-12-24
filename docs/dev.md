@@ -157,41 +157,17 @@ QK_PORT=8081 docker compose -p qkpp-restore up -d --build
 - Docker の backend イメージには Rust と AssemblyScript の表記を `/usr/share/doc/qk-server/` にも保存します。ベースイメージの OS パッケージは集計対象外です。
 - AssemblyScript の更新時は `mise run --skip-tools rules` を実行し、公式ルール・bot と一緒に [LICENSE と NOTICE](../rules/assemblyscript/) をコミットします。`npm --prefix rules test` でインストール済みの原文との一致を確認できます。
 
-## フロントエンドの機能フラグ
+## フロントエンドの画面とリンク
 
-`VITE_FEATURES` に、表示する機能の名前をカンマ区切りで指定します。`mise run dev`、`npm --prefix frontend run build`、Docker の初期設定では4機能とも無効です。未指定・空文字・一覧にない名前では有効になりません。
+開発サーバー、通常のビルド、Docker のいずれでも、統計・学習・大会・クラブを利用できます。ログインやクラブへの参加が必要な操作には、各機能のアクセス権が適用されます。
 
-| 名前 | 表示する機能 |
-| --- | --- |
-| `stats` | 統計、素数図鑑、プロフィールの成績 |
-| `learn` | 学習（遊び方、詰め問題、局面エディタ、一人で遊ぶ、タイムアタック、デイリーチャレンジ） |
-| `events` | プレイの大会、対局支援からの大会結果の登録 |
-| `clubs` | ユーザーのクラブ、クラブ限定の部屋 |
-
-クラブ限定の大会と団体戦には `events` と `clubs` の両方が必要です。通常の対局支援や対局履歴、局後検討は4機能が無効でも使えます。
-
-```sh
-# 学習だけを使って開発する
-VITE_FEATURES=learn mise run --skip-tools dev
-
-# 統計と学習を有効にした配布用ファイルを作る
-VITE_FEATURES=stats,learn npm --prefix frontend run build
-
-# Docker Compose で大会とクラブを有効にする
-VITE_FEATURES=events,clubs docker compose up -d --build --wait
-```
-
-Docker Compose で設定を保存するには、リポジトリのルートにある `.env` に `VITE_FEATURES=stats` などと記入し、`docker compose up -d --build` を実行します。
-
-変更後は開発サーバーを再起動するか、フロントエンドを再ビルドします。起動済みのコンテナの環境変数やブラウザ設定では切り替えられません。無効な機能はメニュー、検索、ホームのショートカット、通知、他の画面からのリンクに表示されず、URL を直接開くと「ページが見つかりません」と表示されます。フロントエンドの表示だけを制御するため、サーバーの API や記録の保存、アクセス権は変わりません。
-
-機能を追加するときは [`features.ts`](../frontend/src/features.ts) にルート名を登録します。メニューと検索には [`destinations.ts`](../frontend/src/destinations.ts) を使います。画面に直接置くリンクやボタンは `{#if features.learn}` などで囲み、データから取得するリンクは `pageEnabled(path)` で判定します。
+画面のルーティングは [App.svelte](../frontend/src/App.svelte)、メニューや検索、ホームのショートカットの移動先は [destinations.ts](../frontend/src/destinations.ts) で管理します。インストールしたアプリのショートカットは [Web アプリマニフェスト](../frontend/public/manifest.webmanifest) に定義します。
 
 ## テスト
 
 ### 変更箇所の確認
 
-ブラウザテストは名前または行番号（例 `tests/navigation.spec.ts:4`）で選べます。`settings.spec.ts` は `room-settings.spec.ts` にも一致するため、1ファイルに絞るときは `tests/settings.spec.ts` と指定します。関連するケースを一度に指定すると、ブラウザと一時サーバーの起動をまとめられます。画面と機能フラグが同じなら、テストだけを直した後もビルドを再利用できます。
+ブラウザテストは名前または行番号（例 `tests/navigation.spec.ts:3`）で選べます。`settings.spec.ts` は `room-settings.spec.ts` にも一致するため、1ファイルに絞るときは `tests/settings.spec.ts` と指定します。関連するケースを一度に指定すると、ブラウザと一時サーバーの起動をまとめられます。テストだけを直した場合はビルドを再利用できます。
 
 ```sh
 # サーバーを起動せず名前と行番号を調べる
@@ -204,35 +180,28 @@ npm --prefix frontend run test:browser -- navigation.spec.ts -g 'header links|gu
 QK_LAYOUT_PATHS=/settings,/settings/display npm --prefix frontend run test:browser -- layout.spec.ts -g accessibility
 ```
 
-`QK_LAYOUT_PATHS` は [layout.spec.ts](../frontend/tests/layout.spec.ts) の巡回先をカンマ区切りで指定します。ホームは `/` です。未登録の経路や無効な機能を指定すると失敗します。指定を省くと有効な全経路を巡回します。`verify` では常に全機能の全経路を確認します。
+`QK_LAYOUT_PATHS` は [layout.spec.ts](../frontend/tests/layout.spec.ts) の巡回先をカンマ区切りで指定します。ホームは `/` です。未登録の経路を指定すると失敗します。指定を省いた場合と `verify` では、登録済みの全経路を巡回します。
 
 一時サーバーでの試し対局も `node --test --test-name-pattern='^doubt' frontend/scripts/event-presets.mjs` のように名前で選べます。全件は `node frontend/scripts/event-presets.mjs` です。各ケースは別のゲストで開始し、ビルド回数の上限に合わせてケースの合間に一時サーバーを切り替えます。
 
 ### まとめて検証する場合
 
 - `mise run --skip-tools check` はルールの再現性、一時サーバーでの試し対局、Rust のテスト、Svelte の型、フロントのビルドを確認します。
-- `mise run --skip-tools verify` は `check` に加え、書式、Clippy、JSON ファイルを使った API 契約、Chromium を使ったブラウザ操作を確認します。API 契約とブラウザの各テストが専用のサーバーを起動します。通常ビルドで機能フラグを検査した後、全機能を有効にしたテスト用ビルドを `frontend/.vite/test` に作成し、ブラウザテストを一通り実行します。
+- `mise run --skip-tools verify` は `check` に加え、書式、Clippy、JSON ファイルを使った API 契約、Chromium を使ったブラウザ操作を確認します。API 契約とブラウザの各テストが専用のサーバーを起動します。ブラウザテストは `check` で生成した `frontend/dist` を使って全件実行します。
 - `QK_CONTRACT_POSTGRES=1 mise run --skip-tools contract` は専用の PostgreSQL 16 を Docker で起動し、[初期化・ロールバックと API 契約](../scripts/contract/README.md) を確認します。
 - 1年分の記録で集計を検査する場合は、テスト専用の PostgreSQL 16 のソケットディレクトリを `QK_TEST_POSTGRES_SOCKET` に設定し、`cargo test --locked -p qk-server storage::tests::postgres_year_of_activity -- --ignored --exact --nocapture` を実行します。専用スキーマに50人が1日4局ずつ対戦した想定で36,500局、365,000手の集計用データを生成し、ページ間の重複や応答サイズ、50セッションでの図鑑と成績の同時取得を確認します。リプレイの本体やブラウザとの通信は含みません。所要時間は環境で変わるため合否の判定には使いません。
 - `npm --prefix frontend run test:browser` はビルド済みの画面を使い、同じファイルのケースも並列で実行します。既定のワーカー数は利用可能な CPU 数に応じて最大4です。`npm --prefix frontend run test:browser -- tests/play.spec.ts --workers=1` のように並列数を指定できます。Service Worker は本番ビルドで生成します。
 - [共通のテスト設定](../frontend/tests/fixtures.ts) でワーカーごとに一時サーバー、保存先、コンパイラを分けます。同じワーカーのケース間ではサーバーを再利用します。登録やログインの回数制限を共有できない `platform.spec.ts` はケースごとに専用サーバーを使います。
 - `mise run --skip-tools e2e` は起動中の開発用インスタンスにデータを書き込むため、既定では直列実行です。初期の接続先は `http://127.0.0.1:5173` です。
 
-ブラウザテストを個別に実行するときは、ビルドまたは開発サーバーと同じ `VITE_FEATURES` をテストにも設定します。無効な機能が必要なテストはスキップします。
-
-```sh
-VITE_FEATURES=stats,learn npm --prefix frontend run build
-VITE_FEATURES=stats,learn npm --prefix frontend run test:browser -- features.spec.ts navigation.spec.ts
-```
-
 ### GitHub Actions
 
 [CI](../.github/workflows/ci.yml) はプルリクエストと `main` への push で次の2種類のジョブを並行して実行します。Actions 画面から手動でも実行できます。
 
 - **Verify** は `mise.toml` のツールを使い、`setup`、Chromium のインストール、`verify`、PostgreSQL 版の `contract` を実行します。Playwright の `test.only` が残っていると CI は失敗します。ブラウザテストの失敗箇所は GitHub 上で確認でき、スクリーンショットなどは実行結果の `playwright-results` に7日間保存されます。
-- **Docker Compose** は linux/amd64 と linux/arm64 のそれぞれで全機能を有効にした配布用イメージをビルドし、全サービスの起動後に nginx 経由で API、Service Worker、Wasm、アイコンを取得します。失敗時はサービスのログを表示し、終了時に CI 専用のコンテナとボリュームを削除します。
+- **Docker Compose** は linux/amd64 と linux/arm64 のそれぞれで配布用イメージをビルドし、全サービスの起動後に nginx 経由で API、Service Worker、Wasm、アイコンを取得します。失敗時はサービスのログを表示し、終了時に CI 専用のコンテナとボリュームを削除します。
 
-`main` への push では、上記の検証と並行して **Build GHCR images** が linux/amd64 と linux/arm64 向けのイメージをビルドします。フロントエンドでは `stats,learn,events,clubs` の全機能を有効にします。各ビルドが終わると、`ghcr.io/ramdos0207/qkpp-frontend`、`ghcr.io/ramdos0207/qkpp-backend`、`ghcr.io/ramdos0207/qkpp-compiler` に `<SHA>-amd64` または `<SHA>-arm64` のタグで push します。
+`main` への push では、上記の検証と並行して **Build GHCR images** が linux/amd64 と linux/arm64 向けのイメージをビルドします。各ビルドが終わると、`ghcr.io/ramdos0207/qkpp-frontend`、`ghcr.io/ramdos0207/qkpp-backend`、`ghcr.io/ramdos0207/qkpp-compiler` に `<SHA>-amd64` または `<SHA>-arm64` のタグで push します。
 
 **Publish multi-platform images to GHCR** はすべての検証とビルドが成功した後に、両アーキテクチャをまとめたタグをコミット SHA（全文）、`latest` の順に公開します。プルリクエストと手動実行では GHCR に push しません。
 
@@ -242,7 +211,7 @@ VITE_FEATURES=stats,learn npm --prefix frontend run test:browser -- features.spe
 
 ```sh
 # 専用のデバッグサーバーとブラウザだけを午前0時直前に合わせて日付変更を確認
-VITE_FEATURES=learn npm --prefix frontend run build
+npm --prefix frontend run build
 npm --prefix frontend run test:browser -- --midnight-fast
 # 本番ビルドと一時サーバーで日本時間の午前0時まで待つ。15秒以上前に開始
 npm --prefix frontend run test:browser -- --midnight

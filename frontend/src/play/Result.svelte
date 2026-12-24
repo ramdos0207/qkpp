@@ -1,6 +1,5 @@
 <script lang="ts">
   import { cardsOnly } from './mode'
-  import { features } from '../features'
   import { Download, FileImage } from 'lucide-svelte'
   import { me, numberInfo, toast } from '../app'
   import { previousResult, rematch, type Active, type Send } from './api'
@@ -39,14 +38,13 @@
   $: view = room.view
   $: privateKey = room.config.access === 'private' ? room.key || secret : ''
   $: replay = replayPath(room.id, room.practiceFrom || 0, false, privateKey)
-  $: own = features.stats ? room.result?.[$me.id] : undefined
+  $: own = room.result?.[$me.id]
   $: mine = view.log
     .slice(room.practiceFrom || 0)
     .filter((m) => m.seat === room.me && !m.penalty && m.value && m.value !== 'X')
   $: values = Array.from(new Set(mine.map((m) => m.value)))
   $: classic = cardsOnly(room.config.settings)
-  $: rematchEnabled =
-    !room.tournament && !room.practice && (features.clubs || room.config.access !== 'club')
+  $: rematchEnabled = !room.tournament && !room.practice
   $: replayable = rematchEnabled && room.me !== null && room.players[room.me].uid === $me.id
   $: quick =
     replayable &&

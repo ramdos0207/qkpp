@@ -1,4 +1,3 @@
-import { requireFeatures } from './features'
 import { test, expect } from './fixtures'
 import { exactPosition, position, type Entry } from '../src/stats/model'
 import { initialView, knownStars, skyField, visibleStars } from '../src/stats/sky'
@@ -64,7 +63,6 @@ test('only encountered composites join the primes on the spiral', () => {
 })
 
 test('personal stars light up on home and stay selected when zooming in', async ({ page }) => {
-  requireFeatures('stats')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/math/lookup/47')
   await expect(page.getByText('No.15', { exact: true })).toBeVisible()
@@ -103,7 +101,6 @@ test('personal stars light up on home and stay selected when zooming in', async 
 test('click, drag and wheel keep the same composite at its displayed location', async ({
   page,
 }) => {
-  requireFeatures('stats')
   await page.goto('/#/math/lookup/57')
   await expect(page.getByRole('heading', { name: '合成数', exact: true })).toBeVisible()
   await page.goto('/#/stats/sky')
@@ -157,7 +154,6 @@ test('click, drag and wheel keep the same composite at its displayed location', 
 test('the sky fills the remaining viewport and details clear the controls at enlarged text sizes', async ({
   page,
 }) => {
-  requireFeatures('stats')
   await page.addInitScript(() =>
     localStorage.setItem(
       'qk.v1.prefs',
@@ -203,7 +199,6 @@ test('the sky fills the remaining viewport and details clear the controls at enl
 })
 
 test('two fingers zoom around the midpoint without selecting a star', async ({ browser }) => {
-  requireFeatures('stats')
   const page = await browser.newPage({ hasTouch: true, viewport: { width: 360, height: 800 } })
   try {
     await page.goto('/#/stats/sky')

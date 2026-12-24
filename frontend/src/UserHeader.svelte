@@ -1,7 +1,6 @@
 <script lang="ts">
   import { me } from './app'
   import { userTabs } from './destinations'
-  import { features } from './features'
 
   export let active: string
   export let mine = true
@@ -13,7 +12,7 @@
   {#if !showTabs}
     <div class="row">
       <a href="#/user/search">ユーザーを探す</a>
-      {#if features.clubs}<a href="#/clubs">クラブ</a>{/if}
+      <a href="#/clubs">クラブ</a>
     </div>
   {/if}
 </div>

@@ -1,4 +1,3 @@
-import { requireFeatures } from './features'
 import { defaults } from '../src/numbers/position'
 import { importSetup, portable } from '../src/numbers/position-share'
 import { finish } from '../src/plans/finish'
@@ -419,7 +418,6 @@ test('live judging and score entry at 360px', async ({ page }) => {
 test('long book entries keep exact counts, quick navigation and the encounter tabs at 360px', async ({
   page,
 }) => {
-  requireFeatures('stats')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/stats/book')
   const modal = page.getByRole('dialog')
@@ -460,7 +458,6 @@ test('long book entries keep exact counts, quick navigation and the encounter ta
 })
 
 test('an old list bookmark opens the searchable book', async ({ page }) => {
-  requireFeatures('stats')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/math/lookup/QK')
   await expect(page.getByText('No.198', { exact: true })).toBeVisible()
@@ -475,7 +472,6 @@ test('an old list bookmark opens the searchable book', async ({ page }) => {
 test('play a lesson, solve the alternate factorization and inspect the solution', async ({
   page,
 }) => {
-  requireFeatures('learn')
   await page.goto('/#/learn/tutorial')
   await expect(page.getByLabel('お題の値')).toHaveText('7と8、素数はどちら？')
   await expect(page.getByText(/^手札\s*2枚$/)).toHaveCount(1)
@@ -507,7 +503,6 @@ async function submitLesson(page: Page, keys: string) {
 test('tutorial explains the count, field value and divisor without giving away the answer', async ({
   page,
 }) => {
-  requireFeatures('learn')
   await page.goto('/#/learn/tutorial')
   const feedback = page.locator('main p[role="status"]')
   await button(page, '2. 同じ枚数で返す').click()
@@ -534,7 +529,6 @@ test('tutorial explains the count, field value and divisor without giving away t
 test('tutorial compares the declared number and accepts different winning joker plays', async ({
   page,
 }) => {
-  requireFeatures('learn')
   await page.goto('/#/learn/tutorial')
   await button(page, '6. ジョーカーを宣言する').click()
   await submitLesson(page, 'x9v8')
@@ -556,7 +550,6 @@ test('tutorial compares the declared number and accepts different winning joker 
 })
 
 test('tutorial names the special plays for 57 and 1729', async ({ page }) => {
-  requireFeatures('learn')
   await page.goto('/#/learn/tutorial')
   await button(page, '7. 57で場を流す').click()
   for (const pair of ['25', '27', '52', '72', '75']) {
@@ -583,7 +576,6 @@ test('tutorial names the special plays for 57 and 1729', async ({ page }) => {
 test('tutorial checks the equation, including the order of factors and composite exponents', async ({
   page,
 }) => {
-  requireFeatures('learn')
   await page.goto('/#/learn/tutorial')
   await button(page, '9. 合成数出し').click()
   await submitLesson(page, '6')
@@ -601,7 +593,6 @@ test('tutorial checks the equation, including the order of factors and composite
 })
 
 test('solo explains both races and starts each in one step', async ({ page }) => {
-  requireFeatures('learn')
   const starts: boolean[] = []
   page.on('websocket', (socket) => {
     socket.on('framesent', ({ payload }) => {
@@ -636,7 +627,6 @@ test('solo explains both races and starts each in one step', async ({ page }) =>
 })
 
 test('daily deal is playable and identical in isolated sessions', async ({ browser, page }) => {
-  requireFeatures('learn')
   const other = await browser.newPage()
   try {
     await page.goto('/#/learn/daily')
@@ -660,7 +650,6 @@ test('daily deal is playable and identical in isolated sessions', async ({ brows
 test('the daily challenge turns over at JST midnight without interrupting time trials', async ({
   page,
 }) => {
-  requireFeatures('learn')
   // Only the browser clock changes here. The real server-side rollover is
   // checked separately by the midnight browser suite.
   await page.clock.install({ time: new Date('2026-06-01T23:59:00+09:00') })
@@ -682,7 +671,6 @@ test('the daily challenge turns over at JST midnight without interrupting time t
 test('a score with a draw and penalty can be checked and reopened on a server table', async ({
   page,
 }) => {
-  requireFeatures('learn')
   await page.goto('/#/math/live')
   await button(page, '審判+記録').click()
   await page.getByLabel('フル数譜モード').check()
@@ -712,7 +700,6 @@ test('a score with a draw and penalty can be checked and reopened on a server ta
 test('the position editor uses independent server trials for analysis and candidate checks', async ({
   page,
 }) => {
-  requireFeatures('learn')
   const commands: string[] = []
   page.on('websocket', (socket) => {
     socket.on('framesent', ({ payload }) => {
@@ -760,7 +747,6 @@ test('the position editor uses independent server trials for analysis and candid
 test('rule comparison keeps both orders, checks expectations and opens the chosen trial', async ({
   page,
 }) => {
-  requireFeatures('learn')
   await page.addInitScript(() =>
     localStorage.setItem(
       'qk.v1.prefs',
@@ -822,7 +808,6 @@ test('rule comparison keeps both orders, checks expectations and opens the chose
 test('rule comparison reconstructs the selected turns and respects omitted expectations', async ({
   page,
 }) => {
-  requireFeatures('learn')
   await page.goto('/#/learn/editor')
   await button(page, 'ここから手を試す').click()
   await page.locator('button[data-rank="5"]').click()
@@ -852,7 +837,6 @@ test('rule comparison reconstructs the selected turns and respects omitted expec
 })
 
 test('verifies the editor, solves as a human and saves unverified drafts', async ({ page }) => {
-  requireFeatures('learn')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/learn/editor')
   await button(page, '必勝手順を検証').click()
@@ -881,7 +865,6 @@ test('verifies the editor, solves as a human and saves unverified drafts', async
 })
 
 test('filter the official lessons by book or rule and see a hint on a phone', async ({ page }) => {
-  requireFeatures('learn')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/learn/puzzles')
   await button(page, '公式').click()
@@ -924,7 +907,6 @@ async function registerAuthor(page: Page, user: string) {
 test('copying official rules opens the named preset version with the current seat count', async ({
   page,
 }) => {
-  requireFeatures('learn')
   await page.goto('/#/learn/editor')
   await button(page, '配札・判定を変更').click()
   await button(page, 'ルールだけを複製して編集').click()
@@ -946,7 +928,6 @@ test('shared positions pin the preset version and reject invalid CPU hands', () 
 test('the editor excludes the CPU hand from card placement, the limit and shared positions', async ({
   page,
 }) => {
-  requireFeatures('learn')
   await page.addInitScript(() =>
     localStorage.setItem(
       'qk.v1.prefs',
@@ -987,7 +968,6 @@ test('the editor excludes the CPU hand from card placement, the limit and shared
 })
 
 test('keep-turn puzzles have no CPU hand and end as soon as the turn changes', async ({ page }) => {
-  requireFeatures('learn')
   await page.setViewportSize({ width: 360, height: 800 })
   await registerAuthor(page, 'keep' + crypto.randomUUID().slice(0, 8))
   await page.goto('/#/learn/editor')
@@ -1067,7 +1047,6 @@ test('keep-turn puzzles have no CPU hand and end as soon as the turn changes', a
 test('classic puzzles preserve suits in the actual moves and solution and keep strengths out of the book', async ({
   page,
 }) => {
-  requireFeatures('learn', 'stats')
   await page.setViewportSize({ width: 360, height: 800 })
   await registerAuthor(page, 'suit' + crypto.randomUUID().slice(0, 8))
   await page.goto('/#/learn/editor')
@@ -1093,7 +1072,6 @@ test('classic puzzles preserve suits in the actual moves and solution and keep s
 })
 
 test('restart a lost puzzle without rating the second attempt', async ({ page }) => {
-  requireFeatures('learn')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/learn/puzzles/cut')
   await select(page, '3')
@@ -1117,7 +1095,6 @@ test('restart a lost puzzle without rating the second attempt', async ({ page })
 })
 
 test('reveal the solution after a draw and an incorrect declaration', async ({ page }) => {
-  requireFeatures('learn')
   await page.goto('/#/learn/puzzles/detour')
   await button(page, '引く').click()
   await select(page, '2')
@@ -1132,7 +1109,6 @@ test('reveal the solution after a draw and an incorrect declaration', async ({ p
 })
 
 test('tutorial runs 1001 and 2001 checks on the same number', async ({ page }) => {
-  requireFeatures('learn')
   await page.goto('/#/learn/tutorial')
   await button(page, '判定のコツ').click()
   await expect(page.getByText('何を残すか')).toHaveCount(0)
@@ -1154,7 +1130,6 @@ test('tutorial runs 1001 and 2001 checks on the same number', async ({ page }) =
 test('a joker can declare zero inside a number and a thirteen-card solution fits a phone', async ({
   page,
 }) => {
-  requireFeatures('learn')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/learn/puzzles/wild-zero')
   await expect(button(page, '出す')).toBeVisible()
@@ -1200,7 +1175,6 @@ test('registered players can publish puzzles and reveal another author’s solut
   page,
   browser,
 }) => {
-  requireFeatures('learn')
   const other = await browser.newPage()
   const session = Math.random().toString(36).slice(-8)
   try {
@@ -1275,7 +1249,6 @@ test('local judging and score entry work without connectivity', async ({ context
 test('position editor shows rules next to the deck and preserves the cards when closing', async ({
   page,
 }) => {
-  requireFeatures('learn')
   await page.setViewportSize({ width: 1280, height: 820 })
   await page.goto('/#/learn/editor')
   const hand = page.getByLabel('自分の手札（第1席）')

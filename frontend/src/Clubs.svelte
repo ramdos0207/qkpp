@@ -2,7 +2,7 @@
   import Pager from './Pager.svelte'
   import { route, me, go, toast, type Identity } from './app'
   import { query, mutate } from './query'
-  import { create, enterRoom, roomEnabled, roomEntry, roomName, type Lobby } from './play/api'
+  import { create, enterRoom, roomEntry, roomName, type Lobby } from './play/api'
   import Avatar from './Avatar.svelte'
   import UserHeader from './UserHeader.svelte'
   import Share from './play/Share.svelte'
@@ -39,7 +39,7 @@
   $: club = $detail.data
   $: mine = club?.owner.id === $me.id
   $: lobby = query<Lobby>('play.lobby', {}, !!club?.joined)
-  $: rooms = $lobby.data?.rooms.filter((r) => r.club === key && roomEnabled(r)) || []
+  $: rooms = $lobby.data?.rooms.filter((r) => r.club === key) || []
   $: members = (club?.members || [])
     .map((p, index) => ({ ...p, rank: index + 1 }))
     .filter(

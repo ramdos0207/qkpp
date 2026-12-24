@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { features } from '../features'
   import { onDestroy } from 'svelte'
   import { presets } from '../rules/types'
   import HandFlow from '../play/HandFlow.svelte'
@@ -219,23 +218,23 @@
         <button class="link" on:click={() => select(count)}>止まった手を見る</button>
       </div>
     {/if}
-    {#if features.learn}<div class="row">
-        {#if count === 0}
-          <button on:click={() => analyze(0)}>初期配置を編集</button>
+    <div class="row">
+      {#if count === 0}
+        <button on:click={() => analyze(0)}>初期配置を編集</button>
+      {:else}
+        {#if index !== undefined && index < count && focus}
+          <button class="primary" on:click={() => index !== undefined && analyze(index)}>
+            {index + 1}手目の直前を検討
+          </button>
+          <button on:click={() => index !== undefined && analyze(index + 1)}>
+            {index + 1}手目の後を検討
+          </button>
         {:else}
-          {#if index !== undefined && index < count && focus}
-            <button class="primary" on:click={() => index !== undefined && analyze(index)}>
-              {index + 1}手目の直前を検討
-            </button>
-            <button on:click={() => index !== undefined && analyze(index + 1)}>
-              {index + 1}手目の後を検討
-            </button>
-          {:else}
-            <button class="primary" on:click={() => analyze(count)}>{count}手目の後を検討</button>
-          {/if}
-          {#if index !== 0}<button on:click={() => analyze(0)}>最初から検討</button>{/if}
+          <button class="primary" on:click={() => analyze(count)}>{count}手目の後を検討</button>
         {/if}
-      </div>{/if}
+        {#if index !== 0}<button on:click={() => analyze(0)}>最初から検討</button>{/if}
+      {/if}
+    </div>
   {/if}
 </div>
 

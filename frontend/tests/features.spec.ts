@@ -1,33 +1,15 @@
 import { expect, test, type Page } from './fixtures'
-import { parseFeatures } from '../src/features'
-import { flags } from './features'
-
-const sections = Object.keys(flags) as (keyof typeof flags)[]
-const disabled = sections.filter((key) => !flags[key])
-
-test('feature names are opt-in and matched individually', () => {
-  expect(parseFeatures()).toEqual({ learn: false, stats: false, clubs: false, events: false })
-  expect(parseFeatures('events, learn,clubs-disabled,statistics')).toEqual({
-    learn: true,
-    stats: false,
-    clubs: false,
-    events: true,
-  })
-})
 
 const removedLessons = ['drill', 'families', 'arrange', 'recall', 'review', 'revisit', 'plan']
 
-async function checkLinks(page: Page) {
+async function checkRemovedLinks(page: Page) {
   await expect(
     page.locator(removedLessons.map((name) => `a[href^="#/learn/${name}"]`).join(',')),
   ).toHaveCount(0)
   await expect(page.locator('a[href="#/stats/goals"]')).toHaveCount(0)
-  for (const key of disabled) {
-    await expect(page.locator(`a[href="#/${key}"], a[href^="#/${key}/"]`)).toHaveCount(0)
-  }
 }
 
-test('navigation, stored shortcuts, finder and app shortcuts follow the build', async ({
+test('home and finder show saved shortcuts and the app includes learning', async ({
   page,
   request,
 }) => {
@@ -51,34 +33,37 @@ test('navigation, stored shortcuts, finder and app shortcuts follow the build', 
   await page.goto('/')
   await expect(page.getByText(/^\d+室$/)).toBeVisible()
   await expect.poll(() => operations.has('play.lobby')).toBe(true)
-  expect(operations.has('stats.profile')).toBe(flags.stats)
-  expect(operations.has('learn.catalog')).toBe(flags.learn)
+  await expect.poll(() => operations.has('stats.profile')).toBe(true)
+  await expect.poll(() => operations.has('learn.catalog')).toBe(true)
   const shortcuts = page.getByRole('navigation', { name: 'よく使う機能' })
-  await expect(shortcuts.locator('[href="#/history"]')).toBeVisible()
-  for (const key of sections) {
-    await expect(shortcuts.locator(`[href^="#/${key}"]`)).toHaveCount(Number(flags[key]))
+  const paths = ['stats/sky', 'learn/solo', 'clubs', 'events', 'history']
+  for (const path of paths) {
+    await expect(shortcuts.locator('[href="#/' + path + '"]')).toBeVisible()
   }
   const app = await (await request.get('/manifest.webmanifest')).json()
-  expect(app.shortcuts.some((item: { url: string }) => item.url === '/#/learn')).toBe(flags.learn)
+  expect(app.shortcuts).toContainEqual({ name: '今日の学習', url: '/#/learn' })
   for (const width of [360, 767, 768, 769, 1280]) {
     await page.setViewportSize({ width, height: 820 })
     if (width < 768) await page.getByRole('button', { name: 'メニューを開く' }).click()
-    await checkLinks(page)
+    await checkRemovedLinks(page)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     await page.keyboard.press('Escape')
   }
   await page.keyboard.press('Control+k')
   const finder = page.getByRole('dialog', { name: '機能を探す' })
   await expect(finder).toBeVisible()
-  await checkLinks(page)
+  for (const path of paths) {
+    await expect(finder.locator('[href="#/' + path + '"]')).toBeVisible()
+  }
+  await checkRemovedLinks(page)
   await finder.getByRole('searchbox').fill('467')
   await expect(finder.locator('[href="#/math/hand/467"]')).toBeVisible()
-  await checkLinks(page)
+  await checkRemovedLinks(page)
   await finder.locator('[href="#/math/hand/467"]').press('Enter')
   await expect(page.getByRole('heading', { name: /出せる数/ })).toBeVisible()
   await page.getByRole('button', { name: '67を出した後の手札', exact: true }).click()
   await expect(page.getByRole('button', { name: '残りで探す' })).toBeVisible()
-  await checkLinks(page)
+  await checkRemovedLinks(page)
 })
 
 test('removed learning pages and their deep links are unavailable', async ({ page }) => {
@@ -94,27 +79,17 @@ test('removed learning pages and their deep links are unavailable', async ({ pag
   }
 })
 
-test('disabled deep links cannot load a feature, including event scorekeeping', async ({
-  page,
-}) => {
-  const paths = {
-    stats: ['stats', 'stats/sky', 'stats/primes', 'guide/book'],
-    learn: ['learn', 'learn/editor', 'learn/puzzles/cut', '%6cearn/tutorial'],
-    events: ['events', 'events/new', 'math/live/example/table'],
-    clubs: ['clubs', 'clubs/example'],
-  }
-  for (const path of disabled.flatMap((key) => paths[key])) {
-    await page.goto('/#/' + path)
-    await expect(page.getByRole('heading', { name: 'ページが見つかりません' })).toBeVisible()
-    await checkLinks(page)
-  }
+test('event scorekeeping and standalone scorekeeping open directly', async ({ page }) => {
+  await page.goto('/#/math/live/example/table')
+  await expect(page.getByRole('link', { name: '大会に戻る' })).toHaveAttribute(
+    'href',
+    '#/events/example',
+  )
   await page.goto('/#/math/live')
   await expect(page.getByRole('button', { name: '対局を始める' })).toBeVisible()
 })
 
-test('cross-links from guides, settings, profiles and other features respect the build', async ({
-  page,
-}) => {
+test('current pages open directly and omit links to retired pages', async ({ page }) => {
   for (const path of [
     'play',
     'user',
@@ -124,9 +99,15 @@ test('cross-links from guides, settings, profiles and other features respect the
     'guide/review',
     'settings/home',
     'settings/notices',
-    ...(flags.stats ? ['stats/book', 'stats/primes', 'guide/book'] : []),
-    ...(flags.learn ? ['learn', 'learn/solo', 'learn/puzzles', 'learn/tutorial'] : []),
-    ...(flags.events ? ['events'] : []),
+    'stats/book',
+    'stats/primes',
+    'guide/book',
+    'learn',
+    'learn/solo',
+    'learn/puzzles',
+    'learn/tutorial',
+    'events',
+    'clubs',
   ]) {
     await page.goto('/#/' + path)
     await expect(page.locator('main h1').first()).toBeAttached()
@@ -136,24 +117,24 @@ test('cross-links from guides, settings, profiles and other features respect the
       await expect(page.getByText('組み切りの練習')).toHaveCount(0)
     }
     if (path === 'settings/notices') {
-      await expect(page.getByText('大会の開始・呼び出し')).toHaveCount(Number(flags.events))
-      await expect(page.getByText('クラブの参加申請・承認')).toHaveCount(Number(flags.clubs))
+      await expect(page.getByText('大会の開始・呼び出し')).toBeVisible()
+      await expect(page.getByText('クラブの参加申請・承認')).toBeVisible()
     }
     if (path === 'stats/primes') {
       await expect(page.getByRole('heading', { name: '自分の素数の早見表' })).toBeVisible()
       await expect(page.getByText(/この範囲で練習/)).toHaveCount(0)
     }
-    await checkLinks(page)
+    await checkRemovedLinks(page)
   }
 })
 
-test('review keeps play available and only offers the editor with learning', async ({ page }) => {
+test('club access is available in room settings and review offers the editor', async ({ page }) => {
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await page.goto('/#/play')
   await button('部屋を作る').click()
   await button('設定を変更').click()
   const settings = page.getByRole('dialog')
-  await expect(settings.locator('option[value="club"]')).toHaveCount(Number(flags.clubs))
+  await expect(settings.locator('option[value="club"]')).toHaveCount(1)
   await settings.getByLabel('先手').selectOption({ index: 1 })
   await button('設定を保存').click()
   await button('botを追加').click()
@@ -163,18 +144,20 @@ test('review keeps play available and only offers the editor with learning', asy
   await button('投了する').click()
   await page.getByRole('link', { name: '局後検討' }).click()
   await expect(button('そのまま指す')).toBeEnabled()
-  await expect(button('局面エディタで調整する')).toHaveCount(Number(flags.learn))
-  await checkLinks(page)
+  await expect(button('局面エディタで調整する')).toBeVisible()
+  await checkRemovedLinks(page)
 })
 
-test('the inbox and unread count exclude notices for disabled features', async ({ page }) => {
+test('the inbox and unread count exclude retired lessons and include events and clubs', async ({
+  page,
+}) => {
   const entries = [
     { kind: 'follow', path: '/user/example', message: 'フォローのお知らせ', visible: true },
-    { kind: 'event', path: '/room/example', message: '大会の呼び出し', visible: flags.events },
-    { kind: 'club', path: '/clubs/example', message: 'クラブの承認', visible: flags.clubs },
+    { kind: 'event', path: '/room/example', message: '大会の呼び出し', visible: true },
+    { kind: 'club', path: '/clubs/example', message: 'クラブの承認', visible: true },
     { kind: 'other', path: '/learn/plan/467', message: '練習のお知らせ', visible: false },
-    { kind: 'other', path: '/learn/puzzles/cut', message: '詰めのお知らせ', visible: flags.learn },
-    { kind: 'other', path: '/stats/sky', message: '統計のお知らせ', visible: flags.stats },
+    { kind: 'other', path: '/learn/puzzles/cut', message: '詰めのお知らせ', visible: true },
+    { kind: 'other', path: '/stats/sky', message: '統計のお知らせ', visible: true },
   ]
   const notices = entries.map(({ kind, path, message }, id) => ({
     id: String(id),

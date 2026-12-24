@@ -13,6 +13,6 @@
 
 1. Svelte・TypeScript の実装を変えたら `npm --prefix frontend run check` で診断を確認します。
 2. `npm --prefix frontend run test:e2e -- tests/play.spec.ts --list` でケース名と行番号を調べられます。純粋な関数だけのテストは `npm --prefix frontend run test:e2e -- tests/play.spec.ts -g 'Timer warnings'` のようにビルドなしで実行できます。
-3. 画面や API を使うケースには一時サーバー付きの `test:browser` を使います。初回や `math/` の変更後は `mise run --skip-tools wasm`、初回や画面・Wasm・機能フラグの変更後は `npm --prefix frontend run build` を実行します。[VITE_FEATURES](../docs/dev.md#フロントエンドの機能フラグ) はビルドとテストで揃え、対象がスキップされていないか確認します。
+3. 画面や API を使うケースには一時サーバー付きの `test:browser` を使います。初回や `math/` の変更後は `mise run --skip-tools wasm`、初回や画面・Wasm の変更後は `npm --prefix frontend run build` を実行します。対象がスキップされていないか確認します。
 4. 操作の確認は `npm --prefix frontend run test:browser -- tests/navigation.spec.ts -g 'header links'` のように絞ります。特に `play`、`platform`、`numbers`、`event-presets` はファイル単位で長くかかります。ファイル名は部分一致するので `tests/` から指定し、関連するケースを一度の起動にまとめます。
 5. レイアウトは `QK_LAYOUT_PATHS=/settings/display npm --prefix frontend run test:browser -- layout.spec.ts -g accessibility` で変更画面を確認します。[複数画面の指定方法](../docs/dev.md#テスト) も参照してください。共通レイアウトの変更では指定を外して全画面を確認します。幅 360px、768px の前後、PC 幅での表示と操作、文字や札の拡大、配色、キーボード操作は関連ケースで足りない部分を補います。

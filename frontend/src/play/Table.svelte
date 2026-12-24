@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import { call, go, online, prefs, quietNow, tableRevision, toast, sound } from '../app'
-  import { roomEnabled, type Room, type Active } from './api'
+  import type { Room, Active } from './api'
   import { queueRefresh } from './refresh'
   import ClockWarning from './ClockWarning.svelte'
   import Waiting from './Waiting.svelte'
@@ -71,11 +71,6 @@
     try {
       const next = await call<Room>('play.room', { id, key: secret, spectator })
       if (!queue.active || !$online || request !== generation) return
-      if (!roomEnabled(next)) {
-        room = undefined
-        failure = '部屋が見つかりません。ロビーから部屋を選んでください。'
-        return
-      }
       clockOffset = next.now - (start + Date.now()) / 2
       failure = ''
       // Every table is played on the event view. A finished standard table

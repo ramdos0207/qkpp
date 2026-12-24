@@ -1,7 +1,6 @@
 import { test, expect } from './fixtures'
 import { withPreview } from '../scripts/test-server.mjs'
 import { mockTraq } from '../../scripts/contract/traq.cjs'
-import { flags } from './features'
 
 test.skip(process.env.QK_ISOLATE_ACCOUNTS !== '1', 'Uses isolated servers and a local traQ issuer')
 
@@ -102,11 +101,7 @@ test('traQ consent, retry, login, logout and withdrawal', async ({ page }) => {
       await main.getByRole('button', { name: 'メールアドレスで新規登録' }).click()
       await expect(page).toHaveURL(origin + '/#/user/register')
       await expect(page.getByLabel('表示名', { exact: true })).toBeVisible()
-      await expect(main).toContainText(
-        flags.stats
-          ? '今日のゲスト対局と図鑑の記録を引き継ぎます。'
-          : '今日のゲスト対局の記録を引き継ぎます。',
-      )
+      await expect(main).toContainText('今日のゲスト対局と図鑑の記録を引き継ぎます。')
       await expect(main.getByLabel('ゲスト名')).toHaveCount(0)
       await expect(login).toHaveCount(0)
       await back.click()

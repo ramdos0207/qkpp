@@ -74,12 +74,5 @@ run = [
   "cargo fmt --all -- --check",
   "cargo clippy --locked --workspace --all-targets -- -D warnings",
   "npm --prefix scripts/contract test",
-  "npm --prefix frontend run test:browser -- features.spec.ts",
-  """
-  # Keep the normal build in dist. Exercise the full UI in a separate preview.
-  unset QK_LAYOUT_PATHS
-  export VITE_FEATURES=stats,learn,events,clubs
-  export QK_TEST_BUILD=1
-  npm --prefix frontend run build && npm --prefix frontend run test:browser
-  """,
+  "unset QK_LAYOUT_PATHS && npm --prefix frontend run test:browser",
 ]

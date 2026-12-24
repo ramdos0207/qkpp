@@ -1,5 +1,4 @@
 import { test, expect, type Page } from './fixtures'
-import { requireFeatures } from './features'
 
 async function checkWidths(page: Page) {
   await page.evaluate(() => document.fonts.ready)
@@ -12,7 +11,6 @@ async function checkWidths(page: Page) {
 }
 
 test('large lists keep a bounded page and reset after filtering', async ({ page }) => {
-  requireFeatures('events', 'clubs', 'learn', 'stats')
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.addInitScript(() =>

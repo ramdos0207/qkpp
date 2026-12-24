@@ -3,7 +3,7 @@
   import Share from '../play/Share.svelte'
   import { query, mutate } from '../query'
   import { downloadCalendar } from './calendar'
-  import { eventEnabled, labels, tablePath, type EventDetail } from './model'
+  import { labels, tablePath, type EventDetail } from './model'
   import Overview from './Overview.svelte'
   import Registration from './Registration.svelte'
   import Rosters from './Rosters.svelte'
@@ -54,7 +54,6 @@
 
 {#if $details.error}<p class="error" role="alert">{$details.error}</p>
 {:else if !current}<p class="muted">大会を読み込んでいます。</p>
-{:else if !eventEnabled(current)}<p>ページが見つかりません</p>
 {:else}
   <div class="panel stack">
     <div class="spread">

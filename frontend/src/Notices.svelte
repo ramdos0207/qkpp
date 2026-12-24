@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { noticeEnabled } from './features'
   import { mutate } from './query'
   import { notices, type Notice } from './notices'
   import { dateText, go, online } from './app'
@@ -11,7 +10,7 @@
     follow: 'フォロー',
     club: 'クラブ',
   }
-  const options = Object.entries(kinds).filter(([key]) => noticeEnabled(key))
+  const options = Object.entries(kinds)
   let unreadOnly = false
   let kind = ''
   let busy = false

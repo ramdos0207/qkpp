@@ -1,4 +1,3 @@
-import { features } from '../features'
 import type { Identity } from '../app'
 import type { Preset } from '../rules/types'
 
@@ -61,9 +60,6 @@ export type EventInfo = {
   teamSize: TeamSize
   teamCount: number
   qualified: number
-}
-export function eventEnabled(event: EventInfo) {
-  return features.clubs || (!event.club && event.teamSize === 1)
 }
 
 export type EventDetail = EventInfo & {

@@ -1,4 +1,3 @@
-import { requireFeatures } from './features'
 import { test, expect } from './fixtures'
 import {
   defaults,
@@ -91,7 +90,6 @@ test('the highlight color only fills the turn dot and resets independently', asy
 test('analysis uses a deep green table and readable text on a light revolution label', async ({
   page,
 }) => {
-  requireFeatures('learn')
   await page.addInitScript(() =>
     localStorage.setItem('qk.v1.prefs', JSON.stringify({ theme: 'dark', tertiary: '#ffeeaa' })),
   )

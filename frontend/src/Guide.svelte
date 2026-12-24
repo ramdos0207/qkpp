@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { features, pageEnabled } from './features'
   import { route } from './app'
   import BotSdk from './play/BotSdk.svelte'
   import AssemblyScriptGuide from './rules/events/AssemblyScriptGuide.svelte'
@@ -12,7 +11,7 @@
     ['assemblyscript', 'AssemblyScript の書き方'],
     ['bot-sdk', 'bot SDK'],
     ['book', '記録の違い'],
-  ].filter(([key]) => pageEnabled('guide/' + key))
+  ]
   $: topic = topics.find(([slug]) => slug === $route[1])?.[0] ?? 'start'
   const modes = [
     [
@@ -45,7 +44,7 @@
       '/math',
       '素数判定',
     ],
-  ].filter(([, , path]) => pageEnabled(path))
+  ]
   let mode = 0
 </script>
 
@@ -78,9 +77,8 @@
         手番の最初に1枚引けます。返す手がないときはパスできます。自分以外が全員パスしたら場が流れ、また自分から。手札を先になくした人が勝ちです。
       </p>
       <div class="row">
-        {#if features.learn}<a href="#/learn/tutorial">実際に札を出して覚える</a>{/if}<a href="#/">
-          ホームで入門botを選ぶ
-        </a>
+        <a href="#/learn/tutorial">実際に札を出して覚える</a>
+        <a href="#/">ホームで入門botを選ぶ</a>
       </div>
     </section>
     <section class="stack">
@@ -177,9 +175,8 @@
         「この局面から指し直す」で「そのまま指す」を押すと、ほかの席をbotに任せて続きを指せます。
       </p>
       <div class="row">
-        <a href="#/history/all">すべての対局</a>{#if features.stats}<a href="#/stats/numbers">
-            成績・戦術
-          </a>{/if}
+        <a href="#/history/all">すべての対局</a>
+        <a href="#/stats/numbers">成績・戦術</a>
       </div>
     </section>
   {:else if topic === 'rules'}
@@ -259,7 +256,7 @@
     <AssemblyScriptGuide />
   {:else if topic === 'bot-sdk'}
     <BotSdk />
-  {:else if features.stats}
+  {:else}
     <section class="stack">
       <h2>「実戦で出した素数」とは？</h2>
       <p>

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { noticeEnabled } from './features'
   import {
     prefs,
     me,
@@ -50,16 +49,14 @@
     ['confirmPass', 'パスの前に確認する'],
     ['smartHints', '場に必要な札の枚数を表示する'],
   ] as const
-  const notices = (
-    [
-      ['turn', '対局の手番'],
-      ['async', '通信対局の手番'],
-      ['invite', '対局の招待'],
-      ['event', '大会の開始・呼び出し'],
-      ['follow', 'フォロー・フレンド'],
-      ['club', 'クラブの参加申請・承認'],
-    ] as const
-  ).filter(([key]) => noticeEnabled(key))
+  const notices = [
+    ['turn', '対局の手番'],
+    ['async', '通信対局の手番'],
+    ['invite', '対局の招待'],
+    ['event', '大会の開始・呼び出し'],
+    ['follow', 'フォロー・フレンド'],
+    ['club', 'クラブの参加申請・承認'],
+  ] as const
   const colors = [
     ['accent', '基本色'],
     ['tertiary', '強調色'],

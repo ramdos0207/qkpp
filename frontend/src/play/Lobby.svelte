@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { features } from '../features'
   import { Plus, RotateCw } from 'lucide-svelte'
   import { onDestroy, tick } from 'svelte'
   import { call, online, me, lobbyRevision, toast } from '../app'
@@ -21,7 +20,6 @@
     roomName,
     enterRoom,
     roomEntry,
-    roomEnabled,
     create,
     quickBot,
     botLevels,
@@ -147,7 +145,7 @@
     window.scrollTo(0, 0)
   }
   let onlyAvailable = false
-  $: ordered = state.rooms.filter(roomEnabled).sort((a, b) => priority(b) - priority(a))
+  $: ordered = state.rooms.slice().sort((a, b) => priority(b) - priority(a))
   $: waiting = ordered.filter((r) => r.phase === 'waiting')
   $: playing = ordered.filter((r) => r.phase === 'playing' && !r.paused)
   $: mine = ordered.filter((r) => r.joined || r.invited)
@@ -205,9 +203,7 @@
       <div>
         <h2>ひとりで対局</h2>
         <small class="muted">
-          標準ルール・{soloLabel($me.guest)}{#if features.learn}　<a href="#/learn/tutorial">
-              遊び方を試す
-            </a>{/if}
+          標準ルール・{soloLabel($me.guest)}　<a href="#/learn/tutorial">遊び方を試す</a>
         </small>
       </div>
       <div class="row strengths" role="group" aria-label="対局する公式bot">

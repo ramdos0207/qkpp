@@ -14,7 +14,7 @@ docker compose up -d --build --wait
 - **友達と遊ぶ**　「部屋を作る」で待合室を開き、招待リンクを共有します。別の端末から遊ぶには[外部接続の設定](docs/dev.md#外部からアクセスする場合)が必要です。
 - **数を調べる**　[素数判定](http://localhost:8080/#/math)に `QK`（1213）や `6=2×3` を入力して、素数判定や式の検算を試せます。
 
-札の出し方は[アプリ内の使い方](http://localhost:8080/#/guide)で試せます。「統計」「学習」「大会」「クラブ」は[ビルド時に有効化](docs/dev.md#フロントエンドの機能フラグ)できます。
+札の出し方は[遊び方](http://localhost:8080/#/learn/tutorial)で試せます。[統計](http://localhost:8080/#/stats)、[学習](http://localhost:8080/#/learn)、[大会](http://localhost:8080/#/events)、[クラブ](http://localhost:8080/#/clubs)も追加設定なしで利用できます。
 
 ## 停止と更新
 

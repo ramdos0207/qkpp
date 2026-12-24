@@ -1,7 +1,6 @@
 import { botLabel, botRequest, profiles } from './bots'
 import { get } from 'svelte/store'
 import { call, go, me, identityVersion } from '../app'
-import { features } from '../features'
 import {
   modified,
   presetLabel,
@@ -20,18 +19,7 @@ export function botLevels(settings?: Settings) {
 }
 
 export const accessLabels = { public: '公開', private: '招待制', club: 'クラブ限定' }
-export const accessOptions = Object.entries(accessLabels).filter(
-  ([key]) => features.clubs || key !== 'club',
-)
-export function roomEnabled(room: Summary | Room) {
-  // Finished games remain accessible from match history.
-  if (room.phase === 'finished') return true
-  const access = 'config' in room ? room.config.access : room.access
-  return (features.events || !room.tournament) && (features.clubs || access !== 'club')
-}
-export function templateEnabled(template: Template) {
-  return features.clubs || template.config.access !== 'club'
-}
+export const accessOptions = Object.entries(accessLabels)
 export const modeLabels = {
   perTurn: '手番ごと',
   fischer: 'フィッシャー',

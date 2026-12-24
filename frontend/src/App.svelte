@@ -13,8 +13,14 @@
     go,
     identityVersion,
   } from './app'
-  import { destinations, navigation, footerPages, settingsPages, userTabs } from './destinations'
-  import { routeEnabled } from './features'
+  import {
+    destinations,
+    isUnknownLesson,
+    navigation,
+    footerPages,
+    settingsPages,
+    userTabs,
+  } from './destinations'
   import { unread } from './notices'
   import HeaderLink from './HeaderLink.svelte'
   import Avatar from './Avatar.svelte'
@@ -64,7 +70,7 @@
   // would mount it twice and consume a pending score sheet on the first mount.
   $: subpage = section + '/' + $route[1]
   $: traqLogin = subpage === 'user/login' && $route[2] === 'traq' && $route.length === 3
-  $: pageId = !routeEnabled($route)
+  $: pageId = isUnknownLesson($route)
     ? ''
     : Object.hasOwn(routes, subpage)
       ? subpage

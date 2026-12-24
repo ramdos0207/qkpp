@@ -1,9 +1,7 @@
-import { pageEnabled } from '../src/features'
-import { requireFeatures, flags } from './features'
 import { test, expect } from './fixtures'
 import AxeBuilder from '@axe-core/playwright'
 
-const enabledPaths = [
+const layoutPaths = [
   '',
   'licenses',
   'play',
@@ -48,17 +46,17 @@ const enabledPaths = [
   'user/register',
   'user/search',
   'notices',
-].filter((path) => pageEnabled(path, flags))
+]
 
-// Fail on typos and disabled routes instead of passing an empty audit.
+// Fail on typos instead of passing an empty audit.
 const selection = process.env.QK_LAYOUT_PATHS
 const paths =
   selection?.split(',').map((route) => {
     const path = route.trim().replace(/^\//, '')
-    if (!route.trim() || !enabledPaths.includes(path))
-      throw new Error(`Unknown or disabled layout route: ${route} (check VITE_FEATURES)`)
+    if (!route.trim() || !layoutPaths.includes(path))
+      throw new Error(`Unknown layout route: ${route}`)
     return path
-  }) ?? enabledPaths
+  }) ?? layoutPaths
 
 for (const [width, textSize, theme] of [
   [360, 100, 'light'],
@@ -134,7 +132,6 @@ test('header and footer home links use the favicon logo', async ({ page }) => {
 })
 
 test('the home tutorial link stays legible on hover', async ({ page }) => {
-  requireFeatures('learn')
   await page.goto('/')
   const link = page.getByRole('main').getByRole('link', { name: '遊び方', exact: true })
   const color = await link.evaluate((el) => getComputedStyle(el).color)

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { features } from './features'
   import { tick, onDestroy } from 'svelte'
   import { call, route, me, dateText, jstDay, toast } from './app'
   import { query } from './query'
@@ -112,7 +111,7 @@
   }
   $: request = query<Sheet[]>('stats.history', params, true, filters.q ? 180 : 0)
   $: firstPage($request.data)
-  $: complete = filters.sort === 'search' || (features.stats && !all && filters.rating === 'rated')
+  $: complete = filters.sort === 'search' || (!all && filters.rating === 'rated')
   $: if (more && !loading && !loadError && (complete || games.length <= requestedPage * perPage)) {
     void nextBatch(games, params, complete)
   }
@@ -230,7 +229,7 @@
       <strong>
         {search.cards ? search.cards + '枚出し' : moveLabels[search.kind]}を使った対局
       </strong>
-      {#if features.stats}<a href="#/stats/numbers">成績・戦術に戻る</a>{/if}
+      <a href="#/stats/numbers">成績・戦術に戻る</a>
     </div>
   {/if}
   {#if games.length || selected || expanded}
@@ -341,7 +340,7 @@
   {:else if !$request.data || (loading && complete)}
     <p class="muted" role="status">対局を読み込んでいます。</p>
   {:else if $request.data}
-    {#if features.stats && !all && filters.rating === 'rated' && list.length && !more}
+    {#if !all && filters.rating === 'rated' && list.length && !more}
       <Trend history={list} />
     {/if}
     <div class="results" bind:this={results} tabindex="-1">

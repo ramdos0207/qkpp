@@ -1,5 +1,5 @@
 import { queueRefresh } from './play/refresh'
-import { noticeEnabled } from './features'
+import { isUnknownLesson } from './destinations'
 import { defaults, ink, normalize, quietNow, readable, type Preferences } from './preferences'
 export * from './preferences'
 import { get, writable } from 'svelte/store'
@@ -296,7 +296,7 @@ function updateMe(user: Me, initial = false) {
     const atTable = turn && here[0] === 'room' && n.path === '/room/' + here[1]
     if (
       !initial &&
-      noticeEnabled(n.kind, n.path) &&
+      !isUnknownLesson(n.path) &&
       here[0] !== 'overlay' &&
       !atTable &&
       n.id !== lastNotice &&

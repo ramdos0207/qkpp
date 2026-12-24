@@ -1,4 +1,3 @@
-import { requireFeatures, flags } from './features'
 import { expect, test } from './fixtures'
 
 test('header links reveal one list at a time and still open the section on click', async ({
@@ -8,12 +7,12 @@ test('header links reveal one list at a time and still open the section on click
   const header = page.locator('header')
   const list = header.getByRole('list')
   const link = (name: string) => header.getByRole('link', { name, exact: true })
-  const playLinks = [...(flags.events ? ['大会'] : []), '対局履歴', 'ルールとプリセット', 'bot編集']
+  const playLinks = ['大会', '対局履歴', 'ルールとプリセット', 'bot編集']
   for (const [name, children] of Object.entries({
     プレイ: playLinks,
     素数判定: ['素数判定', '手札から探す', '対局支援'],
-    ...(flags.stats && { 統計: ['図鑑', '夜空', '成績・戦術', 'ランキング', '実績', '段級位'] }),
-    ...(flags.learn && { 学習: ['遊び方', '詰め問題', '局面エディタ', '一人で遊ぶ'] }),
+    統計: ['図鑑', '夜空', '成績・戦術', 'ランキング', '実績', '段級位'],
+    学習: ['遊び方', '詰め問題', '局面エディタ', '一人で遊ぶ'],
     ログイン: ['新規登録'],
   })) {
     await link(name).hover()
@@ -101,7 +100,6 @@ test('OSS notices open from home and can be filtered by package or license', asy
 })
 
 test('searching for a first prime finds the book and its recording rules', async ({ page }) => {
-  requireFeatures('stats')
   await page.goto('/')
   await page.keyboard.press('Control+k')
   const finder = page.getByRole('dialog', { name: '機能を探す' })
@@ -118,7 +116,6 @@ test('searching for a first prime finds the book and its recording rules', async
 test('saved prime charts share one shortcut and old URLs select their card limit', async ({
   page,
 }) => {
-  requireFeatures('stats')
   await page.addInitScript(() =>
     localStorage.setItem(
       'qk.v1.prefs',
@@ -191,7 +188,6 @@ test('a bookmarked feedback URL opens the dialog over home', async ({ page }) =>
 })
 
 test('keyboard users can enter and dismiss a section list', async ({ page }) => {
-  requireFeatures('learn')
   await page.setViewportSize({ width: 768, height: 800 })
   await page.goto('/')
   const nav = page.getByRole('navigation', { name: 'メインメニュー' })
@@ -211,7 +207,6 @@ test('keyboard users can enter and dismiss a section list', async ({ page }) => 
 })
 
 test('the learning home links to each activity without a shared tab bar', async ({ page }) => {
-  requireFeatures('learn')
   await page.goto('/#/learn')
   const main = page.getByRole('main')
   const cards = main.getByRole('navigation', { name: '学習', exact: true })
@@ -237,7 +232,6 @@ test('the learning home links to each activity without a shared tab bar', async 
 })
 
 test('the touch menu includes the same destinations with enlarged text', async ({ browser }) => {
-  requireFeatures('learn')
   const page = await browser.newPage({ hasTouch: true, viewport: { width: 360, height: 800 } })
   try {
     await page.addInitScript(() =>

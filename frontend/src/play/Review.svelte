@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { features } from '../features'
   import { cardsOnly } from './mode'
   import {
     ChevronLeft,
@@ -621,7 +620,7 @@
                 ? '手札の公開範囲は元のルールと同じです。'
                 : '相手の手札と山札は伏せます。'}
             </small>
-            {#if features.learn && !masked}
+            {#if !masked}
               <div>
                 <button
                   class="link"

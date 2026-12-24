@@ -29,6 +29,7 @@ frontend/*
 !frontend/public/icon-192.png
 !frontend/public/icon-512.png
 !frontend/public/icon.svg
+!frontend/public/manifest.webmanifest
 !frontend/public/traq-logo.svg
 !deploy/nginx.conf
 !frontend/scripts/licenses.ts

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { features } from './features'
   import {
     me,
     account,
@@ -56,7 +55,7 @@
     ['book', '図鑑'],
     ['history', '対局履歴'],
     ['online', 'オンライン状態'],
-  ].filter(([key]) => key !== 'book' || features.stats)
+  ]
   const pages = ['login', 'register', 'edit', 'privacy', 'settings', 'search', 'friends', 'admin']
   $: section = $route[1] || ''
   $: registering = section === 'register'
@@ -94,7 +93,7 @@
   $: contacts = query<any[]>('users.search', { filter, q }, section === 'search')
   $: current = $person.data
   $: profile = current?.profile
-  $: hasRatedGames = features.stats && !!profile?.ratedGames
+  $: hasRatedGames = !!profile?.ratedGames
   $: history = rankedHistory(publicHandle, hasRatedGames)
   async function copyText(value: string, message: string) {
     try {
@@ -217,9 +216,7 @@
     {:else}
       <form class="stack" on:submit|preventDefault={() => auth(section)}>
         {#if registering}
-          <small>
-            今日のゲスト対局{#if features.stats}と図鑑{/if}の記録を引き継ぎます。
-          </small>
+          <small>今日のゲスト対局と図鑑の記録を引き継ぎます。</small>
           <label class="field">
             表示名<input required maxlength="24" bind:value={name} autocomplete="nickname" />
           </label>
@@ -513,55 +510,52 @@
               {current.favorite}
             </button>
           </div>{/if}
-        {#if features.stats}<div class="metrics panel">
-            {#each [['段級位', profile.rank], ['標準・2人戦', profile.standard], ['実戦で出した素数', profile.count + '種類'], ['新種発見', profile.discoveries + '種類'], ['対局数', profile.games + '局'], ['勝利', profile.wins + '局']] as [label, n]}
-              <div>
-                <small class="muted">{label}</small>
-                <h2 class="num">{n}</h2>
-              </div>
-            {/each}
-          </div>
-          <div class="stack">
-            <h2>レート</h2>
-            {#if profile.ratings}
-              <div class="scroll">
-                <table>
-                  <thead><tr><th>ルール</th><th>区分</th><th>レート</th><th>対局数</th></tr></thead>
-                  <tbody>
-                    {#each Object.entries(profile.ratings as Record<string, { rating: number; games: number }>) as [key, value]}
-                      {@const [preset, group] = key.split(':')}
-                      <tr>
-                        <td>{presets[preset as Preset]}</td><td>{ratingGroups[group]}</td>
-                        <td>{Math.round(value.rating)}</td><td>{value.games}</td>
-                      </tr>
-                    {/each}
-                  </tbody>
-                </table>
-              </div>
-            {:else}<p class="muted">
-                レート戦の記録はまだありません。各区分で5局指すと段級位が付きます。
-              </p>{/if}
-            {#if $history.error}
-              <p class="error">{$history.error}</p>
-            {:else if $history.data?.length}
-              <Trend history={$history.data} compact />
-            {/if}
-            <h2>獲得した実績</h2>
-            <div class="row">
-              {#each Object.keys(profile.awards || {}) as badge}<span class="tag">{badge}</span>
-              {:else}<small class="muted">まだ実績がありません。</small>{/each}
-              {#if mine}<a href="#/stats/awards">実績一覧</a>{/if}
+        <div class="metrics panel">
+          {#each [['段級位', profile.rank], ['標準・2人戦', profile.standard], ['実戦で出した素数', profile.count + '種類'], ['新種発見', profile.discoveries + '種類'], ['対局数', profile.games + '局'], ['勝利', profile.wins + '局']] as [label, n]}
+            <div>
+              <small class="muted">{label}</small>
+              <h2 class="num">{n}</h2>
             </div>
-            {#if mine && profile.rank !== '未認定'}<a href="#/stats/certificate">
-                段級位の免状
-              </a>{/if}
-          </div>{/if}
+          {/each}
+        </div>
+        <div class="stack">
+          <h2>レート</h2>
+          {#if profile.ratings}
+            <div class="scroll">
+              <table>
+                <thead><tr><th>ルール</th><th>区分</th><th>レート</th><th>対局数</th></tr></thead>
+                <tbody>
+                  {#each Object.entries(profile.ratings as Record<string, { rating: number; games: number }>) as [key, value]}
+                    {@const [preset, group] = key.split(':')}
+                    <tr>
+                      <td>{presets[preset as Preset]}</td><td>{ratingGroups[group]}</td>
+                      <td>{Math.round(value.rating)}</td><td>{value.games}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+          {:else}<p class="muted">
+              レート戦の記録はまだありません。各区分で5局指すと段級位が付きます。
+            </p>{/if}
+          {#if $history.error}
+            <p class="error">{$history.error}</p>
+          {:else if $history.data?.length}
+            <Trend history={$history.data} compact />
+          {/if}
+          <h2>獲得した実績</h2>
+          <div class="row">
+            {#each Object.keys(profile.awards || {}) as badge}<span class="tag">{badge}</span>
+            {:else}<small class="muted">まだ実績がありません。</small>{/each}
+            {#if mine}<a href="#/stats/awards">実績一覧</a>{/if}
+          </div>
+          {#if mine && profile.rank !== '未認定'}<a href="#/stats/certificate">
+              段級位の免状
+            </a>{/if}
+        </div>
       {:else}<p class="muted">プロフィールは非公開です。</p>{/if}
       <div class="row">
-        {#if features.stats && current.book}<a
-            class="button"
-            href={'#/stats/book/' + current.handle}
-          >
+        {#if current.book}<a class="button" href={'#/stats/book/' + current.handle}>
             図鑑を見る
           </a>{/if}
         <a class="button" href={'#/history/user/' + current.handle}>

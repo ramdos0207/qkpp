@@ -64,11 +64,10 @@ COPY rules/bots/ /app/rules/bots/
 COPY --from=rust-licenses /rust-licenses.json /app/
 COPY --from=rust-licenses /rust-copyright.html public/
 COPY --from=wasm /app/target/wasm32-unknown-unknown/release/qk_math.wasm public/qk_math.wasm
-ARG VITE_FEATURES=""
 # Vite preserves the source mode of public assets. nginx workers must be
 # able to serve them even from a checkout made with a restrictive umask.
 RUN --mount=type=bind,from=compiler,source=/app/rules/node_modules,target=/app/rules/node_modules \
-    QK_RUST_LICENSES=/app/rust-licenses.json VITE_FEATURES="$VITE_FEATURES" npm run build && chmod -R a+rX dist
+    QK_RUST_LICENSES=/app/rust-licenses.json npm run build && chmod -R a+rX dist
 
 FROM nginx:stable-alpine AS frontend
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf

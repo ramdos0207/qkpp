@@ -64,8 +64,6 @@ services:
     build:
       context: .
       target: frontend
-      args:
-        VITE_FEATURES: "${VITE_FEATURES:-}"
     depends_on:
       - backend
     healthcheck:

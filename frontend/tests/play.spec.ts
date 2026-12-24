@@ -1,4 +1,3 @@
-import { requireFeatures, flags } from './features'
 import { expect, test, type Page } from './fixtures'
 import AxeBuilder from '@axe-core/playwright'
 import { randomUUID } from 'node:crypto'
@@ -633,7 +632,6 @@ test('V assigns the selected X before the preview returns and keeps later input 
 test('Exponent towers can be entered by key or by selecting each level and played out', async ({
   page,
 }) => {
-  requireFeatures('learn')
   await page.addInitScript(() =>
     localStorage.setItem(
       'qk.v1.prefs',
@@ -1046,7 +1044,7 @@ test('Signed-in players start rated official bot games from home, lobby and lear
   page,
 }) => {
   await registerPlayer(page)
-  for (const path of ['', 'play', ...(flags.learn ? ['learn/solo'] : [])]) {
+  for (const path of ['', 'play', 'learn/solo']) {
     await page.goto('/#/' + path)
     const start = button(page, path === 'play' ? '入門（1425）のbotと対局' : '対局開始')
     if (path === 'learn/solo')
@@ -1439,7 +1437,6 @@ test('Review shares batches for visible moves and retries incomplete responses',
 test('Review shows the same explanations on the next move and unvisited score rows', async ({
   page,
 }) => {
-  requireFeatures('learn')
   await reviewCut(page)
   const comment = page.locator('.actual > p')
   await expect(comment).toContainText('57は3×19')
@@ -1461,7 +1458,6 @@ test('Review shows the same explanations on the next move and unvisited score ro
 test('A practice position plays a 57 cut that keeps the turn and opens review', async ({
   page,
 }) => {
-  requireFeatures('learn')
   await reviewCut(page)
   const choices = page.getByRole('group', { name: '候補手を選択' })
   const preview = page.getByRole('region', { name: '選んだ候補' })
@@ -1496,7 +1492,6 @@ test('A practice position plays a 57 cut that keeps the turn and opens review', 
 test('Review keeps the board, comparisons and record tools accessible at different sizes', async ({
   page,
 }) => {
-  requireFeatures('learn')
   await page.addInitScript(() => {
     localStorage.setItem(
       'qk.v1.prefs',

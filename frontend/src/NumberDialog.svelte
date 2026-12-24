@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { features, pageEnabled } from './features'
+  import { isUnknownLesson } from './destinations'
   import { onMount } from 'svelte'
   import { X } from 'lucide-svelte'
   import { compute, longInfo, type Info, type LongInfo } from './numbers/compute'
@@ -18,7 +18,7 @@
   let recordOffset = 0
   const recordPage = 50
   let showSite = owner === '*'
-  $: request = query('stats.detail', { number, handle, offset: recordOffset }, features.stats)
+  $: request = query('stats.detail', { number, handle, offset: recordOffset })
   $: detail = $request.data
   $: first = detail?.earliest
   $: achieved = new Set<string>(detail?.recipes)
@@ -62,7 +62,7 @@
   <div class="stack">
     <div class="spread">
       <b class="muted">
-        {features.stats ? '素数図鑑' : '数の詳細'}
+        素数図鑑
         {info?.index ? 'No.' + info.index : ''}
       </b>
       <button class="bare" aria-label="閉じる" on:click={() => dialog.close()}>
@@ -172,7 +172,7 @@
               {entry.opponents?.join('・') || ''}
             </small>
           </div>
-          {#if entry.link && pageEnabled(entry.link)}<a
+          {#if entry.link && !isUnknownLesson(entry.link)}<a
               href={'#' + entry.link}
               on:click={() => dialog.close()}
             >

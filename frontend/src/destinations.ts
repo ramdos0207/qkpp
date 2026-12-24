@@ -1,5 +1,3 @@
-import { pageEnabled } from './features'
-
 // These are internal, stable destinations. Never turn a stored preference
 // into a free-form URL or include invitation keys in synced settings.
 export type Destination = { path: string; name: string; group: string; keywords: string }
@@ -96,16 +94,22 @@ const sections: Record<string, string[][]> = {
     ['settings/backup', '設定を書き出す', '読み込み 保存 バックアップ'],
   ],
 }
-const allDestinations: Destination[] = Object.entries(sections).flatMap(([group, data]) =>
+export const destinations: Destination[] = Object.entries(sections).flatMap(([group, data]) =>
   data.map(([path, name, keywords]) => ({ group, path, name, keywords })),
 )
-export const destinations = allDestinations.filter((item) => pageEnabled(item.path))
 export const linkDefaults = 'events,history,rules'
-const byPath = new Map(allDestinations.map((d) => [d.path, d]))
+const byPath = new Map(destinations.map((d) => [d.path, d]))
 export type PageLink = Pick<Destination, 'path' | 'name'>
 
+// Old notifications and book entries can point to retired lessons.
+export function isUnknownLesson(route: string[] | string = '') {
+  const [section, lesson] =
+    typeof route === 'string' ? route.replace(/^\/?#?\/?/, '').split('/', 2) : route
+  return section === 'learn' && !!lesson && !byPath.has('learn/' + lesson)
+}
+
 function links(...paths: string[]): Destination[] {
-  return paths.filter((path) => pageEnabled(path)).flatMap((path) => byPath.get(path) ?? [])
+  return paths.flatMap((path) => byPath.get(path) ?? [])
 }
 
 export const playCards = links('events', 'history', 'rules', 'bots')
@@ -138,7 +142,7 @@ export const navigation = [
     pages: statsTabs.map(([slug, name]) => ({ path: 'stats/' + slug, name })),
   },
   { path: 'learn', name: '学習', pages: learnCards },
-].filter((item) => pageEnabled(item.path))
+]
 export const footerPages = links('guide', 'licenses')
 export const settingsPages = destinations.filter((item) => item.path.startsWith('settings/'))
 
@@ -158,7 +162,6 @@ export function userTabs(admin: boolean): PageLink[] {
   return tabs
 }
 
-// Keep valid shortcuts in synced preferences across builds with different flags.
 export function storedLinks(value: string) {
   const list = typeof value === 'string' ? value : linkDefaults
   const paths = list.split(',').map((path) => (legacyPrimeCharts.has(path) ? 'stats/primes' : path))

@@ -1,12 +1,10 @@
 import { expect, test } from './fixtures'
-import { requireFeatures } from './features'
 
 for (const enlarged of [false, true]) {
   test(
     'field tactics keep selection, result and reply denominators distinct' +
       (enlarged ? ' at 140%' : ''),
     async ({ page }) => {
-      requireFeatures('stats')
       if (enlarged) {
         await page.addInitScript(() =>
           localStorage.setItem(

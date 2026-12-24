@@ -1,4 +1,3 @@
-import { flags } from './features'
 import { test, expect } from './fixtures'
 
 test('after one visit, a cold offline reload can judge a number and run the clock', async ({
@@ -34,7 +33,6 @@ test('after one visit, a cold offline reload can judge a number and run the cloc
     await page.locator('summary').filter({ hasText: 'Rust standard library' }).click()
     await page.getByRole('link', { name: /Rust 標準ライブラリの著作権表示/ }).click()
     await expect(page.locator('h1')).toHaveText('Copyright notices for The Rust Standard Library')
-    if (!flags.learn) return
     await page.goto('/#/learn/editor')
     await page.getByRole('button', { name: 'ここから手を試す' }).click()
     await expect(page.getByText('接続していません。通信が戻ってからお試しください。')).toBeVisible()

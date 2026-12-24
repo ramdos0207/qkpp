@@ -1,4 +1,3 @@
-import { requireFeatures } from './features'
 import { test, expect, type Page } from './fixtures'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -78,7 +77,6 @@ test('a guest can join from home after the host turns off the default rated sett
 test('home lookups survive registration without counting as primes played in a game', async ({
   page,
 }) => {
-  requireFeatures('stats')
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/')
   await page.getByLabel('数字または札', { exact: true }).fill('QK')
@@ -206,7 +204,6 @@ test('account settings sync, privacy works, follows become friends and clubs can
   page,
   browser,
 }) => {
-  requireFeatures('stats', 'clubs')
   const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
   const device = await browser.newPage()
   try {
@@ -344,7 +341,6 @@ test('online tournament publishes the organizer’s hand setting and live chat',
   page,
   browser,
 }) => {
-  requireFeatures('events')
   const other = await browser.newPage()
   const watch = await browser.newPage()
   try {
@@ -383,7 +379,6 @@ test('online tournament publishes the organizer’s hand setting and live chat',
 })
 
 test('in-person event runs from enrollment to a PDF award', async ({ page, browser }) => {
-  requireFeatures('events')
   const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
   try {
     const host = await register(page)
@@ -683,7 +678,6 @@ test('ranked history keeps a progression, rank, and links after five games', asy
   page,
   browser,
 }) => {
-  requireFeatures('stats')
   const second = await browser.newPage()
   try {
     await page.setViewportSize({ width: 360, height: 800 })
@@ -738,7 +732,6 @@ test('three- and four-player games share one rating, trend and leaderboard', asy
   page,
   browser,
 }) => {
-  requireFeatures('stats')
   const opponents = await Promise.all([browser.newPage(), browser.newPage(), browser.newPage()])
   try {
     const { handle } = await register(page)
@@ -781,7 +774,6 @@ test('three- and four-player games share one rating, trend and leaderboard', asy
 })
 
 test('personal frequencies count only moves in matches', async ({ page }) => {
-  requireFeatures('stats')
   await page.setViewportSize({ width: 360, height: 800 })
   await register(page)
   await page.goto('/#/stats/numbers')
@@ -825,7 +817,6 @@ test('withdrawing book access removes the previous encounter from an open dialog
   page,
   browser,
 }) => {
-  requireFeatures('stats')
   const visitor = await browser.newPage()
   try {
     const owner = await register(page)
@@ -886,7 +877,6 @@ test('credential changes invalidate open devices and withdrawal requires separat
   page,
   browser,
 }) => {
-  requireFeatures('stats')
   const device = await browser.newPage()
   try {
     const original = await register(page)
@@ -981,7 +971,6 @@ async function mockPrimePlays(page: Page, plays: Record<string, string[]>) {
 test('the book counts short primes once and keeps filters visible on the overview', async ({
   page,
 }) => {
-  requireFeatures('stats')
   await page.setViewportSize({ width: 360, height: 800 })
   await mockPrimePlays(page, { '11': ['J'], '113': ['AK'] })
   await page.goto('/#/stats/book')
@@ -1027,7 +1016,6 @@ test('the book counts short primes once and keeps filters visible on the overvie
 })
 
 test('only the larger prime counts, while both orders remain in the chart', async ({ page }) => {
-  requireFeatures('stats')
   await mockPrimePlays(page, { '37': ['37'] })
   await page.goto('/#/stats/primes')
   const remaining = page.getByRole('region', { name: '未達成の素数' })
@@ -1047,7 +1035,6 @@ test('only the larger prime counts, while both orders remain in the chart', asyn
 test('three- and four-card charts count distinct primes within the selected limit', async ({
   page,
 }) => {
-  requireFeatures('stats')
   await mockPrimePlays(page, {
     '13': ['K', 'A3'],
     '113': ['X3'],
@@ -1141,7 +1128,6 @@ test('three- and four-card charts count distinct primes within the selected limi
 test('a custom AA deck against a bot stays self-reported after guest registration', async ({
   page,
 }) => {
-  requireFeatures('stats')
   await page.setViewportSize({ width: 360, height: 760 })
   await page.goto('/#/stats')
   await expect(link(page, '2枚素数表')).toHaveCount(0)
@@ -1264,7 +1250,6 @@ test('turn alerts follow a player outside the table and expire on the next turn'
 })
 
 test('clubs is the sixth user tab and profile menu link', async ({ page }) => {
-  requireFeatures('clubs')
   const { handle } = await register(page)
   const tabs = page.getByRole('navigation', { name: 'ユーザー' })
   const names = ['プロフィール', '編集', 'つながり', '公開範囲', 'アカウント', 'クラブ']
@@ -1285,7 +1270,6 @@ test('club managers can review applications without showing applicants in the pu
   page,
   browser,
 }) => {
-  requireFeatures('clubs')
   const applicant = await browser.newPage({ viewport: { width: 360, height: 780 } })
   try {
     const owner = await register(page)

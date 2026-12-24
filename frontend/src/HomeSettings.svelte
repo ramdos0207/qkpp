@@ -12,7 +12,7 @@
       'rules,rules/compose/minimal,rules/compose/standard,rules/compose/classic,learn/editor',
     ],
     ['対面で遊ぶ', 'math,math/live,events,clubs,stats/book'],
-  ].filter(([, paths]) => selectedLinks(paths).length)
+  ]
   let filter = ''
   $: links = selectedLinks(form.homeLinks)
   $: addable = searchLinks(filter).filter((d) => !links.includes(d))
