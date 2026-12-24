@@ -378,7 +378,13 @@
   </div>
   <div class="row">
     {#if !value.noCpuTurn}
-      <button on:click={() => change({ hands: [...value.hands, ''] })}>席を追加</button>
+      <button
+        disabled={value.hands.length >= 16}
+        on:click={() => change({ hands: [...value.hands, ''] })}
+      >
+        席を追加
+      </button>
+      {#if value.hands.length >= 16}<small>自分を含めて16人までです。</small>{/if}
       {#if value.hands.length > 2}
         <button on:click={removeSeat}>最後の席を外す</button>
       {:else}

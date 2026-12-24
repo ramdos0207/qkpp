@@ -915,6 +915,16 @@ test('copying official rules opens the named preset version with the current sea
   await expect(page.getByRole('spinbutton', { name: '人数', exact: true })).toHaveValue('2')
 })
 
+test('the position editor limits practice games to 16 seats', async ({ page }) => {
+  await page.goto('/#/learn/editor')
+  const add = button(page, '席を追加')
+  for (let seats = 2; seats < 16; seats++) await add.click()
+  await expect(page.getByLabel('自分の席').locator('option')).toHaveCount(16)
+  await expect(add).toBeDisabled()
+  await button(page, '最後の席を外す').click()
+  await expect(add).toBeEnabled()
+})
+
 test('shared positions pin the preset version and reject invalid CPU hands', () => {
   const original = portable(defaults(2))
   const read = (data: unknown) => importSetup(JSON.stringify(data), 2)

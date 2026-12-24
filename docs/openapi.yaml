@@ -367,6 +367,7 @@ paths:
             result: {$ref: '#/components/schemas/Id'}
           play.practice:
             summary: 任意の局面から指定した席でbotと指し直す
+            description: position.hands の要素数が自分を含む人数です。2〜16人で開始できます。
             access: 全員
             effect: write
             request:
@@ -377,7 +378,7 @@ paths:
                 policy: {$ref: '#/components/schemas/BotPolicy'}
                 level: {$ref: '#/components/schemas/Level'}
                 position: {$ref: '#/components/schemas/Position'}
-                seat: {type: integer, minimum: 0}
+                seat: {type: integer, minimum: 0, maximum: 15}
             result: {$ref: '#/components/schemas/Id'}
           play.branch:
             summary: 終局した対局で指定手数まで進めた状態から、山札やドローの状態を保持してbotと指し直す
@@ -2096,6 +2097,8 @@ components:
         settings: {$ref: '#/components/schemas/Settings'}
         hands:
           type: array
+          minItems: 2
+          maxItems: 16
           items:
             type: array
             items: {$ref: '#/components/schemas/Card'}

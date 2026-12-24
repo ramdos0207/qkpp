@@ -774,6 +774,29 @@ fn rematch_link_respects_the_successors_current_audience() {
 }
 
 #[test]
+fn practice_limits_players_by_the_number_of_hands() {
+    let (mut db, _) = setup();
+    let rooms = db.play.rooms.len();
+    let request = |count| {
+        json!({
+            "level":2,"seat":0,"position":{
+                "settings":{},"hands":vec![["3"]; count],"deck":[],
+                "turn":0,"revolution":false
+            }
+        })
+    };
+    for count in [0, 1, 17] {
+        assert!(write(&mut db, "alice", "play.practice", &request(count)).is_err());
+    }
+    assert_eq!(db.play.rooms.len(), rooms);
+    let room = write(&mut db, "alice", "play.practice", &request(16)).unwrap();
+    assert_eq!(
+        db.play.rooms[room["id"].as_str().unwrap()].players.len(),
+        16
+    );
+}
+
+#[test]
 fn practice_position_plays_through_the_server_with_declared_factors() {
     let (mut db, _) = setup();
     let data = json!({

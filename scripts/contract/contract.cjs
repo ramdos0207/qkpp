@@ -1092,6 +1092,13 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     settings: {},
     revolution: false,
   }
+  for (const count of [1, 17]) {
+    await owner.invalid('play.practice', {
+      position: { ...position, hands: Array(count).fill(['3']) },
+      level: 2,
+      seat: 0,
+    })
+  }
   const practice = await owner('play.practice', { position, level: 2, seat: 0 })
   assert.equal((await owner('play.room', practice)).config.ranked, false)
   assert.equal((await owner('play.room', practice)).practice, true)

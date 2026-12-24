@@ -422,12 +422,20 @@ fn add_selected(
     Ok(())
 }
 
+fn bot_count(seats: usize) -> Result<usize, String> {
+    if !(2..=16).contains(&seats) {
+        return Err("bot対局は自分を含めて2〜16人で始められます。".into());
+    }
+    Ok(seats - 1)
+}
+
 fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply {
     let mut room = Room::new(uid, now);
     if practice {
         room.config.access = Access::Private;
         room.config.clock.mode = Mode::None;
         let pos: Position = parse(&data["position"])?;
+        let bots = bot_count(pos.hands.len())?;
         let seat: usize = parse(&data["seat"])?;
         if seat >= pos.hands.len() {
             return Err("自分の席がありません。局面を確認してください。".into());
@@ -435,7 +443,6 @@ fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply
         room.practice = true;
         room.config.settings = pos.settings.clone();
         pos.settings.validate()?;
-        let count = pos.hands.len();
         let game = Game::position(
             pos.settings,
             pos.hands,
@@ -444,7 +451,7 @@ fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply
             pos.turn,
             pos.revolution,
         )?;
-        add_selected(db, uid, &mut room, data, count - 1)?;
+        add_selected(db, uid, &mut room, data, bots)?;
         room.players.swap(0, seat);
         let table = Table::practice(&game, room.names(db))?;
         room.begin(db, table, now);
@@ -453,10 +460,7 @@ fn solo(db: &mut Db, uid: &str, data: &Value, practice: bool, now: i64) -> Reply
             room.config.settings = parse(settings)?;
         }
         let seats: usize = data.get("seats").map(parse).transpose()?.unwrap_or(2);
-        if !(2..=16).contains(&seats) {
-            return Err("bot対局は自分を含めて2〜16人で始められます。".into());
-        }
-        add_selected(db, uid, &mut room, data, seats - 1)?;
+        add_selected(db, uid, &mut room, data, bot_count(seats)?)?;
         room.config.ranked = room.default_ranked(db);
         room.config.first = Some(0);
         room.start(db, now)?;
