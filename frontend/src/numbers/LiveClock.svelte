@@ -9,15 +9,15 @@
   export let disabled: boolean
   export let initial: boolean
   export let reset: () => void
-  export let configuring: boolean
+  export let configuring = false
   export let adjust: (seat: number, ms: number) => void
   const formats = [
     { minutes: 0.5, increment: 0, title: '1手30秒' },
     { minutes: 1, increment: 0, title: '1手1分' },
     { minutes: 2, increment: 0, title: '1手2分' },
-    { minutes: 3, increment: 2, title: '3分＋2秒' },
-    { minutes: 5, increment: 5, title: '5分＋5秒' },
-    { minutes: 10, increment: 10, title: '10分＋10秒' },
+    { minutes: 3, increment: 2, title: '3分+2秒' },
+    { minutes: 5, increment: 5, title: '5分+5秒' },
+    { minutes: 10, increment: 10, title: '10分+10秒' },
   ]
   function apply(minutes: number, increment: number) {
     setup = { ...setup, minutes, increment, mode: increment ? 'total' : 'turn' }
@@ -77,7 +77,7 @@
   </label>
 </div>
 <slot />
-<details open={!configuring}>
+<details data-configuring={configuring || undefined}>
   <summary>残り時間の修正・リセット</summary>
   <div class="stack correction">
     {#if frame.running}<small>時計を止めてから修正してください。</small>{/if}

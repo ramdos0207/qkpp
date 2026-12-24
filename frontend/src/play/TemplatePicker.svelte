@@ -55,7 +55,7 @@
     {/if}
     {#each items as t (t.id)}
       {@const cfg = t.config}
-      {@const open = selected === undefined ? items.length === 1 : selected === t.id}
+      {@const open = selected === t.id}
       <article class:open aria-label={t.name}>
         <button class="summary" aria-expanded={open} on:click={() => (selected = open ? '' : t.id)}>
           <span>
@@ -63,7 +63,7 @@
             <small class="muted">
               {t.eventBundle?.preset.name ?? presetLabel(cfg.settings)}{!t.eventBundle &&
               modified(cfg.settings)
-                ? '（変更あり）'
+                ? '（改変あり）'
                 : ''}
               ・ {accessLabels[cfg.access]} ・ {clockLabel(cfg.clock)} ・ bot {t.bots.length}人
             </small>
@@ -107,12 +107,6 @@
                   すべて適用
                 </button>{/if}
             </div>
-            <small class="muted">「ルールだけ読み込む」は保存前に設定画面で確認できます。</small>
-            {#if alone}
-              <small class="warning">
-                すべて適用すると、部屋の設定・bot・招待リンクが置き換わり、チャット履歴が消えます。
-              </small>
-            {/if}
           </div>
         {/if}
       </article>

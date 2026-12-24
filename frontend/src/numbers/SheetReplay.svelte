@@ -94,10 +94,6 @@
 
 <div class="stack">
   <h3>卓で検討する</h3>
-  <small>
-    配札と手順をサーバーに送り、手番や引いた札、誤宣言、上がりが合うところまで再現します。
-    配札や手順の変更は検討用のコピーだけに反映されます。
-  </small>
   <label class="field">
     検討に使うルール
     <select bind:value={rule} disabled={!!active}>
@@ -146,9 +142,7 @@
           placeholder="空の山札"
         />
       </label>
-      <small>
-        ドローとペナルティで引いた札を順に並べています。未使用の札は末尾へ足してください。捨て札を再利用した場合は、再利用した分を末尾から外してください。
-      </small>
+      <small>未使用の札は末尾へ足してください。</small>
       <div class="row">
         <button
           class="link"
@@ -163,12 +157,8 @@
       </div>
     </div>
   </details>
-  {#if !expanded}
-    <small class="muted">
-      {#if deck === score.deck}山札は数譜にある{score.deck
-          .length}枚だけです。{:else}検討用に山札を変更しました。{/if}
-      未知の札は補いません。
-    </small>
+  {#if !expanded && deck !== score.deck}
+    <small class="muted">検討用に山札を変更しました。</small>
   {/if}
   {#if !setup.value}
     <p class="warning">{setup.error}</p>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { route, toast } from '../app'
+  import { copyToClipboard, errorMessage, saveFile } from '../browser'
   import { modified, presetLabel } from '../rules/types'
   import { type Content, zones, zoneName, raw, noCpuTurnLabel } from './position'
   import { shareLink, portable, importSetup, type Incoming, maxSize } from './position-share'
@@ -23,31 +24,25 @@
       link = shareLink(current)
       generated = JSON.stringify(current)
     } catch (e) {
-      error = (e as Error).message
+      error = errorMessage(e)
     }
   }
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(link)
+    if (await copyToClipboard(link)) {
       toast('配置のリンクをコピーしました。')
-    } catch {
-      input.focus()
-      input.select()
-      error = 'コピーできません。選択したリンクを手動でコピーしてください。'
+      return
     }
+    input.focus()
+    input.select()
+    error = 'コピーできません。選択したリンクを手動でコピーしてください。'
   }
   function file() {
     error = ''
     try {
       const data = JSON.stringify(portable(current), null, 2)
-      const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
-      const a = document.createElement('a')
-      a.href = url
-      a.download = 'QK++-position.json'
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      saveFile(new Blob([data], { type: 'application/json' }), 'QK++-position.json')
     } catch (e) {
-      error = (e as Error).message
+      error = errorMessage(e)
     }
   }
   function check(data: string) {
@@ -56,7 +51,7 @@
     try {
       pending = importSetup(data, current.level)
     } catch (e) {
-      error = (e as Error).message
+      error = errorMessage(e)
     }
   }
   if (open) check($route[3] || '')
@@ -138,11 +133,7 @@
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <section class="stack">
       <h3>配置を渡す</h3>
-      <p>
-        <b>
-          すべての手札と山札が含まれ、渡した相手に全席の札が見えます。
-        </b>基本のルールの組み合わせ、進数、詰めの条件を含みます。題名・解説・検討手順・独自モジュール・元の対局へのリンクは含みません。
-      </p>
+      <p><b>すべての手札と山札が含まれ、渡した相手に全席の札が見えます。</b></p>
       <div class="row">
         <button on:click={create}>配置のリンクを作る</button>
         <button on:click={file}>配置ファイルを保存</button>

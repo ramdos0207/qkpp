@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Plus } from 'lucide-svelte'
   import EntryButtons from './EntryButtons.svelte'
   import type { Data, Editor } from './preset-editor'
 
@@ -34,7 +35,7 @@
     <div class="row">
       {#each items.filter((item) => !members.includes(item.id)) as item}
         <button on:click={() => editor.set(group, key, [...members, item.id])}>
-          ＋ {typeof item.label === 'string' ? item.label : item.id}
+          <Plus size={16} />{typeof item.label === 'string' ? item.label : item.id}
           {#if typeof item.label === 'string' && item.label !== item.id}<small>
               {item.id}
             </small>{/if}

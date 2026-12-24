@@ -1054,7 +1054,7 @@ test('Signed-in players start rated official bot games from home, lobby and lear
     await expect(start).toBeEnabled()
     await expect(page.getByText('公開・1手60秒・レート戦')).toBeVisible()
     await start.press('Enter')
-    await expect(page.getByText('レート戦', { exact: true })).toBeVisible()
+    await expect(page.getByText(/レート戦/)).toBeVisible()
     await expect(page.getByText(/第1局.*1手1分/)).toBeVisible()
     await expect(page.getByRole('timer')).toBeVisible()
     await leave(page)
@@ -1176,7 +1176,7 @@ test('A full lobby table offers live watching instead of an invalid join', async
   try {
     await other.goto('/#/play')
     const table = other.locator('article').filter({ hasText: title })
-    await expect(table.getByText('満席', { exact: true })).toBeVisible()
+    await expect(table).toContainText('満席')
     await expect(table.getByRole('button', { name: '参加' })).toHaveCount(0)
     const onlyAvailable = other.getByLabel(/今すぐ参加できる部屋だけ/)
     await onlyAvailable.check()
@@ -1368,7 +1368,7 @@ inputs=[{name="cards",type="cards",label="対象",min=1,max=1}]
     await host.getByRole('link', { name: 'プリセットを選ぶ', exact: true }).click()
     await host.getByRole('article', { name }).getByRole('link', { name: /^開く/ }).click()
     await expect(host.getByRole('heading', { name: name + ' v1' })).toBeVisible()
-    await button(host, '待合室に適用（非レート）').click()
+    await button(host, '待合室に適用').click()
     await expect(host.getByLabel('招待リンク', { exact: true })).toBeVisible({ timeout: 25000 })
     await other.goto(await host.getByLabel('招待リンク', { exact: true }).inputValue())
     await button(other, '参加する').click()
@@ -1820,7 +1820,7 @@ test('A host builds a custom bot and edits invalidate the previous build', async
   await page.getByLabel('対局するbot').selectOption('custom')
   const source = page.getByLabel('AssemblyScript', { exact: true })
   await expect(source).toHaveValue(/export function choose/)
-  await page.getByLabel('SDKのlevel').selectOption('5')
+  await page.getByLabel('SDKの強さ').selectOption('5')
   await page.getByLabel('botのお手本と公開作品').selectOption('prime')
   await button(page, 'コードを読み込む').click()
   await expect(source).toHaveValue(/function prepareNumbers/)
@@ -1828,7 +1828,7 @@ test('A host builds a custom bot and edits invalidate the previous build', async
     'href',
     '#/guide/bot-sdk',
   )
-  await expect(page.getByLabel('SDKのlevel')).toHaveValue('5')
+  await expect(page.getByLabel('SDKの強さ')).toHaveValue('5')
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '125%'
     document.documentElement.dataset.theme = 'dark'

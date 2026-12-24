@@ -71,7 +71,7 @@ export async function analyze(
     view.log.length !== steps.length ||
     steps.some((step, i) => step.seat !== view.log[i].seat || mismatch(step, view.log[i]))
   )
-    throw new Error('配札と記録を確認してください。')
+    throw new Error('局面を再現できませんでした。配札と記録を確認してください。')
   return {
     rates: review.winRates.map((r) => Math.round(r * 10) / 10),
     moves: review.candidates.slice(0, 3).map((c) => notation(c.action)),

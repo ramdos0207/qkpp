@@ -160,8 +160,7 @@ pub(super) fn endings(g: &Game, level: u8) -> Vec<Action> {
     if !super::variants::follows_preset(&g.settings) {
         super::variants::extend_endings(g, &mut moves);
     }
-    let simple =
-        level == 1 && !g.settings.is_classic() && !g.settings.is_classic() && g.settings.base == 10;
+    let simple = level == 1 && !g.settings.is_classic() && g.settings.base == 10;
     moves.retain(|a| a.used().len() == n && (!simple || introductory(a)));
     moves
 }
@@ -170,9 +169,6 @@ fn recall_matching(g: &Game, level: u8, field: Option<&crate::Field>, whole: boo
     let hand = &g.hands[g.turn];
     if g.settings.is_classic() {
         return groups_and_runs(hand, g.field.as_ref().map_or(0, |f| f.cards.len()));
-    }
-    if g.settings.is_classic() {
-        return unrestricted(g, hand);
     }
     let mut moves = super::variants::arithmetic::recipes(g, level);
     if g.settings.base != 10 {
@@ -273,42 +269,6 @@ fn recall_matching(g: &Game, level: u8, field: Option<&crate::Field>, whole: boo
     let max_width = if level > 1 { 3 } else { 2 };
     if (!whole || hand.len() <= max_width) && g.settings.allow.iter().any(|a| a != "prime") {
         moves.extend(alternatives(hand, max_width));
-    }
-    moves
-}
-
-/// A blank game does not require a known prime or an X declaration.
-/// Try all cards, an exact-width response and a few smaller combinations.
-/// This also supplies hands for tables using only ordering or special parts.
-fn unrestricted(g: &Game, hand: &[String]) -> Vec<Action> {
-    let mut moves = super::variants::arithmetic::ordered(g);
-    let mut add = |cards: &[String]| {
-        if !cards.is_empty() && cards.len() <= 128 {
-            let jokers = if cards.len() == 1 {
-                vec![]
-            } else {
-                vec![if g.revolution { 1 } else { 13 }; cards.iter().filter(|s| *s == "X").count()]
-            };
-            moves.push(Action::Play {
-                cards: cards.to_vec(),
-                jokers,
-                factors: vec![],
-            });
-        }
-    };
-    let width = g.field.as_ref().map_or(0, |f| f.cards.len());
-    let mut sorted = hand.to_vec();
-    sorted.sort_by_key(|c| if g.revolution { rank(c) } else { 14 - rank(c) });
-    for n in [hand.len().min(128), width, 4, 3, 2] {
-        if n >= 2 && n <= hand.len() {
-            add(&hand[..n]);
-            if hand[..n] != sorted[..n] {
-                add(&sorted[..n]);
-            }
-        }
-    }
-    for c in hand.iter().take(128) {
-        add(std::slice::from_ref(c));
     }
     moves
 }

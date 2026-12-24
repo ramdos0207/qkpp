@@ -534,19 +534,13 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  @media (max-width: 480px) {
-    .game > .button {
-      grid-column: 1 / -1;
-    }
-    .players {
-      grid-column: 1 / -1;
-    }
-  }
   @media (max-width: 767px) {
     .game {
       grid-template-columns: minmax(0, 1fr) auto;
       gap: 12px;
     }
+    .game > .button,
+    .players,
     .summary {
       grid-column: 1 / -1;
     }

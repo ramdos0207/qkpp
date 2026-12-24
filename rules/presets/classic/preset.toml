@@ -23,7 +23,7 @@ onStart = ["classic"]
 onView = ["classic"]
 onPlay = ["classic"]
 onTimeup = ["classic"]
-OnLeave = ["ranking"]
+onLeave = ["ranking"]
 onResolve = ["ranking", "classic"]
 
 [[actions]]

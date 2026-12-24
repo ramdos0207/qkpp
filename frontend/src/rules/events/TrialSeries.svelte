@@ -4,6 +4,7 @@
   import { levels } from '../../play/api'
   import { get } from 'svelte/store'
   import { online } from '../../app'
+  import { csvCell, saveFile } from '../../browser'
   import { EventTrial } from './event-trial'
   import {
     playSeries,
@@ -96,12 +97,8 @@
         ...seats.map((_, i) => g.ranks[i] ?? ''),
       ]),
     ]
-    const csv = rows.map((row) => row.join(',')).join('\r\n')
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }))
-    link.download = 'bot-' + seed + '.csv'
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    const csv = rows.map((row) => row.map(csvCell).join(',')).join('\r\n')
+    saveFile(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }), 'bot-' + seed + '.csv')
   }
 </script>
 

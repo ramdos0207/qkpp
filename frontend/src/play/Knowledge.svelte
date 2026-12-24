@@ -110,7 +110,6 @@
         <X size={20} />
       </button>
     </div>
-    <small>各段階の候補を最大6手ずつ表示します。数字は候補の順番、横線は候補外です。</small>
     {#if !finished}
       <div class="row">
         {#if working}

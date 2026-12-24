@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Download, Upload, Save, X } from 'lucide-svelte'
+  import { saveFile } from '../../browser'
   import type { Project } from './types'
 
   export let project: Project
@@ -14,12 +15,7 @@
   $: filename = file ? file + '.ts' : 'preset.toml'
 
   function download(name: string, data: string) {
-    const url = URL.createObjectURL(new Blob([data], { type: 'text/plain' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = name
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    saveFile(new Blob([data], { type: 'text/plain' }), name)
   }
   async function read(list: FileList | null) {
     if (!list?.length) return
@@ -38,7 +34,9 @@
             Array.isArray(data.sources) ||
             Object.values(data.sources).some((v) => typeof v !== 'string')
           )
-            throw Error('一式のファイルを確認してください。')
+            throw Error(
+              '一式のファイル内容が壊れています。QK++で書き出したJSONを選び直してください。',
+            )
           next.toml = data.toml
           next.sources = data.sources
         } else if (f.name.endsWith('.toml')) next.toml = await f.text()

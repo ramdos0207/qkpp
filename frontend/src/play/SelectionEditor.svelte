@@ -311,7 +311,7 @@
             {#each Array(14) as _, value}
               <button
                 class="num"
-                class:primary={current.declared[cursor] === value}
+                class:selected={current.declared[cursor] === value}
                 disabled={value === 0 && leading}
                 aria-pressed={current.declared[cursor] === value}
                 aria-label={value + 'を宣言'}
@@ -515,6 +515,11 @@
   }
   .palette button {
     padding-inline: 0;
+  }
+  .palette button.selected {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: var(--subtle);
   }
   @media (pointer: coarse) {
     .key {

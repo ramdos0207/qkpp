@@ -173,13 +173,9 @@
               bind:checked={includeResult}
             />元の受理・誤宣言・拒否を期待結果にする
           </label>
-          <small>
-            第1席の手として比較します。席順や他の札の中身は渡さず、指定のないスートはスペードにします。場流しなどの効果は移動先で指定できます。
-          </small>
           {#if save}
-            <small>保存する場合、現在の手順だけが下書きに残ります。</small>
             <button on:click={() => launch(true)} disabled={busy}>
-              手順を保存して{frozen.length}件を比較
+              保存して{frozen.length}件を比較
             </button>
           {/if}
           <button on:click={() => launch(false)} disabled={busy}>

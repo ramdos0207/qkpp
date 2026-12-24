@@ -139,7 +139,7 @@ export function onTimeup(): void {
   else collectPile()
 }
 
-export function OnLeave(player: Player): void {
+export function onLeave(player: Player): void {
   if (IsChecking()) {
     if (player.seat == author().seat) {
       resumePlay(nextActive(player.seat))

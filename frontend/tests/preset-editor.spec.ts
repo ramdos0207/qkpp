@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test, type Page, type Locator } from './fixtures'
+import { expect, test, checkWidths, type Page, type Locator } from './fixtures'
 import { parse } from 'smol-toml'
 
 const button = (scope: Page | Locator, name: string) =>
@@ -107,7 +107,7 @@ test('declarations, repeated fields, options and conditional inputs work without
   await select(base, '宣言の必須条件').selectOption('false')
   await select(base, '下限').selectOption(':fixed')
   await change(field(base, '最小値'), '2')
-  await button(page, '＋ 選択肢').last().click()
+  await button(page, '選択肢').last().click()
   const choice = page.locator('details[open]').filter({ has: select(page, '選択肢') })
   await change(field(choice, '入力名'), 'mode')
   await change(field(choice, '欄のラベル'), '出し方')
@@ -136,12 +136,7 @@ test('declarations, repeated fields, options and conditional inputs work without
       visible: { fn: 'NeedsDeclaration', rule: 'numbers' },
     },
   })
-  for (const width of [360, 767, 768, 769, 1280]) {
-    await page.setViewportSize({ width, height: 850 })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      width,
-    )
-  }
+  await checkWidths(page, [360, 767, 768, 769, 1280], 850)
   await button(page, '試し対局を始める').click()
   await expect(page.getByRole('combobox', { name: '出し方' })).toBeVisible({ timeout: 25000 })
   await page.getByRole('combobox', { name: '出し方' }).selectOption({ label: '通常' })
@@ -162,10 +157,10 @@ test('group membership, order and IDs stay linked with actions and displays', as
   await field(page, 'グループID').fill('extra')
   await button(page, 'グループを追加').click()
   await select(page, '表示条件').selectOption('doubt/IsPlaying')
-  await page.getByRole('button', { name: /^＋ 1枚伏せる/ }).click()
-  await page.getByRole('button', { name: /^＋ 場札をすべて引き取る/ }).click()
+  await page.getByRole('button', { name: /^1枚伏せる/ }).last().click()
+  await page.getByRole('button', { name: /^場札をすべて引き取る/ }).last().click()
   await button(page, '操作 collectを上へ').click()
-  await page.getByRole('button', { name: /^＋ 次の宣言/ }).click()
+  await page.getByRole('button', { name: /^次の宣言/ }).last().click()
   await button(page, '上へ').click()
   let { p } = await exported(page)
   expect(p.groups[0].displays).toEqual(['rank'])
@@ -197,9 +192,9 @@ test('new repeated input, function options and player-specific displays compile 
   await page.goto('/#/rules/compose/minimal')
   const controls = button(page, 'ボタン・表示')
   await controls.click()
-  await button(page, '＋ 繰り返し').click()
+  await button(page, '繰り返し').click()
   await change(field(page, '入力名').first(), 'pairs')
-  await button(page, '＋ 選択肢').first().click()
+  await button(page, '選択肢').first().click()
   await select(page, '選択肢').selectOption(':new')
   const dialog = page.getByRole('dialog')
   await field(dialog, '関数名').fill('Choices')
@@ -255,9 +250,9 @@ test('imported rules are placed independently of unassigned sources', async ({ p
   ])
   await button(page, 'イベント').click()
   await page.getByText(/^ルールの配置/).click()
-  await button(page, '＋ another.ts を配置').click()
+  await button(page, 'another.ts を配置').click()
   await page.getByRole('button', { name: /手番の開始/ }).click()
-  await button(page, '＋ another.ts を登録').click()
+  await button(page, 'another.ts を登録').click()
   const { p } = await exported(page)
   expect(p.events.onTurnStart).toEqual(['another'])
   expect(p.rules.at(-1)).toEqual({ id: 'another', rule: 'another', version: 'v1' })

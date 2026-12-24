@@ -65,8 +65,8 @@
       {/if}
     {/if}
   </div>
-  <details>
-    <summary>ミラーリング画面　{audiences[options.audience]}</summary>
+  <div class="stack panel">
+    <h3>ミラーリング画面</h3>
     <label class="field">
       共有する情報
       <select bind:value={options.audience}>
@@ -78,20 +78,17 @@
       </select>
     </label>
     {#if !canAnalyze}
-      <small class="muted"> 分析には「審判+記録」のフル数譜と2〜16席の初期手札が必要です。 </small>
+      <small class="muted">分析には「審判+記録」のフル数譜と2〜16席の初期手札が必要です。</small>
     {/if}
-  </details>
+  </div>
   {#if options.audience === 'analysis'}
     <p class="warning">
-      共有中は配札と手順をサーバーで分析します。候補手から手札が分かることがあるため、競技者に見せないでください。
+      共有中は配札と手順をサーバーで分析します。競技者に見せないでください。
     </p>
   {/if}
 </section>
 
 <style>
-  details .field {
-    margin-block: 8px;
-  }
   .hands,
   .roles {
     display: grid;

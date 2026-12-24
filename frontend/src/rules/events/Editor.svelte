@@ -594,12 +594,12 @@
         <section class="spread waiting">
           <div>
             <h2>待合室のルールを変更</h2>
-            <small>現在の卓　{waiting.label}</small>
+            <small>現在の卓　{waiting.label}（非レート）</small>
           </div>
           <div class="row">
             <a href={'#/room/' + waiting.id}>変更せず戻る</a>
             <button class="primary" disabled={invalidParams} on:click={() => run('apply')}>
-              待合室に適用（非レート）
+              待合室に適用
             </button>
           </div>
         </section>
@@ -638,12 +638,7 @@
           style:--height={actionsHeight + 'px'}
         >
           <section class="stack trial">
-            <div class="stack">
-              <h2>試し対局</h2>
-              <small class="muted">
-                ビルド時にソースをサーバーへ送信します。試し対局は接続が切れると終了し、履歴や成績には残りません。
-              </small>
-            </div>
+            <h2>試し対局</h2>
             <div class="deal">
               <label class="field">
                 人数<input type="number" min="2" max="16" bind:value={count} />
@@ -772,9 +767,6 @@
   }
   .guide {
     gap: 8px 16px;
-  }
-  .trial .stack {
-    gap: 4px;
   }
   aside section {
     gap: 12px;

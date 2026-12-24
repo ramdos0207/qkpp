@@ -87,7 +87,6 @@
           <p>{mode.deal}</p>
           <div class="row actions">
             <button
-              class="primary"
               aria-label={mode.name + 'を開始'}
               disabled={busy || !$online}
               on:click={() => startRace(mode.path)}

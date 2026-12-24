@@ -392,11 +392,11 @@
             <small class="warning">探索の上限に達しました。</small>
           {:else if !result.primes.length}
             {#if result.reason === 'multipleOf2Or5'}
-              <p>2または5の倍数です</p>
+              <p>2または5の倍数です。</p>
             {:else if result.reason === 'multipleOf3'}
-              <p>3の倍数です</p>
+              <p>3の倍数です。</p>
             {:else}
-              <p>素数になりません</p>
+              <p>素数になりません。</p>
             {/if}
           {/if}
         {:else if permutationError}

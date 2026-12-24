@@ -758,7 +758,7 @@ test('skipped handlers roll back; completed games are visible before onGameEnd; 
 
 test('custom buttons enforce dynamic inputs, per-turn limits and rollback on errors', async () => {
   const source =
-    toml.replace('onGameEnd=["judge"]', 'OnLeave=["judge"]\nonTimeup=["judge"]') +
+    toml.replace('onGameEnd=["judge"]', 'onLeave=["judge"]\nonTimeup=["judge"]') +
     `
 [[actions]]
 id="give"
@@ -791,7 +791,7 @@ required=true
    }
    export function onPlay():void{}
    export function onResolve():void{}
-   export function OnLeave(p:Player):void{assert(false)}
+   export function onLeave(p:Player):void{assert(false)}
    export function onTimeup():void{deck[0].move(discard);while(true){}}
   `,
   })

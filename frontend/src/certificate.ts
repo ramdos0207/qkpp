@@ -1,3 +1,5 @@
+import { saveFile } from './browser'
+
 // Browser-generated single-page A4 PDF. Rasterize the Japanese text locally
 // so the recipient does not need the site's webfonts installed.
 export async function certificate(
@@ -76,10 +78,5 @@ export async function certificate(
   append('xref\n0 6\n0000000000 65535 f \n')
   for (const offset of offsets.slice(1)) append(String(offset).padStart(10, '0') + ' 00000 n \n')
   append('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n')
-  const url = URL.createObjectURL(new Blob(parts, { type: 'application/pdf' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = 'QK++_' + title + '.pdf'
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 30000)
+  saveFile(new Blob(parts, { type: 'application/pdf' }), 'QK++_' + title + '.pdf')
 }

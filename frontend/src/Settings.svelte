@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { saveFile } from './browser'
   import {
     prefs,
     me,
@@ -115,12 +116,7 @@
   }
   function exportFile() {
     const data = JSON.stringify({ app: 'QK++', version: 1, settings: normalize(form) }, null, 2)
-    const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
-    const link = document.createElement('a')
-    link.download = 'qkpp-settings.json'
-    link.href = url
-    link.click()
-    window.setTimeout(() => URL.revokeObjectURL(url), 5000)
+    saveFile(new Blob([data], { type: 'application/json' }), 'qkpp-settings.json')
   }
   async function importFile(input: HTMLInputElement) {
     const file = input.files?.[0]
@@ -377,7 +373,6 @@
         <label class="check">
           <input type="checkbox" bind:checked={form.musicInPlay} />卓でのみBGMを流す
         </label>
-        <small class="muted">BGMは画面を表示している間に流れます。</small>
       {:else if panel === 'notices'}
         <fieldset class="stack">
           <legend>新しい通知を画面に表示する</legend>
@@ -414,7 +409,6 @@
       {:else if panel === 'backup'}
         <section class="stack">
           <h2>環境設定の書き出し</h2>
-          <p>編集中の設定をJSONファイルで保存します。アカウント情報や対局記録は含みません。</p>
           <div><button on:click={exportFile}>ファイルに書き出す</button></div>
         </section>
         <hr />

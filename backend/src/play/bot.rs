@@ -70,7 +70,14 @@ impl Request {
         let (action, delay) = match decision {
             Ok(Ok(None)) => return false,
             Ok(Ok(Some((input, ms)))) => (Some(input), ms),
-            _ => (None, 750),
+            Ok(Err(error)) => {
+                eprintln!("bot failed in room {}: {error}", self.room);
+                (None, 750)
+            }
+            Err(_) => {
+                eprintln!("bot panicked in room {}", self.room);
+                (None, 750)
+            }
         };
         if let Some(ready) = self.ready.upgrade() {
             // A null action expires just this revision. The room validates the move and clock.

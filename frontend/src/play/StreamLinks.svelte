@@ -37,19 +37,8 @@
   <div class="links stack">
     {#if accessKey}
       <small class="warning">
-        どちらのリンクにも招待キーが含まれます。配信にURLを映さないでください。
+        招待キーを含むため、配信にURLを映さないでください。
       </small>
-    {:else if access === 'private'}
-      <small class="muted">
-        招待キーのないリンクです。招待を受けたアカウントで開いてください。
-      </small>
-    {:else if access === 'club'}
-      <small class="muted">
-        クラブ限定の卓です。配信側でも所属メンバーとしてログインしてください。
-      </small>
-    {/if}
-    {#if room.config.spectatorHands && (room.custom || !room.config.settings.openHands)}
-      <small>対局者のアカウントでリンクを開いても、観戦者向けの手札公開は適用されません。</small>
     {/if}
     <Share path={'/watch/' + id + (accessKey ? '/' + accessKey : '')} label="観戦リンク" />
     <hr />
@@ -71,9 +60,6 @@
         <option value={5}>直近5手</option>
       </select>
     </label>
-    <small class="muted">
-      設定を変えたら配信用リンクを取り直してください。通常の観戦画面や閲覧権限は変わりません。
-    </small>
     <Share {path} label="配信用リンク" />
     <a href={'#' + path} target="_blank" rel="noopener">配信用画面を開く</a>
   </div>

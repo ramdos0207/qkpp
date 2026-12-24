@@ -205,10 +205,9 @@
       rows={standalone ? 20 : 12}
     />
   </div>
-  <small class="muted">ビルド時にコードをサーバーへ送信します。公開は任意です。</small>
   <div class="row">
     <label class="row">
-      SDKのlevel
+      SDKの強さ
       <select bind:value={level} disabled={busy || !!(buildId && opened?.id === buildId)}>
         {#each [1, 2, 3, 4, 5] as n}<option value={n}>{n}</option>{/each}
       </select>

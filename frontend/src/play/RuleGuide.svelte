@@ -39,7 +39,7 @@
         <div class="row">
           <h3>{event?.name ?? presetLabel(settings)}</h3>
           <span class="tag">
-            {event ? '自作プリセット' : modified(settings) ? '変更あり' : '公式'}
+            {event ? '自作プリセット' : modified(settings) ? '改変あり' : '公式'}
           </span>
         </div>
         {#if title}<p>{title}</p>{/if}

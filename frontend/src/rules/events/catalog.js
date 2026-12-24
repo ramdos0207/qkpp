@@ -40,7 +40,7 @@ export function example(id, files, version = presetVersion) {
         events: {
           onStart: ['stock'],
           onPlay: ['play'],
-          OnLeave: ['ranking'],
+          onLeave: ['ranking'],
           onResolve: ['ranking'],
         },
         actions: [{ id: 'play', type: 'button', label: '出す' }],

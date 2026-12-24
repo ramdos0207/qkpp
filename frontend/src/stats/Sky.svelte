@@ -151,7 +151,7 @@
     <div class="scope" role="group" aria-label="夜空の範囲">
       {#each [['me', individual], ['all', 'サイト全体']] as [key, label]}
         <button
-          class:primary={scope === key}
+          class:selected={scope === key}
           aria-pressed={scope === key}
           on:click={() => {
             if (scope !== key) {
@@ -281,6 +281,13 @@
   }
   .scope button {
     padding-inline: 12px;
+  }
+  .scope button.selected {
+    background: var(--subtle);
+    border-color: var(--accent);
+    color: var(--accent);
+    position: relative;
+    z-index: 1;
   }
   .scope button:first-child {
     border-radius: var(--radius) 0 0 var(--radius);

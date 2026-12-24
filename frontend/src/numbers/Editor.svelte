@@ -96,10 +96,10 @@
           if (pending.sheet.log.length) analyze({ ...storedPlan(pending.sheet), origin: 'sheet' })
         }
       } else if (!restored) {
-        error = 'このタブに元の局面がありません。リプレイから開き直してください。'
+        error = 'このタブに元の局面がありません。局後検討から開き直してください。'
       }
     } catch {
-      error = '元の局面が見つかりません。リプレイから開き直してください。'
+      error = '元の局面が見つかりません。局後検討から開き直してください。'
     }
   }
   function checkpoint() {

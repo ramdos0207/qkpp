@@ -235,7 +235,9 @@
             />
           {/key}
         {:catch}
-          <p class="error" role="alert">bot編集を読み込めませんでした。</p>
+          <p class="error" role="alert">
+            bot編集を読み込めませんでした。画面を更新してお試しください。
+          </p>
         {/await}
       {/if}
       {#if owner && room.players.length > 1}

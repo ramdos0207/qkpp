@@ -105,9 +105,9 @@
         </p>
       {:else if $summary.data}
         {@const s = $summary.data}
-        <section class="stack" aria-label="戦術エクスプローラー">
+        <section class="stack" aria-label="戦術分析">
           <div class="spread">
-            <h2>戦術エクスプローラー</h2>
+            <h2>戦術分析</h2>
             <div class="row number">
               <strong>{s.games}局</strong>
               {#if scope === 'me'}<span>{s.wins}勝 ・ 勝率 {percent(s.wins, s.games)}</span>{/if}

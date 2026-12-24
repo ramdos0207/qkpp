@@ -79,7 +79,7 @@ version = "v1"
 onStart = ["stock"]
 onPlay = ["numbers", "joker", "cut", "revolution", "factors", "prime"]
 onTimeup = ["table"]
-OnLeave = ["ranking"]
+onLeave = ["ranking"]
 onResolve = ["joker", "ranking", "table"]
 onView = ["stock"]
 

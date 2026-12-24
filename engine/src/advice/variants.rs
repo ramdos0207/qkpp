@@ -51,7 +51,7 @@ fn declare(s: &Settings, revolution: bool, a: &mut Action) {
     if s.is_classic() || cards.len() == 1 {
         jokers.clear();
     } else {
-        // suggestIndices gives us physical positions, not X declarations.
+        // Fill default X declarations for raw card combinations.
         let count = cards.iter().filter(|c| *c == "X").count();
         jokers.resize(count, if revolution { 1 } else { 13 });
     }
@@ -88,8 +88,7 @@ fn named_number(g: &Game, value: u32, actions: &mut Vec<Action>) {
     }
 }
 
-// These templates are used only when no module overrides the actual
-// effects. A displayed "57" must still mean fifty-seven in the chosen base.
+// A displayed "57" must still mean fifty-seven in the chosen base.
 pub(super) fn cuts(g: &Game) -> Vec<Action> {
     let mut out = Vec::new();
     if g.settings.cut57 {
@@ -160,7 +159,7 @@ fn cheap_semiprime(a: &Action, s: &Settings) -> bool {
         .is_ok_and(|n| n.bits() <= 36 || [2u8, 3, 5, 7, 11, 13].iter().any(|&p| (&n % p).is_zero()))
 }
 
-fn proposals(g: &Game, _level: u8) -> Vec<Action> {
+fn proposals(g: &Game) -> Vec<Action> {
     let hand = &g.hands[g.turn];
     let size = hand.len().min(128);
     if size == 0 {
@@ -183,8 +182,7 @@ fn proposals(g: &Game, _level: u8) -> Vec<Action> {
     let mut desc = asc.clone();
     desc.reverse();
     let mut out = Vec::new();
-    // First cover each width, then try different orders. Try a few familiar
-    // two-/three-card plays as well even on tables without NumberKind.
+    // First cover each width, then try different orders.
     for ordered in [hand, &asc, &desc] {
         for &n in &widths {
             if obvious(g, &ordered[..n]) {
@@ -215,7 +213,7 @@ fn singles(g: &Game) -> Vec<Action> {
         .collect()
 }
 
-pub(super) fn shortlist(g: &Game, level: u8, known: Vec<Action>) -> Vec<Action> {
+pub(super) fn shortlist(g: &Game, known: Vec<Action>) -> Vec<Action> {
     let s = &g.settings;
     let hand = &g.hands[g.turn];
     let classic = s.is_classic();
@@ -228,7 +226,7 @@ pub(super) fn shortlist(g: &Game, level: u8, known: Vec<Action>) -> Vec<Action> 
         .filter(|a| a.used().len() == hand.len())
         .cloned()
         .collect::<Vec<_>>();
-    let probe = if classic { vec![] } else { proposals(g, level) };
+    let probe = if classic { vec![] } else { proposals(g) };
     complete.extend(probe.iter().filter(|a| width(a) == hand.len()).cloned());
     let mut hints = configured(g);
     let sort = |list: &mut Vec<Action>| {

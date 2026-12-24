@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Copy, QrCode, Share2 } from 'lucide-svelte'
   import { toast } from '../app'
+  import { copyToClipboard } from '../browser'
   import ShareCode from './ShareCode.svelte'
   export let path: string
   export let label = 'リンクをコピー'
@@ -17,17 +18,16 @@
   async function copy() {
     beforeShare?.()
     const current = url
-    try {
-      await navigator.clipboard.writeText(current)
+    if (await copyToClipboard(current)) {
       toast('リンクをコピーしました。')
-    } catch {
-      if (url !== current) return
-      manual = current
-      requestAnimationFrame(() => {
-        input?.focus()
-        input?.select()
-      })
+      return
     }
+    if (url !== current) return
+    manual = current
+    requestAnimationFrame(() => {
+      input?.focus()
+      input?.select()
+    })
   }
   async function send() {
     beforeShare?.()

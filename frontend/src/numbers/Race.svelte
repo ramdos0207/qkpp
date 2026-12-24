@@ -23,9 +23,9 @@
   $: room = run && raceRoom(run, moves)
   function describe(m: MoveRecord) {
     return m.penalty
-      ? '誤宣言・＋10秒'
+      ? '誤宣言・+10秒'
       : m.action.type === 'draw'
-        ? 'ドロー・＋3秒'
+        ? 'ドロー・+3秒'
         : m.out
           ? '上がり'
           : ''
@@ -34,6 +34,7 @@
   let time = 0
   let busy = autoStart
   let error = ''
+  let rankingError = ''
   let scores: Score[] = []
   let givingUp = false
   let currentDay = $jstDay
@@ -41,10 +42,16 @@
   let revision = 0
   async function ranking() {
     const request = ++revision
+    rankingError = ''
     try {
       const next = await call<Score[]>('learn.scores', { daily })
       if (request === revision) scores = next
-    } catch {}
+    } catch {
+      if (request === revision) {
+        scores = []
+        rankingError = '順位表を読み込めませんでした。時間をおいて画面を更新してください。'
+      }
+    }
   }
   function rollover(day: number) {
     currentDay = day
@@ -131,7 +138,7 @@
           stopwatch={elapsed(time)}
           subtitle={run.step + '手　加算 ' + run.penalty / 1000 + '秒'}
           quiz={{ title: '手札を出し切る', cards: [], text: 'あと' + run.hand.length + '枚' }}
-          exercise={{ pass: false, draw: true, drawLabel: '引く ＋3秒' }}
+          exercise={{ pass: false, draw: true, drawLabel: '引く +3秒' }}
         >
           <svelte:fragment slot="above">
             {#if run.mistake}<p class="error" role="status">
@@ -173,7 +180,9 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if showRanking}
     <h3>{mode.ranking}</h3>
-    {#if scores.length}
+    {#if rankingError}
+      <p class="error" role="alert">{rankingError}</p>
+    {:else if scores.length}
       <table>
         <thead><tr><th>順位</th><th>名前</th><th>時間</th><th>手数</th></tr></thead>
         <tbody>

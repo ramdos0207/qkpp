@@ -144,7 +144,7 @@ value = { state = "fieldState", key = "sum" }
 
 ## ルールの組み合わせ
 
-- **イベント**は `onStart`、`onTurnStart`、`onPlay`、`onTimeup`、`OnLeave`、`onResolve`、`onGameEnd`、`onView` ごとに実行順を設定する。`onPlay` は最初の受理・拒否で終了する。ボタンの表示順を変えても判定順は変わらない。
+- **イベント**は `onStart`、`onTurnStart`、`onPlay`、`onTimeup`、`onLeave`、`onResolve`、`onGameEnd`、`onView` ごとに実行順を設定する。`onPlay` は最初の受理・拒否で終了する。ボタンの表示順を変えても判定順は変わらない。
 - **連戦**の終了条件や総合順位の決め方は [`onGameEnd` のルール](rule-events.md#連戦)で選ぶ。たとえば「3局の合計点で決着」と「2勝先取」を差し替えられる。
 - **共通関数**は名前ごとに1つの実装を選び、ルールから明示的に呼ぶ。プリセットのコンパイル時に名前の重複、実装の不足、型の不一致を検出する。
 - **パラメータ**はプリセットの `[params]` に指定し、各ルールから同じキーで読む。編集画面では整数、真偽値、文字列を追加できる。

@@ -1,4 +1,4 @@
-export function OnLeave(player: Player): void {
+export function onLeave(player: Player): void {
   PlaceLast(player)
 }
 

@@ -18,7 +18,7 @@ export async function compile(toml, sources, sdk) {
     'onPlay',
     'onResolve',
     'onTimeup',
-    'OnLeave',
+    'onLeave',
     'onGameEnd',
     'onView',
   ])
@@ -72,7 +72,7 @@ export async function compile(toml, sources, sdk) {
           '.' +
           key +
           '(' +
-          (key === 'OnLeave' ? 'players[seat]' : '') +
+          (key === 'onLeave' ? 'players[seat]' : '') +
           ');return 0}',
       )
     }

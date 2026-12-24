@@ -309,26 +309,32 @@ function updateMe(user: Me, initial = false) {
         turnPopup = { id: n.id, path: n.path }
         sound('turn')
       }
-      if (
-        document.hidden &&
-        p.desktop &&
-        'Notification' in window &&
-        Notification.permission === 'granted'
-      ) {
-        try {
-          const tag = turn ? 'turn-' + n.path.split('/').at(-1) : n.id
-          const notice = new Notification('QK++', { body: n.message, icon: '/icon.svg', tag })
-          notice.onclick = () => {
-            window.focus()
-            go(n.path)
-          }
-        } catch {
-          /* Mobile browsers may require a service worker. */
-        }
-      }
+      const tag = turn ? 'turn-' + n.path.split('/').at(-1) : n.id
+      showDesktopNotice(n.message, tag, () => go(n.path))
     }
     lastNotice = n.id
     lastNoticeTime = Math.max(lastNoticeTime, n.at)
+  }
+}
+
+export function showDesktopNotice(body: string, tag: string, onClick?: () => void) {
+  const p = get(prefs)
+  if (
+    !document.hidden ||
+    !p.desktop ||
+    quietNow(p) ||
+    !('Notification' in window) ||
+    Notification.permission !== 'granted'
+  )
+    return
+  try {
+    const notice = new Notification('QK++', { body, icon: '/icon.svg', tag })
+    notice.onclick = () => {
+      window.focus()
+      onClick?.()
+    }
+  } catch {
+    /* Mobile browsers may require a service worker. */
   }
 }
 const accountRefresh = queueRefresh(async () => {

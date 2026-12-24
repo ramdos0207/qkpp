@@ -196,7 +196,7 @@ export function clockLabel(clock: Clock, ratedSolo = false): string {
     case 'correspondence':
       return '通信・1手' + duration(clock.seconds)
     case 'fischer':
-      return duration(clock.seconds) + '＋' + duration(clock.increment)
+      return duration(clock.seconds) + '+' + duration(clock.increment)
   }
 }
 export function ratedBotNotice(clock: Clock) {

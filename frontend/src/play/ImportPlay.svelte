@@ -96,10 +96,9 @@
           <input bind:value={title} maxlength="40" placeholder="未入力ならホスト名を使用" />
         </label>
       </div>
-      <small>参加者と観戦者にルールの内容が見えます。部屋名に作成中のタイトルは使いません。</small>
       <div>
         <button class="primary" disabled={disabled || (access === 'club' && !club)}>
-          このルールで部屋を作る
+          部屋を作る
         </button>
       </div>
     </form>
@@ -120,9 +119,7 @@
         />
       </label>
     </div>
-    <small>
-      {soloLabel($me.guest, opponent, settings)}の実戦です。結果は対局履歴に残ります。
-    </small>
+    <small class="muted">{soloLabel($me.guest, opponent, settings)}</small>
     {#if plan?.warning}<p class="warning">{plan.warning}</p>{/if}
     <div>
       <button
@@ -130,7 +127,7 @@
         {disabled}
         on:click={() => run(() => solo(settings, opponent, seats))}
       >
-        このルールでbotと対局
+        対局開始
       </button>
     </div>
   {:else if owned.length}
@@ -145,9 +142,6 @@
         {/each}
       </select>
     </label>
-    <small>
-      ルールだけを入れ替えて設定画面を開きます。「設定を保存」を押すまで待合室に反映されません。
-    </small>
     <div>
       <button
         class="primary"
@@ -160,5 +154,4 @@
   {:else}
     <p class="muted">自分がホストの待合室がありません。</p>
   {/if}
-  <small class="muted">このロビーを離れると、ここに持ち込んだコピーは消えます。</small>
 </section>

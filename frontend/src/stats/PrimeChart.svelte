@@ -59,14 +59,6 @@
 {/snippet}
 
 <div class="prime-view">
-  <div class="panel stack">
-    <small>
-      ジョーカーを使わず、同じ札の組み合わせで作れる最大の素数を数えます。たとえば、3と7では73だけが達成率の対象です。
-    </small>
-    <small>
-      実績「2枚の達人」には37と73の両方を含む全42種類が必要です。ルールを調整した対局も実績に含みます。
-    </small>
-  </div>
   <div class="chart stack">
     <small class="row legend">
       <span class="exact">この並びで達成</span>
@@ -166,7 +158,7 @@
       <button on:click={() => (limit += 60)}>さらに表示（残り{missing.length - limit}種類）</button>
     {/if}
     <small class="muted">
-      図鑑では登録者が素数大富豪系の公式プリセットを既定のルールで遊んだ対局を集計します。
+      同じ札で作れる最大の素数を達成率に数えます（実績「2枚の達人」は全42種類）。
     </small>
   </section>
 </div>
@@ -175,12 +167,11 @@
   .prime-view {
     display: grid;
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
     align-items: start;
     gap: 24px 32px;
   }
   .chart {
-    grid-area: 1 / 1 / 3;
+    min-width: 0;
   }
   .legend span {
     display: inline-flex;

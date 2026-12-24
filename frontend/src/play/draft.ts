@@ -9,7 +9,7 @@ export type Declared = Record<number, number>
 export const ranks = '0A23456789TJQKX'
 export const suits = 'shdc'
 export const cardSymbol = (card: string) => card.replace(/[shdc]$/, '')
-export const suitMarks = '♠♥♦♣'
+const suitMarks = '♠♥♦♣'
 export const numeric = (t: Token): t is number => typeof t === 'number'
 
 export function sorted(

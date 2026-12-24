@@ -1,3 +1,4 @@
+import { saveFile } from '../browser'
 import { normalize, ranks } from './notation'
 
 export type Reading = {
@@ -153,10 +154,8 @@ export function declared(input: string, jokers: number[]) {
 }
 
 export function download(text: string, title: string) {
-  const href = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.download = (title || 'QK++ 数譜') + '.txt'
-  link.href = href
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(href), 1000)
+  saveFile(
+    new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }),
+    (title || 'QK++ 数譜') + '.txt',
+  )
 }

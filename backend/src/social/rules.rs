@@ -153,7 +153,7 @@ pub(super) fn save(db: &mut Db, uid: &str, data: &Value) -> Reply {
             .get("botLevel")
             .map_or(Some(3), Value::as_u64)
             .filter(|n| (1..=5).contains(n))
-            .ok_or("botのlevelは1〜5で指定してください。")?;
+            .ok_or("botの強さは1〜5で指定してください。")?;
         (Some(target.to_owned()), Some(level as u8))
     } else {
         build.rules()?;

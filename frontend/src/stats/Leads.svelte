@@ -78,9 +78,6 @@
     </select>
   </label>
 </div>
-<small class="muted">
-  初手は各自が初めて空の場に出した手です。グロタンカット（57）とXの1枚出しは集計から除きます。
-</small>
 
 {#if total}
   <div class="analysis">
@@ -106,7 +103,6 @@
         <h3>{size}枚出しの結果</h3>
         <strong class="num">{count}手 ・ 選択率 {percent(count, total)}</strong>
       </div>
-      <small class="muted">勝敗も{size}枚出し全体に対する割合です。</small>
       {#each result as item}
         {@const times = item.wins + item.losses}
         <div class="outcome">
@@ -128,14 +124,9 @@
 {:else}
   <p class="empty">条件に合う手がありません。</p>
 {/if}
-<div class="guide">
-  <p>
-    オンライン対局が対象です。後手は先手以外の全員です。最初の場の枚数は、その局で初めて場に札が残ったときの枚数です。
-  </p>
-  <p>
-    相手のパスや誤宣言は返しに含みません。次の手番がないまま終局した場合などは「その他」です。botの手は応酬の判定にだけ使います。
-  </p>
-</div>
+<small class="muted">
+  オンライン対局が対象です。グロタンカット（57）とXの1枚出しは除きます。
+</small>
 
 <style>
   .filters {
@@ -191,13 +182,6 @@
   }
   .breakdown span + span::before {
     background: var(--muted);
-  }
-  .guide {
-    color: var(--muted);
-    font-size: var(--sm);
-  }
-  .guide p + p {
-    margin-top: 8px;
   }
   @media (max-width: 767px) {
     .analysis {

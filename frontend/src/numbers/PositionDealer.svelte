@@ -43,7 +43,8 @@
       const { view, deck } = await active.ask<Review>('analyze')
       if (append) {
         const rest = remainingDeck(value, [...deck, ...view.hands.flat()])
-        if (!rest.length) throw new Error('配置済みの札でデッキを使い切っています。')
+        if (!rest.length)
+          throw new Error('配置済みの札でデッキを使い切っています。手札か山札を減らしてください。')
         const next = [...parse(value.deck), ...rest]
         if (next.length > 1024)
           throw new Error('山札の上限は1024枚です。デッキの組数を減らしてください。')

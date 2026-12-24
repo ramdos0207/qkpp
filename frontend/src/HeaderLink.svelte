@@ -148,7 +148,7 @@
     padding: 8px;
     background: var(--bg);
     border: 2px solid var(--line);
-    border-radius: var(--radius);
+    border-radius: var(--large-radius);
   }
   .side ul {
     left: auto;

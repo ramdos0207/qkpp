@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures'
+import { test, expect, checkWidths } from './fixtures'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -44,11 +44,8 @@ test('only the admin can seed games and follow progress across reloads', async (
         await expect(main).toContainText('合計55局')
         await expect(main).toContainText('既存のユーザーにも')
         await page.evaluate(() => document.fonts.ready)
-        for (const width of [1280, 769, 768, 767, 360]) {
-          await page.setViewportSize({ width, height: 820 })
-          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-          await expect(button).toBeVisible()
-        }
+        await checkWidths(page, [1280, 769, 768, 767, 360], 820)
+        await expect(button).toBeVisible()
         await button.press('Enter')
         await expect(button).toBeDisabled()
         await expect(main.getByRole('status')).toContainText('対局中')

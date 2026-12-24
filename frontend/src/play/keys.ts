@@ -20,6 +20,23 @@ export function jokerTarget(ids: number[], declared: Record<number, number>) {
   return ids.at(-1)
 }
 
+export function isEditableTarget(event: KeyboardEvent) {
+  const node = event.target as HTMLElement | null
+  return !!node?.closest('input,select,textarea,[contenteditable="true"],summary')
+}
+
+export function isButtonActivation(
+  event: KeyboardEvent,
+  allowCardEnter: boolean,
+) {
+  const key = event.key.toLowerCase()
+  if (key !== 'enter' && key !== ' ') return false
+  const node = event.target as HTMLElement | null
+  if (!node?.closest('button,a')) return false
+  if (key === 'enter' && allowCardEnter && node.closest('.card-btn')) return false
+  return true
+}
+
 // A declaration consumes one value. Other shortcuts continue to work normally.
 export function handleJokerKey(
   event: KeyboardEvent,

@@ -1,14 +1,4 @@
-import { test, expect, type Page } from './fixtures'
-
-async function checkWidths(page: Page) {
-  await page.evaluate(() => document.fonts.ready)
-  for (const width of [360, 767, 768, 1280]) {
-    await page.setViewportSize({ width, height: 820 })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      width,
-    )
-  }
-}
+import { test, expect, checkWidths } from './fixtures'
 
 test('large lists keep a bounded page and reset after filtering', async ({ page }) => {
   const errors: string[] = []

@@ -6,7 +6,6 @@ use crate::{
 };
 pub(crate) const CLEAR: i32 = 256;
 pub(crate) const FLIP: i32 = 512;
-pub(crate) const END: i32 = 8192;
 pub(crate) struct Verdict {
     pub field: Field,
     pub flags: i32,

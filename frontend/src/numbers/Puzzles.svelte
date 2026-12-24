@@ -88,15 +88,9 @@
 {:else}
   <div class="stack">
     <h2>詰め素数大富豪</h2>
-    <p>
-      両者の手札と山札が見える局面から、CPUより先に札を出し切ると正解です。問題ごとの最初の勝敗でレートが変わります。
-    </p>
     {#if $me.guest}
       <small>
-        ゲストの成績は日本時間の当日分のみです。
-        <a href="#/user/register">
-          今日中に登録
-        </a>すると記録を引き継ぎ、成績が順位表の対象になります。
+        <a href="#/user/register">当日中に登録</a>すると記録を引き継ぎます。
       </small>
     {/if}
     <nav class="tabs" aria-label="作品の絞り込み">
@@ -110,7 +104,7 @@
         </button>
       {/each}
     </nav>
-    <div class="mobile spread">
+    <div class="spread">
       <button
         aria-expanded={expanded}
         aria-controls="puzzle-filters"
@@ -130,36 +124,38 @@
         </button>
       {/if}
     </div>
-    <div id="puzzle-filters" class="form-grid" class:collapsed={!expanded}>
-      <label class="field">
-        題名・作者<input type="search" bind:value={query} />
-      </label>
-      <label class="field">
-        作品集
-        <select bind:value={category}>
-          <option value="">すべて</option>
-          {#each groups as [id, group]}
-            <option value={id}>{group.title}（{group.solved}/{group.count}）</option>
-          {/each}
-        </select>
-      </label>
-      <label class="field">
-        ルール
-        <select bind:value={preset}>
-          <option value="">すべて</option>
-          {#each Object.entries(presets) as [key, label]}
-            <option value={key}>{label}</option>
-          {/each}
-        </select>
-      </label>
-      <label class="field">
-        並び順
-        <select bind:value={order}>
-          <option value="rating">問題レートが低い順</option>
-          <option value="solved">正解者が多い順</option>
-        </select>
-      </label>
-    </div>
+    {#if expanded}
+      <div id="puzzle-filters" class="form-grid">
+        <label class="field">
+          題名・作者<input type="search" bind:value={query} />
+        </label>
+        <label class="field">
+          作品集
+          <select bind:value={category}>
+            <option value="">すべて</option>
+            {#each groups as [id, group]}
+              <option value={id}>{group.title}（{group.solved}/{group.count}）</option>
+            {/each}
+          </select>
+        </label>
+        <label class="field">
+          ルール
+          <select bind:value={preset}>
+            <option value="">すべて</option>
+            {#each Object.entries(presets) as [key, label]}
+              <option value={key}>{label}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="field">
+          並び順
+          <select bind:value={order}>
+            <option value="rating">問題レートが低い順</option>
+            <option value="solved">正解者が多い順</option>
+          </select>
+        </label>
+      </div>
+    {/if}
     <div class="spread">
       <small>{rows.length}問　正解済み {rows.filter((p) => p.solved).length}問</small>
       <strong class="num">自分のレート　{catalog.rating}</strong>
@@ -192,21 +188,12 @@
 {/if}
 
 <style>
-  .mobile {
-    display: none;
-  }
   th:not(:first-child),
   td:not(:first-child) {
     white-space: nowrap;
     width: 1%;
   }
   @media (max-width: 767px) {
-    .mobile {
-      display: flex;
-    }
-    .collapsed {
-      display: none;
-    }
     table {
       font-size: var(--sm);
     }

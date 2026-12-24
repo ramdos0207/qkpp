@@ -183,7 +183,7 @@
     <div class="spread">
       <div class="row">
         <h1>対局ロビー</h1>
-        {#if loaded}<span class="tag">オンライン {state.online}人</span>{/if}
+        {#if loaded}<small class="muted">オンライン {state.online}人</small>{/if}
       </div>
       <div class="row">
         <a class="templates" href="#/play/templates">部屋テンプレート</a>
@@ -201,7 +201,7 @@
     {/if}
     <div class="panel spread">
       <div>
-        <h2>ひとりで対局</h2>
+        <h2>一人で対局</h2>
         <small class="muted">
           標準ルール・{soloLabel($me.guest)}　<a href="#/learn/tutorial">遊び方を試す</a>
         </small>
@@ -279,12 +279,13 @@
                   {#if row.myTurn}<strong class="status-dot">あなたの手番</strong>
                   {:else if row.joined}<span class="tag">参加中</span>
                   {:else if row.invited}<span class="tag">招待</span>{/if}
-                  {#if entry.reason}<span class="tag">{entry.reason}</span>{/if}
                 </div>
                 <small class="muted">
                   {row.title ? row.host + ' ・ ' : ''}{accessLabels[row.access]}{row.ranked
                     ? ' ・ レート戦'
-                    : ''}{row.round > 1 ? ' ・ 第' + row.round + '局' : ''}
+                    : ''}{row.round > 1 ? ' ・ 第' + row.round + '局' : ''}{entry.reason
+                    ? ' ・ ' + entry.reason
+                    : ''}
                 </small>
               </div>
               <div>
@@ -300,9 +301,15 @@
                 >
                   {row.label}{row.official ? '' : '（改変あり）'}
                 </button>
-                {#if row.openHands}<span class="tag">{openHandsLabel}</span>
-                {:else if row.spectatorHands}<span class="tag">観戦者に手札を公開</span>{/if}
-                <div class="muted"><small>{clockLabel(row.clock, ratedBotGame(row))}</small></div>
+                <div class="muted">
+                  <small>
+                    {clockLabel(row.clock, ratedBotGame(row))}{row.openHands
+                      ? ' ・ ' + openHandsLabel
+                      : row.spectatorHands
+                        ? ' ・ 観戦者に手札を公開'
+                        : ''}
+                  </small>
+                </div>
               </div>
               <b class="num">
                 {row.seats}{row.capacity ? '/' + row.capacity : ''}人{row.bots

@@ -1,3 +1,4 @@
+import { saveFile } from '../browser'
 import { modes, type EventDetail } from './model'
 import { presets } from '../rules/types'
 
@@ -67,9 +68,5 @@ export function calendar(event: Schedule, origin: string, now = Date.now()) {
 
 export function downloadCalendar(event: Schedule) {
   const data = new Blob([calendar(event, location.origin)], { type: 'text/calendar;charset=utf-8' })
-  const link = document.createElement('a')
-  link.download = 'qkpp-' + event.id + '.ics'
-  link.href = URL.createObjectURL(data)
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+  saveFile(data, 'qkpp-' + event.id + '.ics')
 }

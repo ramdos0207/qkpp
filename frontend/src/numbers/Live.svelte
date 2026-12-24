@@ -2,28 +2,18 @@
   import { featureDescriptions } from '../rules/types'
   import LiveSetup from './LiveSetup.svelte'
   import { TrialSession } from '../rules/trial-session'
-  import { audiences, analyze, publicMoves, readingFor, type LiveOptions } from './live-screen'
+  import { analyze, publicMoves, readingFor, type LiveOptions } from './live-screen'
   import LiveClock from './LiveClock.svelte'
+  import LiveClockBar from './LiveClockBar.svelte'
+  import LiveTableEvent, { type EventTable } from './LiveTableEvent.svelte'
+  import LiveMirrorPanel from './LiveMirrorPanel.svelte'
+  import LiveScorePanel from './LiveScorePanel.svelte'
   import { vibrate } from '../play/alerts'
   import LiveRanks from './LiveRanks.svelte'
   import { comparison, redraft, recoverDeal, liveSheet, track, type Entry } from './live-trick'
-  import SheetReview from './SheetReview.svelte'
   import OfflineReady from '../OfflineReady.svelte'
   import { onMount } from 'svelte'
-  import { Maximize, Minimize } from 'lucide-svelte'
-  import {
-    cached,
-    remember,
-    online,
-    prefs,
-    me,
-    call,
-    route,
-    go,
-    toast,
-    sound,
-    type Identity,
-  } from '../app'
+  import { cached, remember, online, prefs, me, call, route, go, toast, sound } from '../app'
   import { compute, type Verification } from './compute'
   import { normalize, verdict, factors } from './notation'
   import {
@@ -32,13 +22,11 @@
     type Analysis,
     type Reading,
     times,
-    clock,
     declared,
     scoreInput,
     scorePreview,
     blank,
     initials,
-    download,
   } from './board'
   import { mark } from './api'
   import Keypad from './Keypad.svelte'
@@ -54,15 +42,6 @@
     award: boolean
     draw: string
     penalties: string
-  }
-  type Table = {
-    name: string
-    table: number
-    players: Identity[]
-    host: boolean
-    role: string
-    round: number
-    winner: string
   }
   const [, , eventId, tableId] = $route
   const path =
@@ -110,7 +89,7 @@
   let status = ''
   let trial: TrialSession | undefined
   let title = saved?.title ?? ''
-  let table: Table | undefined
+  let table: EventTable | undefined
   let loadingTable = false
   let submitting = false
   let attached = true
@@ -239,7 +218,7 @@
     if (loadingTable) return
     loadingTable = true
     try {
-      const current = await call<Table>('events.table', { eventId, tableId })
+      const current = await call<EventTable>('events.table', { eventId, tableId })
       if (!attached) return
       table = current
       if (table.winner || !table.players.some((p) => p.id === winner)) winner = ''
@@ -505,7 +484,7 @@
           {
             number: 'X',
             verdict: 'ジョーカー',
-            detail: 'Xの1枚出しで場を流す',
+            detail: 'Xの1枚出しで場を流します。',
             prime: false,
             mistake: false,
           },
@@ -790,45 +769,22 @@
       端末に記録を保存できません。画面を離れる前に数譜をファイルに保存してください。
     </p>{/if}
   {#if !configuring}
-    <div class="clock stack">
-      <div class="row">
-        {#each times(frame, elapsed) as remaining, i}
-          <button
-            class="seat"
-            class:active={!complete && i === frame.seat}
-            disabled={busy || complete || editing || places.includes(i)}
-            class:expired={remaining <= 0}
-            on:click={() => switchSeat(i)}
-          >
-            <span>{setup.players[i].name}</span><strong class="num">
-              {places.includes(i)
-                ? places.indexOf(i) + 1 + '位'
-                : complete
-                  ? setup.players.length + '位'
-                  : clock(remaining)}
-            </strong>
-          </button>
-        {/each}
-      </div>
-      {#if low}
-        <small role="status" class="warning">残り{warningMs / 1000}秒以内です。</small>
-      {/if}
-      <div class="spread">
-        <div class="row">
-          <!-- Undo restores a declaration for correction. Keep its seat fixed,
-             but let the scorekeeper resume or pause that player's clock. -->
-          <button disabled={complete || busy} on:click={() => (frame.running ? freeze() : start())}>
-            {frame.running ? '一時停止' : '時計を開始'}
-          </button>
-          <button disabled={complete || busy || editing} on:click={() => next()}>次の手番</button>
-        </div>
-        {#if document.fullscreenEnabled}
-          <button class="icon" on:click={full} aria-label={fullscreen ? '全画面を終了' : '全画面'}>
-            {#if fullscreen}<Minimize size={20} />{:else}<Maximize size={20} />{/if}
-          </button>
-        {/if}
-      </div>
-    </div>
+    <LiveClockBar
+      {setup}
+      {frame}
+      {elapsed}
+      {places}
+      {complete}
+      {busy}
+      {editing}
+      {low}
+      {warningMs}
+      {fullscreen}
+      {switchSeat}
+      toggleClock={() => (frame.running ? freeze() : start())}
+      nextTurn={() => next()}
+      toggleFull={full}
+    />
     <div class="spread">
       <strong>{recording ? (fullScore ? '審判+記録・フル数譜' : '審判+記録') : '審判'}</strong>
       <button class="link" disabled={busy || editing || !!key || sharing} on:click={configure}>
@@ -951,133 +907,38 @@
     </div>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   {/if}
-  {#if table}
-    <section class="stack">
-      <h2>{table.name}　第{table.round}回戦 第{table.table}卓 {table.role}</h2>
-      {#if table.winner}
-        <p role="status">
-          大会結果は登録済みです。{confirmed
-            ? '勝者　' + confirmed.name + '（@' + confirmed.handle + '）'
-            : ''}
-        </p>
-        {#if first && table.winner !== first.id}
-          <small class="warning">大会結果と数譜の1位が異なります。</small>
-        {/if}
-      {:else if table.host}
-        <label class="field">
-          勝者<select bind:value={winner} disabled={submitting}>
-            <option value="">勝者を選択</option>
-            {#each table.players as p}<option value={p.id}>{p.name} (@{p.handle})</option>{/each}
-          </select>
-        </label>
-        {#if first}
-          <div class="row">
-            <span>数譜の1位　{first.name}（@{first.handle}）</span>
-            <button
-              class="link"
-              disabled={submitting || winner === first.id}
-              on:click={() => (winner = first?.id || '')}
-            >
-              1位を選ぶ
-            </button>
-          </div>
-          {#if winner && winner !== first.id}<small class="warning" role="status">
-              選択した勝者と数譜の1位が異なります。結果を確認してください。
-            </small>{/if}
-        {/if}
-      {:else}<small class="muted">結果は大会の主催者が登録します。</small>{/if}
-      <div class="row">
-        {#if table.host && !table.winner}<button
-            disabled={!winner || busy || submitting || loadingTable || !$online || $me.guest}
-            on:click={submitWinner}
-          >
-            大会に結果を登録
-          </button>{/if}
-        {#if submitting}
-          <small role="status">結果を登録しています…</small>
-        {:else}
-          <a href={'#/events/' + eventId}>大会に戻る</a>
-          {#if !table.host && !table.winner && $online}
-            <button class="link" disabled={loadingTable} on:click={loadTable}>
-              大会結果を確認
-            </button>
-          {/if}
-        {/if}
-      </div>
-    </section>
-  {:else if eventId && tableId}
-    <div class="row">
-      {#if !$online}<small>通信が戻ると大会の情報を取得します。</small>
-      {:else if loadingTable}<small>大会の卓を確認しています。</small>
-      {:else}<button on:click={loadTable}>大会の卓を再読み込み</button>{/if}
-      <a href={'#/events/' + eventId}>大会に戻る</a>
-    </div>
-  {/if}
+  <LiveTableEvent
+    {table}
+    {eventId}
+    {tableId}
+    {first}
+    {confirmed}
+    bind:winner
+    {busy}
+    {submitting}
+    {loadingTable}
+    {submitWinner}
+    {loadTable}
+  />
   {#if !configuring}
-    <section class="stack">
-      <h2>画面をミラーリング</h2>
-      <div class="stack panel">
-        <p>
-          <strong>{audiences[options.audience]}</strong>　リンクを知っている人に共有します。{$online
-            ? ''
-            : '通信がない間はこの端末の別タブで開けます。'}
-        </p>
-        <div>
-          {#if options.audience === 'analysis'}
-            <p class="warning">
-              配札と手順をサーバーで分析し、推定勝率と候補手を共有します。競技者には見せないでください。
-            </p>
-          {/if}
-          {#if key}<small>共有範囲を変えるには共有を停止して設定に戻ってください。</small>{/if}
-          <button on:click={share} disabled={sharing}>{key ? '共有を停止' : 'リンクを作る'}</button>
-        </div>
-        {#if shareUrl}
-          <a href={shareUrl} target="_blank" rel="noreferrer">{shareUrl}</a>
-          <div>
-            <button
-              on:click={() =>
-                navigator.clipboard
-                  .writeText(shareUrl)
-                  .then(() => toast('リンクをコピーしました。'))
-                  .catch(() => toast('リンクを選択してコピーしてください。', true))}
-            >
-              リンクをコピー
-            </button>
-          </div>
-        {/if}
-      </div>
-    </section>
+    <LiveMirrorPanel audience={options.audience} {key} {shareUrl} {sharing} {share} />
   {/if}
   {#if log.length && !configuring}
-    <h2>数譜　{log.length}手</h2>
-    {#if recovered}
-      {@const last = setup.players.findIndex((_, i) => !places.includes(i))}
-      <div class="stack panel">
-        <h3>数譜から初期手札を補完</h3>
-        <label class="field">
-          {setup.players[last].name}の残った札
-          <input class="number" bind:value={remaining} placeholder="例　35X" maxlength="256" />
-        </label>
-        {#if recovered.error}
-          <p class="error" role="alert">{recovered.error}</p>
-        {:else if remaining}
-          <p role="status">全席の初期手札を数譜に反映しました。</p>
-        {/if}
-      </div>
-    {/if}
-    {#if complete || options.detail}
-      <pre class="panel number">{sheet.text}</pre>
-    {/if}
-    {#if complete}
-      <SheetReview {sheet} {title} {path} />
-    {/if}
-    <div class="row">
-      <button on:click={() => download(sheet.text, title)}>数譜を保存</button>
-      {#if resetConfirm}
-        <button class="danger" disabled={busy} on:click={clearLog}>数譜を消して次の対局へ</button>
-        <button on:click={() => (resetConfirm = false)}>戻る</button>
-      {:else}<button disabled={busy} on:click={() => (resetConfirm = true)}>次の対局</button>{/if}
-    </div>
+    <LiveScorePanel
+      logCount={log.length}
+      {setup}
+      {places}
+      {recovered}
+      bind:remaining
+      {complete}
+      showDetail={options.detail}
+      {sheet}
+      {title}
+      {path}
+      {busy}
+      bind:resetConfirm
+      {clearLog}
+    />
   {/if}
   <div class:board={configuring} class="settings">
     {#if configuring}
@@ -1160,38 +1021,6 @@
     padding: 16px;
     overflow: auto;
   }
-  .clock {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    background: var(--bg);
-    padding: 8px 0;
-    gap: 8px;
-  }
-  .seat {
-    font-size: var(--sm);
-    flex: 1 1 120px;
-    background: var(--surface);
-    min-width: 0;
-    flex-wrap: wrap;
-  }
-  .seat:disabled {
-    opacity: 1;
-    color: var(--muted);
-  }
-  .seat strong {
-    font-size: var(--xl);
-  }
-  .seat.active {
-    background: var(--accent-fill);
-    color: var(--on-accent);
-    border-color: var(--accent-fill);
-  }
-  .expired {
-    background: var(--surface);
-    color: var(--error);
-    border-color: var(--error);
-  }
   .board {
     display: grid;
     gap: 24px;
@@ -1220,12 +1049,6 @@
   .player label.field {
     max-width: none;
   }
-  pre {
-    white-space: pre-wrap;
-    max-height: 300px;
-    overflow: auto;
-    font-family: inherit;
-  }
   @media (max-width: 767px) {
     .board {
       display: flex;
@@ -1235,10 +1058,6 @@
     }
     .live :global(.reading) {
       min-height: 100px;
-    }
-    .seat {
-      padding: 4px;
-      gap: 4px;
     }
   }
 </style>

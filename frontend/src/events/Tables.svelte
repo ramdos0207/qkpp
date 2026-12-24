@@ -104,9 +104,10 @@
     grid-template-columns: repeat(auto-fill, minmax(min(448px, 100%), 1fr));
   }
   .fixture {
-    border: 2px solid var(--line);
-    border-radius: var(--large-radius);
-    padding: 16px;
+    background: var(--surface);
+    border: 2px solid transparent;
+    border-radius: calc(var(--radius) + 12px);
+    padding: 12px;
     gap: 8px;
   }
   .fixture.mine {

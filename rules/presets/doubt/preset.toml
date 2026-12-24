@@ -14,7 +14,7 @@ onStart = ["doubt"]
 onPlay = ["doubt"]
 onView = ["doubt"]
 onTimeup = ["doubt"]
-OnLeave = ["doubt"]
+onLeave = ["doubt"]
 onResolve = ["doubt"]
 
 [[groups]]

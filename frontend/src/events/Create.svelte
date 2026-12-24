@@ -107,9 +107,6 @@
       rows="5"
       placeholder="進行方法や参加者への連絡"></textarea>
   </label>
-  <small class="muted">
-    公開と同時に受付を始めます。主催者が大会ページで開始すると組み合わせが決まります。
-  </small>
   <div><button class="primary" disabled={saving}>大会を公開</button></div>
 </form>
 

@@ -519,7 +519,7 @@
 <style>
   .reuse {
     padding-bottom: 12px;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 2px solid var(--line);
   }
   .reuse small {
     flex: 1 1 200px;

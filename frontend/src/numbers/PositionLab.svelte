@@ -520,7 +520,6 @@
             </details>
           {/if}
         {:else}
-          <p>戻って別の手を指すと、元の手順をここに残します。編集に戻るまで12件を比較できます。</p>
           <form class="row" on:submit|preventDefault={keep}>
             <input
               class="title"

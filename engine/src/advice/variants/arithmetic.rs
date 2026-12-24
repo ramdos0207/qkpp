@@ -96,7 +96,7 @@ pub(in crate::advice) fn recipes(g: &Game, level: u8) -> Vec<Action> {
     if s.base == 10 && s.allow == ["prime"] {
         return vec![];
     }
-    let allowed = |kind: &str, _: i32| s.allow.iter().any(|k| k == kind);
+    let allowed = |kind: &str| s.allow.iter().any(|k| k == kind);
     let mut out = Vec::new();
     if s.base != 10 {
         if s.cut57 {
@@ -120,12 +120,12 @@ pub(in crate::advice) fn recipes(g: &Game, level: u8) -> Vec<Action> {
         return out;
     }
     let mut table = Vec::new();
-    if allowed("prime", 1) && s.base != 10 {
+    if allowed("prime") && s.base != 10 {
         for p in PRIMES {
             named_number(g, p, &mut table);
         }
     }
-    if allowed("semiprime", 2) {
+    if allowed("semiprime") {
         let count = match level {
             1 => 8,
             2 => 11,
@@ -139,7 +139,7 @@ pub(in crate::advice) fn recipes(g: &Game, level: u8) -> Vec<Action> {
             }
         }
     }
-    if allowed("composite", 4) {
+    if allowed("composite") {
         for p in 2..=13 {
             for q in p..=13 {
                 named_number(g, p * q, &mut table);
@@ -156,74 +156,5 @@ pub(in crate::advice) fn recipes(g: &Game, level: u8) -> Vec<Action> {
             .into_iter()
             .filter(|a| (2..=limit).contains(&super::width(a))),
     );
-    out
-}
-
-fn scale(value: u32, base: u32) -> u32 {
-    let mut n = base;
-    while n <= value {
-        n *= base;
-    }
-    n
-}
-
-// When the only restriction on numbers is their order, the strongest
-// response may begin with 9 ahead of K. First optimize the digit count,
-// then compare a||b and b||a in the configured base. For a reversed table,
-// a trailing joker may be zero whereas the leading card cannot be.
-pub(in crate::advice) fn ordered(g: &Game) -> Vec<Action> {
-    let Some(field) = &g.field else { return vec![] };
-    let hand = &g.hands[g.turn];
-    let n = field.cards.len();
-    if g.settings.is_classic() || n < 2 || n > hand.len() || n > 128 {
-        return vec![];
-    }
-    let mut out = Vec::new();
-    let base = g.settings.base;
-    for low in [g.revolution, !g.revolution] {
-        let value = |c: &String| match rank(c) {
-            14 if low => 0,
-            14 => 13,
-            n => u32::from(n),
-        };
-        let mut cards = hand.clone();
-        cards.sort_by_cached_key(|c| {
-            let r = value(c);
-            (scale(r, base), r)
-        });
-        if !low {
-            cards.reverse();
-        }
-        cards.truncate(n);
-        cards.sort_by(|a, b| {
-            let a = value(a);
-            let b = value(b);
-            let order = (a * scale(b, base) + b).cmp(&(b * scale(a, base) + a));
-            if low {
-                order
-            } else {
-                order.reverse()
-            }
-        });
-        let count = cards.iter().filter(|c| *c == "X").count();
-        let mut push = |cards: Vec<String>, jokers: Vec<u8>| {
-            out.push(Action::Play {
-                cards,
-                jokers,
-                factors: vec![],
-            })
-        };
-        if low && count > 0 {
-            let mut declarations = vec![0; count];
-            declarations[0] = 1;
-            push(cards.clone(), declarations);
-            if count < n {
-                cards[..=count].rotate_right(1);
-                push(cards, vec![0; count]);
-            }
-        } else {
-            push(cards, vec![13; count]);
-        }
-    }
     out
 }

@@ -72,7 +72,7 @@ test('traQ consent, retry, login, logout and withdrawal', async ({ page }) => {
       await page.goto(origin + '/#/user/login')
       const main = page.getByRole('main')
       const betaNotice = main.getByText(
-        'QK++はベータ版です。ベータ版のデータは正式版に引き継がれない可能性があります',
+        'QK++はベータ版です。ベータ版のデータは正式版に引き継がれない可能性があります。',
         { exact: true },
       )
       await expect(main.getByRole('button')).toHaveText(['traQでログイン', ...emailOptions])

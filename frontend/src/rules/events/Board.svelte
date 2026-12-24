@@ -4,16 +4,23 @@
   import { Redo2, Undo2 } from 'lucide-svelte'
   import { isClassic, type Settings } from '../types'
   import Felt from './Felt.svelte'
-  import FieldCards from './FieldCards.svelte'
   import Seats from './Seats.svelte'
   import Equation from './Equation.svelte'
   import { equationFor, exponentFields } from './equation'
   import Expression from '../../play/Expression.svelte'
   import { cardSymbol, ranks } from '../../play/draft'
   import type { Player } from '../../play/api'
-  import { handleJokerKey, jokerTarget, rankKey } from '../../play/keys'
+  import {
+    handleJokerKey,
+    isButtonActivation,
+    isEditableTarget,
+    jokerTarget,
+    rankKey,
+  } from '../../play/keys'
   import HandCards from '../../play/HandCards.svelte'
   import Card from '../../Card.svelte'
+  import BoardHelpDialog from './BoardHelpDialog.svelte'
+  import BoardRecords from './BoardRecords.svelte'
   import type { EventView, Form, Field } from './types'
   export let view: EventView
   export let players: Player[] = []
@@ -36,7 +43,7 @@
   }
   let input = empty(view.actions.find((a) => a.inputs.length)?.id ?? 'play')
   let sorting = false,
-    help: HTMLDialogElement,
+    help: BoardHelpDialog,
     sortedHand: number[] = []
   let cardPointer = false
   let declaring: number | undefined
@@ -274,8 +281,7 @@
     }
     if (e.key === 'Tab' || e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End')
       cardPointer = false
-    const node = e.target as HTMLElement
-    if (node?.closest('input,select,textarea,[contenteditable="true"],summary')) return
+    if (isEditableTarget(e)) return
     const key = e.key.toLowerCase()
     if (declaring != null) {
       const leading = Object.values(input.cards).some((ids) => ids[0] === declaring)
@@ -288,12 +294,7 @@
     if (e.ctrlKey || e.metaKey) {
       if (key !== 'z' && key !== 'y') return
       restore(e.shiftKey || key === 'y')
-    } else if (
-      (key === 'enter' || key === ' ') &&
-      node?.closest('button,a') &&
-      !(key === 'enter' && cardPointer && node.closest('.card-btn'))
-    )
-      return
+    } else if (isButtonActivation(e, cardPointer)) return
     else if (key === $prefs.playKey.toLowerCase()) trigger(input.id)
     else if (key === $prefs.passKey.toLowerCase()) trigger('pass')
     else if (key === $prefs.drawKey.toLowerCase()) trigger('draw')
@@ -375,16 +376,6 @@
     else lines.push(view.names[m.seat] + ':' + m.text)
     return lines
   }, [])
-  function downloadLog() {
-    const url = URL.createObjectURL(
-      new Blob([lines.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' }),
-    )
-    const link = document.createElement('a')
-    link.href = url
-    link.download = '数譜.txt'
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
 </script>
 
 <svelte:window
@@ -457,39 +448,9 @@
             bind:sorting
             bind:sortedHand
             select={(i) => choose(hand[i].id)}
-            help={() => help.showModal()}
+            help={() => help.open()}
           />
-          <dialog closedby="any" bind:this={help} aria-label="手札の操作">
-            <h2>手札の操作</h2>
-            <p>
-              札を選ぶと順番が付きます。もう一度選ぶと外れます。複数の入力欄があるときは先に欄を選んでください。
-            </p>
-            {#if equation && fields.some((f) => f.name === 'factors')}
-              <p>
-                合成数を出すときは「因数を追加」を押し、底を手札から選びます。指数を重ねるには、札を選ぶたびに右上の「指数」を押します。指数は省略できます。
-              </p>
-              {#if $prefs.keys}<p>＝ で分解を始め、* で次の因数、^ で指数に移ります。</p>{/if}
-            {/if}
-            {#if $prefs.keys}
-              {#if equation}
-                <p>
-                  Xを選び、Vの後に0〜9・A・T・J・Q・Kを押すと値を指定できます。Escで宣言を取り消します。
-                </p>
-              {/if}
-              <p>
-                数字・A T J Q K X で選択。1 は A、0 は T です。Backspace で末尾を外し、Esc
-                で選び直せます。Ctrl+Z で戻し、Ctrl+Shift+Z で進めます。
-              </p>
-              <p>
-                Bで手を3つまで控え、Shift＋Bで順に戻せます。札が手元に残っていれば次の手番にも使えます。
-              </p>
-              <p>
-                {$prefs.playKey} で確定。{#if view.actions.some((a) => a.id === 'draw')}{$prefs.drawKey}
-                  でドロー。{/if}{#if view.actions.some((a) => a.id === 'pass')}{$prefs.passKey} でパス。{/if}
-              </p>
-            {/if}
-            <button on:click={() => help.close()}>閉じる</button>
-          </dialog>
+          <BoardHelpDialog bind:this={help} {view} hasEquation={!!equation} {fields} />
         {:else}
           <div class="cards">
             {#each hand as c}<Card card={c.card} size={44} />{/each}
@@ -705,53 +666,7 @@
   </div>
   <aside aria-label="対局情報" class="stack">
     <Seats {view} {players} {seat} {bots} {bank} {remaining} {status} />
-    <div class="stack records">
-      {#if view.field.length > 1}
-        <details>
-          <summary>場の履歴（直前までの{view.field.length - 1}手）</summary>
-          <div class="history">
-            {#each view.field.slice(0, -1).reverse() as play}
-              <div>
-                {#if play.seat != null}<b>{view.names[play.seat]}</b>{/if}
-                <FieldCards {play} {numbers} small />
-              </div>
-            {/each}
-          </div>
-        </details>
-      {/if}
-      {#if view.deck.some((c) => c !== '?')}
-        <details>
-          <summary>山札の順番</summary>
-          <div class="cards">
-            {#each view.deck as card}<Card {card} size={36} />{/each}
-          </div>
-        </details>
-      {/if}
-      {#if lines.length}
-        <section class="stack score">
-          <h2>数譜</h2>
-          <div class="num lines" role="log" aria-label="対局中の数譜">
-            {#each [...lines].reverse() as line}<div>{line}</div>{/each}
-          </div>
-          <div class="row">
-            <button
-              on:click={async () => {
-                try {
-                  await navigator.clipboard.writeText(lines.join('\n'))
-                  toast('数譜をコピーしました。')
-                } catch {
-                  toast('コピーできません。数譜を書き出してください。', true)
-                }
-              }}
-            >
-              コピー
-            </button>
-            <button on:click={downloadLog}>書き出す</button>
-          </div>
-        </section>
-      {/if}
-      {@render side?.()}
-    </div>
+    <BoardRecords {view} {numbers} {lines} {side} />
   </aside>
 </div>
 
@@ -776,9 +691,6 @@
   .play {
     grid-column: 1;
     grid-row: 1;
-  }
-  .play,
-  .records {
     gap: 12px;
   }
   .play section,
@@ -842,30 +754,12 @@
   kbd {
     font: inherit;
     font-size: var(--xs);
-    border: 1px solid currentColor;
+    border: 2px solid currentColor;
     padding-inline: 4px;
     border-radius: var(--radius);
   }
   .edits button:not(.icon) {
     padding-inline: 8px;
-  }
-  .score {
-    gap: 8px;
-  }
-  .score h2 {
-    font-size: var(--md);
-  }
-  .records details > :not(summary) {
-    margin-top: 8px;
-  }
-  .records details > .cards,
-  .history {
-    max-height: 240px;
-    overflow: auto;
-  }
-  .records button {
-    padding: 4px 8px;
-    min-height: 36px;
   }
   @media (max-width: 767px) {
     .board {
@@ -878,10 +772,6 @@
     .play {
       grid-row: 2;
       gap: 8px;
-    }
-    .records {
-      grid-row: 3;
-      margin-top: 8px;
     }
     .compose {
       padding: 8px;
@@ -915,13 +805,5 @@
     color: var(--accent);
     font-weight: 700;
     border-color: var(--accent);
-  }
-  .lines {
-    background: var(--surface);
-    border-radius: var(--radius);
-    padding: 8px 12px;
-    max-height: 14rem;
-    overflow: auto;
-    white-space: nowrap;
   }
 </style>

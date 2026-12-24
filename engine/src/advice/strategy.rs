@@ -14,8 +14,8 @@ pub(super) fn unanswerable(g: &Game, action: &Action) -> bool {
     let Action::Play { cards, factors, .. } = action else {
         return false;
     };
-    // A module may replace the width comparison. In FIFO or shuffle mode
-    // the right side of an accepted equation is immediately drawable.
+    // In FIFO or shuffle mode the right side of an accepted equation is
+    // immediately drawable.
     if cards.len() <= 1 {
         return false;
     }
@@ -32,7 +32,6 @@ pub(super) fn unanswerable(g: &Game, action: &Action) -> bool {
 
 pub(super) fn playable_alone(g: &Game, r: u8) -> bool {
     r == 14
-        || g.settings.is_classic()
         || g.settings.is_classic()
         || g.settings.allow.iter().any(|kind| match kind.as_str() {
             "prime" => matches!(r, 2 | 3 | 5 | 7 | 11 | 13),
@@ -66,13 +65,10 @@ fn evaluate_move(g: &Game, a: Action, official: bool) -> Option<(i32, Candidate,
         .iter()
         .filter(|c| rank(c).is_multiple_of(2) && rank(c) != 14)
         .count() as i32;
-    let cut = verdict.flags & (crate::rules::CLEAR | 4096) != 0;
-    let ends = verdict.flags & crate::rules::END != 0;
+    let cut = verdict.flags & crate::rules::CLEAR != 0;
     let flips = verdict.flags & crate::rules::FLIP != 0;
     let after_revolution = g.revolution ^ flips;
     let trump = !classic
-        && !g.settings.is_classic()
-        && !g.settings.is_classic()
         && !after_revolution
         && g.settings.base == 10
         && high(verdict.field.value.parse().unwrap_or_default(), width);
@@ -80,11 +76,6 @@ fn evaluate_move(g: &Game, a: Action, official: bool) -> Option<(i32, Candidate,
     let mut score = used.len() as i32 * 90 + evens * 13 - faces * 24 - jokers * 70;
     if classic {
         score = super::variants::score::classic(g, &verdict, jokers);
-    } else if g.settings.is_classic() {
-        score = used.len() as i32 * 110;
-    }
-    if !official && verdict.flags & 2048 != 0 && !cut {
-        score += 72;
     }
     if cut {
         score += 240;
@@ -95,10 +86,10 @@ fn evaluate_move(g: &Game, a: Action, official: bool) -> Option<(i32, Candidate,
     if can_block {
         score += 180;
     }
-    if left == 0 || ends {
+    if left == 0 {
         score = FINISH + if official { score } else { score.max(0) };
     }
-    if left == 1 && !ends {
+    if left == 1 {
         let mut spare = hand.iter().collect::<Vec<_>>();
         for c in used {
             if let Some(i) = spare.iter().position(|x| c == *x) {
@@ -113,8 +104,6 @@ fn evaluate_move(g: &Game, a: Action, official: bool) -> Option<(i32, Candidate,
     }
     let reason = if left == 0 {
         "手札をすべて出して上がれます。"
-    } else if ends {
-        "この手で終了条件を満たして勝てます。"
     } else if cut {
         "場が流れ、続けて自分の手番になります。"
     } else if flips {
@@ -408,7 +397,6 @@ fn rank_options(g: &Game, level: u8, live: bool) -> Vec<(i32, Candidate)> {
     };
     let custom = !g.settings.official();
     let official = super::variants::follows_preset(&g.settings);
-    // Custom comparators can reverse or replace both number and size order.
     let mut list = recall(
         g,
         recall_level,
@@ -421,11 +409,11 @@ fn rank_options(g: &Game, level: u8, live: bool) -> Vec<(i32, Candidate)> {
     if live && list.is_empty() && level <= 2 && g.field.is_none() && g.log.len() > 12 && official {
         list = recall(g, 3, None);
     }
-    if !live && level == 1 && !g.settings.is_classic() && !g.settings.is_classic() {
+    if !live && level == 1 && !g.settings.is_classic() {
         list.retain(super::repertoire::introductory);
     }
     if !official || g.settings.is_classic() {
-        list = super::variants::shortlist(g, level, list);
+        list = super::variants::shortlist(g, list);
     }
     if list.len() > 1200 {
         let mut next = std::collections::BTreeMap::new();

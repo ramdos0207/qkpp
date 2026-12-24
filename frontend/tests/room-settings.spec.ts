@@ -96,6 +96,7 @@ test('choosing a local preset, reusing its rules with a guest and switching back
     await button(page, '2分').click()
     await button(page, 'テンプレートを使う').click()
     await expect(page.getByRole('dialog')).toContainText('ほかの参加者がいるため')
+    await page.getByRole('article', { name: '下書きのダウト' }).getByRole('button').first().click()
     await expect(button(page, 'すべて適用')).toHaveCount(0)
     await button(page, 'ルールだけ読み込む').click()
     await expect(title).toHaveValue('参加中の卓')
@@ -132,6 +133,7 @@ test('a complete template restores the saved room and bots only after confirmati
   await room.getByLabel('部屋名').fill('編集中')
   await button(page, 'テンプレートを使う').click()
   const preview = page.getByRole('article', { name: 'ひとり用' })
+  await preview.getByRole('button').first().click()
   await expect(preview).toContainText('初級bot')
   await expect(preview).toContainText('観戦者に公開')
   await preview.getByRole('button', { name: 'ルールの詳細' }).click()
@@ -145,6 +147,7 @@ test('a complete template restores the saved room and bots only after confirmati
   await expect(room.getByLabel('部屋名')).toHaveValue('編集中')
   await expect(room.getByLabel('公開範囲')).toHaveValue('public')
   await button(page, 'テンプレートを使う').click()
+  await page.getByRole('article', { name: 'ひとり用' }).getByRole('button').first().click()
   let warning = ''
   page.once('dialog', (d) => {
     warning = d.message()
@@ -260,6 +263,7 @@ test('joining during template selection blocks replacement and preserves the edi
   await picker.getByRole('searchbox').fill('該当なし')
   await expect(picker.getByRole('status')).toContainText('一致するテンプレートがありません')
   await picker.getByRole('searchbox').fill('短時間')
+  await picker.getByRole('article', { name: '短時間' }).getByRole('button').first().click()
   await expect(button(page, 'すべて適用')).toBeEnabled()
   const guest = await browser.newPage()
   try {

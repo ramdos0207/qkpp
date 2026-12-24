@@ -64,7 +64,7 @@
     background: white;
     color: var(--ink);
     user-select: none;
-    border: 2px solid #b6bfba;
+    border: 2px solid var(--card-border);
     border-radius: max(5px, calc(var(--width) * 0.11));
     font-variant-numeric: tabular-nums;
   }

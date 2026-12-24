@@ -82,18 +82,11 @@
     position: absolute;
     overflow: auto;
     overscroll-behavior: contain;
-    padding: 8px 12px 12px;
+    padding: 12px;
     background: var(--bg);
     border: 2px solid var(--line);
     font-size: var(--sm);
-    border-radius: var(--large-radius);
-    animation: reveal 180ms ease-out;
-  }
-  @keyframes reveal {
-    from {
-      opacity: 0;
-      transform: scale(0.1);
-    }
+    border-radius: calc(var(--radius) + 12px);
   }
   .heading {
     flex-wrap: nowrap;

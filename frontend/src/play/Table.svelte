@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
-  import { call, go, online, prefs, quietNow, tableRevision, toast, sound } from '../app'
+  import { call, go, online, prefs, showDesktopNotice, tableRevision, toast, sound } from '../app'
   import type { Room, Active } from './api'
   import { queueRefresh } from './refresh'
   import ClockWarning from './ClockWarning.svelte'
@@ -45,24 +45,7 @@
     if ($online) void load()
   }
   function desktopTurn() {
-    if (
-      !$prefs.desktop ||
-      quietNow($prefs) ||
-      !document.hidden ||
-      !('Notification' in window) ||
-      Notification.permission !== 'granted'
-    )
-      return
-    try {
-      const n = new Notification('QK++', {
-        body: 'あなたの手番です。',
-        icon: '/icon.svg',
-        tag: 'turn-' + id,
-      })
-      n.onclick = () => window.focus()
-    } catch {
-      /* Some browsers require a notification worker. */
-    }
+    showDesktopNotice('あなたの手番です。', 'turn-' + id)
   }
   async function fetchTable() {
     if (!$online) return

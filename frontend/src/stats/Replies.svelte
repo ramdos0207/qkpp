@@ -140,9 +140,7 @@
   {:else}
     <p class="muted">読み込み中です。</p>
   {/if}
-  <small class="muted">
-    オンライン対局が対象です。パスと誤宣言は返しに含みません。botの手は返されたかどうかの判定にだけ使います。
-  </small>
+  <small class="muted">オンライン対局が対象です。パスと誤宣言は除きます。</small>
 {:else}
   <p class="empty">札のある場に返した記録がありません。</p>
 {/if}

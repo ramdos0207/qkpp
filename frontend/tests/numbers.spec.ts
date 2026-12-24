@@ -640,7 +640,7 @@ test('daily deal is playable and identical in isolated sessions', async ({ brows
         .locator('main .card-btn[aria-pressed] [role="img"]')
         .evaluateAll((items) => items.map((e) => e.getAttribute('aria-label')))
     expect(await cards(page)).toEqual(await cards(other))
-    await button(page, '引く ＋3秒').click()
+    await button(page, '引く +3秒').click()
     await expect(page.locator('main .card-btn[aria-pressed]')).toHaveCount(12)
   } finally {
     await other.close()
@@ -664,7 +664,7 @@ test('the daily challenge turns over at JST midnight without interrupting time t
   await expect(page.locator('main .card-btn[aria-pressed]')).toHaveCount(11)
   await page.clock.fastForward(86400000)
   await expect(page.locator('main .card-btn[aria-pressed]')).toHaveCount(11)
-  await button(page, '引く ＋3秒').click()
+  await button(page, '引く +3秒').click()
   await expect(page.locator('main .card-btn[aria-pressed]')).toHaveCount(12)
 })
 
@@ -1312,9 +1312,9 @@ test('permutations show the ten largest distinct primes and explain empty result
   await input.press('Enter')
   await expect(values).toHaveText(['13711', '11731', '11317', '11173'])
   for (const [number, reason] of [
-    ['25Q', '2または5の倍数です'],
-    ['57', '3の倍数です'],
-    ['49', '素数になりません'],
+    ['25Q', '2または5の倍数です。'],
+    ['57', '3の倍数です。'],
+    ['49', '素数になりません。'],
   ]) {
     await input.fill(number)
     await input.press('Enter')

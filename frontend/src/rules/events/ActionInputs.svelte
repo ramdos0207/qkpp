@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Plus } from 'lucide-svelte'
   import { tick } from 'svelte'
   import EntryButtons from './EntryButtons.svelte'
   import FunctionPicker from './FunctionPicker.svelte'
@@ -212,7 +213,7 @@
           disabled={list.length >= 32}
           on:click={(e) => add(e.currentTarget, owner, key, type)}
         >
-          ＋ {types[type]}
+          <Plus size={16} />{types[type]}
         </button>
       {/each}
     </div>

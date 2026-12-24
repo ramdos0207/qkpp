@@ -58,7 +58,7 @@ pub(super) fn save(db: &mut Db, uid: &str, key: &str, data: &Value) -> Reply {
     let name = text(data, "name", 32)?;
     let description = field(data, "description").to_string();
     if description.chars().count() > 600 {
-        return Err("団体の説明は600文字以内で入力してください。".into());
+        return Err("クラブの説明は600文字以内で入力してください。".into());
     }
     let admission = data
         .get("admission")
@@ -83,7 +83,7 @@ pub(super) fn save(db: &mut Db, uid: &str, key: &str, data: &Value) -> Reply {
         .clubs
         .iter_mut()
         .find(|c| c.id == key && c.owner == uid)
-        .ok_or("団体の管理者に変更を依頼してください。")?;
+        .ok_or("クラブの管理者に変更を依頼してください。")?;
     club.name = name;
     club.description = description;
     // Changing admission should never enroll anybody without a decision.
@@ -99,7 +99,7 @@ pub(super) fn manage(db: &mut Db, uid: &str, key: &str, op: &str, data: &Value) 
         .clubs
         .iter_mut()
         .find(|c| c.id == key)
-        .ok_or("団体が見つかりません。一覧を確認してください。")?;
+        .ok_or("クラブが見つかりません。一覧を確認してください。")?;
     let path = format!("/clubs/{key}");
     match op {
         "clubs.join" if club.members.iter().any(|m| m == uid) => (),
@@ -123,7 +123,7 @@ pub(super) fn manage(db: &mut Db, uid: &str, key: &str, op: &str, data: &Value) 
         "clubs.transfer" => {
             let successor = field(data, "uid");
             if club.owner != uid || !club.members.iter().any(|m| m == successor) {
-                return Err("管理者が団体メンバーを指定してください。".into());
+                return Err("管理者がクラブのメンバーを指定してください。".into());
             }
             club.owner = successor.into();
             let message = format!("{}の管理者になりました。", club.name);
@@ -154,7 +154,7 @@ pub(super) fn manage(db: &mut Db, uid: &str, key: &str, op: &str, data: &Value) 
             club.pending.retain(|m| m != uid);
             db.social.clubs.retain(|c| !c.members.is_empty());
         }
-        _ => return Err("unknown".into()),
+        _ => return Err("この操作は使えません。画面を更新してください。".into()),
     }
     Ok(json!({}))
 }

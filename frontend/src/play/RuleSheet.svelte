@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Copy, Download } from 'lucide-svelte'
+  import { copyToClipboard } from '../browser'
   import { validateDraft, type Preset, type Settings } from '../rules/types'
   import { saveFile } from './download'
   import { ruleSheet } from './ruleSheet'
@@ -16,9 +17,7 @@
 
   async function copy(text: string) {
     let message = 'ルール説明をコピーしました。'
-    try {
-      await navigator.clipboard.writeText(text)
-    } catch {
+    if (!(await copyToClipboard(text))) {
       if (sheet?.text !== text || !preview?.isConnected) return
       preview.focus()
       preview.select()

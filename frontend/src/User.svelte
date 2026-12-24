@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { copyToClipboard } from './browser'
   import {
     me,
     account,
@@ -96,12 +97,8 @@
   $: hasRatedGames = !!profile?.ratedGames
   $: history = rankedHistory(publicHandle, hasRatedGames)
   async function copyText(value: string, message: string) {
-    try {
-      await navigator.clipboard.writeText(value)
-      toast(message)
-    } catch {
-      toast('コピーできませんでした。ブラウザの権限を確認してください。', true)
-    }
+    if (await copyToClipboard(value)) toast(message)
+    else toast('コピーできませんでした。ブラウザの権限を確認してください。', true)
   }
 
   async function auth(action: string) {
@@ -195,7 +192,7 @@
     </h1>
     {#if !registering}
       <p class="warning">
-        QK++はベータ版です。ベータ版のデータは正式版に引き継がれない可能性があります
+        QK++はベータ版です。ベータ版のデータは正式版に引き継がれない可能性があります。
       </p>
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -514,7 +511,7 @@
           {#each [['段級位', profile.rank], ['標準・2人戦', profile.standard], ['実戦で出した素数', profile.count + '種類'], ['新種発見', profile.discoveries + '種類'], ['対局数', profile.games + '局'], ['勝利', profile.wins + '局']] as [label, n]}
             <div>
               <small class="muted">{label}</small>
-              <h2 class="num">{n}</h2>
+              <strong class="num metric-value">{n}</strong>
             </div>
           {/each}
         </div>
@@ -597,6 +594,11 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(136px, 100%), 1fr));
     gap: 16px;
+  }
+  .metric-value {
+    display: block;
+    font-size: var(--lg);
+    line-height: 1.4;
   }
   input[type='search'] {
     flex: 1;

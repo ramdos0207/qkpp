@@ -1,8 +1,16 @@
 <script lang="ts">
   import { BookmarkPlus, CornerUpLeft, CornerUpRight, Keyboard, X } from 'lucide-svelte'
   import { onMount, tick } from 'svelte'
-  import { handleJokerKey, jokerTarget, rankKey } from './keys'
+  import {
+    handleJokerKey,
+    isButtonActivation,
+    isEditableTarget,
+    jokerTarget,
+    rankKey,
+  } from './keys'
   import HandCards from './HandCards.svelte'
+  import HandHelpDialog from './HandHelpDialog.svelte'
+  import HandNotationDialog from './HandNotationDialog.svelte'
   import { online, prefs, sound, toast } from '../app'
   import { hasRule, isClassic, type Action, type Candidate, type View } from '../rules/types'
   import { cardsOnly } from './mode'
@@ -12,9 +20,6 @@
   import {
     beatsField,
     compose,
-    readPlay,
-    writePlay,
-    writeDeclarations,
     canSeparate,
     draft,
     numeric,
@@ -25,8 +30,6 @@
   import Expression from './Expression.svelte'
   import SelectionEditor from './SelectionEditor.svelte'
   import JokerValues from './JokerValues.svelte'
-  import NotationCards from './NotationCards.svelte'
-  import TableLine from './TableLine.svelte'
   import type { Selection } from './sequence'
   import { reservations, afterPlay, type Plan, type Submission } from './plans'
 
@@ -56,20 +59,15 @@
   let advising = false
   let advice: Candidate[] = []
   let advisedAt = -1
-  let options: HTMLDialogElement
+  let options: HandHelpDialog
   let editing = false
   let startOnJoker = false
   function openEditor(jokers = false) {
     startOnJoker = jokers
     editing = true
   }
-  let typing = false
   let summary: HTMLDivElement
-  let notation: HTMLDialogElement
-  let manualInput: HTMLInputElement
-  let written = ''
-  let mistake = ''
-  let numberInput = $prefs.notation === 'numbers'
+  let notation: HandNotationDialog
   let keyboardNavigation = false
   async function revealEnd(_text: string) {
     await tick()
@@ -81,73 +79,9 @@
     declared = selection.declared
     sorting = false
   }
-  async function openNotation() {
-    const version = handVersion
-    mistake = ''
-    written = writePlay(tokens, hand, declared, symbolsOnly, false, numberInput)
-    await tick()
-    if (!notation || version !== handVersion) return
-    notation.showModal()
-    typing = true
-    manualInput.focus()
-    manualInput.select()
-  }
-  function inspectText(
-    text: string,
-    cards: string[],
-    available: number[],
-    allow: boolean,
-    symbols: boolean,
-    numbers: boolean,
-  ) {
-    try {
-      return { selection: readPlay(text, cards, available, allow, symbols, numbers), error: '' }
-    } catch (e) {
-      return { selection: undefined, error: (e as Error).message }
-    }
-  }
-  function useNumbers(numbers: boolean) {
-    const selected = parsed?.selection
-    numberInput = numbers
-    mistake = ''
-    if (selected) {
-      const suited = /[shdc♠♥♦♣]/i.test(written)
-      written = writePlay(selected.tokens, hand, selected.declared, symbolsOnly, suited, numbers)
-    }
-  }
-  function insertNotation(fragment: string) {
-    const start = manualInput.selectionStart ?? written.length
-    const end = manualInput.selectionEnd ?? start
-    if (written.length - (end - start) + fragment.length > manualInput.maxLength) return
-    manualInput.setRangeText(fragment, start, end, 'end')
-    written = manualInput.value
-    mistake = ''
-    manualInput.focus()
-  }
   function declare(next: Declared) {
     remember()
     declared = next
-  }
-  function declareInText(next: Declared) {
-    const current = parsed?.selection
-    if (!current) return
-    // Changing only the declarations keeps explicit suit marks, spaces and
-    // superscript notation in the typed expression intact.
-    const body = written
-      .split(/[|｜]/, 1)[0]
-      .trimEnd()
-      .replace(/[#＃]$/, '')
-    written = body + writeDeclarations(current.tokens, hand, next)
-    mistake = ''
-  }
-  function parseNotation() {
-    if (!parsed) return
-    if (!parsed.selection) {
-      mistake = parsed.error
-      return
-    }
-    accept(parsed.selection)
-    notation.close()
   }
   $: view = room.view
   $: seat = room.me!
@@ -171,10 +105,6 @@
   $: preferred = reserved.size
     ? [...sortedHand.filter((i) => !reserved.has(i)), ...sortedHand.filter((i) => reserved.has(i))]
     : sortedHand
-  $: available = typing ? [...indices, ...preferred.filter((i) => !indices.includes(i))] : []
-  $: parsed = typing
-    ? inspectText(written, hand, available, allowFactors, symbolsOnly, numberInput)
-    : undefined
   $: chosenPlan = saved.findIndex(
     (s) =>
       s.tokens.length === tokens.length &&
@@ -246,7 +176,6 @@
       sorting = false
       advisedAt = -1
       advice = []
-      written = ''
       editing = false
       notation?.close()
     }
@@ -365,8 +294,7 @@
       document.querySelector('dialog[open]:not([data-trial])')
     )
       return
-    const node = e.target as HTMLElement
-    if (node?.closest('input,select,textarea,[contenteditable="true"],summary')) return
+    if (isEditableTarget(e)) return
     const key = e.key.toLowerCase()
     if (e.altKey) return
     if (sorting) {
@@ -387,12 +315,7 @@
       }
       return
     }
-    if (
-      (key === 'enter' || key === ' ') &&
-      node?.closest('button,a') &&
-      (keyboardNavigation || key === ' ' || !node?.closest('.card-btn'))
-    )
-      return
+    if (isButtonActivation(e, !keyboardNavigation)) return
     if (key === $prefs.playKey.toLowerCase()) void act('play')
     else if (key === $prefs.passKey.toLowerCase()) void act('pass')
     else if (key === $prefs.drawKey.toLowerCase()) void act('draw')
@@ -435,7 +358,7 @@
             <div class="scroll num" bind:this={summary}><Expression text={preview} /></div>
             <small class="muted num">
               {made.count}枚{factors
-                ? ' ＋ 式 ' + (indices.length - made.count) + '枚'
+                ? ' + 式 ' + (indices.length - made.count) + '枚'
                 : ''}　残り{hand.length - indices.length}枚
             </small>
           </div>
@@ -490,7 +413,12 @@
         >
           <BookmarkPlus size={20} />
         </button>
-        <button class="icon" aria-label="数譜入力" title="数譜入力" on:click={openNotation}>
+        <button
+          class="icon"
+          aria-label="数譜入力"
+          title="数譜入力"
+          on:click={() => notation.open(tokens, declared)}
+        >
           <Keyboard size={20} />
         </button>
         <button
@@ -541,7 +469,7 @@
     bind:sorting
     bind:sortedHand
     {received}
-    help={() => options.showModal()}
+    help={() => options.open()}
   />
   <div class="actions">
     {#if allowFactors}
@@ -638,262 +566,29 @@
   />
 {/if}
 
-<dialog closedby="any" bind:this={notation} aria-label="数譜入力" on:close={() => (typing = false)}>
-  <form class="stack" on:submit|preventDefault={parseNotation}>
-    <div class="spread">
-      <h2>数譜入力</h2>
-      <div class="row">
-        <label class="check">
-          <input
-            type="checkbox"
-            checked={numberInput}
-            on:change={(e) => useNumbers(e.currentTarget.checked)}
-          />数字で入力
-        </label>
-        <button type="button" class="icon" aria-label="閉じる" on:click={() => notation.close()}>
-          <X size={20} />
-        </button>
-      </div>
-    </div>
-    {#if typing}<TableLine {room} />{/if}
-    <label class="field">
-      札の並び
-      <input
-        bind:this={manualInput}
-        bind:value={written}
-        on:input={() => (mistake = '')}
-        required
-        maxlength="1024"
-        placeholder={numberInput ? '12 13' : 'QK'}
-        inputmode={numberInput ? 'numeric' : 'text'}
-        autocomplete="off"
-        autocapitalize="characters"
-        spellcheck="false"
-      />
-    </label>
-    {#if numberInput || allowFactors || (!symbolsOnly && hand.includes('X'))}
-      <div class="symbols" role="group" aria-label="数譜の記号">
-        {#if numberInput}
-          <button type="button" on:click={() => insertNotation(' ')}>区切り</button>
-        {/if}
-        {#if allowFactors}
-          <button type="button" aria-label="等号を挿入" on:click={() => insertNotation('=')}>
-            =
-          </button>
-          <button type="button" aria-label="掛け算を挿入" on:click={() => insertNotation('*')}>
-            ×
-          </button>
-          <button type="button" aria-label="指数記号を挿入" on:click={() => insertNotation('^')}>
-            ^
-          </button>
-        {/if}
-        {#if hand.includes('X')}
-          {#if numberInput}
-            <button type="button" aria-label="Xを挿入" on:click={() => insertNotation('X')}>
-              X
-            </button>
-          {/if}
-          {#if !symbolsOnly}
-            <button type="button" aria-label="Xの宣言を挿入" on:click={() => insertNotation('|X=')}>
-              |X=
-            </button>
-          {/if}
-        {/if}
-      </div>
-    {/if}
-    {#if parsed?.selection}
-      {#key written}
-        <NotationCards
-          selection={parsed.selection}
-          {hand}
-          order={available}
-          {symbolsOnly}
-          numbers={numberInput}
-          base={settings.base}
-          replace={(text) => (written = text)}
-        />
-      {/key}
-      {#if !symbolsOnly && parsed.selection.tokens.length > 1}
-        <JokerValues
-          {hand}
-          tokens={parsed.selection.tokens}
-          declared={parsed.selection.declared}
-          change={declareInText}
-        />
-      {/if}
-    {/if}
-    {#if mistake}<p class="error" role="alert">{mistake}</p>{/if}
-    <button class="primary">札を選択</button>
-    {#if room.timer?.deadline}
-      <small>入力中も時計は進みます。</small>
-    {/if}
-    <small class="muted">
-      {#if numberInput}
-        1〜13とXを空白かカンマで区切ります。<span class="num">12 13</span> はQとKの2枚です。
-      {:else}
-        A、2〜9、T、J、Q、K、Xを続けて入力します。1はA、0はTです。
-      {/if}
-      {#if allowFactors}合成数出しは <span class="num"> 6=2*3 </span>
-        や <span class="num">8=2^3</span>（8=2³）と入力します。{/if}
-      {#if !symbolsOnly && hand.includes('X')}Xの値はプレビューで選ぶか、 <span class="num">
-          {numberInput ? 'X 3|X=2' : 'X3|X=2'}
-        </span>
-        のように追加できます。未定なら
-        <span class="num">|X=?</span> と書けます。{/if}
-    </small>
-    <section>
-      <h3>スートを指定する</h3>
-      <small>
-        <b class="num">{numberInput ? '12♠ 13♦' : 'Q♠K♦'}</b> や
-        <b class="num">{numberInput ? '12s 13d' : 'QsKd'}</b>
-        のように、各札の後に付けます。指定のない札は手札から自動で選びます。<br />
-        <b class="num">s ♠　h ♥　d ♦　c ♣</b>
-      </small>
-      {#if parsed?.selection}
-        {@const selected = parsed.selection}
-        <div class="row">
-          <button
-            type="button"
-            class="link"
-            on:click={() =>
-              (written = writePlay(
-                selected.tokens,
-                hand,
-                selected.declared,
-                symbolsOnly,
-                true,
-                numberInput,
-              ))}
-          >
-            スートを補う
-          </button>
-          <button
-            type="button"
-            class="link"
-            on:click={() =>
-              (written = writePlay(
-                selected.tokens,
-                hand,
-                selected.declared,
-                symbolsOnly,
-                false,
-                numberInput,
-              ))}
-          >
-            スートを省く
-          </button>
-        </div>
-      {/if}
-    </section>
-  </form>
-</dialog>
-<dialog closedby="any" bind:this={options} aria-label="手札の操作">
-  <div class="stack">
-    <div class="spread">
-      <h2>手札の操作</h2>
-      <button class="icon" aria-label="閉じる" on:click={() => options.close()}>
-        <X size={20} />
-      </button>
-    </div>
-    <p>札を押すと選択、もう一度押すと解除します。相手が考えている間も出す札を用意できます。</p>
-    <p>
-      新しく手札に入った札には、引（ドロー）、罰（誤宣言）の印が付きます。「並べ替え」で新しい札を前にまとめられます。
-    </p>
-    <p>
-      「{allowFactors
-        ? '札と式を編集'
-        : '選んだ札を編集'}」では、選んだ札を動かしたり、途中に別の札を入れたりできます。「選択に反映」を押すまで元の選択は変わりません。
-    </p>
-    {#if !symbolsOnly}
-      <details>
-        <summary>数の作り方</summary>
-        <div class="stack notes">
-          <p>
-            Aは1、Tは10、Jは11、Qは12、Kは13です。{#if settings.base === 10}Q、Kの順なら
-              <b class="num">
-                1213
-              </b>。4桁ですが、場には2枚として出します。{:else}各札を{settings.base}進数で表して、その順につなぎます。{/if}
-          </p>
-          <p>
-            {#if hasRule(settings, 'jokerCut')}Xを1枚で出すと、相手の手番を挟まずに場が流れます。同じ人が3回連続で出すと失格です。{/if}Xをほかの札と使うときは0〜13を宣言します。数の先頭に0は使えません。
-          </p>
-          {#if allowFactors && settings.base === 10}
-            <p>
-              6を選んで「分解する」を押し、2、×、3と選ぶと
-              <b class="num">6 = 2 × 3</b>。場に残るのは6の1枚で、手札からは3枚減ります。
-            </p>
-          {/if}
-          <a href="#/learn/tutorial" target="_blank" rel="noopener">標準ルールの遊び方を試す</a>
-        </div>
-      </details>
-    {/if}
-    <p>
-      <BookmarkPlus
-        size={16}
-        aria-hidden="true"
-      />「手を控える」で、考え中の手を3つまで残せます。控えを押すと札と宣言が戻ります。
-      {#if !exercise}使わなかった札だけの控えは次の手番にも残ります。誤宣言、別タブから札を出した場合、ページ移動で消えます。{/if}
-      手札の「控」は控えの番号です。キーや数譜で同じ数字を選ぶと、控えていない札を優先します。「並べ替え」で控えた札を後ろにまとめられます。
-    </p>
-    <p>選んだ札は「数譜入力」で編集できます。入力後に手札で確認し、「出す」を押してください。</p>
-    {#if allowFactors}
-      <p>
-        合成数出しは、数を作って「分解する」を押し、残りの札で式を作ります。「×」で次の素因数、「指数」で累乗を入力します。「指数」をもう一度押すと指数を重ねられます。
-      </p>
-      <p>
-        札を先に並べた場合は「札と式を編集」で札を選び、その後の記号を決めます。「つなぐ」で記号を外せます。別の位置で「＝」を押すと等号を移動します。
-      </p>
-      <p>
-        式の右辺を選ぶと、因数を指数ごと外したり順番を入れ替えたりできます。{#if $prefs.keys}Alt＋Shift＋左右キーでも入れ替えられます。{/if}
-      </p>
-    {/if}
-    <p>
-      手札の順序を変えるには、「並べ替え」を押し、移動する札、移動先の札の順に選んでください。{#if $prefs.dragSort}タッチ操作では「並べ替え」中にドラッグでも移せます。{/if}
-    </p>
-    <p>
-      2枚以上を選んでから「並べ替え」を押すと、その順にまとめることもできます。選んだ札はそのままです。
-    </p>
-    <p>矢印キーで札の間を移動できます。Homeで先頭、Endで末尾です。</p>
-    {#if $prefs.keys}
-      <dl>
-        <dt>札</dt>
-        <dd>A〜K、1〜9、0またはT、X</dd>
-        <dt>出す</dt>
-        <dd>{$prefs.playKey}</dd>
-        <dt>パス</dt>
-        <dd>{$prefs.passKey}</dd>
-        {#if drawEnabled}<dt>引く</dt>
-          <dd>{$prefs.drawKey}</dd>{/if}
-        <dt>解除</dt>
-        <dd>Backspaceで末尾、Escで全解除</dd>
-        <dt>選択を戻す</dt>
-        <dd>Ctrl＋Z、Shiftも押すとやり直し。Macでは⌘を使えます。</dd>
-        {#if planKey}<dt>控え</dt>
-          <dd>Bで控える、Shift＋Bで順に戻す</dd>{/if}
-        {#if jokerKey && !symbolsOnly}<dt>Xの宣言</dt>
-          <dd>Vで宣言を開始し、0〜9・A・T・J・Q・Kで指定</dd>{/if}
-        <dt>並べ替え</dt>
-        <dd>Alt＋矢印キー、Alt＋Home、Alt＋End</dd>
-      </dl>
-    {/if}
-    <a href="#/settings" target="_blank" rel="noopener">環境設定でキーや確認方法を変更</a>
-  </div>
-</dialog>
+<HandNotationDialog
+  bind:this={notation}
+  {room}
+  {hand}
+  {indices}
+  {preferred}
+  {allowFactors}
+  {symbolsOnly}
+  base={settings.base}
+  {handVersion}
+  {accept}
+/>
+<HandHelpDialog
+  bind:this={options}
+  {settings}
+  {symbolsOnly}
+  {allowFactors}
+  {drawEnabled}
+  {planKey}
+  {jokerKey}
+/>
 
 <style>
-  form.stack {
-    gap: 12px;
-  }
-  .symbols {
-    display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
-  }
-  .symbols button {
-    font-size: var(--sm);
-    padding: 4px 8px;
-    min-width: 40px;
-  }
   .composer {
     position: relative;
     display: grid;
@@ -941,10 +636,6 @@
     display: block;
     overflow: auto;
   }
-  .notes {
-    margin-top: 8px;
-    gap: 8px;
-  }
   .saved {
     display: flex;
     max-width: 100%;
@@ -976,15 +667,6 @@
   }
   .controls button.primary {
     min-width: 128px;
-  }
-  dl {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 8px 16px;
-    font-size: var(--sm);
-  }
-  dt {
-    font-weight: 700;
   }
   @media (max-width: 767px) {
     .controls {

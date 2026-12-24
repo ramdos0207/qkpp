@@ -1,18 +1,12 @@
 import { cardsOnly } from './mode'
 import { get } from 'svelte/store'
 import { prefs } from '../app'
+import { saveFile } from '../browser'
 import type { Active } from './api'
 import { displayName, highlights, imageMove, played } from './highlights'
 import { numeric } from './draft'
 
-export function saveFile(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 5000)
-}
+export { saveFile }
 
 export function saveScore(room: Active) {
   saveFile(

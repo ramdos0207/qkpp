@@ -291,7 +291,7 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             }
             Ok(review)
         }
-        _ => Err("unknown".into()),
+        _ => Err("この操作は使えません。画面を更新してください。".into()),
     }
 }
 
@@ -406,7 +406,7 @@ fn add_selected(
         .or(fixed)
         .ok_or("botを選んでください。")?;
     if fixed.is_some_and(|n| n != level) {
-        return Err("このbotのlevelは固定されています。".into());
+        return Err("このbotの強さは固定されています。".into());
     }
     policy.validate()?;
     let from = room.players.len();

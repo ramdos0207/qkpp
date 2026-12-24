@@ -161,7 +161,7 @@
               <div>
                 <strong>{roomName(room)}</strong>
                 <small class="muted">
-                  {room.label}{room.official ? '' : '（改変）'} ・ {clockLabel(
+                  {room.label}{room.official ? '' : '（改変あり）'} ・ {clockLabel(
                     room.clock,
                     ratedBotGame(room),
                   )}{room.ranked ? ' ・ レート戦' : ''}
@@ -247,7 +247,7 @@
       </a>
       <a class="line" href="#/learn/daily">
         <span>
-          デイリーチャレンジ<small class="muted">全員同じ手札でタイムを競う</small>
+          デイリーチャレンジ<small class="muted">全員同じ手札でタイムを競います。</small>
         </span><ChevronRight size={16} />
       </a>
     </section>
@@ -322,7 +322,7 @@
     font-size: var(--md);
   }
   .headline .how {
-    border: 2px solid color-mix(in srgb, currentColor 60%, transparent);
+    border: 2px solid currentColor;
     color: inherit;
     background: transparent;
   }
@@ -365,7 +365,7 @@
     transform-origin: 50% 208%;
   }
   .fan :global(.card) {
-    border-color: #cdd9d0;
+    border-color: var(--line);
   }
   .heading,
   .line,

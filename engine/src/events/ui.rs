@@ -121,7 +121,7 @@ pub(super) fn check(p: &Value) -> Result<()> {
                     | "onTurnStart"
                     | "onPlay"
                     | "onTimeup"
-                    | "OnLeave"
+                    | "onLeave"
                     | "onResolve"
                     | "onGameEnd"
                     | "onView"

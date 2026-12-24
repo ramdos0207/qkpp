@@ -325,7 +325,7 @@ pub(super) fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             Some(Outcome::Move(_)) => Ok(json!({"ready":true})),
             None => Ok(json!({"ready":false})),
         },
-        _ => Err("unknown".into()),
+        _ => Err("この操作は使えません。画面を更新してください。".into()),
     }
 }
 

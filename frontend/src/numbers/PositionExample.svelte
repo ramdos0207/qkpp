@@ -72,20 +72,12 @@
         {#if sample.drew}<small>ドロー済み</small>{/if}
         {#if sample.revolution}<small>革命中</small>{/if}
       </div>
-      <small class="muted">
-        第1席の手として扱い、未指定のスートはスペードになります。他の札の中身や席順は引き継ぎません。
-      </small>
-      {#if save}
-        <small>
-          保存できるのは今の手順だけです。残したい別の手順は先に下書きに保存してください。
-        </small>
-      {/if}
       <div class="row">
         {#if save}
-          <button disabled={busy} on:click={() => launch(true)}>手順を保存して比較へ</button>
+          <button disabled={busy} on:click={() => launch(true)}>保存して比較</button>
         {/if}
         <button disabled={busy} on:click={() => launch(false)}>
-          {save ? '保存せずに比較へ' : 'ルールの比較を開く'}
+          {save ? '保存せずに比較' : 'ルール比較を開く'}
         </button>
       </div>
     {/if}

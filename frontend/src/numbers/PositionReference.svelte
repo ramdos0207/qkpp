@@ -70,9 +70,6 @@
     <h3>元の手順と照合</h3>
     <span class="number">{source.log.length}手</span>
   </div>
-  <small class="muted">
-    手番が変わるか指せない手があれば、そこで止めます。最大32手。パス済みの席やドロー済みなど、元の局面より前の履歴は引き継ぎません。
-  </small>
   <div class="row">
     <button disabled={!!analysis} on:click={compare}>
       {analysis ? '照合中…' : '同じ手順を試す'}

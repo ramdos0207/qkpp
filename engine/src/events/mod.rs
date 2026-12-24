@@ -592,7 +592,7 @@ impl Table {
             "$leave" => {
                 r.p.seats[seat].left = true;
                 r.next = if seat == r.p.turn { -1 } else { -2 };
-                r.events("OnLeave", Phase::Leave)?;
+                r.events("onLeave", Phase::Leave)?;
             }
             "$timeout" => {
                 r.events("onTimeup", Phase::Timeout)?;
@@ -791,16 +791,16 @@ impl Trial {
         let op = string(&cmd["op"]);
         let input: Input =
             serde_json::from_value(cmd.get("input").cloned().unwrap_or_else(|| json!({})))
-                .map_err(|e| e.to_string())?;
+                .map_err(|_| "入力の形式を確認してください。")?;
         if op == "events.validate" {
-            let bundle: Bundle =
-                serde_json::from_value(cmd["bundle"].clone()).map_err(|e| e.to_string())?;
+            let bundle: Bundle = serde_json::from_value(cmd["bundle"].clone())
+                .map_err(|_| "プリセットの形式を確認してください。")?;
             bundle.validate()?;
             return Ok(json!(true));
         }
         if op == "events.start" {
-            let bundle =
-                serde_json::from_value(cmd["bundle"].clone()).map_err(|e| e.to_string())?;
+            let bundle = serde_json::from_value(cmd["bundle"].clone())
+                .map_err(|_| "プリセットの形式を確認してください。")?;
             let n = cmd
                 .get("players")
                 .map_or(Some(2), Value::as_u64)

@@ -114,7 +114,7 @@ export const featureDescriptions = {
   },
 }
 export type PresetFeature = keyof typeof featureDescriptions
-export const classicRules: PresetFeature[] = [
+const classicRules: PresetFeature[] = [
   'classicGroups',
   'stairs',
   'classicOrder',

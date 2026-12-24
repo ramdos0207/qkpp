@@ -166,7 +166,6 @@
             ? '開いたときの戦略です。'
             : 'この画面で控えた戦略です。'
           : '戦略を指定してください。'}
-      ルールは全席で共通です。比較用の戦略はコンパイルしてサーバーに送り、保存・公開しません。
     </small>
     {#if comparing && reference && reference === current}
       <small class="warning">

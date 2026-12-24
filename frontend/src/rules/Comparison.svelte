@@ -107,7 +107,7 @@
                     {outcome.error || outcome.reason}
                   </small>{/if}
                 {#if outcome.trace?.length}
-                  <details><summary>onPlay の実行順</summary>{outcome.trace.join(' → ')}</details>
+                  <small class="muted">onPlay: {outcome.trace.join(' → ')}</small>
                 {/if}
               </div>
             {/each}
@@ -150,7 +150,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
     padding-block: 8px;
-    border-block: 1px solid var(--line);
+    border-block: 2px solid var(--line);
   }
   .judgments strong,
   .judgments small {

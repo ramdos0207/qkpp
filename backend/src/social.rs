@@ -288,7 +288,7 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
                 .clubs
                 .iter()
                 .find(|c| c.id == field(data, "id"))
-                .ok_or("団体が見つかりません。一覧を確認してください。")?;
+                .ok_or("クラブが見つかりません。一覧を確認してください。")?;
             Ok(club.view(db, uid, true))
         }
         "rules.list" => Ok(rules::list(db, uid)),
@@ -314,7 +314,7 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
             Ok(feedback_page(rows))
         }
         "feedback.list" => Err("フィードバックの一覧は管理者だけが閲覧できます。".into()),
-        _ => Err("unknown".into()),
+        _ => Err("この操作は使えません。画面を更新してください。".into()),
     }
 }
 

@@ -33,7 +33,7 @@ pub fn read(db: &Db, uid: &str, op: &str, data: &Value) -> Reply {
         "learn.catalog" | "learn.verify" | "learn.poll" | "learn.move" => {
             puzzles::read(db, uid, op, data)
         }
-        _ => Err("unknown".into()),
+        _ => Err("この操作は使えません。画面を更新してください。".into()),
     }
 }
 
