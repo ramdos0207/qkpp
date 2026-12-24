@@ -37,7 +37,22 @@ fn recall_is_finite_and_every_stored_sequence_is_prime() {
     for i in 1..=5 {
         sizes[i] += sizes[i - 1];
     }
-    assert_eq!(sizes, [0, 46, 152, 622, 1805, 4637]);
+    assert_eq!(sizes, [0, 46, 152, 622, 1805, 2629]);
+    assert!(book().iter().all(|p| p.level < 5 || p.text.len() > 4));
+}
+
+// Only a complete family earns the discount. Count each prefix once via A or 1.
+fn memorized(words: &std::collections::HashSet<String>, endings: &str) -> usize {
+    let families = words
+        .iter()
+        .filter_map(|word| word.strip_suffix(&endings[..1]))
+        .filter(|stem| {
+            endings
+                .chars()
+                .all(|c| words.contains(&format!("{stem}{c}")))
+        })
+        .count();
+    words.len() - 3 * families
 }
 
 #[test]
@@ -56,7 +71,18 @@ fn recall_groups_related_primes_and_learns_one_order_before_variants() {
     }
     // Include tactical primes once, at the first level where they appear.
     let totals = [1, 2, 3, 4, 5].map(|level| levels.values().filter(|&&l| l <= level).count());
-    assert_eq!(totals, [57, 157, 630, 1839, 4684]);
+    assert_eq!(totals, [57, 157, 630, 1839, 2685]);
+    let patterns = levels.keys().map(|s| s.to_string()).collect();
+    assert_eq!(memorized(&patterns, "A379"), 2055);
+    let values = levels
+        .keys()
+        .map(|s| {
+            crate::cards::number(&cards(s), &mut &[][..], 10)
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    assert_eq!(memorized(&values, "1379"), 1899);
     for (level, group) in [
         (1, "QK TK 9J 8J 6K TA T3 T7 T9 82A 823 827 829"),
         (2, "2J 3J 3K A9A A93 A97 A99 AT3 AT9 9T3 9T9"),
@@ -66,6 +92,7 @@ fn recall_groups_related_primes_and_learns_one_order_before_variants() {
         ),
         (3, "642A 24683 86423 443KJQJ"),
         (4, "TJK"),
+        (5, "2TQJ68A 2TQJ683 2TQJ687 2TQJ689"),
     ] {
         for text in group.split_whitespace() {
             assert_eq!(levels[text], level, "{text}");

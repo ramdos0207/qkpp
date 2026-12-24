@@ -38,14 +38,17 @@ function difficulty(text: string, n: i32, best: bool): i32 {
   }
   // 4枚では数札だけの組、余りやすい札を3枚使う組、絵札だけの組を先に。
   if (best && ((!faces && distinct) || awkward == 3 || faces == 4)) return 3
-  return best || (!faces && distinct) || faces == 4 ? 4 : 5
+  // 最大の素数は上級までに揃う。達人は残りの並べ替えを覚えない。
+  return best || (!faces && distinct) || faces == 4 ? 4 : 0
 }
 
 function visit(text: string, n: i32, emit: bool): void {
   if (prime(n)) {
     const key = text.split("").sort().join("")
-    if (emit) add("prime", difficulty(text, n, strongest.get(key) == n), text)
-    else if (!strongest.has(key) || strongest.get(key) < n) strongest.set(key, n)
+    if (emit) {
+      const level = difficulty(text, n, strongest.get(key) == n)
+      if (level) add("prime", level, text)
+    } else if (!strongest.has(key) || strongest.get(key) < n) strongest.set(key, n)
   }
   if (text.length == 4) return
   for (let r = 13; r >= 1; r--)

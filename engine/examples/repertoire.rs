@@ -139,6 +139,50 @@ fn runs(width: usize, count: usize, rng: &mut StdRng) -> Vec<String> {
     result
 }
 
+// A seven- or eight-card play leaves four or three cards from an opening
+// hand. Keep one prefix per set of distinct ranks and all four endings.
+fn quadruplets(width: usize) -> Vec<String> {
+    fn visit(
+        stem: &mut Vec<u8>,
+        width: usize,
+        used: u16,
+        seen: &mut BTreeSet<u16>,
+        out: &mut Vec<String>,
+    ) {
+        if stem.len() + 1 == width {
+            // Use at least three awkward ranks in a six-card stem, four in seven.
+            let awkward = stem.iter().filter(|&&r| r == 5 || r % 2 == 0).count();
+            if stem.len() - awkward > 3 || seen.contains(&used) {
+                return;
+            }
+            let base = number(stem) as u64 * 10;
+            let ends = [1, 3, 7, 9];
+            if ends.iter().all(|&d| qk_math::prime_u64(base + d)) {
+                seen.insert(used);
+                out.push(encode(stem));
+            }
+            return;
+        }
+        // Reserve enough face cards to reach at least 9 or 11 digits.
+        let min_rank = if stem.iter().filter(|&&r| r < 10).count() == 4 {
+            10
+        } else {
+            1
+        };
+        for r in (min_rank..=13).rev() {
+            if used & (1 << r) != 0 {
+                continue;
+            }
+            stem.push(r);
+            visit(stem, width, used | (1 << r), seen, out);
+            stem.pop();
+        }
+    }
+    let mut stems = vec![];
+    visit(&mut vec![], width, 0, &mut BTreeSet::new(), &mut stems);
+    stems
+}
+
 fn write(level: u8, entries: &[String]) {
     for row in entries.chunks(8) {
         println!(r#"  add("prime", {level}, "{}")"#, row.join(" "));
@@ -151,6 +195,14 @@ fn main() {
 @external("book", "add")
 declare function add(name: string, level: i32, text: string): void
 
+function quadruplets(prefixes: string): void {{
+  const stems = prefixes.split(" ")
+  for (let i = 0; i < stems.length; i++) {{
+    const s = stems[i]
+    add("prime", 5, s + "A " + s + "3 " + s + "7 " + s + "9")
+  }}
+}}
+
 export function repertoire(): void {{"#
     );
     let mut rng = StdRng::seed_from_u64(57_1729);
@@ -158,25 +210,22 @@ export function repertoire(): void {{"#
         let hands = trumps(width);
         let split = hands.len().min(if width <= 7 { 12 } else { 4 });
         write(4, &hands[..split]);
-        write(5, &hands[split..]);
     }
-    for width in 5..=21 {
-        let n = match width {
-            5..=7 => 120,
-            8..=10 => 80,
-            11..=16 => 12,
-            _ => 20,
-        };
-        let hands = runs(width, n, &mut rng);
-        let split = hands.len().min(if width <= 7 {
-            24
-        } else if width <= 10 {
-            8
-        } else {
-            0
-        });
-        write(4, &hands[..split]);
-        write(5, &hands[split..]);
+    // Preserve the draw sequence and the published level-four hands.
+    for width in 5..=10 {
+        let (sample, keep) = if width <= 7 { (120, 24) } else { (80, 8) };
+        let hands = runs(width, sample, &mut rng);
+        write(4, &hands[..keep]);
+    }
+    // 842AJ doubles as 842AAA when the jack is split.
+    write(5, &["842AJ".into()]);
+    for width in [7, 8] {
+        for row in quadruplets(width).chunks(8) {
+            println!(r#"  quadruplets("{}")"#, row.join(" "));
+        }
+    }
+    for width in 11..=21 {
+        write(5, &runs(width, 1, &mut rng));
     }
     println!("}}");
 }
