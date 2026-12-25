@@ -1,22 +1,26 @@
 <script lang="ts">
-  import { ChevronDown, ChevronUp } from 'lucide-svelte'
+  import { ChevronDown, ChevronUp } from '@lucide/svelte'
   import { me } from '../app'
   import { query } from '../query'
   import { hasRule, modified, openHandsLabel, presetLabel } from '../rules/types'
   import { accessLabels, clockLabel, matchesTemplate, templateBot, type Template } from './api'
   import RuleGuide from './RuleGuide.svelte'
 
-  export let alone: boolean
-  export let disabled: boolean
-  export let loadRules: (item: Template) => void
-  export let apply: (item: Template) => void
+  interface Props {
+    alone: boolean
+    disabled: boolean
+    loadRules: (item: Template) => void
+    apply: (item: Template) => void
+  }
 
-  let request = query<Template[]>('play.templates')
-  let selected: string | undefined
-  let preview: Template | undefined
-  let search = ''
-  $: templates = $request.data ?? []
-  $: items = templates.filter((t) => matchesTemplate(t, search)).reverse()
+  let { alone, disabled, loadRules, apply }: Props = $props()
+
+  let request = $state(query<Template[]>('play.templates'))
+  let selected = $state<string>()
+  let preview = $state<Template>()
+  let search = $state('')
+  const templates = $derived($request.data ?? [])
+  const items = $derived(templates.filter((t) => matchesTemplate(t, search)).reverse())
 
   function first(t: Template) {
     const seat = t.config.first
@@ -32,7 +36,7 @@
 {#if $request.error}
   <div class="row">
     <p class="error" role="alert">{$request.error}</p>
-    <button on:click={() => (request = query<Template[]>('play.templates'))}>再読み込み</button>
+    <button onclick={() => (request = query<Template[]>('play.templates'))}>再読み込み</button>
   </div>
 {:else if !$request.data}
   <p class="empty" role="status">テンプレートを読み込んでいます。</p>
@@ -57,7 +61,7 @@
       {@const cfg = t.config}
       {@const open = selected === t.id}
       <article class:open aria-label={t.name}>
-        <button class="summary" aria-expanded={open} on:click={() => (selected = open ? '' : t.id)}>
+        <button class="summary" aria-expanded={open} onclick={() => (selected = open ? '' : t.id)}>
           <span>
             <b>{t.name}</b>
             <small class="muted">
@@ -97,13 +101,13 @@
                 <dd>{t.bots.map((_, i) => templateBot(t, i)).join('、')}</dd>{/if}
             </dl>
             <div>
-              <button class="link" aria-haspopup="dialog" on:click={() => (preview = t)}>
+              <button class="link" aria-haspopup="dialog" onclick={() => (preview = t)}>
                 ルールの詳細
               </button>
             </div>
             <div class="row choices">
-              <button {disabled} on:click={() => loadRules(t)}>ルールだけ読み込む</button>
-              {#if alone}<button class="primary" {disabled} on:click={() => apply(t)}>
+              <button {disabled} onclick={() => loadRules(t)}>ルールだけ読み込む</button>
+              {#if alone}<button class="primary" {disabled} onclick={() => apply(t)}>
                   すべて適用
                 </button>{/if}
             </div>

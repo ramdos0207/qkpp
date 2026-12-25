@@ -5,12 +5,16 @@
   import { played } from './highlights'
   import Expression from './Expression.svelte'
 
-  export let action: Action
-  export let classic: boolean
-  export let base: number
-  export let size = 36
+  interface Props {
+    action: Action
+    classic: boolean
+    base: number
+    size?: number
+  }
 
-  $: line = played(action, classic, base)
+  let { action, classic, base, size = 36 }: Props = $props()
+
+  const line = $derived(played(action, classic, base))
 </script>
 
 <div class="cards scroll">

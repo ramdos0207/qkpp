@@ -4,16 +4,20 @@
   import type { FinishRequest, Finishes } from '../plans/finish'
   import { formula } from './notation'
 
-  export let current: string
-  export let count: number
-  export let hand: SetOfPlays
-  export let first: number[]
-  export let soloX: boolean
-  export let reverse: boolean
+  interface Props {
+    current: string
+    count: number
+    hand: SetOfPlays
+    first: number[]
+    soloX: boolean
+    reverse: boolean
+  }
+
+  let { current, count, hand, first, soloX, reverse }: Props = $props()
 
   let worker: Worker | undefined
-  let result: Finishes | undefined
-  let error = false
+  let result = $state<Finishes>()
+  let error = $state(false)
   function run(request: FinishRequest) {
     worker?.terminate()
     worker = undefined
@@ -35,9 +39,11 @@
       if (job === worker) error = true
       job.terminate()
     }
-    job.postMessage(request)
+    job.postMessage($state.snapshot(request))
   }
-  $: run({ cards: current.replaceAll('1', 'A'), hand, first, soloX, reverse })
+  $effect(() => {
+    run({ cards: current.replaceAll('1', 'A'), hand, first, soloX, reverse })
+  })
   onDestroy(() => worker?.terminate())
 </script>
 

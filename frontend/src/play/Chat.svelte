@@ -1,27 +1,26 @@
 <script lang="ts">
-  import { tick } from 'svelte'
-  import { SendHorizontal } from 'lucide-svelte'
+  import { tick, untrack } from 'svelte'
+  import { SendHorizontal } from '@lucide/svelte'
   import { cached, me, prefs, remember } from '../app'
   import type { Message, Send, Room } from './api'
 
-  export let room: Room
-  export let send: Send
-  export let overlay = false
-  export let messages: Message[]
-  export let busy: boolean
-  const key = 'chat.' + room.id + '.' + $me.id
-  let override = cached<boolean | null>(key, null)
-  $: muted = override ?? $prefs.hideChat
-  $: shared = room.config.ranked || room.tournament
-  let body = ''
+  interface Props {
+    room: Room
+    send: Send
+    overlay?: boolean
+    messages: Message[]
+    busy: boolean
+  }
+
+  let { room, send, overlay = false, messages, busy }: Props = $props()
+  const key = untrack(() => 'chat.' + room.id + '.' + $me.id)
+  let override = $state(cached<boolean | null>(key, null))
+  let body = $state('')
   type Outgoing = { text: string; uid: string; after: number }
-  let outgoing: Outgoing | undefined
-  let log: HTMLDivElement
-  let unread = false
-  let previous = 0
-  $: checkDelivery(outgoing, messages)
-  $: if (log && messages.length && messages[messages.length - 1].at !== previous)
-    void update(messages[messages.length - 1].at)
+  let outgoing = $state.raw<Outgoing>()
+  let log = $state<HTMLDivElement>()!
+  let unread = $state(false)
+  let previous = $state(0)
   async function update(last: number) {
     const auto = !previous || log.scrollTop + log.clientHeight >= log.scrollHeight - 32
     previous = last
@@ -57,6 +56,15 @@
     outgoing = draft
     if (await send('chat', { body })) delivered(draft)
   }
+  const muted = $derived(override ?? $prefs.hideChat)
+  const shared = $derived(room.config.ranked || room.tournament)
+  $effect(() => {
+    checkDelivery(outgoing, messages)
+  })
+  $effect(() => {
+    if (log && messages.length && messages[messages.length - 1].at !== previous)
+      void update(messages[messages.length - 1].at)
+  })
 </script>
 
 {#if !overlay || (!muted && messages.length)}
@@ -65,10 +73,10 @@
       <div class="spread">
         <h2>チャット</h2>
         {#if room.me == null}<small class="muted">閲覧のみ</small>{/if}
-        {#if !muted && unread}<button class="link" on:click={down}>新着を表示</button>{/if}
+        {#if !muted && unread}<button class="link" onclick={down}>新着を表示</button>{/if}
         <button
           class="link"
-          on:click={() => {
+          onclick={() => {
             override = !muted === $prefs.hideChat ? null : !muted
             remember(key, override)
             previous = 0
@@ -90,11 +98,16 @@
       </div>
       {#if room.me != null}
         {#if shared}<small class="muted">観戦者にもメッセージが表示されます。</small>{/if}
-        <form on:submit|preventDefault={submit}>
+        <form
+          onsubmit={(event) => {
+            event.preventDefault()
+            submit()
+          }}
+        >
           <input
             aria-label="メッセージ"
             bind:value={body}
-            on:input={() => (outgoing = undefined)}
+            oninput={() => (outgoing = undefined)}
             placeholder="メッセージ"
             maxlength="280"
           />

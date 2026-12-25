@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte'
+  import { onDestroy, tick, untrack, type Snippet } from 'svelte'
   import { prefs, toast } from '../../app'
-  import { Redo2, Undo2 } from 'lucide-svelte'
+  import { Redo2, Undo2 } from '@lucide/svelte'
   import { isClassic, type Settings } from '../types'
   import Felt from './Felt.svelte'
   import Seats from './Seats.svelte'
@@ -22,34 +22,51 @@
   import BoardHelpDialog from './BoardHelpDialog.svelte'
   import BoardRecords from './BoardRecords.svelte'
   import type { EventView, Form, Field } from './types'
-  export let view: EventView
-  export let players: Player[] = []
-  export let seat: number
-  export let act: (form: Form) => Promise<unknown>
-  export let preview: (form: Form) => Promise<unknown>
-  export let busy = false
-  export let side: import('svelte').Snippet | undefined = undefined
-  export let personal = false
-  export let settings: Settings | undefined = undefined
-  export let remaining: number | undefined = undefined
-  export let bank: number[] | undefined = undefined
-  export let status = ''
-  $: classic = !!settings && isClassic(settings)
-  $: numbers = !!settings && !classic
-  /** Seats to mark as bots, for example on a rated table. */
-  export let bots: boolean[] = []
+
+  interface Props {
+    view: EventView
+    players?: Player[]
+    seat: number
+    act: (form: Form) => Promise<unknown>
+    preview: (form: Form) => Promise<unknown>
+    busy?: boolean
+    side?: Snippet
+    personal?: boolean
+    settings?: Settings
+    remaining?: number
+    bank?: number[]
+    status?: string
+    /** Seats to mark as bots, for example on a rated table. */
+    bots?: boolean[]
+  }
+
+  let {
+    view,
+    players = [],
+    seat,
+    act,
+    preview,
+    busy = false,
+    side,
+    personal = false,
+    settings,
+    remaining,
+    bank,
+    status = '',
+    bots = [],
+  }: Props = $props()
   function empty(id: string): Form {
     return { id, cards: {}, rows: {}, values: {}, declarations: {} }
   }
-  let input = empty(view.actions.find((a) => a.inputs.length)?.id ?? 'play')
-  let sorting = false,
-    help: BoardHelpDialog,
-    sortedHand: number[] = []
-  let cardPointer = false
-  let declaring: number | undefined
-  let saved: Form[] = []
+  let input = $state(untrack(() => empty(view.actions.find((a) => a.inputs.length)?.id ?? 'play')))
+  let sorting = $state(false),
+    help = $state<BoardHelpDialog>()!,
+    cards = $state<HandCards>()
+  let cardPointer = $state(false)
+  let declaring = $state<number>()
+  let saved: Form[] = $state([])
   let cycle = -1
-  let turn = view.turnNumber
+  let turn = untrack(() => view.turnNumber)
   function keep() {
     if (
       !used.length ||
@@ -57,14 +74,14 @@
       saved.some((p) => JSON.stringify(p) === JSON.stringify(input))
     )
       return
-    saved = [...saved, structuredClone(input)]
+    saved = [...saved, $state.snapshot(input)]
     cycle = -1
     clear()
   }
   function recall(i: number) {
     if (!saved[i] || !view.actions.some((a) => a.id === saved[i].id)) return
     cycle = i
-    input = structuredClone(saved[i])
+    input = $state.snapshot(saved[i])
     target = Object.keys(input.cards).at(-1) ?? 'cards'
     update()
   }
@@ -77,9 +94,7 @@
       }
     return result
   }
-  $: reserved = reservations(saved, hand)
-  let revision = view.revision
-  $: if (revision !== view.revision) sync(view)
+  let revision = $state(untrack(() => view.revision))
   function sync(next: EventView) {
     declaring = undefined
     const forward = next.revision > revision
@@ -109,17 +124,15 @@
     ) {
       input = empty(next.actions.find((a) => a.inputs.length)?.id ?? 'play')
       target = 'cards'
-      last = structuredClone(input)
+      last = $state.snapshot(input)
     } else if (Object.keys(input.cards).length) void tick().then(refresh)
   }
-  let target = 'cards'
-  $: hand = view.hands[seat] ?? []
+  let target = $state('cards')
   // Mark cards that reached the hand since the player's last turn ended. Card
   // ids are physical, so equal faces from different decks stay distinct.
-  let known: Set<number> | null = null
-  let turnStart: Set<number> | null = null
+  let known: Set<number> | null = $state(null)
+  let turnStart: Set<number> | null = $state(null)
   let mine = false
-  $: track(view)
   function track(v: EventView) {
     if (seat < 0) return
     const ids = new Set(v.hands[seat]?.flatMap((c) => (c.id == null ? [] : [c.id])) ?? [])
@@ -129,19 +142,6 @@
     else if (!now && mine) known = ids
     mine = now
   }
-  $: received = new Map(
-    hand.flatMap((c, i): [number, '引' | '受'][] =>
-      c.id == null || known?.has(c.id) ? [] : [[i, turnStart?.has(c.id) ? '受' : '引']],
-    ),
-  )
-  $: used = Object.values(input.cards).flat()
-  $: fields = view.actions.find((a) => a.id === input.id)?.inputs ?? []
-  $: selected =
-    fields.find((f) => f.name === target && f.type === 'cards') ??
-    fields.find((f) => f.type === 'cards')
-  $: equation = numbers && settings ? equationFor(fields, input, symbol, settings.base) : undefined
-  $: incomplete = !input.cards.cards?.length || !!equation?.hint
-  $: controls = view.actions.filter((a) => a.inputs.length)
   function symbol(id: number) {
     return hand.find((c) => c.id === id)?.card ?? '?'
   }
@@ -151,14 +151,14 @@
       ? f.declaration
       : null
   }
-  let last = structuredClone(input)
-  let undo: Form[] = [],
-    redo: Form[] = []
-  let refreshing = false,
+  let last = untrack(() => $state.snapshot(input))
+  let undo: Form[] = $state([]),
+    redo: Form[] = $state([])
+  let refreshing = $state(false),
     queued = false,
     disposed = false,
     submit = ''
-  let board: HTMLElement
+  let board = $state<HTMLElement>()!
   onDestroy(() => {
     disposed = true
   })
@@ -172,7 +172,7 @@
     try {
       while (queued && !disposed) {
         queued = false
-        await preview(structuredClone(input))
+        await preview($state.snapshot(input))
         await tick()
       }
     } finally {
@@ -189,7 +189,7 @@
       undo = [...undo.slice(-99), last]
       redo = []
     }
-    last = structuredClone(input)
+    last = $state.snapshot(input)
     submit = ''
     void refresh()
   }
@@ -328,10 +328,8 @@
     } else {
       const rank = rankKey(key)
       if (!rank || !selected) return
-      const card = [
-        ...sortedHand.filter((i) => !reserved.has(i)),
-        ...sortedHand.filter((i) => reserved.has(i)),
-      ]
+      const card = cards
+        ?.preferredOrder()
         .map((i) => hand[i])
         .find((c) => c?.id != null && cardSymbol(c.card) === rank && !used.includes(c.id))
       if (card) choose(card.id)
@@ -355,7 +353,7 @@
       update()
       return
     }
-    const payload = input.id === id ? structuredClone(input) : empty(id)
+    const payload = input.id === id ? $state.snapshot(input) : empty(id)
     // A conditional input may have disappeared while the user was editing.
     const visible = new Set(fields.map((f) => f.name))
     for (const dict of [payload.cards, payload.values, payload.rows]) {
@@ -369,19 +367,49 @@
     if (id === 'play' && $prefs.confirmPlay && !confirm('選んだ札を出しますか？')) return
     void act(payload)
   }
-  $: lines = view.log.reduce((lines: string[], m, i) => {
-    const prev = view.log[i - 1]
-    if (prev?.seat === m.seat && prev.turn === m.turn && prev.joinNext)
-      lines[lines.length - 1] += m.text
-    else lines.push(view.names[m.seat] + ':' + m.text)
-    return lines
-  }, [])
+  const classic = $derived(!!settings && isClassic(settings))
+  const numbers = $derived(!!settings && !classic)
+  const hand = $derived(view.hands[seat] ?? [])
+  const reserved = $derived(reservations(saved, hand))
+  $effect.pre(() => {
+    if (revision !== view.revision) sync(view)
+  })
+  $effect(() => {
+    track(view)
+  })
+  const received = $derived(
+    new Map(
+      hand.flatMap((c, i): [number, '引' | '受'][] =>
+        c.id == null || known?.has(c.id) ? [] : [[i, turnStart?.has(c.id) ? '受' : '引']],
+      ),
+    ),
+  )
+  const used = $derived(Object.values(input.cards).flat())
+  const fields = $derived(view.actions.find((a) => a.id === input.id)?.inputs ?? [])
+  const selected = $derived(
+    fields.find((f) => f.name === target && f.type === 'cards') ??
+      fields.find((f) => f.type === 'cards'),
+  )
+  const equation = $derived(
+    numbers && settings ? equationFor(fields, input, symbol, settings.base) : undefined,
+  )
+  const incomplete = $derived(!input.cards.cards?.length || !!equation?.hint)
+  const controls = $derived(view.actions.filter((a) => a.inputs.length))
+  const lines = $derived(
+    view.log.reduce((lines: string[], m, i) => {
+      const prev = view.log[i - 1]
+      if (prev?.seat === m.seat && prev.turn === m.turn && prev.joinNext)
+        lines[lines.length - 1] += m.text
+      else lines.push(view.names[m.seat] + ':' + m.text)
+      return lines
+    }, []),
+  )
 </script>
 
 <svelte:window
-  on:keydown={keydown}
-  on:blur={() => (declaring = undefined)}
-  on:pointerdown={(e) => {
+  onkeydown={keydown}
+  onblur={() => (declaring = undefined)}
+  onpointerdown={(e) => {
     declaring = undefined
     cardPointer = e.target instanceof Element && !!e.target.closest('.card-btn')
   }}
@@ -395,7 +423,7 @@
         class="pick"
         aria-label={symbol(id) + 'を外す'}
         disabled={busy && !refreshing}
-        on:click={() => choose(id)}
+        onclick={() => choose(id)}
       >
         <Card card={symbol(id)} size={28} />
       </button>
@@ -407,7 +435,7 @@
             class="declaration"
             disabled={busy}
             value={input.declarations[id] ?? ''}
-            on:change={(e) => {
+            onchange={(e) => {
               if (e.currentTarget.value === '') delete input.declarations[id]
               else input.declarations[id] = +e.currentTarget.value
               update()
@@ -446,7 +474,7 @@
             {received}
             {classic}
             bind:sorting
-            bind:sortedHand
+            bind:this={cards}
             select={(i) => choose(hand[i].id)}
             help={() => help.open()}
           />
@@ -463,7 +491,7 @@
         {#each controls as a}<button
             aria-pressed={input.id === a.id}
             disabled={busy}
-            on:click={() => {
+            onclick={() => {
               input = empty(a.id)
               target = 'cards'
               update()
@@ -517,18 +545,18 @@
           {#if f.type === 'repeat'}
             <button
               disabled={busy || (f.rows ?? 0) >= (f.max ?? 128)}
-              on:click={() => row(f, (f.rows ?? 0) + 1)}
+              onclick={() => row(f, (f.rows ?? 0) + 1)}
             >
               {f.label ?? f.name}を追加
             </button>
-            {#if f.rows}<button disabled={busy} on:click={() => row(f, (f.rows ?? 0) - 1)}>
+            {#if f.rows}<button disabled={busy} onclick={() => row(f, (f.rows ?? 0) - 1)}>
                 最後の行を削除
               </button>{/if}
           {:else if f.type === 'cards'}
             <button
               class:chosen={selected === f}
               aria-pressed={selected === f}
-              on:click={() => (target = f.name)}
+              onclick={() => (target = f.name)}
             >
               {f.label ?? f.name}　{input.cards[f.name]?.length ?? 0}枚
             </button>
@@ -538,7 +566,7 @@
               {f.label ?? f.name}<select
                 disabled={busy}
                 value={input.values[f.name] ?? ''}
-                on:change={(e) => {
+                onchange={(e) => {
                   if (e.currentTarget.value === '') delete input.values[f.name]
                   else input.values[f.name] = +e.currentTarget.value
                   update()
@@ -554,7 +582,7 @@
                 type="checkbox"
                 disabled={busy}
                 checked={!!input.values[f.name]}
-                on:change={(e) => {
+                onchange={(e) => {
                   input.values[f.name] = +e.currentTarget.checked
                   update()
                 }}
@@ -567,7 +595,7 @@
                 min={f.min}
                 max={f.max}
                 value={input.values[f.name]}
-                on:change={(e) => {
+                onchange={(e) => {
                   if (!e.currentTarget.value) delete input.values[f.name]
                   else input.values[f.name] = e.currentTarget.valueAsNumber
                   update()
@@ -600,7 +628,7 @@
           <button
             class:primary={i === 0}
             disabled={busy || !a.enabled || (a.id === 'play' && incomplete)}
-            on:click={() => send(a.id)}
+            onclick={() => send(a.id)}
           >
             {a.label ?? a.id}
             {#if key && $prefs.keys}<kbd aria-hidden="true">
@@ -616,7 +644,7 @@
             aria-label="選択を戻す"
             title="選択を戻す"
             disabled={!undo.length || (busy && !refreshing)}
-            on:click={() => restore(false)}
+            onclick={() => restore(false)}
           >
             <Undo2 size={18} />
           </button>
@@ -625,18 +653,18 @@
             aria-label="選択を進める"
             title="選択を進める"
             disabled={!redo.length || (busy && !refreshing)}
-            on:click={() => restore(true)}
+            onclick={() => restore(true)}
           >
             <Redo2 size={18} />
           </button>
           {#if used.length}
-            <button disabled={(busy && !refreshing) || saved.length >= 3} on:click={keep}>
+            <button disabled={(busy && !refreshing) || saved.length >= 3} onclick={keep}>
               手を控える
             </button>
           {/if}
           {#if used.length || Object.values(input.rows).some(Boolean)}<button
               disabled={busy && !refreshing}
-              on:click={clear}
+              onclick={clear}
             >
               選び直す
             </button>{/if}
@@ -648,7 +676,7 @@
         {#each saved as plan, i}
           <button
             disabled={(busy && !refreshing) || !view.actions.some((a) => a.id === plan.id)}
-            on:click={() => recall(i)}
+            onclick={() => recall(i)}
           >
             控え{i + 1}　{Object.values(plan.cards)
               .map((ids) => ids.map((id) => cardSymbol(symbol(id))).join(''))
@@ -656,7 +684,7 @@
           </button>
           <button
             aria-label={'控え' + (i + 1) + 'を削除'}
-            on:click={() => (saved = saved.filter((_, j) => j !== i))}
+            onclick={() => (saved = saved.filter((_, j) => j !== i))}
           >
             ×
           </button>

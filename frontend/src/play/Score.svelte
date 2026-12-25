@@ -7,15 +7,28 @@
   import type { MoveRecord } from '../rules/types'
   import type { Annotation } from './scan'
   import type { Active } from './api'
-  export let labelFor: (m: MoveRecord, players: Active['players']) => string = eventLabel
-  export let title = '数譜'
-  export let room: Active
-  export let seek: ((index: number) => void) | undefined = undefined
-  export let index = -1
-  export let flagged: Set<number> = new Set()
-  export let notes: Map<number, Annotation> | undefined = undefined
-  export let visibleRows: number[] = []
-  let scroll: HTMLDivElement
+  interface Props {
+    labelFor?: (m: MoveRecord, players: Active['players']) => string
+    title?: string
+    room: Active
+    seek?: (index: number) => void
+    index?: number
+    flagged?: Set<number>
+    notes?: Map<number, Annotation>
+    visibleRows?: number[]
+  }
+
+  let {
+    labelFor = eventLabel,
+    title = '数譜',
+    room,
+    seek,
+    index = -1,
+    flagged = new Set(),
+    notes,
+    visibleRows = $bindable([]),
+  }: Props = $props()
+  let scroll = $state<HTMLDivElement>()!
   // Only a finished, immutable score has review notes. Observe the rows
   // intersecting both the page and the scrollable log.
   onMount(() => {
@@ -32,14 +45,11 @@
     for (const row of scroll.querySelectorAll('[data-index]')) observer.observe(row)
     return () => observer.disconnect()
   })
-  let count = -1
-  let focused = -1
-  let expanded = -1
-  let unread = 0
-  let above = false
-  $: rows = room.view.log
-  $: if (scroll && count !== rows.length && !seek) void follow(rows.length)
-  $: if (scroll && seek && index >= 0 && index !== focused) void focus(index)
+  let count = $state(-1)
+  let focused = $state(-1)
+  let expanded = $state(-1)
+  let unread = $state(0)
+  let above = $state(false)
   function atEnd() {
     return scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 12
   }
@@ -86,13 +96,20 @@
     if (top < log.scrollTop || top + current.offsetHeight > log.scrollTop + log.clientHeight)
       log.scrollTop = Math.max(0, top - Math.max(0, (log.clientHeight - current.offsetHeight) / 2))
   }
+  const rows = $derived(room.view.log)
+  $effect(() => {
+    if (scroll && count !== rows.length && !seek) void follow(rows.length)
+  })
+  $effect(() => {
+    if (scroll && seek && index >= 0 && index !== focused) void focus(index)
+  })
 </script>
 
 <section class="stack">
   <div class="spread">
     <h2>{title}</h2>
     {#if !seek && above}
-      <button class="link" on:click={latest}>{unread ? '新着' + unread + '手' : '最新へ'}</button>
+      <button class="link" onclick={latest}>{unread ? '新着' + unread + '手' : '最新へ'}</button>
     {/if}
     <small class="muted num">{rows.length}手</small>
   </div>
@@ -100,7 +117,7 @@
     class="log"
     class:review={!!notes}
     bind:this={scroll}
-    on:scroll={scrolled}
+    onscroll={scrolled}
     role="log"
     aria-label={title === '数譜' ? (seek ? '局後検討の数譜' : '対局中の数譜') : title}
   >
@@ -130,7 +147,7 @@
               class="link detail"
               aria-expanded={expanded === i}
               aria-label={i + 1 + '手目の札を' + (expanded === i ? '閉じる' : '見る')}
-              on:click={() => expand(i)}
+              onclick={() => expand(i)}
             >
               {expanded === i ? '閉じる' : '札を見る'}
             </button>
@@ -140,13 +157,13 @@
           <button
             class="link num scroll"
             aria-current={index === i + 1 ? 'step' : undefined}
-            on:click={() => seek?.(i + 1)}
+            onclick={() => seek?.(i + 1)}
           >
             {m.text}
           </button>
           {#if comment}<p class="comment">{comment}</p>{/if}
           {#if flagged.has(i)}
-            <button class="link correction" on:click={() => seek?.(i)}>この手を見直す</button>
+            <button class="link correction" onclick={() => seek?.(i)}>この手を見直す</button>
           {/if}
         {:else}
           <p class="num scroll">{m.text}</p>

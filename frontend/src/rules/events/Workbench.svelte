@@ -1,6 +1,6 @@
 <script lang="ts">
   import { parse, stringify, TomlError } from 'smol-toml'
-  import { Undo2, Redo2 } from 'lucide-svelte'
+  import { Undo2, Redo2 } from '@lucide/svelte'
   import { tick } from 'svelte'
   import CodeEditor from '../../editor/CodeEditor.svelte'
   import { offsetAt, type Issue } from '../../editor/diagnostics'
@@ -14,9 +14,17 @@
   import { renameFile, type Data, type Editor } from './preset-editor'
   import type { Project } from './types'
 
-  export let project: Project
-  export let file: string
-  export let invalidParams = false
+  interface Props {
+    project: Project
+    file: string
+    invalidParams?: boolean
+  }
+
+  let {
+    project = $bindable(),
+    file = $bindable(),
+    invalidParams = $bindable(false),
+  }: Props = $props()
 
   function choose(id: string) {
     file = id
@@ -32,19 +40,19 @@
     onView: '札の公開範囲',
   }
   const tabs = ['基本設定', 'イベント', 'ボタン・表示', 'コード']
-  let tab = 0,
-    event = 'onPlay',
-    selection = '',
-    newFile = '',
-    error = '',
-    kind = 'common'
-  let sourceEditor: CodeEditor
-  let buildIssues: Issue[] = []
+  let tab = $state(0),
+    event = $state('onPlay'),
+    selection = $state(''),
+    newFile = $state(''),
+    error = $state(''),
+    kind = $state('common')
+  let sourceEditor = $state<CodeEditor>()!
+  let buildIssues: Issue[] = $state([])
 
-  let history: Project[] = [],
-    future: Project[] = []
-  let last = structuredClone(project)
-  let lastKey = ''
+  let history: Project[] = $state([]),
+    future: Project[] = $state([])
+  let last = $state.snapshot(project)
+  let lastKey = $state('')
   function observe(next: Project) {
     if (JSON.stringify(last) === JSON.stringify(next)) return
     buildIssues = []
@@ -52,10 +60,9 @@
       history = [...history.slice(-39), last]
     }
     lastKey = sourceEditor?.hasFocus() ? file || 'toml' : ''
-    last = structuredClone(next)
+    last = $state.snapshot(next)
     future = []
   }
-  $: observe(project)
   function undo(redo = false) {
     const next = (redo ? future : history).pop()
     if (!next) return
@@ -63,7 +70,7 @@
     if (redo) history = [...history, last]
     else future = [...future, last]
     lastKey = ''
-    last = structuredClone(next)
+    last = $state.snapshot(next)
     project = next
     if (!Object.hasOwn(next.sources, file)) file = ''
     error = ''
@@ -116,28 +123,6 @@
       return { issue: (e as Error).message }
     }
   }
-  $: parsed = read(project.toml)
-  $: p = parsed.data
-  $: placements = (p?.rules ?? []) as { id: string; rule: string; version: string }[]
-  $: files = placements.map((rule) => rule.id).filter((id) => Object.hasOwn(project.sources, id))
-  $: usedFiles = [...Object.keys(project.sources), ...placements.map((rule) => rule.id)]
-  $: unplaced = Object.keys(project.sources).filter((id) => !files.includes(id))
-  $: providers = files.flatMap((id) =>
-    Array.from(
-      project.sources[id].matchAll(
-        /\bexport\s+function\s+(\w+)\s*\(([^)]*)\)\s*(?::\s*(Array\s*<\s*i32\s*>|\w+(?:\[\])?))?/g,
-      ),
-      (m) => ({
-        id,
-        fn: m[1],
-        params: m[2].trim(),
-        type: m[3]?.startsWith('Array') && m[3].includes('<') ? 'i32[]' : (m[3] ?? 'void'),
-        offset: m.index,
-      }),
-    ),
-  )
-  let editor: Editor
-  $: editor = { providers, events, files, usedFiles, edit, createFunction, commit, set, move }
 
   function commit() {
     if (!p) return
@@ -282,6 +267,48 @@
     project.sources[id] = start + body[type] + '\n}\n'
     void edit(id, start.length)
   }
+  $effect(() => {
+    observe(project)
+  })
+  const parsed = $derived(read(project.toml))
+  const p = $derived(parsed.data)
+  const placements = $derived((p?.rules ?? []) as { id: string; rule: string; version: string }[])
+  const files = $derived(
+    placements.map((rule) => rule.id).filter((id) => Object.hasOwn(project.sources, id)),
+  )
+  const usedFiles = $derived([
+    ...Object.keys(project.sources),
+    ...placements.map((rule) => rule.id),
+  ])
+  const unplaced = $derived(Object.keys(project.sources).filter((id) => !files.includes(id)))
+  const providers = $derived(
+    files.flatMap((id) =>
+      Array.from(
+        project.sources[id].matchAll(
+          /\bexport\s+function\s+(\w+)\s*\(([^)]*)\)\s*(?::\s*(Array\s*<\s*i32\s*>|\w+(?:\[\])?))?/g,
+        ),
+        (m) => ({
+          id,
+          fn: m[1],
+          params: m[2].trim(),
+          type: m[3]?.startsWith('Array') && m[3].includes('<') ? 'i32[]' : (m[3] ?? 'void'),
+          offset: m.index,
+        }),
+      ),
+    ),
+  )
+
+  const editor: Editor = $derived({
+    providers,
+    events,
+    files,
+    usedFiles,
+    edit,
+    createFunction,
+    commit,
+    set,
+    move,
+  })
 </script>
 
 <div class="work page">
@@ -290,7 +317,7 @@
       {#each tabs as label, i}<button
           aria-pressed={tab === i}
           class:active={tab === i}
-          on:click={() => {
+          onclick={() => {
             tab = i
             kind = i === 1 ? 'event' : 'common'
           }}
@@ -312,7 +339,7 @@
           aria-label="編集を元に戻す"
           title="編集を元に戻す"
           disabled={!history.length}
-          on:click={() => undo()}
+          onclick={() => undo()}
         >
           <Undo2 size={18} />
         </button>
@@ -321,7 +348,7 @@
           aria-label="編集をやり直す"
           title="編集をやり直す"
           disabled={!future.length}
-          on:click={() => undo(true)}
+          onclick={() => undo(true)}
         >
           <Redo2 size={18} />
         </button>
@@ -330,10 +357,10 @@
   </div>
   {#if parsed.issue && (!parsed.location || tab !== 3 || file)}
     <p class="error">{parsed.issue}</p>
-    <button on:click={editToml}>TOMLを修正</button>
+    <button onclick={editToml}>TOMLを修正</button>
   {/if}
   {#if invalidParams && tab !== 0}
-    <button class="link" on:click={() => (tab = 0)}>基本設定へ戻る</button>
+    <button class="link" onclick={() => (tab = 0)}>基本設定へ戻る</button>
   {/if}
   {#if p && (tab === 0 || invalidParams)}
     <WorkbenchBasic {p} inactive={tab !== 0} bind:invalidParams {set} {commit} />
@@ -353,16 +380,15 @@
       {register}
       {rename}
       {remove}
-    >
-      <svelte:fragment slot="addRule">{@render addRule()}</svelte:fragment>
-    </WorkbenchEvents>
+      {addRule}
+    />
   {:else if p && tab === 2}
     <WorkbenchControls {p} bind:selection {editor} {set} {move} {commit} {check} />
   {/if}
   <div hidden={tab !== 3} class="source">
     <div class="row add">
       <label class="field">
-        編集するファイル <select value={file} on:change={(e) => choose(e.currentTarget.value)}>
+        編集するファイル <select value={file} onchange={(e) => choose(e.currentTarget.value)}>
           <option value="">preset.toml</option>
           {#each Object.keys(project.sources) as id}<option value={id}>{id}.ts</option>{/each}
         </select>
@@ -375,7 +401,7 @@
           change={(v) => rename(file, v)}
         />
       {/if}
-      {#if file}<button on:click={() => remove(file)}>ファイルを削除</button>{/if}
+      {#if file}<button onclick={() => remove(file)}>ファイルを削除</button>{/if}
     </div>
     {#if file}
       {#each placements.filter((x) => x.id === file) as r}
@@ -383,13 +409,13 @@
           <label class="field">
             ルール名 <input
               value={r.rule}
-              on:change={(e) => set(r, 'rule', e.currentTarget.value)}
+              onchange={(e) => set(r, 'rule', e.currentTarget.value)}
             />
           </label>
           <label class="field">
             版 <input
               value={r.version}
-              on:change={(e) => set(r, 'version', e.currentTarget.value)}
+              onchange={(e) => set(r, 'version', e.currentTarget.value)}
             />
           </label>
         </div>
@@ -411,7 +437,7 @@
           common={providers.filter((x) => x.id !== file && p?.functions[x.fn] === x.id)}
           issues={buildIssues}
           openFile={openIssue}
-          on:blur={() => (lastKey = '')}
+          onblur={() => (lastKey = '')}
           bind:value={project.sources[file]}
         />
       {:else}
@@ -421,7 +447,7 @@
           language="toml"
           issues={parsed.location ? [parsed.location] : buildIssues}
           openFile={openIssue}
-          on:blur={() => (lastKey = '')}
+          onblur={() => (lastKey = '')}
           bind:value={project.toml}
         />
       {/if}
@@ -441,7 +467,13 @@
 {#snippet addRule()}
   <section class="stack panel">
     <h2>ルールを追加</h2>
-    <form class="row add" on:submit|preventDefault={create}>
+    <form
+      class="row add"
+      onsubmit={(event) => {
+        event.preventDefault()
+        create()
+      }}
+    >
       <FileName bind:value={newFile} />
       <label class="field">
         ひな形<select bind:value={kind}>

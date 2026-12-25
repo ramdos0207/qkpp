@@ -3,29 +3,20 @@
   import { cached, online, prefs, remember, sound } from '../app'
   import { timeToWarn, vibrate } from './alerts'
   import type { Room } from './api'
-  export let room: Room
-  export let syncing: boolean
-  export let overlay: boolean
-  export let clockOffset: number
-  let warned = 0,
-    now = Date.now()
-  $: me = room.me
+  interface Props {
+    room: Room
+    syncing: boolean
+    overlay: boolean
+    clockOffset: number
+  }
+
+  let { room, syncing, overlay, clockOffset }: Props = $props()
+  let warned = $state(0),
+    now = $state(Date.now())
   onMount(() => {
     const timer = window.setInterval(() => (now = Date.now()), 200)
     return () => clearInterval(timer)
   })
-  $: deadline = room.timer?.deadline
-  $: if (
-    $online &&
-    !syncing &&
-    room.phase === 'playing' &&
-    me != null &&
-    me === (room.eventView?.turn ?? room.view?.turn) &&
-    !room.paused &&
-    !overlay &&
-    timeToWarn(deadline, now + clockOffset, $prefs.countdown, warned)
-  )
-    warn(deadline)
 
   function warn(until: number) {
     warned = until
@@ -41,4 +32,19 @@
     sound('clock')
     vibrate($prefs)
   }
+  const me = $derived(room.me)
+  const deadline = $derived(room.timer?.deadline)
+  $effect(() => {
+    if (
+      $online &&
+      !syncing &&
+      room.phase === 'playing' &&
+      me != null &&
+      me === (room.eventView?.turn ?? room.view?.turn) &&
+      !room.paused &&
+      !overlay &&
+      timeToWarn(deadline, now + clockOffset, $prefs.countdown, warned)
+    )
+      warn(deadline)
+  })
 </script>

@@ -5,23 +5,29 @@
   import { clockText } from '../../play/draft'
   import type { EventView } from './types'
 
-  export let view: EventView
-  export let players: Player[]
-  export let seat: number
-  export let bots: boolean[]
-  export let bank: number[] | undefined
-  export let remaining: number | undefined
-  export let status: string
-
-  let list: HTMLUListElement
-  $: active = status || view.ranks.length ? -1 : view.turn
-  // Keep the current seat in view without moving the page or keyboard focus.
-  $: if (list && active >= 0) {
-    const row = list.children[active] as HTMLElement
-    if (row && row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop
-    else if (row && row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
-      list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight
+  interface Props {
+    view: EventView
+    players: Player[]
+    seat: number
+    bots: boolean[]
+    bank: number[] | undefined
+    remaining: number | undefined
+    status: string
   }
+
+  let { view, players, seat, bots, bank, remaining, status }: Props = $props()
+
+  let list = $state<HTMLUListElement>()!
+  const active = $derived(status || view.ranks.length ? -1 : view.turn)
+  // Keep the current seat in view without moving the page or keyboard focus.
+  $effect(() => {
+    if (list && active >= 0) {
+      const row = list.children[active] as HTMLElement
+      if (row && row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop
+      else if (row && row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
+        list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight
+    }
+  })
 </script>
 
 <section aria-label="対局者">

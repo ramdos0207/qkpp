@@ -1,16 +1,21 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { recordedScore, type LiveSheet } from './live-trick'
   import SheetStudy from './SheetStudy.svelte'
   import { leaveSheet, returnToSheet, type SheetSelection } from './sheet-navigation'
-  export let sheet: LiveSheet
-  export let title: string
-  export let path: string
-  const arrival = returnToSheet(path, sheet.text, sheet.names)
-  const original = sheet.text
-  let open = !!arrival
-  let started = false
+  interface Props {
+    sheet: LiveSheet
+    title: string
+    path: string
+  }
+
+  let { sheet, title, path }: Props = $props()
+  const arrival = untrack(() => returnToSheet(path, sheet.text, sheet.names))
+  const original = untrack(() => sheet.text)
+  let open = $state(!!arrival)
+  let started = $state(false)
   function remember(selection: SheetSelection) {
-    leaveSheet(path, sheet.text, sheet.names, selection)
+    leaveSheet(path, sheet.text, sheet.names, $state.snapshot(selection))
   }
   function review({ log, names, hands }: LiveSheet) {
     try {
@@ -20,8 +25,10 @@
     }
   }
   // Toggling the panel closed should keep partially entered hands.
-  $: if (open) started = true
-  $: result = started ? review(sheet) : undefined
+  $effect(() => {
+    if (open) started = true
+  })
+  const result = $derived(started ? review(sheet) : undefined)
 </script>
 
 <details bind:open>

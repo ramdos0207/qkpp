@@ -1,18 +1,23 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import type { Room, Send } from './api'
   import { hasRule } from '../rules/types'
 
-  export let room: Room
-  export let send: Send
-  export let busy: boolean
+  interface Props {
+    room: Room
+    send: Send
+    busy: boolean
+  }
 
-  let open = false
-  let source = room.me !== null ? room.players[room.me].uid : ''
-  let destination = ''
-  $: from = room.players.findIndex((p) => p.uid === source)
-  $: to = room.players.findIndex((p) => p.uid === destination)
-  $: ready = from >= 0 && to >= 0 && from !== to
-  $: opener = !hasRule(room.config.settings, 'diamondStart') ? room.config.first : null
+  let { room, send, busy }: Props = $props()
+
+  let open = $state(false)
+  let source = $state(untrack(() => (room.me !== null ? room.players[room.me].uid : '')))
+  let destination = $state('')
+  const from = $derived(room.players.findIndex((p) => p.uid === source))
+  const to = $derived(room.players.findIndex((p) => p.uid === destination))
+  const ready = $derived(from >= 0 && to >= 0 && from !== to)
+  const opener = $derived(!hasRule(room.config.settings, 'diamondStart') ? room.config.first : null)
   async function swap() {
     if (!ready || busy) return
     if (await send('seat', { from, to })) {
@@ -29,7 +34,13 @@
 <details bind:open>
   <summary>席を選んで交換</summary>
   {#if open}
-    <form class="stack" on:submit|preventDefault={swap}>
+    <form
+      class="stack"
+      onsubmit={(event) => {
+        event.preventDefault()
+        swap()
+      }}
+    >
       <div class="pair">
         <label class="field">
           交換元

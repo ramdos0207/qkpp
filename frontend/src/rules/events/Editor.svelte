@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from 'svelte'
-  import { ArrowLeft, ArrowUpRight, Play } from 'lucide-svelte'
+  import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte'
+  import { ArrowLeft, ArrowUpRight, Play } from '@lucide/svelte'
   import { TomlError } from 'smol-toml'
   import { call, go, me, remember, toast, route, online } from '../../app'
   import { BuildError } from '../../editor/diagnostics'
@@ -30,95 +30,68 @@
     query: '?raw',
     import: 'default',
   })
+  interface Props {
+    botPreset?: string
+    botHeader?: Snippet<[boolean]>
+  }
+
+  let { botPreset = '', botHeader }: Props = $props()
   // App remounts this screen for each route. Keep the table context when
   // following a link from its library, but never put it in a shared link.
-  export let botPreset = ''
-  export let botHeader: import('svelte').Snippet<[boolean]> | undefined = undefined
-  const tableId = !botPreset && $route[1] === 'table' ? $route[2] : ''
+  const tableId = untrack(() => (!botPreset && $route[1] === 'table' ? $route[2] : ''))
   const path = tableId ? '#/rules/table/' + encodeURIComponent(tableId) : '#/rules'
-  const [mode, id, revision, players] = botPreset
-    ? [Object.hasOwn(titles, botPreset) ? 'compose' : 'shared', botPreset]
-    : $route.slice(tableId ? 3 : 1)
+  const [mode, id, revision, players] = untrack(() =>
+    botPreset
+      ? [Object.hasOwn(titles, botPreset) ? 'compose' : 'shared', botPreset]
+      : $route.slice(tableId ? 3 : 1),
+  )
   const library = !mode
-  let loading = true
-  let template: keyof typeof titles | undefined
-  let version = ''
-  let original: Project
-  let project: Project
-  let file = ''
-  let invalidParams = false
-  let launch: ReturnType<typeof takeLaunch>
-  let count = botPreset ? 2 : 3,
-    seed = 57,
-    seconds = 60,
-    access = 'private'
-  let estimates: WinEstimates | undefined
-  let estimating = false
-  let view: EventView | undefined,
-    viewer = -2
-  let seats: TrialSeat[] = Array.from({ length: 16 }, () => ({ kind: 'human', level: 3 }))
-  let reference = ''
-  let deals = 10,
-    limit = 512
-  let series: SeriesPlan | undefined
-  let seriesButton: HTMLButtonElement
-  let paused = false
+  let loading = $state(true)
+  let template = $state<keyof typeof titles>()
+  let version = $state('')
+  let original = $state<Project>()!
+  let project = $state<Project>()!
+  let file = $state('')
+  let invalidParams = $state(false)
+  let launch: ReturnType<typeof takeLaunch> = $state()
+  let count = $state(untrack(() => (botPreset ? 2 : 3))),
+    seed = $state(57),
+    seconds = $state(60),
+    access = $state('private')
+  let estimates = $state<WinEstimates>()
+  let estimating = $state(false)
+  let view = $state<EventView>(),
+    viewer = $state(-2)
+  let seats: TrialSeat[] = $state(Array.from({ length: 16 }, () => ({ kind: 'human', level: 3 })))
+  let reference = $state('')
+  let deals = $state(10),
+    limit = $state(512)
+  let series = $state<SeriesPlan>()
+  let seriesButton = $state<HTMLButtonElement>()!
+  let paused = $state(false)
   let botTimer = 0
-  $: validCount = Number.isInteger(count) && count >= 2 && count <= 16
-  $: active = validCount ? seats.slice(0, count) : []
-  $: bots = active.map((s) => s.kind !== 'human')
-  $: botsOnly = validCount && bots.every(Boolean)
-  $: referenceSource = active.some((s) => s.kind === 'reference') ? reference : undefined
-  let currentSource = ''
-  let originalSource = ''
-  let botBuildId = ''
-  let botLevel = 3
-  let showBot = false
-  let editingBot = false
-  let botEditor: BotEditor
-  let workbench: Workbench
-  let trialSeats: TrialSeats
-  $: if (showBot) editingBot = true
-  $: official =
-    unchanged && template && Object.hasOwn(presets, template) ? (template as Preset) : undefined
-  $: botTarget = official ?? publishedId ?? null
-  $: validSeed = Number.isInteger(seed) && seed >= 0 && seed <= 4294967295
-  $: validTrial =
-    validCount && validSeed && (referenceSource === undefined || !!referenceSource.trim())
-  $: maxDeals = Math.min(Math.floor(1000 / count), 4294967296 - seed)
-  $: validSeries =
-    Number.isInteger(deals) &&
-    deals > 0 &&
-    deals <= maxDeals &&
-    Number.isInteger(limit) &&
-    limit >= 1 &&
-    limit <= 512
-  $: moving = !!view && !view.ranks.length && bots[view.turn] && !paused
-  $: schedule(moving, busy, view)
-  let busy = false,
-    error = ''
+  let currentSource = $state('')
+  let originalSource = $state('')
+  let botBuildId = $state('')
+  let botLevel = $state(3)
+  let showBot = $state(false)
+  let editingBot = $state(false)
+  let botEditor = $state<BotEditor>()!
+  let workbench = $state<Workbench>()!
+  let trialSeats = $state<TrialSeats>()!
+  let busy = $state(false),
+    error = $state('')
   let trial: EventTrial | undefined
   const account = $me.id
   const draft = localProject(account)
-  let opened: Publication | undefined
-  let trialButton: HTMLButtonElement
-  let trialHeading: HTMLHeadingElement
-  let actions: HTMLElement
-  let actionsHeight = 0
-  let editor: HTMLElement
+  let opened = $state<Publication>()
+  let trialButton = $state<HTMLButtonElement>()!
+  let trialHeading = $state<HTMLHeadingElement>()!
+  let actions = $state<HTMLElement>()!
+  let actionsHeight = $state(0)
+  let editor = $state<HTMLElement>()!
   let scroll = 0
-  let waiting: Room | undefined
-  $: unchanged = JSON.stringify(original) === JSON.stringify(project)
-  $: publishedId = unchanged ? opened?.buildId : undefined
-  $: title = opened
-    ? opened.name + ' v' + opened.version
-    : template
-      ? titles[template] + ' ' + version
-      : original === draft
-        ? 'この端末の下書き'
-        : original === attached
-          ? '待合室のプリセット'
-          : '手元のファイル'
+  let waiting = $state<Room>()
 
   function showError(node: HTMLElement) {
     node.scrollIntoView({ block: 'nearest' })
@@ -151,14 +124,14 @@
     button.focus({ preventScroll: true })
   }
   // A host can reopen their own most recent copy on this device.
-  let attached: Project | undefined
+  let attached = $state<Project>()
   function load(next: Project) {
     if (!project) {
       originalSource = template || botPreset ? exampleBot(template) : ''
       reference = currentSource = originalSource
     }
     original = next
-    project = structuredClone(next)
+    project = $state.snapshot(next)
     file = ''
     error = ''
   }
@@ -327,7 +300,7 @@
         }
         return
       }
-      const snapshot = structuredClone(project)
+      const snapshot = $state.snapshot(project)
       const useOfficial = official && (op === 'apply' || op === 'build')
       const buildId = useOfficial ? undefined : (publishedId ?? (await buildProject(snapshot)))
       if (op === 'validate' && publishedId) await session.ask('events.validate', { buildId })
@@ -383,6 +356,50 @@
       }
     }
   }
+  const validCount = $derived(Number.isInteger(count) && count >= 2 && count <= 16)
+  const active = $derived(validCount ? seats.slice(0, count) : [])
+  const bots = $derived(active.map((s) => s.kind !== 'human'))
+  const botsOnly = $derived(validCount && bots.every(Boolean))
+  const referenceSource = $derived(
+    active.some((s) => s.kind === 'reference') ? reference : undefined,
+  )
+  $effect(() => {
+    if (showBot) editingBot = true
+  })
+  const unchanged = $derived(JSON.stringify(original) === JSON.stringify(project))
+  const official = $derived(
+    unchanged && template && Object.hasOwn(presets, template) ? (template as Preset) : undefined,
+  )
+  const publishedId = $derived(unchanged ? opened?.buildId : undefined)
+  const botTarget = $derived(official ?? publishedId ?? null)
+  const validSeed = $derived(Number.isInteger(seed) && seed >= 0 && seed <= 4294967295)
+  const validTrial = $derived(
+    validCount && validSeed && (referenceSource === undefined || !!referenceSource.trim()),
+  )
+  const maxDeals = $derived(Math.min(Math.floor(1000 / count), 4294967296 - seed))
+  const validSeries = $derived(
+    Number.isInteger(deals) &&
+      deals > 0 &&
+      deals <= maxDeals &&
+      Number.isInteger(limit) &&
+      limit >= 1 &&
+      limit <= 512,
+  )
+  const moving = $derived(!!view && !view.ranks.length && bots[view.turn] && !paused)
+  $effect(() => {
+    schedule(moving, busy, view)
+  })
+  const title = $derived(
+    opened
+      ? opened.name + ' v' + opened.version
+      : template
+        ? titles[template] + ' ' + version
+        : original === draft
+          ? 'この端末の下書き'
+          : original === attached
+            ? '待合室のプリセット'
+            : '手元のファイル',
+  )
 </script>
 
 {#if loading}
@@ -455,7 +472,7 @@
           <span class="tag">試し対局</span>
           <small class="muted">{count}人・配札番号 {seed}</small>
         </div>
-        <button on:click={resumeEditing}><ArrowLeft size={16} />編集に戻る</button>
+        <button onclick={resumeEditing}><ArrowLeft size={16} />編集に戻る</button>
       </div>
       {#if error}<pre role="alert" class="error">{error}</pre>{/if}
       <div class="spread">
@@ -464,7 +481,7 @@
             視点 <select
               bind:value={viewer}
               disabled={busy}
-              on:change={() => queueMicrotask(() => run('view'))}
+              onchange={() => queueMicrotask(() => run('view'))}
             >
               <option value={-2}>
                 {bots.some(Boolean) ? '人間の手番に合わせる' : '手番に合わせる'}
@@ -472,28 +489,28 @@
               {#each view.names as name, i}<option value={i}>{name}</option>{/each}
             </select>
           </label>
-          <button disabled={busy || !view.undo} on:click={() => run('undo')}>1手戻す</button>
-          <button disabled={busy || !view.redo} on:click={() => run('redo')}>1手進める</button>
+          <button disabled={busy || !view.undo} onclick={() => run('undo')}>1手戻す</button>
+          <button disabled={busy || !view.redo} onclick={() => run('redo')}>1手進める</button>
         </div>
         <div class="row">
           {#if !estimates}
-            <button disabled={busy || moving} on:click={() => run('estimates')}>
+            <button disabled={busy || moving} onclick={() => run('estimates')}>
               {estimating ? '勝率を推定中…' : '推定勝率を表示'}
             </button>
           {/if}
           {#if !view.ranks.length}
             {#if bots.some(Boolean)}
-              <button on:click={() => (paused = !paused)}>
+              <button onclick={() => (paused = !paused)}>
                 {paused ? 'botを再開' : 'botを一時停止'}
               </button>
             {/if}
             {#if view.hasBot || bots[view.turn]}
-              <button disabled={busy || moving} on:click={() => run('bot')}>botに1手任せる</button>
+              <button disabled={busy || moving} onclick={() => run('bot')}>botに1手任せる</button>
             {/if}
-            <button disabled={busy || moving} on:click={() => run('timeout')}>時間切れ</button>
-            <button disabled={busy || moving} on:click={() => run('leave')}>手番の人が退出</button>
+            <button disabled={busy || moving} onclick={() => run('timeout')}>時間切れ</button>
+            <button disabled={busy || moving} onclick={() => run('leave')}>手番の人が退出</button>
           {:else if !view.seriesFinished}
-            <button class="primary" disabled={busy} on:click={() => run('next')}> 次の局へ </button>
+            <button class="primary" disabled={busy} onclick={() => run('next')}> 次の局へ </button>
           {/if}
         </div>
       </div>
@@ -551,7 +568,7 @@
             <h1>{title}</h1>
           </div>
           <div class="row tools">
-            <button class="link jump" on:click={() => jumpTo(actions)}>対局へ</button>
+            <button class="link jump" onclick={() => jumpTo(actions)}>対局へ</button>
             <fieldset class="row" disabled={invalidParams}>
               <ProjectFiles {project} {file} load={loadFiles} {saveDraft} />
               <Publish {opened} publish={(data) => run('publish', undefined, data)} />
@@ -574,7 +591,7 @@
             {/if}
             {#if !unchanged}
               <small class="accent">変更あり</small>
-              <button class="link" on:click={() => load(original)}>元の版に戻す</button>
+              <button class="link" onclick={() => load(original)}>元の版に戻す</button>
             {/if}
           </div>
           <div class="row guide">
@@ -588,7 +605,7 @@
         </div>
       {/if}
       {#if error && !view}
-        <pre role="alert" class="error" use:showError>{error}</pre>
+        <pre role="alert" class="error" {@attach showError}>{error}</pre>
       {/if}
       {#if waiting}
         <section class="spread waiting">
@@ -598,7 +615,7 @@
           </div>
           <div class="row">
             <a href={'#/room/' + waiting.id}>変更せず戻る</a>
-            <button class="primary" disabled={invalidParams} on:click={() => run('apply')}>
+            <button class="primary" disabled={invalidParams} onclick={() => run('apply')}>
               待合室に適用
             </button>
           </div>
@@ -666,7 +683,7 @@
               class="primary"
               bind:this={trialButton}
               disabled={busy || invalidParams || !validTrial}
-              on:click={() => run('start')}
+              onclick={() => run('start')}
             >
               <Play size={16} />{busy ? 'ビルド中…' : '試し対局を始める'}
             </button>
@@ -691,13 +708,13 @@
               <button
                 bind:this={seriesButton}
                 disabled={busy || invalidParams || !validTrial || !validSeries}
-                on:click={startSeries}
+                onclick={startSeries}
               >
                 botで連戦する
               </button>
             {/if}
             {#if !botPreset}
-              <button disabled={invalidParams} on:click={() => run('validate')}>
+              <button disabled={invalidParams} onclick={() => run('validate')}>
                 ビルドを確認
               </button>
             {/if}
@@ -718,10 +735,10 @@
                   bind:value={seconds}
                 />
               </label>
-              <button disabled={invalidParams} on:click={() => run('build')}>部屋を作る</button>
+              <button disabled={invalidParams} onclick={() => run('build')}>部屋を作る</button>
             </section>
           {/if}
-          <button class="link jump" on:click={() => jumpTo(editor)}>編集へ戻る</button>
+          <button class="link jump" onclick={() => jumpTo(editor)}>編集へ戻る</button>
         </aside>
       </div>
     </fieldset>

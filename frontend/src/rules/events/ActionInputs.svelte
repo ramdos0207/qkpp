@@ -1,13 +1,17 @@
 <script lang="ts">
-  import { Plus } from 'lucide-svelte'
+  import { Plus } from '@lucide/svelte'
   import { tick } from 'svelte'
   import EntryButtons from './EntryButtons.svelte'
   import FunctionPicker from './FunctionPicker.svelte'
   import Identifier from './Identifier.svelte'
   import type { Data, Editor } from './preset-editor'
 
-  export let action: Data
-  export let editor: Editor
+  interface Props {
+    action: Data
+    editor: Editor
+  }
+
+  let { action, editor }: Props = $props()
   const types: Record<string, string> = {
     cards: '札',
     player: '相手',
@@ -16,7 +20,7 @@
     select: '選択肢',
     repeat: '繰り返し',
   }
-  let open: Record<string, boolean> = Object.create(null)
+  let open: Record<string, boolean> = $state(Object.create(null))
   const ranks = Array.from('A23456789TJQKX')
 
   function uniqueName(list: Data[], type: string) {
@@ -99,7 +103,7 @@
             <label class="field">
               入力の種類<select
                 value={f.type}
-                on:change={(e) => changeType(f, list, e.currentTarget.value)}
+                onchange={(e) => changeType(f, list, e.currentTarget.value)}
               >
                 {#each choices as type}<option value={type}>{types[type]}</option>{/each}
               </select>
@@ -119,7 +123,7 @@
               <input
                 type="checkbox"
                 checked={!!f.declaration}
-                on:change={(e) =>
+                onchange={(e) =>
                   editor.set(
                     f,
                     'declaration',
@@ -134,7 +138,7 @@
                 <label class="field">
                   宣言する札<select
                     value={d.rank}
-                    on:change={(e) => editor.set(d, 'rank', +e.currentTarget.value)}
+                    onchange={(e) => editor.set(d, 'rank', +e.currentTarget.value)}
                   >
                     {#each ranks as rank, j}<option value={j + 1}>{rank}</option>{/each}
                   </select>
@@ -147,7 +151,7 @@
                       value={d[k]}
                       min="0"
                       max="2147483647"
-                      on:change={(e) => editor.set(d, k, +e.currentTarget.value)}
+                      onchange={(e) => editor.set(d, k, +e.currentTarget.value)}
                     />
                   </label>
                 {/each}
@@ -172,14 +176,14 @@
                       {value}
                       min="-2147483648"
                       max="2147483647"
-                      on:change={(e) => option(f.options, j, +e.currentTarget.value, item.label)}
+                      onchange={(e) => option(f.options, j, +e.currentTarget.value, item.label)}
                     />
                   </label>
                   <label class="field">
                     <span class:sr-only={j > 0}>表示名</span><input
                       value={item.label ?? ''}
                       placeholder={String(value)}
-                      on:change={(e) => option(f.options, j, value, e.currentTarget.value)}
+                      onchange={(e) => option(f.options, j, value, e.currentTarget.value)}
                     />
                   </label>
                   <EntryButtons
@@ -190,7 +194,7 @@
                   />
                 </div>
               {/each}
-              <button on:click={() => editor.set(f, 'options', [...f.options, f.options.length])}>
+              <button onclick={() => editor.set(f, 'options', [...f.options, f.options.length])}>
                 選択肢を追加
               </button>
             {/if}
@@ -211,7 +215,7 @@
       {#each choices as type}
         <button
           disabled={list.length >= 32}
-          on:click={(e) => add(e.currentTarget, owner, key, type)}
+          onclick={(e) => add(e.currentTarget, owner, key, type)}
         >
           <Plus size={16} />{types[type]}
         </button>

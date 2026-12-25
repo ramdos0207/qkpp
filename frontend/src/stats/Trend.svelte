@@ -3,34 +3,42 @@
   import { ratingGroups, type Sheet } from './model'
   import { presets, type Preset } from '../rules/types'
 
-  export let history: Sheet[]
-  export let compact = false
+  interface Props {
+    history: Sheet[]
+    compact?: boolean
+  }
+
+  let { history, compact = false }: Props = $props()
   const category = (g: Sheet) => g.preset + ':' + Math.min(g.players.length, 3)
   const label = (key: string) => {
     const [name, players] = key.split(':')
     return presets[name as Preset] + ' ・ ' + ratingGroups[players]
   }
-  let key = ''
-  let length = 30
-  let chosen = ''
-  $: ranked = history.filter((g) => g.ranked && g.rating !== null)
-  $: keys = Array.from(new Set(ranked.map(category)))
-  $: if (keys.length && !keys.includes(key)) key = keys[0]
-  $: group = ranked.filter((g) => category(g) === key)
-  $: games = group.slice(0, length || group.length).reverse()
-  $: ratings = games.map((g) => g.rating!)
-  $: origin = games.length ? games[0].rating! - games[0].delta! : 1500
-  $: points = [origin, ...ratings]
-  $: min = Math.floor((Math.min(...points) - 10) / 50) * 50
-  $: max = Math.ceil((Math.max(...points) + 10) / 50) * 50
-  $: coords = points.map((rating, i) => ({
-    x: (i * 1000) / games.length,
-    y: ((max - rating) * 160) / (max - min),
-  }))
-  $: selected = chosen ? games.findIndex((g) => g.id === chosen) : -1
-  $: index = selected >= 0 ? selected : games.length - 1
-  $: game = games[index]
-  $: peak = group.reduce((best, g) => Math.max(best, g.rating!), -Infinity)
+  let key = $state('')
+  let length = $state(30)
+  let chosen = $state('')
+  const ranked = $derived(history.filter((g) => g.ranked && g.rating !== null))
+  const keys = $derived(Array.from(new Set(ranked.map(category))))
+  $effect(() => {
+    if (keys.length && !keys.includes(key)) key = keys[0]
+  })
+  const group = $derived(ranked.filter((g) => category(g) === key))
+  const games = $derived(group.slice(0, length || group.length).reverse())
+  const ratings = $derived(games.map((g) => g.rating!))
+  const origin = $derived(games.length ? games[0].rating! - games[0].delta! : 1500)
+  const points = $derived([origin, ...ratings])
+  const min = $derived(Math.floor((Math.min(...points) - 10) / 50) * 50)
+  const max = $derived(Math.ceil((Math.max(...points) + 10) / 50) * 50)
+  const coords = $derived(
+    points.map((rating, i) => ({
+      x: (i * 1000) / games.length,
+      y: ((max - rating) * 160) / (max - min),
+    })),
+  )
+  const selected = $derived(chosen ? games.findIndex((g) => g.id === chosen) : -1)
+  const index = $derived(selected >= 0 ? selected : games.length - 1)
+  const game = $derived(games[index])
+  const peak = $derived(group.reduce((best, g) => Math.max(best, g.rating!), -Infinity))
   function select(e: MouseEvent) {
     if (!e.detail) return
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -44,10 +52,10 @@
     <div class="spread">
       <h2>レートの推移</h2>
       <div class="row">
-        <select aria-label="レート区分" bind:value={key} on:change={() => (chosen = '')}>
+        <select aria-label="レート区分" bind:value={key} onchange={() => (chosen = '')}>
           {#each keys as k}<option value={k}>{label(k)}</option>{/each}
         </select>
-        <select aria-label="表示する期間" bind:value={length} on:change={() => (chosen = '')}>
+        <select aria-label="表示する期間" bind:value={length} onchange={() => (chosen = '')}>
           <option value={10}>直近10局</option>
           <option value={30}>直近30局</option>
           <option value={100}>直近100局</option>
@@ -67,8 +75,8 @@
       <button
         class="bare chart"
         aria-label="グラフから対局を選ぶ"
-        on:click={select}
-        on:keydown={(e) => {
+        onclick={select}
+        onkeydown={(e) => {
           if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return
           e.preventDefault()
           chosen =
@@ -95,7 +103,7 @@
         max={games.length - 1}
         value={index}
         disabled={games.length === 1}
-        on:input={(e) => (chosen = games[e.currentTarget.valueAsNumber].id)}
+        oninput={(e) => (chosen = games[e.currentTarget.valueAsNumber].id)}
       />
     </div>
     <div class="spread selection" aria-live="polite">

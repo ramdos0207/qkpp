@@ -1,10 +1,14 @@
 <script lang="ts">
   import { clockLabel, duration, modeLabels, ratedBotNotice, type Clock } from './api'
 
-  export let clock: Clock
-  export let guest: boolean
-  export let friendsOnly: boolean
-  export let ranked: boolean
+  interface Props {
+    clock: Clock
+    guest: boolean
+    friendsOnly: boolean
+    ranked: boolean
+  }
+
+  let { clock = $bindable(), guest, friendsOnly, ranked }: Props = $props()
 
   type Mode = Clock['mode']
   const initial: Record<Mode, number> = {
@@ -26,7 +30,9 @@
     [600, 10],
   ].map(([seconds, increment]) => ({ mode: 'fischer', seconds, increment }))
   const recent: Partial<Record<Mode, Clock>> = {}
-  $: times = clock.mode === 'perTurn' ? perTurn : clock.mode === 'fischer' ? fischer : []
+  const times = $derived(
+    clock.mode === 'perTurn' ? perTurn : clock.mode === 'fischer' ? fischer : [],
+  )
 
   // Keep edits for each mode until this draft closes. Changing a number in
   // a selected shortcut must never modify the shortcut itself.
@@ -40,7 +46,7 @@
   <div class="form-grid">
     <label class="field">
       時計
-      <select value={clock.mode} on:change={(e) => switchMode(e.currentTarget.value as Mode)}>
+      <select value={clock.mode} onchange={(e) => switchMode(e.currentTarget.value as Mode)}>
         {#each Object.entries(modeLabels) as [id, name]}
           <option value={id} disabled={id === 'correspondence' && guest}>{name}</option>
         {/each}
@@ -93,7 +99,7 @@
           type="button"
           aria-pressed={option.seconds === clock.seconds &&
             (clock.mode === 'perTurn' || option.increment === clock.increment)}
-          on:click={() => (clock = { ...option })}
+          onclick={() => (clock = { ...option })}
         >
           {option.mode === 'fischer' ? clockLabel(option) : duration(option.seconds)}
         </button>

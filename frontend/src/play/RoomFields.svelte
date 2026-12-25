@@ -4,15 +4,20 @@
   import { accessOptions, type Config, type Player } from './api'
   import ClockPicker from './ClockPicker.svelte'
 
-  export let draft: Config
-  export let seats: Player[]
-  export let host: string
-  export let canRank: boolean
-  export let custom: boolean
+  interface Props {
+    draft: Config
+    seats: Player[]
+    host: string
+    canRank: boolean
+    custom: boolean
+  }
 
-  $: friendsOnly =
+  let { draft = $bindable(), seats, host, canRank, custom }: Props = $props()
+
+  const friendsOnly = $derived(
     !$me.guest &&
-    seats.every((p) => p.level || p.uid === host || $me.friends.some((f) => f.id === p.uid))
+      seats.every((p) => p.level || p.uid === host || $me.friends.some((f) => f.id === p.uid)),
+  )
 </script>
 
 <div class="columns">
@@ -90,7 +95,7 @@
           type="checkbox"
           disabled={!canRank}
           checked={canRank && draft.ranked}
-          on:change={(e) => (draft.ranked = e.currentTarget.checked)}
+          onchange={(e) => (draft.ranked = e.currentTarget.checked)}
         />レート戦
       </label>
       {#if !canRank}

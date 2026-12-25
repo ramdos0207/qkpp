@@ -3,19 +3,37 @@
   import type { LiveSheet } from './live-trick'
   import SheetReview from './SheetReview.svelte'
 
-  export let logCount: number
-  export let setup: Setup
-  export let places: number[]
-  export let recovered: { hands?: string[]; error?: string } | undefined
-  export let remaining: string
-  export let complete: boolean
-  export let showDetail: boolean
-  export let sheet: LiveSheet
-  export let title: string
-  export let path: string
-  export let busy: boolean
-  export let resetConfirm: boolean
-  export let clearLog: () => void
+  interface Props {
+    logCount: number
+    setup: Setup
+    places: number[]
+    recovered: { hands?: string[]; error?: string } | undefined
+    remaining: string
+    complete: boolean
+    showDetail: boolean
+    sheet: LiveSheet
+    title: string
+    path: string
+    busy: boolean
+    resetConfirm: boolean
+    clearLog: () => void
+  }
+
+  let {
+    logCount,
+    setup,
+    places,
+    recovered,
+    remaining = $bindable(),
+    complete,
+    showDetail,
+    sheet,
+    title,
+    path,
+    busy,
+    resetConfirm = $bindable(),
+    clearLog,
+  }: Props = $props()
 </script>
 
 <h2>数譜　{logCount}手</h2>
@@ -41,11 +59,11 @@
   <SheetReview {sheet} {title} {path} />
 {/if}
 <div class="row">
-  <button on:click={() => download(sheet.text, title)}>数譜を保存</button>
+  <button onclick={() => download(sheet.text, title)}>数譜を保存</button>
   {#if resetConfirm}
-    <button class="danger" disabled={busy} on:click={clearLog}>数譜を消して次の対局へ</button>
-    <button on:click={() => (resetConfirm = false)}>戻る</button>
-  {:else}<button disabled={busy} on:click={() => (resetConfirm = true)}>次の対局</button>{/if}
+    <button class="danger" disabled={busy} onclick={clearLog}>数譜を消して次の対局へ</button>
+    <button onclick={() => (resetConfirm = false)}>戻る</button>
+  {:else}<button disabled={busy} onclick={() => (resetConfirm = true)}>次の対局</button>{/if}
 </div>
 
 <style>

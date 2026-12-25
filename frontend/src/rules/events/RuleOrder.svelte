@@ -1,18 +1,22 @@
 <script lang="ts">
-  import { CodeXml, GripVertical } from 'lucide-svelte'
+  import { CodeXml, GripVertical } from '@lucide/svelte'
   import { tick } from 'svelte'
 
-  export let order: string[]
-  export let rules: { id: string; rule: string }[]
-  export let move: (from: number, to: number) => void
-  export let edit: (id: string) => void
+  interface Props {
+    order: string[]
+    rules: { id: string; rule: string }[]
+    move: (from: number, to: number) => void
+    edit: (id: string) => void
+  }
 
-  let list: HTMLOListElement
-  let handles: HTMLButtonElement[] = []
-  let from = -1
-  let target = -1
-  let message = ''
-  let touch: number | undefined
+  let { order, rules, move, edit }: Props = $props()
+
+  let list = $state<HTMLOListElement>()!
+  let handles: HTMLButtonElement[] = $state([])
+  let from = $state(-1)
+  let target = $state(-1)
+  let message = $state('')
+  let touch = $state<number>()
 
   function cancel() {
     from = target = -1
@@ -54,15 +58,15 @@
         class:dragging={from === i}
         class:before={target === i && from > i}
         class:after={target === i && from >= 0 && from < i}
-        on:dragover={(e) => {
+        ondragover={(e) => {
           if (from < 0) return
           e.preventDefault()
           target = i
         }}
-        on:dragleave={(e) => {
+        ondragleave={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) target = -1
         }}
-        on:drop={(e) => {
+        ondrop={(e) => {
           if (from < 0) return
           e.preventDefault()
           void reorder(from, i)
@@ -74,28 +78,28 @@
           title="ドラッグまたは上下キーで並べ替え"
           disabled={order.length < 2}
           draggable={order.length > 1}
-          on:dragstart={(e) => {
+          ondragstart={(e) => {
             if (touch !== undefined) return e.preventDefault()
             from = i
             e.dataTransfer!.effectAllowed = 'move'
             e.dataTransfer!.setData('text/plain', id + '.ts')
           }}
-          on:dragend={cancel}
+          ondragend={cancel}
           bind:this={handles[i]}
-          on:pointerdown={(e) => startTouch(e, i)}
-          on:pointermove={(e) => {
+          onpointerdown={(e) => startTouch(e, i)}
+          onpointermove={(e) => {
             if (touch === e.pointerId) target = hit(e)
           }}
-          on:pointerup={(e) => {
+          onpointerup={(e) => {
             if (touch === e.pointerId) void reorder(from, hit(e))
           }}
-          on:pointercancel={(e) => {
+          onpointercancel={(e) => {
             if (touch === e.pointerId) cancel()
           }}
-          on:lostpointercapture={() => {
+          onlostpointercapture={() => {
             if (touch !== undefined) cancel()
           }}
-          on:keydown={(e) => keyboard(e, i)}
+          onkeydown={(e) => keyboard(e, i)}
         >
           <GripVertical size={20} />
           <span class="num">{i + 1}</span>
@@ -105,8 +109,8 @@
           </span>
         </button>
         <div class="row moves">
-          <button on:click={() => edit(id)}><CodeXml size={16} />編集</button>
-          <button on:click={() => move(i, -1)}>外す</button>
+          <button onclick={() => edit(id)}><CodeXml size={16} />編集</button>
+          <button onclick={() => move(i, -1)}>外す</button>
         </div>
       </li>
     {/each}

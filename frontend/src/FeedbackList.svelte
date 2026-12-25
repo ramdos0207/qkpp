@@ -4,9 +4,11 @@
   import UserHeader from './UserHeader.svelte'
 
   type Entry = { id: number; handle: string | null; message: string; at: number }
-  $: before = Number($route[2]) || undefined
-  $: canRead = $me.admin
-  $: entries = query<{ items: Entry[]; more: boolean }>('feedback.list', { before }, canRead)
+  const before = $derived(Number($route[2]) || undefined)
+  const canRead = $derived($me.admin)
+  const entries = $derived(
+    query<{ items: Entry[]; more: boolean }>('feedback.list', { before }, canRead),
+  )
 </script>
 
 <div class="page">
@@ -14,7 +16,7 @@
   <section class="page feedback">
     <div class={canRead ? 'row' : 'spread'}>
       {#if !canRead}<h1>フィードバック一覧</h1>{/if}
-      <button aria-haspopup="dialog" on:click={() => feedbackOpen.set(true)}>
+      <button aria-haspopup="dialog" onclick={() => feedbackOpen.set(true)}>
         送信フォームを開く
       </button>
     </div>

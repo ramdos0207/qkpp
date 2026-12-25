@@ -2,23 +2,34 @@
   import type { Setup } from './board'
   import { audiences, type LiveOptions } from './live-screen'
 
-  export let setup: Setup
-  export let options: LiveOptions
-  export let recording: boolean
-  export let locked: boolean
-  $: full = recording && options.full
-  $: canAnalyze = full && !options.later && setup.players.length <= 16
-  $: if (!canAnalyze && options.audience === 'analysis') options.audience = 'players'
+  interface Props {
+    setup: Setup
+    options: LiveOptions
+    recording: boolean
+    locked: boolean
+  }
+
+  let {
+    setup = $bindable(),
+    options = $bindable(),
+    recording = $bindable(),
+    locked,
+  }: Props = $props()
+  const full = $derived(recording && options.full)
+  const canAnalyze = $derived(full && !options.later && setup.players.length <= 16)
+  $effect(() => {
+    if (!canAnalyze && options.audience === 'analysis') options.audience = 'players'
+  })
 </script>
 
 <section class="stack">
   <h2>判定と記録</h2>
   <div class="stack panel">
     <div class="roles" role="group" aria-label="対局支援モード">
-      <button disabled={locked} aria-pressed={!recording} on:click={() => (recording = false)}>
+      <button disabled={locked} aria-pressed={!recording} onclick={() => (recording = false)}>
         審判
       </button>
-      <button disabled={locked} aria-pressed={recording} on:click={() => (recording = true)}>
+      <button disabled={locked} aria-pressed={recording} onclick={() => (recording = true)}>
         審判+記録
       </button>
     </div>
@@ -82,9 +93,7 @@
     {/if}
   </div>
   {#if options.audience === 'analysis'}
-    <p class="warning">
-      共有中は配札と手順をサーバーで分析します。競技者に見せないでください。
-    </p>
+    <p class="warning">共有中は配札と手順をサーバーで分析します。競技者に見せないでください。</p>
   {/if}
 </section>
 

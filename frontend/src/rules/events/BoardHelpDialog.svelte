@@ -2,11 +2,15 @@
   import { prefs } from '../../app'
   import type { EventView, Field } from './types'
 
-  export let view: EventView
-  export let hasEquation: boolean
-  export let fields: Field[]
+  interface Props {
+    view: EventView
+    hasEquation: boolean
+    fields: Field[]
+  }
 
-  let dialog: HTMLDialogElement
+  let { view, hasEquation, fields }: Props = $props()
+
+  let dialog = $state<HTMLDialogElement>()!
 
   export function open() {
     dialog?.showModal()
@@ -26,9 +30,7 @@
   {/if}
   {#if $prefs.keys}
     {#if hasEquation}
-      <p>
-        Xを選び、Vの後に0〜9・A・T・J・Q・Kを押すと値を指定できます。Escで宣言を取り消します。
-      </p>
+      <p>Xを選び、Vの後に0〜9・A・T・J・Q・Kを押すと値を指定できます。Escで宣言を取り消します。</p>
     {/if}
     <p>
       数字・A T J Q K X で選択。1 は A、0 は T です。Backspace で末尾を外し、Esc で選び直せます。
@@ -40,5 +42,5 @@
         でドロー。{/if}{#if view.actions.some((a) => a.id === 'pass')}{$prefs.passKey} でパス。{/if}
     </p>
   {/if}
-  <button on:click={() => dialog.close()}>閉じる</button>
+  <button onclick={() => dialog.close()}>閉じる</button>
 </dialog>

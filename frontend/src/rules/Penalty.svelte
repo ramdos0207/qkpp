@@ -1,7 +1,11 @@
 <script lang="ts">
-  export let value: number
-  export let change: (value: number) => void
-  export let max: number | undefined = undefined
+  interface Props {
+    value: number
+    change: (value: number) => void
+    max?: number
+  }
+
+  let { value, change, max }: Props = $props()
 </script>
 
 <div class="penalty">
@@ -9,7 +13,7 @@
     誤宣言で引く枚数
     <select
       value={value === -1 ? 'same' : 'fixed'}
-      on:change={(e) => change(e.currentTarget.value === 'same' ? -1 : 1)}
+      onchange={(e) => change(e.currentTarget.value === 'same' ? -1 : 1)}
     >
       <option value="same">出した枚数と同じ</option>
       <option value="fixed">枚数を指定</option>
@@ -22,7 +26,7 @@
       min="0"
       {max}
       {value}
-      on:change={(e) => {
+      onchange={(e) => {
         if (e.currentTarget.value === '') e.currentTarget.value = String(value)
         else change(e.currentTarget.valueAsNumber)
       }}

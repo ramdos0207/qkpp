@@ -6,13 +6,17 @@
   import type { Project, Publication } from '../rules/events/types'
   import type { CustomPreset } from './roomConfig'
 
-  let draft = localProject($me.id)
-  export let choose: (preset: CustomPreset) => void
+  let draft = $state(localProject($me.id))
+  interface Props {
+    choose: (preset: CustomPreset) => void
+  }
+
+  let { choose }: Props = $props()
 
   type Entry = Publication & { format: string }
-  let request = query<Entry[]>('rules.list')
-  let search = ''
-  let versions: Record<string, string> = {}
+  let request = $state(query<Entry[]>('rules.list'))
+  let search = $state('')
+  let versions: Record<string, string> = $state({})
 
   function nameOf(project: Project | null) {
     if (!project) return ''
@@ -24,21 +28,23 @@
     }
   }
 
-  $: local = nameOf(draft)
-  $: term = search.trim().toLowerCase()
-  $: matches = ($request.data ?? []).filter(
-    (r) =>
-      r.format === 'toml' && [r.name, r.author, r.summary].join(' ').toLowerCase().includes(term),
+  const local = $derived(nameOf(draft))
+  const term = $derived(search.trim().toLowerCase())
+  const matches = $derived(
+    ($request.data ?? []).filter(
+      (r) =>
+        r.format === 'toml' && [r.name, r.author, r.summary].join(' ').toLowerCase().includes(term),
+    ),
   )
-  $: showDraft = draft && (local + ' この端末の下書き').toLowerCase().includes(term)
-  $: groups = [
+  const showDraft = $derived(draft && (local + ' この端末の下書き').toLowerCase().includes(term))
+  const groups = $derived([
     { title: '自分の公開プリセット', rows: matches.filter((r) => r.own) },
     { title: 'ほかの人の公開プリセット', rows: matches.filter((r) => !r.own) },
-  ]
+  ])
 </script>
 
 <svelte:window
-  on:storage={(e) => {
+  onstorage={(e) => {
     if (e.key === storageKey('event-project.' + $me.id) || e.key === null)
       draft = localProject($me.id)
   }}
@@ -60,7 +66,7 @@
       </div>
       <button
         disabled={!local}
-        on:click={() => draft && choose({ source: 'draft', name: local, project: draft })}
+        onclick={() => draft && choose({ source: 'draft', name: local, project: draft })}
       >
         下書きを使う
       </button>
@@ -69,7 +75,7 @@
   {#if $request.error}
     <div class="row">
       <span class="error" role="alert">{$request.error}</span>
-      <button on:click={() => (request = query<Entry[]>('rules.list'))}>再読み込み</button>
+      <button onclick={() => (request = query<Entry[]>('rules.list'))}>再読み込み</button>
     </div>
   {:else if !$request.data}
     <p class="muted" role="status">公開プリセットを読み込んでいます。</p>
@@ -95,14 +101,14 @@
               <select
                 aria-label={entry.name + 'のバージョン'}
                 value={revision.id}
-                on:change={(e) => (versions[entry.id] = e.currentTarget.value)}
+                onchange={(e) => (versions[entry.id] = e.currentTarget.value)}
               >
                 {#each entry.history as v, i}
                   <option value={v.id}>v{v.version}{i === 0 ? '（最新）' : ''}</option>
                 {/each}
               </select>
               <button
-                on:click={() =>
+                onclick={() =>
                   choose({
                     source: 'published',
                     name: entry.name,

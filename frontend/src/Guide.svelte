@@ -12,7 +12,7 @@
     ['bot-sdk', 'bot SDK'],
     ['book', '記録の違い'],
   ]
-  $: topic = topics.find(([slug]) => slug === $route[1])?.[0] ?? 'start'
+  const topic = $derived(topics.find(([slug]) => slug === $route[1])?.[0] ?? 'start')
   const modes = [
     [
       'ホームのbot対局',
@@ -45,7 +45,7 @@
       '素数判定',
     ],
   ]
-  let mode = 0
+  let mode = $state(0)
 </script>
 
 <div class="page guide">

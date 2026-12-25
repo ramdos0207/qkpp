@@ -14,9 +14,9 @@
     return response.json()
   }
 
-  let report = load()
-  let query = ''
-  $: keyword = query.trim().toLowerCase()
+  let report = $state(load())
+  let query = $state('')
+  const keyword = $derived(query.trim().toLowerCase())
 </script>
 
 <div class="page licenses">
@@ -68,7 +68,7 @@
     <p class="error" role="alert">
       ライセンスを読み込めませんでした。接続を確認して再度お試しください。
     </p>
-    <div><button on:click={() => (report = load())}>再読み込み</button></div>
+    <div><button onclick={() => (report = load())}>再読み込み</button></div>
   {/await}
 </div>
 

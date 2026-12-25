@@ -3,15 +3,21 @@
   import { query } from '../query'
   import type { Change, EventDetail } from './model'
   import Lineup from './Lineup.svelte'
-  export let event: EventDetail
-  export let saving: boolean
-  export let change: Change
+  interface Props {
+    event: EventDetail
+    saving: boolean
+    change: Change
+  }
+
+  let { event, saving, change }: Props = $props()
 
   const clubs = query<{ id: string; name: string; owner: Identity }[]>('clubs.list')
-  let selected = ''
-  $: managed = ($clubs.data || []).filter((c) => c.owner.id === $me.id)
-  $: if (!managed.some((c) => c.id === selected)) selected = managed[0]?.id || ''
-  $: existing = event.teams.find((t) => t.id === selected)
+  let selected = $state('')
+  const managed = $derived(($clubs.data || []).filter((c) => c.owner.id === $me.id))
+  $effect(() => {
+    if (!managed.some((c) => c.id === selected)) selected = managed[0]?.id || ''
+  })
+  const existing = $derived(event.teams.find((t) => t.id === selected))
 </script>
 
 {#if $clubs.error}

@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { onDestroy, onMount, untrack } from 'svelte'
   import { cardsOnly } from './mode'
-  import { onDestroy, onMount } from 'svelte'
   import { call, online, toast, numberInfo } from '../app'
   import type { Action, Review } from '../rules/types'
   import { branch, botLevels, levels, type Active, type Send } from './api'
@@ -13,41 +13,56 @@
   import Card from '../Card.svelte'
   import Played from './Played.svelte'
 
-  export let room: Active
-  export let start: number
-  export let position: Review
-  export let secret: string
-  export let actual: number[][]
-  export let first: Action | undefined
-  export let sequence: Action[] | undefined = undefined
-  export let repertoire = 5
-  export let challenge: boolean
-  export let close: () => void
+  interface Props {
+    room: Active
+    start: number
+    position: Review
+    secret: string
+    actual: number[][]
+    first: Action | undefined
+    sequence?: Action[]
+    repertoire?: number
+    challenge: boolean
+    close: () => void
+  }
 
-  const classic = cardsOnly(room.config.settings)
-  const base = room.config.settings.base
-  const begin = position.view.turn
-  const initial = continuation(start, position, [position.winRates])
-  const written = room.view.log[start]
+  let {
+    room,
+    start,
+    position,
+    secret,
+    actual,
+    first,
+    sequence,
+    repertoire = 5,
+    challenge,
+    close,
+  }: Props = $props()
+
+  const classic = $derived(cardsOnly(room.config.settings))
+  const base = $derived(room.config.settings.base)
+  const begin = $derived(position.view.turn)
+  const initial = untrack(() => continuation(start, position, [position.winRates]))
+  const written = $derived(room.view.log[start])
   const buttons = ['A', 'B', 'C', 'D']
   let active = true
-  let ready = !challenge
-  let longest: Line = initial
-  let current: Line = initial
-  let focus = begin
-  let busy = false
-  let level = 3
-  let error = ''
-  let snapshots: Line[] = []
-  let seat = -1
-  let headline: HTMLHeadingElement
-  $: pos = current.pos
-  $: view = pos.view
-  $: hand = view.turn
-  $: len = current.actions.length
-  $: tried = view.log.slice(start)
-  $: end = len >= variationLimit
-  $: sample = {
+  let ready = $state(untrack(() => !challenge))
+  let longest: Line = $state(initial)
+  let current: Line = $state(initial)
+  let focus = $state(untrack(() => begin))
+  let busy = $state(false)
+  let level = $state(3)
+  let error = $state('')
+  let snapshots: Line[] = $state([])
+  let seat = $state(-1)
+  let headline = $state<HTMLHeadingElement>()!
+  const pos = $derived(current.pos)
+  const view = $derived(pos.view)
+  const hand = $derived(view.turn)
+  const len = $derived(current.actions.length)
+  const tried = $derived(view.log.slice(start))
+  const end = $derived(len >= variationLimit)
+  const sample = $derived({
     ...room,
     timer: undefined,
     paused: false,
@@ -55,11 +70,13 @@
     practice: ready,
     me: hand,
     phase: 'playing' as const,
-  }
-  $: frozen = busy || !$online
-  $: rate = pos.winRates[focus]
-  $: stored = snapshots.some((s) => JSON.stringify(s.actions) === JSON.stringify(current.actions))
-  $: available = room.players.map((_, i) => i).filter((i) => activeSeat(view, i))
+  })
+  const frozen = $derived(busy || !$online)
+  const rate = $derived(pos.winRates[focus])
+  const stored = $derived(
+    snapshots.some((s) => JSON.stringify(s.actions) === JSON.stringify(current.actions)),
+  )
+  const available = $derived(room.players.map((_, i) => i).filter((i) => activeSeat(view, i)))
   onMount(() => {
     headline.focus({ preventScroll: true })
     headline.scrollIntoView({ block: 'start' })
@@ -170,14 +187,14 @@
         ]}
       </small>
     </div>
-    <button on:click={close}>本譜に戻る</button>
+    <button onclick={close}>本譜に戻る</button>
   </div>
   <Surface room={sample} busy={frozen || end} {send} showNames wide inspect={numberInfo}>
     <div class="spread">
       <div class="row">
-        <button disabled={busy || !len} on:click={() => seek(0)}>最初へ</button>
-        <button disabled={busy || !len} on:click={() => seek(len - 1)}>1手戻す</button>
-        <button disabled={busy || len === longest.actions.length} on:click={() => seek(len + 1)}>
+        <button disabled={busy || !len} onclick={() => seek(0)}>最初へ</button>
+        <button disabled={busy || !len} onclick={() => seek(len - 1)}>1手戻す</button>
+        <button disabled={busy || len === longest.actions.length} onclick={() => seek(len + 1)}>
           やり直す
         </button>
       </div>
@@ -219,11 +236,11 @@
         {/each}
       </details>
     {:else}
-      <button class="link" disabled={busy} on:click={() => (ready = true)}>
+      <button class="link" disabled={busy} onclick={() => (ready = true)}>
         本譜と候補を表示
       </button>
     {/if}
-    <svelte:fragment slot="side">
+    {#snippet side()}
       {#if ready}
         <section class="panel stack">
           <div class="spread">
@@ -277,11 +294,11 @@
         <div class="row">
           <button
             disabled={busy || !len || stored || snapshots.length >= buttons.length}
-            on:click={stash}
+            onclick={stash}
           >
             {stored ? '手順を控えました' : '手順を控える'}
           </button>
-          {#if len}<button class="link" disabled={busy} on:click={exportLine}>
+          {#if len}<button class="link" disabled={busy} onclick={exportLine}>
               手順を保存
             </button>{/if}
         </div>
@@ -290,7 +307,7 @@
             <h3>控えた手順</h3>
             {#each snapshots as item, i}
               <div class="row">
-                <button class="line" disabled={busy} on:click={() => restore(item)}>
+                <button class="line" disabled={busy} onclick={() => restore(item)}>
                   <span class="accent">{buttons[i]}</span>
                   <span class="scroll num">
                     {item.pos.view.log
@@ -303,7 +320,7 @@
                 <button
                   class="link"
                   aria-label={'手順' + buttons[i] + 'を外す'}
-                  on:click={() => (snapshots = snapshots.filter((s) => s !== item))}
+                  onclick={() => (snapshots = snapshots.filter((s) => s !== item))}
                 >
                   外す
                 </button>
@@ -321,7 +338,7 @@
                   class:active={len === i + 1}
                   disabled={busy}
                   aria-current={len === i + 1 ? 'step' : undefined}
-                  on:click={() => seek(i + 1)}
+                  onclick={() => seek(i + 1)}
                 >
                   <span class="num muted">{i + 1}</span>
                   <b>{room.players[move.seat].name}</b>
@@ -352,7 +369,7 @@
                 {/each}
               </select>
             </label>
-            <button class="primary" disabled={frozen} on:click={practice}>練習を始める</button>
+            <button class="primary" disabled={frozen} onclick={practice}>練習を始める</button>
           </section>
         {/if}
       {:else}
@@ -372,7 +389,7 @@
           {/each}
         </section>
       {/if}
-    </svelte:fragment>
+    {/snippet}
   </Surface>
 </div>
 

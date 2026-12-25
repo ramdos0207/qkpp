@@ -11,8 +11,12 @@
   import { allowedKinds, cardsOnly, penaltyText, ruleLabel } from './mode'
   import { closing, exchangeLabel, includedRules, usesDeck } from './setup'
 
-  export let settings: Settings
-  $: included = includedRules(settings)
+  interface Props {
+    settings: Settings
+  }
+
+  let { settings }: Props = $props()
+  const included = $derived(includedRules(settings))
 </script>
 
 <div class="facts">

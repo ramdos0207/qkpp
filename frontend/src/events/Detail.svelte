@@ -10,28 +10,35 @@
   import Tables from './Tables.svelte'
   import Scores from './Scores.svelte'
 
-  export let id: string
-  const details = query<EventDetail>('events.get', { id })
-  let panel = 'matches'
-  let saving = false
-  let sawEnd = false
-  $: current = $details.data
-  $: host = current?.owner.id === $me.id
-  $: entries = current?.entrants || []
-  $: names = labels(entries.map((p) => p.user))
-  $: open = current?.status === 'open'
-  $: playing = current?.status === 'playing'
-  $: ended = current?.status === 'ended'
-  $: if (ended && !sawEnd) {
-    panel = 'standings'
-    sawEnd = true
+  interface Props {
+    id: string
   }
-  $: team = !!current && current.teamSize > 1
-  $: mine = current?.teams.find((t) => t.members.includes($me.id))
-  $: roundTables =
-    current?.tables.filter((t) => t.round === current?.round && t.players.length === 2) || []
-  $: missing = roundTables.filter((t) => !t.winner)
-  $: invited = missing.find((t) => t.players.includes($me.id))
+
+  let { id }: Props = $props()
+  const details = $derived(query<EventDetail>('events.get', { id }))
+  let panel = $state('matches')
+  let saving = $state(false)
+  let sawEnd = $state(false)
+  const current = $derived($details.data)
+  const host = $derived(current?.owner.id === $me.id)
+  const entries = $derived(current?.entrants || [])
+  const names = $derived(labels(entries.map((p) => p.user)))
+  const open = $derived(current?.status === 'open')
+  const playing = $derived(current?.status === 'playing')
+  const ended = $derived(current?.status === 'ended')
+  $effect(() => {
+    if (ended && !sawEnd) {
+      panel = 'standings'
+      sawEnd = true
+    }
+  })
+  const team = $derived(!!current && current.teamSize > 1)
+  const mine = $derived(current?.teams.find((t) => t.members.includes($me.id)))
+  const roundTables = $derived(
+    current?.tables.filter((t) => t.round === current?.round && t.players.length === 2) || [],
+  )
+  const missing = $derived(roundTables.filter((t) => !t.winner))
+  const invited = $derived(missing.find((t) => t.players.includes($me.id)))
 
   async function change(op: string, args: object = {}, success = '') {
     if (saving) return
@@ -60,7 +67,7 @@
       <Overview event={current} />
       <div class="row">
         {#if open}
-          <button on:click={() => current && downloadCalendar(current)}>カレンダーに保存</button>
+          <button onclick={() => current && downloadCalendar(current)}>カレンダーに保存</button>
         {/if}
         <Share path={'/events/' + id} label="大会リンク" share />
       </div>
@@ -82,13 +89,13 @@
             <button
               class:primary={!current.ready}
               disabled={saving}
-              on:click={() => change('check', { checked: !current?.ready })}
+              onclick={() => change('check', { checked: !current?.ready })}
             >
               {current.ready ? 'チェックイン取消' : 'チェックイン'}
             </button>
             <button
               disabled={saving}
-              on:click={() =>
+              onclick={() =>
                 confirm('参加登録を取り消しますか？') && change('enter', { enter: false })}
             >
               {team ? '選手を辞退' : '登録を取り消す'}
@@ -97,7 +104,7 @@
             <button
               class="primary"
               disabled={saving}
-              on:click={() => change('enter', { enter: true })}
+              onclick={() => change('enter', { enter: true })}
             >
               参加登録
             </button>
@@ -129,13 +136,13 @@
         <button
           class:primary={current.canAdvance}
           disabled={saving || !current.canAdvance}
-          on:click={() => current && advance(current)}
+          onclick={() => current && advance(current)}
         >
           {open ? '大会開始' : '次の回戦へ'}
         </button>
         <button
           disabled={saving || !current.entries}
-          on:click={() => change('notify', {}, '参加者に通知しました。')}
+          onclick={() => change('notify', {}, '参加者に通知しました。')}
         >
           参加者を呼び出す
         </button>
@@ -143,7 +150,7 @@
           <button
             class="danger"
             disabled={saving}
-            on:click={() => confirm('大会を中止しますか？') && change('cancel')}
+            onclick={() => confirm('大会を中止しますか？') && change('cancel')}
           >
             大会を中止
           </button>
@@ -161,13 +168,13 @@
   {/if}
   {#if current.round}
     <div class="tabs">
-      <button class:active={panel === 'matches'} on:click={() => (panel = 'matches')}>
+      <button class:active={panel === 'matches'} onclick={() => (panel = 'matches')}>
         {current.mode === 'knockout' ? 'トーナメント表' : '組み合わせ'}
       </button>
-      <button class:active={panel === 'standings'} on:click={() => (panel = 'standings')}>
+      <button class:active={panel === 'standings'} onclick={() => (panel = 'standings')}>
         順位表
       </button>
-      {#if team}<button class:active={panel === 'rosters'} on:click={() => (panel = 'rosters')}>
+      {#if team}<button class:active={panel === 'rosters'} onclick={() => (panel = 'rosters')}>
           出場選手
         </button>{/if}
     </div>
@@ -196,7 +203,7 @@
             {#if host && open}
               <button
                 disabled={saving || !entry.eligible}
-                on:click={() => change('check', { uid: entry.user.id, checked: !entry.checked })}
+                onclick={() => change('check', { uid: entry.user.id, checked: !entry.checked })}
               >
                 {entry.checked ? '取消' : '受付'}
               </button>

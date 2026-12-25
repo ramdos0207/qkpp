@@ -1,11 +1,15 @@
 <script lang="ts">
-  import { Plus } from 'lucide-svelte'
+  import { Plus } from '@lucide/svelte'
   import EntryButtons from './EntryButtons.svelte'
   import type { Data, Editor } from './preset-editor'
 
-  export let group: Data
-  export let preset: Data
-  export let editor: Editor
+  interface Props {
+    group: Data
+    preset: Data
+    editor: Editor
+  }
+
+  let { group, preset, editor }: Props = $props()
 </script>
 
 {#each ['actions', 'displays'] as key}
@@ -34,7 +38,7 @@
     {/each}
     <div class="row">
       {#each items.filter((item) => !members.includes(item.id)) as item}
-        <button on:click={() => editor.set(group, key, [...members, item.id])}>
+        <button onclick={() => editor.set(group, key, [...members, item.id])}>
           <Plus size={16} />{typeof item.label === 'string' ? item.label : item.id}
           {#if typeof item.label === 'string' && item.label !== item.id}<small>
               {item.id}

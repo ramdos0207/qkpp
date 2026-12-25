@@ -6,20 +6,26 @@
     jokers?: number
     cards?: Record<string, number>
   }
-  export let deck: Deck
-  export let commit: () => void
+  interface Props {
+    deck: Deck
+    commit: () => void
+  }
+
+  let { deck = $bindable(), commit }: Props = $props()
 
   const ranks = Array.from('A23456789TJQK')
   const suits = Array.from('shdc')
-  let face = ''
-  $: extra = Object.entries(deck.cards ?? {}).filter(([key]) => /^\d+$/.test(key))
-  $: error = !face
-    ? ''
-    : !/^(0|[1-9]\d*)$/.test(face) || Number(face) > 2147483647
-      ? '0から2147483647までの整数を、先頭に0を付けずに入力してください。'
-      : deck.cards?.[face] != null
-        ? '追加済みです。下の枚数を変更してください。'
-        : ''
+  let face = $state('')
+  const extra = $derived(Object.entries(deck.cards ?? {}).filter(([key]) => /^\d+$/.test(key)))
+  const error = $derived(
+    !face
+      ? ''
+      : !/^(0|[1-9]\d*)$/.test(face) || Number(face) > 2147483647
+        ? '0から2147483647までの整数を、先頭に0を付けずに入力してください。'
+        : deck.cards?.[face] != null
+          ? '追加済みです。下の枚数を変更してください。'
+          : '',
+  )
   function addFace() {
     if (!face || error) return
     deck.cards = { ...deck.cards, [face]: 1 }
@@ -32,9 +38,11 @@
     else deck.cards[key] = count
     commit()
   }
-  $: total = ranks.reduce(
-    (n, rank) => n + suits.reduce((sum, suit) => sum + (deck.cards?.[rank + suit] ?? 1), 0),
-    extra.reduce((sum, [, count]) => sum + count, deck.jokers ?? 2),
+  const total = $derived(
+    ranks.reduce(
+      (n, rank) => n + suits.reduce((sum, suit) => sum + (deck.cards?.[rank + suit] ?? 1), 0),
+      extra.reduce((sum, [, count]) => sum + count, deck.jokers ?? 2),
+    ),
   )
 </script>
 
@@ -47,7 +55,7 @@
     <label class="field">
       組数<select
         value={typeof deck.copies === 'object' ? 'auto' : 'fixed'}
-        on:change={(e) => {
+        onchange={(e) => {
           deck.copies = e.currentTarget.value === 'auto' ? { playersPerCopy: 4 } : 1
           commit()
         }}
@@ -62,7 +70,7 @@
           min="1"
           max="16"
           value={deck.copies.playersPerCopy}
-          on:change={(e) => {
+          onchange={(e) => {
             if (typeof deck.copies === 'object') deck.copies.playersPerCopy = +e.currentTarget.value
             commit()
           }}
@@ -75,7 +83,7 @@
           max="864"
           placeholder="指定なし"
           value={deck.copies.minCardsPerPlayer ?? ''}
-          on:change={(e) => {
+          onchange={(e) => {
             if (typeof deck.copies !== 'object') return
             if (!e.currentTarget.value) delete deck.copies.minCardsPerPlayer
             else deck.copies.minCardsPerPlayer = +e.currentTarget.value
@@ -90,7 +98,7 @@
           min="1"
           max="16"
           value={deck.copies ?? 1}
-          on:change={(e) => {
+          onchange={(e) => {
             deck.copies = +e.currentTarget.value
             commit()
           }}
@@ -103,7 +111,7 @@
         min="0"
         max="54"
         value={deck.jokers ?? 2}
-        on:change={(e) => {
+        onchange={(e) => {
           deck.jokers = +e.currentTarget.value
           commit()
         }}
@@ -119,7 +127,7 @@
           inputmode="numeric"
           placeholder="593"
           bind:value={face}
-          on:keydown={(e) => {
+          onkeydown={(e) => {
             if (e.key === 'Enter' && !e.isComposing) {
               e.preventDefault()
               addFace()
@@ -127,7 +135,7 @@
           }}
         />
       </label>
-      <button disabled={!face || !!error} on:click={addFace}>数字札を追加</button>
+      <button disabled={!face || !!error} onclick={addFace}>数字札を追加</button>
     </div>
     {#if error}<small role="alert">{error}</small>{/if}
     {#each extra as [key, count] (key)}
@@ -139,14 +147,14 @@
             min="1"
             max="16"
             value={count}
-            on:change={(e) => {
+            onchange={(e) => {
               const input = e.currentTarget
               if (input.value && input.reportValidity()) setCount(key, input.valueAsNumber)
               else input.value = String(count)
             }}
           />
         </label>
-        <button aria-label={key + 'の札を削除'} on:click={() => setCount(key, 0)}>削除</button>
+        <button aria-label={key + 'の札を削除'} onclick={() => setCount(key, 0)}>削除</button>
       </div>
     {/each}
   </div>
@@ -177,7 +185,7 @@
             min="0"
             max="16"
             value={deck.cards?.[rank + suit] ?? 1}
-            on:change={(e) => {
+            onchange={(e) => {
               deck.cards ??= {}
               deck.cards[rank + suit] = +e.currentTarget.value
               commit()

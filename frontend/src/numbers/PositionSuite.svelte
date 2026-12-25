@@ -9,11 +9,15 @@
   import type { Checked } from './position-orders'
   import { declaration, example, extractExamples } from './position-scenario'
 
-  export let setup: Position
-  export let log: MoveRecord[] = []
-  export let alternatives: { view: View; checks: Checked[] } | undefined = undefined
-  export let busy: boolean
-  export let save: (() => void) | undefined = undefined
+  interface Props {
+    setup: Position
+    log?: MoveRecord[]
+    alternatives?: { view: View; checks: Checked[] }
+    busy: boolean
+    save?: () => void
+  }
+
+  let { setup, log = [], alternatives, busy, save }: Props = $props()
 
   type Choice = {
     index: number
@@ -24,19 +28,13 @@
   }
   const verdicts = { accept: '受理', penalty: '誤宣言', reject: '拒否' }
   const limit = 12
-  let selected: number[] = []
-  let frozen: Scenario[] = []
-  let includeResult = true
-  let expanded = false
-  let status = ''
-  let error = ''
-  let analysis: PositionLab | undefined
-  $: choices = alternatives
-    ? alternatives.checks.map((r, i) => choice(r, i, alternatives!.view))
-    : log.flatMap((m, i) =>
-        m.action.type === 'play' ? [choice({ action: m.action, move: m }, i)] : [],
-      )
-  $: picked = choices.filter((item) => selected.includes(item.index))
+  let selected: number[] = $state([])
+  let frozen: Scenario[] = $state([])
+  let includeResult = $state(true)
+  let expanded = $state(false)
+  let status = $state('')
+  let error = $state('')
+  let analysis = $state<PositionLab>()
 
   function choice(check: Checked, index: number, view?: View): Choice {
     const { move, action } = check
@@ -92,15 +90,29 @@
     try {
       if (keep) save?.()
       const suite: Scenario[] = frozen.map((s) => (includeResult ? s : { ...s, expect: '' }))
-      openRuleEditor(setup.settings, 'edit', '', setup.hands.length, suite)
+      openRuleEditor(
+        $state.snapshot(setup.settings),
+        'edit',
+        '',
+        setup.hands.length,
+        $state.snapshot(suite),
+      )
     } catch (e) {
       error = (e as Error).message
     }
   }
+  const choices = $derived(
+    alternatives
+      ? alternatives.checks.map((r, i) => choice(r, i, alternatives!.view))
+      : log.flatMap((m, i) =>
+          m.action.type === 'play' ? [choice({ action: m.action, move: m }, i)] : [],
+        ),
+  )
+  const picked = $derived(choices.filter((item) => selected.includes(item.index)))
 </script>
 
 {#if choices.length}
-  <details bind:open={expanded} on:toggle={(e) => !e.currentTarget.open && stop()}>
+  <details bind:open={expanded} ontoggle={(e) => !e.currentTarget.open && stop()}>
     <summary>{alternatives ? '並べ方を選んでルール比較へ' : '複数の手をルール比較へ'}</summary>
     {#if expanded}
       <div class="stack inset">
@@ -113,14 +125,14 @@
           <button
             class="link"
             disabled={busy || !!analysis}
-            on:click={() => change(choices.map((c) => c.index))}
+            onclick={() => change(choices.map((c) => c.index))}
           >
             {choices.length > limit ? '先頭12件' : 'すべて選ぶ'}
           </button>
           <button
             class="link"
             disabled={busy || !!analysis || !selected.length}
-            on:click={() => change([])}
+            onclick={() => change([])}
           >
             選択を解除
           </button>
@@ -133,7 +145,7 @@
                 type="checkbox"
                 {checked}
                 disabled={busy || !!analysis || (!checked && selected.length >= limit)}
-                on:change={() => toggle(item.index)}
+                onchange={() => toggle(item.index)}
               />
               <span class="stack">
                 <strong class="number">
@@ -149,9 +161,9 @@
         {#if error}<p class="error" role="alert">{error}</p>{/if}
         {#if analysis}
           <small role="status">{status}</small>
-          <button on:click={stop}>中止</button>
+          <button onclick={stop}>中止</button>
         {:else if !frozen.length}
-          <button disabled={busy || !picked.length} on:click={prepare}>
+          <button disabled={busy || !picked.length} onclick={prepare}>
             選んだ{picked.length}件を確認
           </button>
         {:else}
@@ -174,11 +186,11 @@
             />元の受理・誤宣言・拒否を期待結果にする
           </label>
           {#if save}
-            <button on:click={() => launch(true)} disabled={busy}>
+            <button onclick={() => launch(true)} disabled={busy}>
               保存して{frozen.length}件を比較
             </button>
           {/if}
-          <button on:click={() => launch(false)} disabled={busy}>
+          <button onclick={() => launch(false)} disabled={busy}>
             {save ? '保存せずに' : ''}{frozen.length}件を比較
           </button>
         {/if}

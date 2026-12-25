@@ -1,13 +1,19 @@
 <script lang="ts">
   import { identifierError, controlError } from './identifier'
 
-  export let label: string
-  export let value: string
-  export let used: string[]
-  export let change: (value: string) => void
-  export let kind: 'file' | 'control' | 'field' = 'file'
-  let error = ''
-  $: if (value) error = ''
+  interface Props {
+    label: string
+    value: string
+    used: string[]
+    change: (value: string) => void
+    kind?: 'file' | 'control' | 'field'
+  }
+
+  let { label, value, used, change, kind = 'file' }: Props = $props()
+  let error = $state('')
+  $effect(() => {
+    if (value) error = ''
+  })
   function rename(input: HTMLInputElement) {
     const name = input.value
     if (name === value) return
@@ -27,8 +33,8 @@
     aria-label={label}
     autocapitalize="off"
     spellcheck="false"
-    on:input={() => (error = '')}
-    on:change={(e) => rename(e.currentTarget)}
+    oninput={() => (error = '')}
+    onchange={(e) => rename(e.currentTarget)}
   />
   {#if error}<small role="alert" class="error">{error}</small>{/if}
 </label>

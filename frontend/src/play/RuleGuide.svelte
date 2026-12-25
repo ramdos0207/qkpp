@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
-  import { X } from 'lucide-svelte'
+  import { onMount, untrack, type Snippet } from 'svelte'
+  import { X } from '@lucide/svelte'
   import type { EventPreset } from './api'
   import { modified, presetLabel, presets, type Settings } from '../rules/types'
   import { differences, reference } from './guide'
@@ -8,15 +8,21 @@
   import RuleFacts from './RuleFacts.svelte'
   import RuleSheet from './RuleSheet.svelte'
 
-  export let settings: Settings
-  export let event: EventPreset | undefined = undefined
-  export let close: () => void
-  export let title = ''
-  export let timed = false
+  interface Props {
+    settings: Settings
+    event?: EventPreset
+    close: () => void
+    title?: string
+    timed?: boolean
+    context?: Snippet
+    children?: Snippet
+  }
 
-  let modal: HTMLDialogElement
-  let against = reference(settings)
-  $: changes = differences(settings, against)
+  let { settings, event, close, title = '', timed = false, context, children }: Props = $props()
+
+  let modal = $state<HTMLDialogElement>()!
+  let against = $state(untrack(() => reference(settings)))
+  const changes = $derived(differences(settings, against))
   onMount(() => modal.showModal())
 </script>
 
@@ -25,12 +31,12 @@
   class:wide={!event}
   bind:this={modal}
   aria-label="ルールを確認"
-  on:close={close}
+  onclose={close}
 >
   <div class="stack">
     <div class="spread heading">
       <h2>ルールを確認</h2>
-      <button class="icon" aria-label="閉じる" on:click={() => modal.close()}>
+      <button class="icon" aria-label="閉じる" onclick={() => modal.close()}>
         <X size={20} />
       </button>
     </div>
@@ -43,7 +49,7 @@
           </span>
         </div>
         {#if title}<p>{title}</p>{/if}
-        <slot name="context" />
+        {@render context?.()}
         {#if timed}<small class="warning">確認中も時計は進みます。</small>{/if}
         {#if !event && settings.openHands}<p class="warning">{openHandsNotice(settings)}</p>{/if}
       </div>
@@ -79,7 +85,7 @@
     {:else}
       <RuleFacts {settings} />
     {/if}
-    <slot />
+    {@render children?.()}
     {#if !event}<RuleSheet {settings} {against} />{/if}
   </div>
 </dialog>

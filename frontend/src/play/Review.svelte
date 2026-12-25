@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy, untrack } from 'svelte'
   import { cardsOnly } from './mode'
   import {
     ChevronLeft,
@@ -7,8 +8,7 @@
     ChevronsRight,
     Pause,
     Play,
-  } from 'lucide-svelte'
-  import { onDestroy } from 'svelte'
+  } from '@lucide/svelte'
   import { call, numberInfo, online, route, toast, prefs } from '../app'
   import Card from '../Card.svelte'
   import { editPosition } from '../numbers/api'
@@ -28,11 +28,15 @@
   import { queueRefresh } from './refresh'
   import { positionLabel, replayPath } from './replay'
 
-  export let room: Active
-  export let secret: string
+  interface Props {
+    room: Active
+    secret: string
+  }
 
-  let variation: { first?: Action; line?: Action[]; hidden: boolean } | undefined
-  let history: number[][] = []
+  let { room, secret }: Props = $props()
+
+  let variation = $state<{ first?: Action; line?: Action[]; hidden: boolean }>()
+  let history: number[][] = $state([])
   function tryLine(first?: Action, line?: Action[]) {
     if (busy || !pos || index !== cursor || pos.view.finished) return
     pause()
@@ -42,29 +46,28 @@
     variation = undefined
     window.scrollTo(0, 0)
   }
-  let pos: Review | undefined
-  let cursor = -1
-  let busy = false
-  let error = ''
-  let auto = false
-  let predict = $route[3] === 'hand'
-  let level = 3
-  let seat = -1
-  let starting = false
-  let revealed = false
+  let pos = $state<Review>()
+  let cursor = $state(-1)
+  let busy = $state(false)
+  let error = $state('')
+  let auto = $state(false)
+  let predict = $state($route[3] === 'hand')
+  let level = $state(3)
+  let seat = $state(-1)
+  let starting = $state(false)
+  let revealed = $state(false)
   let timer = 0
-  let interval = $prefs.replayMs
-  let board: HTMLDivElement
-  let nextPanel: HTMLElement
+  let interval = $state($prefs.replayMs)
+  let board = $state<HTMLDivElement>()!
+  let nextPanel = $state<HTMLElement>()!
   const cache = new Map<number, Review>()
 
-  const len = room.view.log.length
-  let repertoire = $prefs.reviewLevel
-  let loadedLevel = repertoire
-  let notes = new Map<number, Annotation>()
-  let visibleRows: number[] = []
-  let commentError = false
-  $: read = readerFor(repertoire)
+  const len = $derived(room.view.log.length)
+  let repertoire = $state($prefs.reviewLevel)
+  let loadedLevel = $state(untrack(() => repertoire))
+  let notes = $state(new Map<number, Annotation>())
+  let visibleRows: number[] = $state([])
+  let commentError = $state(false)
   function readerFor(level: number) {
     return decisionReader((indices) =>
       call<Decision[]>('play.decisions', { id: room.id, key, level, indices }),
@@ -88,16 +91,13 @@
     }
   })
   onDestroy(comments.stop)
-  $: if ($online && !challenge && !variation && visibleRows.length) void comments.load(repertoire)
-  const marked = new Set(
-    room.view.log.flatMap((record, i) =>
-      record.penalty || record.disqualified || record.action.type === 'timeout' ? [i] : [],
+  const marked = $derived(
+    new Set(
+      room.view.log.flatMap((record, i) =>
+        record.penalty || record.disqualified || record.action.type === 'timeout' ? [i] : [],
+      ),
     ),
   )
-  $: flagged = new Set([
-    ...marked,
-    ...Array.from(notes).flatMap(([i, d]) => (d.mistake ? [i] : [])),
-  ])
   function chooseKnowledge(n: number) {
     if (busy || n === repertoire || !$online) return
     pause()
@@ -106,23 +106,11 @@
     repertoire = n
     void queue.load()
   }
-  const classic = cardsOnly(room.config.settings)
-  $: key = room.config.access === 'private' ? room.key || secret : ''
-  let index = Math.min(len, Math.max(0, Math.floor(Number($route[2]) || 0)))
-  $: challenge = predict && index < len
-  $: path = replayPath(room.id, index, challenge, key)
-  $: if (cursor === index && !error) syncAddress(index, challenge)
-  $: next = room.view.log[cursor]
-  $: masked = challenge && !revealed
-  $: visibleSeats =
-    masked && pos
-      ? (pos.visibleSeats ?? (room.config.settings.openHands ? null : [pos.view.turn]))
-      : null
+  const classic = $derived(cardsOnly(room.config.settings))
+  let index = $state(untrack(() => Math.min(len, Math.max(0, Math.floor(Number($route[2]) || 0)))))
   const queue = queueRefresh(async () => {
     if (index !== cursor || error || loadedLevel !== repertoire) await load(index)
   })
-  $: if ($online || cache.has(index)) void queue.load(index)
-  $: if (auto && !busy && cursor === index) schedule(index, interval)
   onDestroy(() => clearTimeout(timer))
   onDestroy(queue.stop)
   function syncAddress(i: number, hidden: boolean) {
@@ -240,15 +228,17 @@
     }
     try {
       editPosition(
-        {
+        $state.snapshot({
           settings: room.config.settings,
           hands: seats.map((i) => v.hands[i]),
           deck: pos.deck,
           field,
           turn: seats.indexOf(v.turn),
           revolution: v.revolution,
-        },
-        seats.length === v.hands.length ? room.view.log.slice(cursor, cursor + 32) : undefined,
+        }),
+        seats.length === v.hands.length
+          ? $state.snapshot(room.view.log.slice(cursor, cursor + 32))
+          : undefined,
       )
     } catch {
       toast('局面を保存できません。ブラウザの空き容量を確認してください。', true)
@@ -273,9 +263,35 @@
     else return
     e.preventDefault()
   }
+  const read = $derived(readerFor(repertoire))
+  const challenge = $derived(predict && index < len)
+  $effect(() => {
+    if ($online && !challenge && !variation && visibleRows.length) void comments.load(repertoire)
+  })
+  const flagged = $derived(
+    new Set([...marked, ...Array.from(notes).flatMap(([i, d]) => (d.mistake ? [i] : []))]),
+  )
+  const key = $derived(room.config.access === 'private' ? room.key || secret : '')
+  const path = $derived(replayPath(room.id, index, challenge, key))
+  $effect(() => {
+    if (cursor === index && !error) syncAddress(index, challenge)
+  })
+  const next = $derived(room.view.log[cursor])
+  const masked = $derived(challenge && !revealed)
+  const visibleSeats = $derived(
+    masked && pos
+      ? (pos.visibleSeats ?? (room.config.settings.openHands ? null : [pos.view.turn]))
+      : null,
+  )
+  $effect(() => {
+    if ($online || cache.has(index)) void queue.load(index)
+  })
+  $effect(() => {
+    if (auto && !busy && cursor === index) schedule(index, interval)
+  })
 </script>
 
-<svelte:window on:keydown={keydown} />
+<svelte:window onkeydown={keydown} />
 
 {#if variation && pos}
   <Variation
@@ -310,13 +326,13 @@
           beforeShare={pause}
           label={challenge ? '出題リンクをコピー' : '局面リンクをコピー'}
         />
-        <button class="link" on:click={() => saveScore(room)}>数譜を保存</button>
+        <button class="link" onclick={() => saveScore(room)}>数譜を保存</button>
       </div>
     </div>
 
     {#if error}
       <div class="row">
-        <span class="error">{error}</span><button on:click={() => queue.load()}>再読み込み</button>
+        <span class="error">{error}</span><button onclick={() => queue.load()}>再読み込み</button>
       </div>
     {:else if !pos}
       <p class="empty">局面を確認しています。</p>
@@ -331,7 +347,7 @@
               max={len}
               value={index}
               aria-label="局面"
-              on:input={(e) => {
+              oninput={(e) => {
                 seek(+e.currentTarget.value)
                 e.currentTarget.value = String(index)
               }}
@@ -339,20 +355,20 @@
 
             <div class="spread controls">
               <div class="row steps">
-                <button disabled={!index} class="icon" on:click={() => seek(0)} aria-label="最初へ">
+                <button disabled={!index} class="icon" onclick={() => seek(0)} aria-label="最初へ">
                   <ChevronsLeft size={20} />
                 </button>
                 <button
                   disabled={!index}
                   class="icon"
-                  on:click={() => seek(index - 1)}
+                  onclick={() => seek(index - 1)}
                   aria-label="1手戻る"
                 >
                   <ChevronLeft size={20} />
                 </button>
                 <button
                   class="icon primary"
-                  on:click={() => {
+                  onclick={() => {
                     auto = !auto
                     if (auto && index === len) seek(0, false)
                     if (!auto) clearTimeout(timer)
@@ -364,7 +380,7 @@
                 <button
                   disabled={index >= len}
                   class="icon"
-                  on:click={() => seek(index + 1)}
+                  onclick={() => seek(index + 1)}
                   aria-label="1手進む"
                 >
                   <ChevronRight size={20} />
@@ -372,7 +388,7 @@
                 <button
                   disabled={index >= len}
                   class="icon"
-                  on:click={() => seek(len)}
+                  onclick={() => seek(len)}
                   aria-label="最後へ"
                 >
                   <ChevronsRight size={20} />
@@ -386,7 +402,7 @@
                     value={index}
                     min="0"
                     max={len}
-                    on:change={(e) => {
+                    onchange={(e) => {
                       seek(Math.floor(e.currentTarget.valueAsNumber || 0))
                       e.currentTarget.value = String(index)
                     }}
@@ -408,7 +424,7 @@
                 <input
                   type="checkbox"
                   bind:checked={predict}
-                  on:change={() => {
+                  onchange={() => {
                     pause()
                     revealed = false
                     seat = -1
@@ -417,7 +433,7 @@
                 次の手を隠して考える
               </label>
 
-              <button class="link mobile" on:click={() => jump(nextPanel)}>
+              <button class="link mobile" onclick={() => jump(nextPanel)}>
                 {next ? '次の手へ' : '終局へ'}
               </button>
             </div>
@@ -433,7 +449,7 @@
                     : '全員の手札'}
               </h2>
               {#if !pos.view.finished}
-                <button disabled={busy || cursor !== index || !$online} on:click={() => tryLine()}>
+                <button disabled={busy || cursor !== index || !$online} onclick={() => tryLine()}>
                   {masked ? '札を選んで答える' : '別の手を試す'}
                 </button>
               {/if}
@@ -456,7 +472,7 @@
             {/each}
 
             {#if !masked && pos.deck.length}
-              <details on:toggle={pause}>
+              <details ontoggle={pause}>
                 <summary>山札　{pos.deck.length}枚</summary>
                 <div class="cards">
                   {#each pos.deck as card}<Card {card} size={(36 * $prefs.cardSize) / 100} />{/each}
@@ -471,12 +487,12 @@
             <div class="spread">
               <h2>{next ? (masked ? '次の手' : '本譜の次の手') : '終局'}</h2>
               {#if next}<small class="muted num">{cursor + 1}手目</small>{/if}
-              <button class="link mobile" on:click={() => jump(board)}>再生位置へ</button>
+              <button class="link mobile" onclick={() => jump(board)}>再生位置へ</button>
             </div>
             {#if masked}
               <button
                 disabled={busy || cursor !== index}
-                on:click={() => {
+                onclick={() => {
                   pause()
                   revealed = true
                 }}
@@ -521,7 +537,7 @@
                     aria-label="候補手の知識の範囲"
                     value={repertoire}
                     disabled={busy || !$online}
-                    on:change={(e) => chooseKnowledge(Number(e.currentTarget.value))}
+                    onchange={(e) => chooseKnowledge(Number(e.currentTarget.value))}
                   >
                     {#each levels.slice(1) as title, i}<option value={i + 1}>{title}</option>{/each}
                   </select>
@@ -567,11 +583,11 @@
               <h2 id="flow-heading">対局の流れ</h2>
               <small class="muted">{positionLabel(cursor, len)}</small>
             </div>
-            <button class="link" on:click={() => jump(board)}>再生位置へ戻る</button>
+            <button class="link" onclick={() => jump(board)}>再生位置へ戻る</button>
           </div>
           <Score {room} {seek} {index} {flagged} {notes} bind:visibleRows />
           {#if commentError}
-            <button class="link" on:click={() => comments.load()} disabled={!$online}>
+            <button class="link" onclick={() => comments.load()} disabled={!$online}>
               手の解説を再読み込み
             </button>
           {/if}
@@ -609,7 +625,7 @@
               <button
                 class="primary"
                 disabled={!$online || busy || starting || cursor !== index}
-                on:click={start}
+                onclick={start}
               >
                 そのまま指す
               </button>
@@ -622,11 +638,7 @@
             </small>
             {#if !masked}
               <div>
-                <button
-                  class="link"
-                  disabled={busy || starting || cursor !== index}
-                  on:click={edit}
-                >
+                <button class="link" disabled={busy || starting || cursor !== index} onclick={edit}>
                   局面エディタで調整する
                 </button>
               </div>

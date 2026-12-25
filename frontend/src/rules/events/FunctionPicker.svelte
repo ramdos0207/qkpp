@@ -24,65 +24,74 @@
 </script>
 
 <script lang="ts">
-  import { CodeXml } from 'lucide-svelte'
+  import { CodeXml } from '@lucide/svelte'
   import { tick } from 'svelte'
   import FileName from './FileName.svelte'
   import { identifierError } from './identifier'
   import type { Data, Editor } from './preset-editor'
 
-  export let row: Data
-  export let editor: Editor
-  export let key: keyof typeof properties
-  export let label: string
+  interface Props {
+    row: Data
+    editor: Editor
+    key: keyof typeof properties
+    label: string
+  }
 
-  $: ({ providers, files, usedFiles, events } = editor)
-  $: direct = key === 'onClick' || key === 'notation'
-  $: ({ type, prefix, empty } = properties[key])
-  $: player = row.position === 'player'
-  $: value = row[key]
-  $: fn = (direct ? value : value?.fn) ?? ''
-  $: owner = key === 'onClick' ? row.rule : value?.rule
-  $: available = providers.filter(
-    (p) =>
-      !(p.fn in events) &&
-      p.type === type &&
-      (player ? /^\w+\s*:\s*Player$/.test(p.params) : !p.params) &&
-      (key !== 'notation' || providers.filter((other) => other.fn === p.fn).length === 1),
+  let { row = $bindable(), editor, key, label }: Props = $props()
+
+  const { providers, files, usedFiles, events } = $derived(editor)
+  const direct = $derived(key === 'onClick' || key === 'notation')
+  const { type, prefix, empty } = $derived(properties[key])
+  const player = $derived(row.position === 'player')
+  const value = $derived(row[key])
+  const fn = $derived((direct ? value : value?.fn) ?? '')
+  const owner = $derived(key === 'onClick' ? row.rule : value?.rule)
+  const available = $derived(
+    providers.filter(
+      (p) =>
+        !(p.fn in events) &&
+        p.type === type &&
+        (player ? /^\w+\s*:\s*Player$/.test(p.params) : !p.params) &&
+        (key !== 'notation' || providers.filter((other) => other.fn === p.fn).length === 1),
+    ),
   )
-  $: matches = providers.filter((p) => p.fn === fn)
-  $: current = owner
-    ? matches.find((p) => p.id === owner)
-    : matches.length === 1
-      ? matches[0]
-      : undefined
-  $: selected = fn
-    ? current && available.includes(current)
-      ? current.id + '/' + fn
-      : fn
-    : value == null || direct
-      ? ''
-      : value.state
-        ? ':state'
-        : type === 'bool'
-          ? String(!!value)
-          : ':fixed'
+  const matches = $derived(providers.filter((p) => p.fn === fn))
+  const current = $derived(
+    owner ? matches.find((p) => p.id === owner) : matches.length === 1 ? matches[0] : undefined,
+  )
+  const selected = $derived(
+    fn
+      ? current && available.includes(current)
+        ? current.id + '/' + fn
+        : fn
+      : value == null || direct
+        ? ''
+        : value.state
+          ? ':state'
+          : type === 'bool'
+            ? String(!!value)
+            : ':fixed',
+  )
 
-  let dialog: HTMLDialogElement
-  let nameInput: HTMLInputElement
-  let name = ''
-  let file = ''
-  let destination = ''
-  let creating = false
-  $: taken = (value: string) =>
-    value in events || reserved.has(value) || providers.some((p) => p.fn === value)
-  $: error =
+  let dialog = $state<HTMLDialogElement>()!
+  let nameInput = $state<HTMLInputElement>()!
+  let name = $state('')
+  let file = $state('')
+  let destination = $state('')
+  let creating = $state(false)
+  const taken = $derived(
+    (value: string) =>
+      value in events || reserved.has(value) || providers.some((p) => p.fn === value),
+  )
+  const error = $derived(
     identifierError(name, '関数名') ||
-    (taken(name) ? 'この関数名は使用中です。別の関数名を入力してください。' : '') ||
-    (!destination &&
-      (identifierError(file, 'ファイル名') ||
-        (usedFiles.includes(file)
-          ? 'このファイル名は使用中です。追記する場合は作成先から選んでください。'
-          : '')))
+      (taken(name) ? 'この関数名は使用中です。別の関数名を入力してください。' : '') ||
+      (!destination &&
+        (identifierError(file, 'ファイル名') ||
+          (usedFiles.includes(file)
+            ? 'このファイル名は使用中です。追記する場合は作成先から選んでください。'
+            : ''))),
+  )
 
   function assign(fn: string, id: string, create = false) {
     if (key === 'onClick') {
@@ -128,7 +137,7 @@
       <select
         value={selected}
         title={current ? fn + '（' + current.id + '.ts）' : undefined}
-        on:change={(e) => select(e.currentTarget)}
+        onchange={(e) => select(e.currentTarget)}
       >
         {#if empty}<option value="">{empty}</option>{/if}
         {#if type === 'bool'}
@@ -156,7 +165,7 @@
         class="icon"
         aria-label={fn + 'を編集'}
         title={fn + 'を編集'}
-        on:click={() => editor.edit(current.id, current.offset)}
+        onclick={() => editor.edit(current.id, current.offset)}
       >
         <CodeXml size={16} />
       </button>
@@ -180,21 +189,21 @@
         type="number"
         aria-label={fixedLabel}
         {value}
-        on:change={(e) =>
+        onchange={(e) =>
           editor.set(row, key, e.currentTarget.value === '' ? null : +e.currentTarget.value)}
       />
     {:else}
       <input
         aria-label={fixedLabel}
         {value}
-        on:change={(e) => editor.set(row, key, e.currentTarget.value)}
+        onchange={(e) => editor.set(row, key, e.currentTarget.value)}
       />
     {/if}
   {:else if selected === ':state'}
     <select
       aria-label="State"
       value={value.state}
-      on:change={(e) => editor.set(value, 'state', e.currentTarget.value)}
+      onchange={(e) => editor.set(value, 'state', e.currentTarget.value)}
     >
       {#each ['gameState', 'turnState', 'fieldState', 'playerState'] as state}<option>
           {state}
@@ -203,7 +212,7 @@
     <label class="field">
       キー<input
         value={value.key}
-        on:change={(e) => editor.set(value, 'key', e.currentTarget.value)}
+        onchange={(e) => editor.set(value, 'key', e.currentTarget.value)}
       />
     </label>
   {:else if fn && selected === fn}
@@ -215,7 +224,7 @@
       <input
         type="checkbox"
         checked={!!owner}
-        on:change={(e) =>
+        onchange={(e) =>
           editor.set(
             key === 'onClick' ? row : value,
             'rule',
@@ -230,7 +239,7 @@
   <!-- A queued close event may arrive after the user reopens the dialog. -->
   <dialog
     closedby="any"
-    on:close={(e) => {
+    onclose={(e) => {
       if (!e.currentTarget.open) creating = false
     }}
     bind:this={dialog}
@@ -238,7 +247,8 @@
   >
     <form
       class="stack"
-      on:submit|preventDefault={() => {
+      onsubmit={(event) => {
+        event.preventDefault()
         if (error) return
         dialog.close()
         assign(name, destination || file, true)
@@ -263,7 +273,7 @@
       {#if error}<small class="error" role="alert">{error}</small>{/if}
       <div class="row">
         <button class="primary" disabled={!!error}>作成して編集</button>
-        <button type="button" on:click={() => dialog.close()}>キャンセル</button>
+        <button type="button" onclick={() => dialog.close()}>キャンセル</button>
       </div>
     </form>
   </dialog>

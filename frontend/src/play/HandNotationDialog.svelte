@@ -1,36 +1,44 @@
 <script lang="ts">
-  import { X } from 'lucide-svelte'
+  import { X } from '@lucide/svelte'
   import { tick } from 'svelte'
   import { prefs } from '../app'
   import type { Active } from './api'
-  import {
-    readPlay,
-    writeDeclarations,
-    writePlay,
-    type Declared,
-    type Token,
-  } from './draft'
+  import { readPlay, writeDeclarations, writePlay, type Declared, type Token } from './draft'
   import type { Selection } from './sequence'
   import JokerValues from './JokerValues.svelte'
   import NotationCards from './NotationCards.svelte'
   import TableLine from './TableLine.svelte'
 
-  export let room: Active
-  export let hand: string[]
-  export let indices: number[]
-  export let preferred: number[]
-  export let allowFactors: boolean
-  export let symbolsOnly: boolean
-  export let base: number
-  export let handVersion: number
-  export let accept: (selection: Selection) => void
+  interface Props {
+    room: Active
+    hand: string[]
+    indices: number[]
+    preferred: number[]
+    allowFactors: boolean
+    symbolsOnly: boolean
+    base: number
+    handVersion: number
+    accept: (selection: Selection) => void
+  }
 
-  let dialog: HTMLDialogElement
-  let manualInput: HTMLInputElement
-  let typing = false
-  let written = ''
-  let mistake = ''
-  let numberInput = $prefs.notation === 'numbers'
+  let {
+    room,
+    hand,
+    indices,
+    preferred,
+    allowFactors,
+    symbolsOnly,
+    base,
+    handVersion,
+    accept,
+  }: Props = $props()
+
+  let dialog = $state<HTMLDialogElement>()!
+  let manualInput = $state<HTMLInputElement>()!
+  let typing = $state(false)
+  let written = $state('')
+  let mistake = $state('')
+  let numberInput = $state($prefs.notation === 'numbers')
 
   function inspectText(
     text: string,
@@ -47,10 +55,14 @@
     }
   }
 
-  $: available = typing ? [...indices, ...preferred.filter((i) => !indices.includes(i))] : []
-  $: parsed = typing
-    ? inspectText(written, hand, available, allowFactors, symbolsOnly, numberInput)
-    : undefined
+  const available = $derived(
+    typing ? [...indices, ...preferred.filter((i) => !indices.includes(i))] : [],
+  )
+  const parsed = $derived(
+    typing
+      ? inspectText(written, hand, available, allowFactors, symbolsOnly, numberInput)
+      : undefined,
+  )
 
   export async function open(tokens: Token[], declared: Declared) {
     const version = handVersion
@@ -113,8 +125,14 @@
   }
 </script>
 
-<dialog closedby="any" bind:this={dialog} aria-label="数譜入力" on:close={() => (typing = false)}>
-  <form class="stack" on:submit|preventDefault={parseNotation}>
+<dialog closedby="any" bind:this={dialog} aria-label="数譜入力" onclose={() => (typing = false)}>
+  <form
+    class="stack"
+    onsubmit={(event) => {
+      event.preventDefault()
+      parseNotation()
+    }}
+  >
     <div class="spread">
       <h2>数譜入力</h2>
       <div class="row">
@@ -122,10 +140,10 @@
           <input
             type="checkbox"
             checked={numberInput}
-            on:change={(e) => useNumbers(e.currentTarget.checked)}
+            onchange={(e) => useNumbers(e.currentTarget.checked)}
           />数字で入力
         </label>
-        <button type="button" class="icon" aria-label="閉じる" on:click={() => dialog.close()}>
+        <button type="button" class="icon" aria-label="閉じる" onclick={() => dialog.close()}>
           <X size={20} />
         </button>
       </div>
@@ -136,7 +154,7 @@
       <input
         bind:this={manualInput}
         bind:value={written}
-        on:input={() => (mistake = '')}
+        oninput={() => (mistake = '')}
         required
         maxlength="1024"
         placeholder={numberInput ? '12 13' : 'QK'}
@@ -149,27 +167,27 @@
     {#if numberInput || allowFactors || (!symbolsOnly && hand.includes('X'))}
       <div class="symbols" role="group" aria-label="数譜の記号">
         {#if numberInput}
-          <button type="button" on:click={() => insertNotation(' ')}>区切り</button>
+          <button type="button" onclick={() => insertNotation(' ')}>区切り</button>
         {/if}
         {#if allowFactors}
-          <button type="button" aria-label="等号を挿入" on:click={() => insertNotation('=')}>
+          <button type="button" aria-label="等号を挿入" onclick={() => insertNotation('=')}>
             =
           </button>
-          <button type="button" aria-label="掛け算を挿入" on:click={() => insertNotation('*')}>
+          <button type="button" aria-label="掛け算を挿入" onclick={() => insertNotation('*')}>
             ×
           </button>
-          <button type="button" aria-label="指数記号を挿入" on:click={() => insertNotation('^')}>
+          <button type="button" aria-label="指数記号を挿入" onclick={() => insertNotation('^')}>
             ^
           </button>
         {/if}
         {#if hand.includes('X')}
           {#if numberInput}
-            <button type="button" aria-label="Xを挿入" on:click={() => insertNotation('X')}>
+            <button type="button" aria-label="Xを挿入" onclick={() => insertNotation('X')}>
               X
             </button>
           {/if}
           {#if !symbolsOnly}
-            <button type="button" aria-label="Xの宣言を挿入" on:click={() => insertNotation('|X=')}>
+            <button type="button" aria-label="Xの宣言を挿入" onclick={() => insertNotation('|X=')}>
               |X=
             </button>
           {/if}
@@ -230,7 +248,7 @@
           <button
             type="button"
             class="link"
-            on:click={() =>
+            onclick={() =>
               (written = writePlay(
                 selected.tokens,
                 hand,
@@ -245,7 +263,7 @@
           <button
             type="button"
             class="link"
-            on:click={() =>
+            onclick={() =>
               (written = writePlay(
                 selected.tokens,
                 hand,

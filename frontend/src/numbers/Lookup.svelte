@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import Expression from '../play/Expression.svelte'
   import HandResults from './HandResults.svelte'
   import { cached, dateText, remember, sound, me, route } from '../app'
@@ -17,54 +17,35 @@
 
   type Mode = 'number' | 'check' | 'hand'
   type Record = { mode: Mode; input: string; count: number; time: number; label: string }
-  let input = ''
-  let manualLimit: number | undefined
-  let recordKey = ''
-  let history: Record[] = []
-  let clear = false
-  let details = !cached('math.simple', false)
-  let realtime = cached('math.realtime', true)
-  let judgment: { prime: boolean; number: string; probable?: boolean } | undefined
+  let input = $state('')
+  let manualLimit = $state<number>()
+  let recordKey = $state('')
+  let history: Record[] = $state([])
+  let clear = $state(false)
+  let details = $state(!cached('math.simple', false))
+  let realtime = $state(cached('math.realtime', true))
+  let judgment = $state<{ prime: boolean; number: string; probable?: boolean }>()
   const calculator = new Calculator()
   const search = new Calculator()
-  let answer: Info | undefined
-  let factors: { number: string; values: string[] | null } | undefined
-  let permutations: (Permutation & { input: string }) | undefined
-  let permutationError = false
-  let searching = false
-  let shown = ''
-  let wildcard: Wildcards | undefined
-  let check: Verification | undefined
-  let hand: Hand | undefined
-  let resultCount = 0
-  let expanded = 32
-  let busy: 'preview' | 'submit' | undefined
+  let answer = $state<Info>()
+  let factors = $state<{ number: string; values: string[] | null }>()
+  let permutations = $state<Permutation & { input: string }>()
+  let permutationError = $state(false)
+  let searching = $state(false)
+  let shown = $state('')
+  let wildcard = $state<Wildcards>()
+  let check = $state<Verification>()
+  let hand = $state<Hand>()
+  let resultCount = $state(0)
+  let expanded = $state(32)
+  let busy = $state<'preview' | 'submit'>()
   let previewTimer: number | undefined
   let slowTimer: number | undefined
-  let slow = false
-  let error = ''
-  let current = ''
-  let resultArea: HTMLElement
+  let slow = $state(false)
+  let error = $state('')
+  let current = $state('')
+  let resultArea = $state<HTMLElement>()!
   let responseId = 0
-  $: if (recordKey !== 'search.' + ($me.id || 'guest')) {
-    recordKey = 'search.' + ($me.id || 'guest')
-    history = cached(recordKey, [])
-  }
-  $: isHand = $route[1] === 'hand'
-  $: if ($route[0] === 'math') {
-    const query = ($route[2] ?? '').slice(0, 128)
-    if (isHand) setInput(query)
-    else if ($route[1] === 'lookup' || $route[1] === 'check') setInput(query)
-    else setInput('')
-  }
-  $: cardCount = Math.min(32, normalize(input).length)
-  $: if (manualLimit !== undefined && manualLimit >= cardCount) manualLimit = undefined
-  $: count = manualLimit ?? cardCount
-  $: if (isHand && current && (current !== normalize(input) || count !== resultCount)) resetResult()
-  $: inputMode = modeFor(normalize(input), isHand)
-  $: minimal = !details && !isHand
-  $: recent = history.filter((item) => (item.mode === 'hand') === isHand)
-  $: if (!isHand) schedulePreview(normalize(input), realtime)
   onDestroy(() => {
     cancel()
     calculator.close()
@@ -251,18 +232,55 @@
     if (isHand) location.hash = '/math/lookup/' + n
     else setInput(n)
   }
+  $effect(() => {
+    if (recordKey !== 'search.' + ($me.id || 'guest')) {
+      recordKey = 'search.' + ($me.id || 'guest')
+      history = cached(recordKey, [])
+    }
+  })
+  const isHand = $derived($route[1] === 'hand')
+  $effect(() => {
+    if ($route[0] === 'math') {
+      const query = ($route[2] ?? '').slice(0, 128)
+      const known = isHand || $route[1] === 'lookup' || $route[1] === 'check'
+      untrack(() => setInput(known ? query : ''))
+    }
+  })
+  const cardCount = $derived(Math.min(32, normalize(input).length))
+  $effect(() => {
+    if (manualLimit !== undefined && manualLimit >= cardCount) manualLimit = undefined
+  })
+  const count = $derived(manualLimit ?? cardCount)
+  $effect(() => {
+    if (isHand && current && (current !== normalize(input) || count !== resultCount)) resetResult()
+  })
+  const inputMode = $derived(modeFor(normalize(input), isHand))
+  const minimal = $derived(!details && !isHand)
+  const recent = $derived(history.filter((item) => (item.mode === 'hand') === isHand))
+  $effect(() => {
+    if (isHand) return
+    const value = normalize(input)
+    const enabled = realtime
+    untrack(() => schedulePreview(value, enabled))
+  })
 </script>
 
 <div class="columns">
   <div class="stack">
-    <form class="stack panel" on:submit|preventDefault={() => submit()}>
+    <form
+      class="stack panel"
+      onsubmit={(event) => {
+        event.preventDefault()
+        submit()
+      }}
+    >
       {#if !isHand}
         <div class="row options">
           <label class="check">
             <input
               type="checkbox"
               checked={details}
-              on:change={(e) => display(e.currentTarget.checked)}
+              onchange={(e) => display(e.currentTarget.checked)}
             />
             詳細を表示
           </label>
@@ -270,7 +288,7 @@
             <input
               type="checkbox"
               bind:checked={realtime}
-              on:change={(e) => remember('math.realtime', e.currentTarget.checked)}
+              onchange={(e) => remember('math.realtime', e.currentTarget.checked)}
             />
             リアルタイムモード
           </label>
@@ -283,7 +301,7 @@
           <select
             value={count}
             disabled={!cardCount}
-            on:change={(e) => (manualLimit = Number(e.currentTarget.value))}
+            onchange={(e) => (manualLimit = Number(e.currentTarget.value))}
           >
             {#if !cardCount}<option value={0}>手札と同じ</option>{/if}
             {#each Array(cardCount) as _, i}<option value={i + 1}>{i + 1}枚まで</option>{/each}
@@ -335,7 +353,7 @@
               {#each [...new Set(values)] as p, i}
                 {@const exponent = values.filter((x) => x === p).length}
                 {#if i > 0}×{:else}={/if}
-                <button class="link" on:click={() => openNumber(p)}>
+                <button class="link" onclick={() => openNumber(p)}>
                   {p}{exponent > 1 ? formula('^' + exponent) : ''}
                 </button>
               {/each}
@@ -370,7 +388,7 @@
               {#if prime.number === original}
                 <strong class="number" aria-current="true">{prime.number}</strong>
               {:else}
-                <button class="link number" on:click={() => openNumber(prime.cards)}>
+                <button class="link number" onclick={() => openNumber(prime.cards)}>
                   {prime.number}
                 </button>
               {/if}
@@ -412,7 +430,7 @@
             {#each wildcard.matches.slice(0, expanded) as match}
               <tr>
                 <td class="number">{match.values.join('、')}</td><td>
-                  <button class="link number" on:click={() => openNumber(match.number)}>
+                  <button class="link number" onclick={() => openNumber(match.number)}>
                     {match.number}
                   </button>
                 </td>
@@ -420,7 +438,7 @@
             {/each}
           </tbody>
         </table>
-        {#if expanded < wildcard.matches.length}<button on:click={() => (expanded += 32)}>
+        {#if expanded < wildcard.matches.length}<button onclick={() => (expanded += 32)}>
             続きを表示
           </button>{/if}
       {/if}
@@ -442,7 +460,7 @@
               左辺が素数です。合成数を入力してください。
             </p>{/if}
           <div>
-            <button on:click={() => check && openNumber(check.number)}>左辺を調べる</button>
+            <button onclick={() => check && openNumber(check.number)}>左辺を調べる</button>
           </div>
         {/if}
       </div>
@@ -459,7 +477,7 @@
         {#each recent as item}
           <tr>
             <td>
-              <button class="link number" on:click={() => setInput(item.input, item.count)}>
+              <button class="link number" onclick={() => setInput(item.input, item.count)}>
                 {formula(item.input)}
               </button>
             </td>
@@ -476,7 +494,7 @@
         <span>履歴を削除しますか？</span>
         <button
           class="danger"
-          on:click={() => {
+          onclick={() => {
             history = history.filter((item) => !recent.includes(item))
             remember(recordKey, history)
             clear = false
@@ -484,8 +502,8 @@
         >
           削除
         </button>
-        <button on:click={() => (clear = false)}>戻る</button>
-      {:else}<button on:click={() => (clear = true)}>履歴を消す</button>{/if}
+        <button onclick={() => (clear = false)}>戻る</button>
+      {:else}<button onclick={() => (clear = true)}>履歴を消す</button>{/if}
     </div>
   </section>
 {/if}

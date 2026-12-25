@@ -1,5 +1,9 @@
 <script lang="ts">
-  export let value: string
+  interface Props {
+    value: string
+  }
+
+  let { value = $bindable() }: Props = $props()
 </script>
 
 <label class="field">
@@ -11,7 +15,7 @@
       autocapitalize="off"
       spellcheck="false"
       {value}
-      on:input={(e) => {
+      oninput={(e) => {
         const input = e.currentTarget
         value = input.value.replace(/\.ts$/i, '')
         input.value = value

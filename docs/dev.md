@@ -161,6 +161,8 @@ QK_PORT=8081 docker compose -p qkpp-restore up -d --build
 
 開発サーバー、通常のビルド、Docker のいずれでも、統計・学習・大会・クラブを利用できます。ログインやクラブへの参加が必要な操作には、各機能のアクセス権が適用されます。
 
+[svelte.config.js](../frontend/svelte.config.js) で全コンポーネントを Svelte 5 の runes モードに統一しています。入力は `$props`、端末内の状態は `$state`、そこから計算できる値は `$derived` で定義します。イベントは `onclick` などの属性で受け取り、親から渡す表示内容にはスニペットを使います。`$state` のオブジェクトを Web Worker に送るときや `structuredClone` を使う処理に渡すときは、`$state.snapshot` で通常のオブジェクトに変換します。
+
 画面のルーティングは [App.svelte](../frontend/src/App.svelte)、メニューや検索、ホームのショートカットの移動先は [destinations.ts](../frontend/src/destinations.ts) で管理します。インストールしたアプリのショートカットは [Web アプリマニフェスト](../frontend/public/manifest.webmanifest) に定義します。
 
 ## テスト

@@ -6,22 +6,29 @@
   import type { EventView } from './types'
   import FieldCards from './FieldCards.svelte'
 
-  export let view: EventView
-  export let seat: number
-  export let settings: Settings | undefined
-  export let remaining: number | undefined
-  export let status: string
-  export let personal: boolean
+  interface Props {
+    view: EventView
+    seat: number
+    settings: Settings | undefined
+    remaining: number | undefined
+    status: string
+    personal: boolean
+  }
 
-  $: current = view.field.at(-1)
-  $: game = view.displays.filter((d) => d.position === 'game')
-  $: revolution = game.some((d) => d.id === 'revolution')
-  $: numbers = settings != null && !isClassic(settings)
-  $: base = settings?.base ?? 10
-  $: mine = !status && !view.ranks.length && view.turn === seat
-  $: turn =
+  let { view, seat, settings, remaining, status, personal }: Props = $props()
+
+  const current = $derived(view.field.at(-1))
+  const game = $derived(view.displays.filter((d) => d.position === 'game'))
+  const revolution = $derived(game.some((d) => d.id === 'revolution'))
+  const numbers = $derived(settings != null && !isClassic(settings))
+  const base = $derived(settings?.base ?? 10)
+  const mine = $derived(!status && !view.ranks.length && view.turn === seat)
+  const turn = $derived(
     status ||
-    (view.ranks.length ? '終局' : (mine && personal ? 'あなた' : view.names[view.turn]) + 'の手番')
+      (view.ranks.length
+        ? '終局'
+        : (mine && personal ? 'あなた' : view.names[view.turn]) + 'の手番'),
+  )
 </script>
 
 <section

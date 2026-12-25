@@ -1,10 +1,14 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
-  export let running: boolean
-  let enabled = false
-  let visible = !document.hidden
+  interface Props {
+    running: boolean
+  }
+
+  let { running }: Props = $props()
+  let enabled = $state(false)
+  let visible = $state(!document.hidden)
   let lock: WakeLockSentinel | undefined
-  let failed = false
+  let failed = $state(false)
   let serial = 0
 
   // A pending request may finish after a pause or a route change.
@@ -37,11 +41,13 @@
       if (id === serial) failed = true
     }
   }
-  $: void setAwake(enabled && running && visible)
+  $effect(() => {
+    void setAwake(enabled && running && visible)
+  })
   onDestroy(() => void setAwake(false))
 </script>
 
-<svelte:document on:visibilitychange={() => (visible = !document.hidden)} />
+<svelte:document onvisibilitychange={() => (visible = !document.hidden)} />
 {#if 'wakeLock' in navigator}
   <label class="check">
     <input type="checkbox" bind:checked={enabled} />時計の作動中は画面を消灯させない

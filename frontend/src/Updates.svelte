@@ -2,27 +2,26 @@
   import { onMount } from 'svelte'
   import { online } from './app'
 
-  export let settings = false
-  export let disabled = false
+  interface Props {
+    settings?: boolean
+    disabled?: boolean
+  }
+
+  let { settings = false, disabled = false }: Props = $props()
   const enabled = import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext
   const manager = enabled ? navigator.serviceWorker : undefined
-  let registration: ServiceWorkerRegistration | undefined
-  let waiting: ServiceWorker | null = null
-  let installing = false
-  let checking = false
-  let applying = false
-  let hidden = false
-  let message = ''
+  let registration = $state<ServiceWorkerRegistration>()
+  let waiting: ServiceWorker | null = $state(null)
+  let installing = $state(false)
+  let checking = $state(false)
+  let applying = $state(false)
+  let hidden = $state(false)
+  let message = $state('')
   let alive = true
-  let connected = false
+  let connected = $state(false)
   let lastCheck = 0
   const listeners = new AbortController()
   const signal = listeners.signal
-  $: if ($online && !connected && registration) {
-    connected = true
-    void check(false)
-  }
-  $: if (!$online) connected = false
 
   function observe() {
     if (!registration || !alive) return
@@ -123,6 +122,15 @@
       finish(fallback)
     }
   }
+  $effect(() => {
+    if ($online && !connected && registration) {
+      connected = true
+      void check(false)
+    }
+  })
+  $effect(() => {
+    if (!$online) connected = false
+  })
 </script>
 
 {#if enabled && (settings || ((waiting || applying) && !hidden))}
@@ -131,18 +139,18 @@
       {#if settings}<h3>アプリの更新</h3>{:else}<b>新しい版を利用できます。</b>{/if}
       <div class="row">
         {#if waiting || applying}
-          <button disabled={applying || disabled || installing} on:click={apply}>
+          <button disabled={applying || disabled || installing} onclick={apply}>
             {applying ? '切り替え中…' : '更新して開き直す'}
           </button>
           {#if !settings}
-            <button class="link" disabled={applying} on:click={() => (hidden = true)}>
+            <button class="link" disabled={applying} onclick={() => (hidden = true)}>
               あとで
             </button>
           {/if}
         {:else if settings}
           <button
             disabled={!registration || checking || installing || !$online}
-            on:click={() => check(true)}
+            onclick={() => check(true)}
           >
             {installing ? '保存中…' : checking ? '確認中…' : '更新を確認'}
           </button>

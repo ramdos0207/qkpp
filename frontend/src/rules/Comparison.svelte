@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import Rules from './Rules.svelte'
   import Trial from './Trial.svelte'
   import {
@@ -12,20 +12,24 @@
   } from './samples'
   import { presetLabel, validateDraft, type Settings } from './types'
 
-  export let settings: Settings
-  export let seats: number
-  export let samples: Scenario[]
-  export let edit: (settings: Settings) => void
+  interface Props {
+    settings: Settings
+    seats: number
+    samples: Scenario[]
+    edit: (settings: Settings) => void
+  }
 
-  let config = structuredClone(settings)
-  let trial: Scenario | undefined
-  let results: [Result, Result][] = []
-  let compared = ''
-  let busy = false
-  let error = ''
-  let adjusting = false
-  $: invalid = validateDraft(config)
-  $: current = JSON.stringify(config) === compared
+  let { settings, seats, samples, edit }: Props = $props()
+
+  let config = $state(untrack(() => $state.snapshot(settings)))
+  let trial = $state<Scenario>()
+  let results: [Result, Result][] = $state([])
+  let compared = $state('')
+  let busy = $state(false)
+  let error = $state('')
+  let adjusting = $state(false)
+  const invalid = $derived(validateDraft(config))
+  const current = $derived(JSON.stringify(config) === compared)
 
   onMount(() => {
     void run()
@@ -35,7 +39,7 @@
     if (busy || validateDraft(config)) return
     busy = true
     error = ''
-    const next = structuredClone(config)
+    const next = $state.snapshot(config)
     try {
       results = await compare(next, seats, samples)
       compared = JSON.stringify(next)
@@ -61,11 +65,11 @@
   <div class="page stack">
     <div class="spread">
       <h1>ルール比較</h1>
-      <button disabled={busy || !!invalid} on:click={() => edit(config)}>ルールを編集</button>
+      <button disabled={busy || !!invalid} onclick={() => edit(config)}>ルールを編集</button>
     </div>
     <div class="spread">
       <strong>{presetLabel(config)}　{seats}人</strong>
-      <button aria-expanded={adjusting} disabled={busy} on:click={() => (adjusting = !adjusting)}>
+      <button aria-expanded={adjusting} disabled={busy} onclick={() => (adjusting = !adjusting)}>
         {adjusting ? '調整を閉じる' : 'ルールを調整'}
       </button>
     </div>
@@ -76,7 +80,7 @@
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="spread">
       <h2>判定結果　{samples.length}件</h2>
-      <button class="primary" disabled={busy || !!invalid} on:click={run}>再比較</button>
+      <button class="primary" disabled={busy || !!invalid} onclick={run}>再比較</button>
     </div>
     {#if busy}
       <p role="status">比較しています…</p>
@@ -89,7 +93,7 @@
         <section class="panel stack" aria-label={i + 1 + '件目'}>
           <div class="spread">
             <h3 class="number">{i + 1}.　{row.play}</h3>
-            <button on:click={() => (trial = row)}>この手を試す</button>
+            <button onclick={() => (trial = row)}>この手を試す</button>
           </div>
           <small class="number">
             場　{row.field || '空'}　手札{row.hand}枚　山札{row.remaining}枚{row.drew

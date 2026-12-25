@@ -1,12 +1,23 @@
 <script lang="ts">
   import { prefs } from '../app'
   import { ranks, label } from './notation'
-  export let draw: string
-  export let penalties: string
-  export let many = false
-  export let disabled = false
-  let target: 'draw' | 'penalty' | undefined
-  $: if (!many && target === 'penalty') target = undefined
+  interface Props {
+    draw: string
+    penalties: string
+    many?: boolean
+    disabled?: boolean
+  }
+
+  let {
+    draw = $bindable(),
+    penalties = $bindable(),
+    many = false,
+    disabled = false,
+  }: Props = $props()
+  let target = $state<'draw' | 'penalty'>()
+  $effect(() => {
+    if (!many && target === 'penalty') target = undefined
+  })
   function choose(rank: string) {
     if (target === 'draw') {
       draw = rank
@@ -22,7 +33,7 @@
       class="link"
       {disabled}
       aria-expanded={target === 'draw'}
-      on:click={() => (target = target === 'draw' ? undefined : 'draw')}
+      onclick={() => (target = target === 'draw' ? undefined : 'draw')}
     >
       引いた札を選ぶ
     </button>
@@ -32,7 +43,7 @@
         class="link"
         {disabled}
         aria-expanded={target === 'penalty'}
-        on:click={() => (target = target === 'penalty' ? undefined : 'penalty')}
+        onclick={() => (target = target === 'penalty' ? undefined : 'penalty')}
       >
         ペナルティの札を選ぶ
       </button>
@@ -45,19 +56,19 @@
       aria-label={target === 'draw' ? 'ドローの札' : 'ペナルティの札'}
     >
       {#each ranks as c}
-        <button type="button" {disabled} on:click={() => choose(c)}>
+        <button type="button" {disabled} onclick={() => choose(c)}>
           {label(c, $prefs.notation === 'numbers')}
         </button>
       {/each}
     </div>
     <div class="row">
       {#if target === 'penalty'}
-        <button {disabled} on:click={() => (penalties = penalties.slice(0, -1))}>1枚消す</button>
-        <button {disabled} on:click={() => (penalties = '')}>すべて消す</button>
+        <button {disabled} onclick={() => (penalties = penalties.slice(0, -1))}>1枚消す</button>
+        <button {disabled} onclick={() => (penalties = '')}>すべて消す</button>
       {:else}
-        <button {disabled} on:click={() => choose('')}>ドローなし</button>
+        <button {disabled} onclick={() => choose('')}>ドローなし</button>
       {/if}
-      <button type="button" on:click={() => (target = undefined)}>閉じる</button>
+      <button type="button" onclick={() => (target = undefined)}>閉じる</button>
     </div>
   {/if}
 </div>

@@ -7,10 +7,12 @@
   const handles = ['alpha', 'beta', 'gamma', 'delta', 'epsilon']
   type Progress = { running: boolean; completed: number; total: number; error: string | null }
   const status = query<Progress>('admin.seedStatus')
-  let starting = false
-  $: progress = $status.data
-  $: saved = progress && !progress.running && progress.completed === progress.total
-  $: if (progress || $status.error) starting = false
+  let starting = $state(false)
+  const progress = $derived($status.data)
+  const saved = $derived(progress && !progress.running && progress.completed === progress.total)
+  $effect(() => {
+    if (progress || $status.error) starting = false
+  })
 
   async function seed() {
     starting = true
@@ -45,7 +47,7 @@
 <div class="row">
   <button
     class="primary"
-    on:click={seed}
+    onclick={seed}
     disabled={!$online || !progress || starting || progress.running || saved}
   >
     初期データをシード

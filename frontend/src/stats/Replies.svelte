@@ -7,27 +7,35 @@
 
   type Counts = { count: number; answered: number }
   type Page = { total: number; rows: (Counts & { cards: string; number: string })[] }
-  export let rows: (Counts & { size: number; digits: number })[]
-  export let filters: {
-    scope: string
-    people: number
-    preset: string
-    matchType: string
-    days: number
+  interface Props {
+    rows: (Counts & { size: number; digits: number })[]
+    filters: {
+      scope: string
+      people: number
+      preset: string
+      matchType: string
+      days: number
+    }
+    size: number
   }
-  export let size: number
-  let input = ''
-  let term = ''
-  let offset = 0
-  let byValue = false
+
+  let { rows, filters, size = $bindable() }: Props = $props()
+  let input = $state('')
+  let term = $state('')
+  let offset = $state(0)
+  let byValue = $state(false)
   const limit = 30
 
-  $: sizes = [...new Set(rows.map((r) => r.size))].sort((a, b) => a - b)
-  $: if (!sizes.includes(size)) size = sizes[0] ?? 0
-  $: distribution = rows.filter((r) => r.size === size)
-  $: total = distribution.reduce((n, r) => n + r.count, 0)
-  $: answered = distribution.reduce((n, r) => n + r.answered, 0)
-  $: details = query<Page>('stats.replies', { ...filters, size, term, offset, byValue }, size > 0)
+  const sizes = $derived([...new Set(rows.map((r) => r.size))].sort((a, b) => a - b))
+  $effect(() => {
+    if (!sizes.includes(size)) size = sizes[0] ?? 0
+  })
+  const distribution = $derived(rows.filter((r) => r.size === size))
+  const total = $derived(distribution.reduce((n, r) => n + r.count, 0))
+  const answered = $derived(distribution.reduce((n, r) => n + r.answered, 0))
+  const details = $derived(
+    query<Page>('stats.replies', { ...filters, size, term, offset, byValue }, size > 0),
+  )
   function search(value: string) {
     offset = 0
     input = term = value.trim().toUpperCase()
@@ -55,7 +63,7 @@
   <div class="spread">
     <label class="row">
       <strong>返しの枚数</strong>
-      <select bind:value={size} on:change={() => search('')}>
+      <select bind:value={size} onchange={() => search('')}>
         {#each sizes as n}<option value={n}>{n}枚</option>{/each}
       </select>
     </label>
@@ -77,7 +85,13 @@
   </table>
   <div class="spread">
     <h3>札の並びと数</h3>
-    <form class="row" on:submit|preventDefault={() => search(input)}>
+    <form
+      class="row"
+      onsubmit={(event) => {
+        event.preventDefault()
+        search(input)
+      }}
+    >
       <input
         type="search"
         aria-label="札の並びまたは数"
@@ -86,8 +100,8 @@
         bind:value={input}
       />
       <button type="submit">検索</button>
-      {#if term}<button type="button" on:click={() => search('')}>解除</button>{/if}
-      <select aria-label="返しの並び順" bind:value={byValue} on:change={() => (offset = 0)}>
+      {#if term}<button type="button" onclick={() => search('')}>解除</button>{/if}
+      <select aria-label="返しの並び順" bind:value={byValue} onchange={() => (offset = 0)}>
         <option value={false}>出現率が高い順</option>
         <option value={true}>数が大きい順</option>
       </select>
@@ -113,7 +127,7 @@
                   <div class="row number">
                     <b>{row.cards}</b>
                     {#if row.number !== row.cards}
-                      <button class="link number" on:click={() => numberInfo(row.number)}>
+                      <button class="link number" onclick={() => numberInfo(row.number)}>
                         {row.number}
                       </button>
                     {/if}
@@ -130,9 +144,9 @@
     {/if}
     {#if page.total > limit || offset > 0}
       <div class="row" role="group" aria-label="返しのページ送り">
-        <button disabled={!offset} on:click={() => (offset -= limit)}>前へ</button>
+        <button disabled={!offset} onclick={() => (offset -= limit)}>前へ</button>
         <span class="num">{offset / limit + 1} / {Math.ceil(page.total / limit)}</span>
-        <button disabled={offset + limit >= page.total} on:click={() => (offset += limit)}>
+        <button disabled={offset + limit >= page.total} onclick={() => (offset += limit)}>
           次へ
         </button>
       </div>

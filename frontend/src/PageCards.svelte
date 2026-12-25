@@ -1,6 +1,10 @@
 <script lang="ts">
-  export let label: string
-  export let pages: { path: string; name: string }[]
+  interface Props {
+    label: string
+    pages: { path: string; name: string }[]
+  }
+
+  let { label, pages }: Props = $props()
 </script>
 
 {#if pages.length}

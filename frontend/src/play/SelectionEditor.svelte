@@ -1,8 +1,8 @@
 <script lang="ts">
+  import { onMount, tick, untrack } from 'svelte'
   import { cardsOnly } from './mode'
   import { hasRule } from '../rules/types'
-  import { onMount, tick } from 'svelte'
-  import { ArrowLeft, ArrowRight, Redo2, Undo2, X } from 'lucide-svelte'
+  import { ArrowLeft, ArrowRight, Redo2, Undo2, X } from '@lucide/svelte'
   import { prefs, sound } from '../app'
   import Card from '../Card.svelte'
   import Expression from './Expression.svelte'
@@ -21,53 +21,31 @@
   } from './sequence'
   import type { Active } from './api'
 
-  export let initial: Selection
-  export let startOnJoker = false
-  export let room: Active
-  export let order: number[]
-  export let accept: (value: Selection) => void
-  export let dismiss: () => void
+  interface Props {
+    initial: Selection
+    startOnJoker?: boolean
+    room: Active
+    order: number[]
+    accept: (value: Selection) => void
+    dismiss: () => void
+  }
+
+  let { initial, startOnJoker = false, room, order, accept, dismiss }: Props = $props()
 
   type Frame = Selection & { card: number }
   const symbols: Boundary[] = ['', '=', '*', '^']
   const labels = { '': 'つなぐ', '=': '=', '*': '×', '^': '指数' }
-  let current: Frame = { ...initial, card: initial.tokens.find(numeric) ?? -1 }
-  let back: Frame[] = []
-  let forward: Frame[] = []
-  let replacing = false
-  let declaring = false
-  let dialog: HTMLDialogElement
-  let strip: HTMLElement
-  let expression: HTMLElement
-  let buttons: HTMLButtonElement[] = []
-
-  $: hand = room.view.hands[room.me!]
-  $: settings = room.config.settings
-  $: symbolsOnly = cardsOnly(settings)
-  $: factors = hasRule(settings, 'factors') && !symbolsOnly
-  $: tokens = current.tokens
-  $: cursor = current.card
-  $: chosen = tokens.filter(numeric)
-  $: used = new Set(chosen)
-  $: remaining = order.filter((i) => !used.has(i) && hand[i])
-  $: pos = chosen.indexOf(cursor)
-  $: made = draft(tokens, hand, current.declared, settings.base, symbolsOnly)
-  $: marker = boundary(tokens, cursor)
-  $: reverse = reverseNumber(tokens, cursor)
-  $: part = factors ? factorEdits(tokens, cursor) : undefined
-  $: leading = atStart(tokens, cursor)
-  $: wildcard = made.needs.indexOf(cursor)
-  $: pending = made.needs.filter(
-    (id) =>
-      current.declared[id] === undefined || (current.declared[id] === 0 && atStart(tokens, id)),
+  let current: Frame = $state(
+    untrack(() => ({ ...initial, card: initial.tokens.find(numeric) ?? -1 })),
   )
-  $: nextX =
-    wildcard < 0 ? [] : [...made.needs.slice(wildcard + 1), ...made.needs.slice(0, wildcard)]
-  $: nextPending = nextX.find((id) => pending.includes(id))
-  $: canReplace = chosen.length > 1 || remaining.length > 0
-  $: if (strip) void reveal(cursor)
-  $: text = made.text
-  $: if (expression && text) void showNumber(text, pos)
+  let back: Frame[] = $state([])
+  let forward: Frame[] = $state([])
+  let replacing = $state(false)
+  let declaring = $state(false)
+  let dialog = $state<HTMLDialogElement>()!
+  let strip = $state<HTMLElement>()!
+  let expression = $state<HTMLElement>()!
+  let buttons: HTMLButtonElement[] = $state([])
 
   onMount(() => {
     dialog.showModal()
@@ -220,15 +198,49 @@
     } else return
     event.preventDefault()
   }
+  const hand = $derived(room.view.hands[room.me!])
+  const settings = $derived(room.config.settings)
+  const symbolsOnly = $derived(cardsOnly(settings))
+  const factors = $derived(hasRule(settings, 'factors') && !symbolsOnly)
+  const tokens = $derived(current.tokens)
+  const cursor = $derived(current.card)
+  const chosen = $derived(tokens.filter(numeric))
+  const used = $derived(new Set(chosen))
+  const remaining = $derived(order.filter((i) => !used.has(i) && hand[i]))
+  const pos = $derived(chosen.indexOf(cursor))
+  const made = $derived(draft(tokens, hand, current.declared, settings.base, symbolsOnly))
+  const marker = $derived(boundary(tokens, cursor))
+  const reverse = $derived(reverseNumber(tokens, cursor))
+  const part = $derived(factors ? factorEdits(tokens, cursor) : undefined)
+  const leading = $derived(atStart(tokens, cursor))
+  const wildcard = $derived(made.needs.indexOf(cursor))
+  const pending = $derived(
+    made.needs.filter(
+      (id) =>
+        current.declared[id] === undefined || (current.declared[id] === 0 && atStart(tokens, id)),
+    ),
+  )
+  const nextX = $derived(
+    wildcard < 0 ? [] : [...made.needs.slice(wildcard + 1), ...made.needs.slice(0, wildcard)],
+  )
+  const nextPending = $derived(nextX.find((id) => pending.includes(id)))
+  const canReplace = $derived(chosen.length > 1 || remaining.length > 0)
+  $effect(() => {
+    if (strip) void reveal(cursor)
+  })
+  const text = $derived(made.text)
+  $effect(() => {
+    if (expression && text) void showNumber(text, pos)
+  })
 </script>
 
-<svelte:window on:keydown={keydown} on:pointerdown={() => (declaring = false)} />
+<svelte:window onkeydown={keydown} onpointerdown={() => (declaring = false)} />
 
-<dialog closedby="any" bind:this={dialog} aria-labelledby="edit-play" on:close={dismiss}>
+<dialog closedby="any" bind:this={dialog} aria-labelledby="edit-play" onclose={dismiss}>
   <div class="editor">
     <div class="spread">
       <h2 id="edit-play">{factors ? '札と式を編集' : '選んだ札を編集'}</h2>
-      <button class="icon" aria-label="閉じる" on:click={() => dialog.close()}>
+      <button class="icon" aria-label="閉じる" onclick={() => dialog.close()}>
         <X size={20} />
       </button>
     </div>
@@ -258,7 +270,7 @@
               class="bare card"
               class:marked={cursor === token}
               aria-pressed={cursor === token}
-              on:click={() => mark(token)}
+              onclick={() => mark(token)}
             >
               <Card card={hand[token]} size={40} />
               {#if made.needs.includes(token)}
@@ -271,21 +283,21 @@
         {/each}
       </div>
       <div class="row tools">
-        <button class="icon" aria-label="左へ動かす" disabled={pos <= 0} on:click={() => shift(-1)}>
+        <button class="icon" aria-label="左へ動かす" disabled={pos <= 0} onclick={() => shift(-1)}>
           <ArrowLeft size={18} />
         </button>
         <button
           class="icon"
           aria-label="右へ動かす"
           disabled={pos + 1 >= chosen.length}
-          on:click={() => shift(1)}
+          onclick={() => shift(1)}
         >
           <ArrowRight size={18} />
         </button>
         <button
           disabled={!reverse}
           title="この数の札を逆順にする"
-          on:click={() => reverse && change(reverse)}
+          onclick={() => reverse && change(reverse)}
         >
           逆順
         </button>
@@ -293,18 +305,18 @@
           class:marked={replacing}
           aria-pressed={replacing}
           disabled={!canReplace}
-          on:click={() => (replacing = !replacing)}
+          onclick={() => (replacing = !replacing)}
         >
           差し替え
         </button>
-        <button on:click={remove}>外す</button>
+        <button onclick={remove}>外す</button>
       </div>
       {#if wildcard >= 0}
         <div class="declare">
           <div class="spread">
             <b aria-live="polite">{pos + 1}枚目のXを宣言</b>
             {#if nextX.length}
-              <button class="link" on:click={() => jumpTo(nextPending ?? nextX[0])}>次のXへ</button>
+              <button class="link" onclick={() => jumpTo(nextPending ?? nextX[0])}>次のXへ</button>
             {/if}
           </div>
           <div class="palette" role="group" aria-label="Xの値">
@@ -315,7 +327,7 @@
                 disabled={value === 0 && leading}
                 aria-pressed={current.declared[cursor] === value}
                 aria-label={value + 'を宣言'}
-                on:click={() => declare(value)}
+                onclick={() => declare(value)}
               >
                 {value}
               </button>
@@ -328,7 +340,7 @@
           {/if}
         </div>
       {:else if pending.length}
-        <button on:click={() => jumpTo(pending[0])}>宣言が必要なXへ　残り{pending.length}枚</button>
+        <button onclick={() => jumpTo(pending[0])}>宣言が必要なXへ　残り{pending.length}枚</button>
       {/if}
       {#if factors}
         <div class="row tools symbols" role="group" aria-label="式の記号">
@@ -339,7 +351,7 @@
               class:marked={marker === symbol}
               title={symbol === '=' && tokens.includes('=') ? '＝の位置を移す' : labels[symbol]}
               disabled={!setBoundary(tokens, cursor, symbol)}
-              on:click={() => separate(symbol)}
+              onclick={() => separate(symbol)}
             >
               {labels[symbol]}
             </button>
@@ -354,7 +366,7 @@
                 aria-label="指数ごと前の因数と交換"
                 title="指数ごと前へ"
                 disabled={!part.earlier}
-                on:click={() => movePart(part?.earlier)}
+                onclick={() => movePart(part?.earlier)}
               >
                 <ArrowLeft size={16} />
               </button>
@@ -363,12 +375,12 @@
                 aria-label="指数ごと次の因数と交換"
                 title="指数ごと後ろへ"
                 disabled={!part.later}
-                on:click={() => movePart(part?.later)}
+                onclick={() => movePart(part?.later)}
               >
                 <ArrowRight size={16} />
               </button>
             {/if}
-            <button on:click={() => movePart(part?.remove)}>因数を外す</button>
+            <button onclick={() => movePart(part?.remove)}>因数を外す</button>
           </div>
         {/if}
       {/if}
@@ -380,7 +392,7 @@
             <small class="muted">{pos + 1}枚目の後に手札を追加できます。</small>
           {/if}
           {#if tokens.includes('=')}
-            <button class="link clear" on:click={() => change(chosen)}>記号を全解除</button>
+            <button class="link clear" onclick={() => change(chosen)}>記号を全解除</button>
           {/if}
         </div>
       {/if}
@@ -391,14 +403,14 @@
         <button
           class="link"
           disabled={replacing}
-          on:click={() => change(insertAfter(tokens, cursor, remaining), remaining.at(-1)!)}
+          onclick={() => change(insertAfter(tokens, cursor, remaining), remaining.at(-1)!)}
         >
           まとめて追加
         </button>
       </div>
       <div class="remaining" role="group" aria-label="残りの札">
         {#each remaining as card (card)}
-          <button class="bare" on:click={() => add(card)}>
+          <button class="bare" onclick={() => add(card)}>
             <Card card={hand[card]} size={40} />
           </button>
         {/each}
@@ -410,7 +422,7 @@
           class="icon"
           aria-label="編集を戻す"
           disabled={!back.length}
-          on:click={() => history()}
+          onclick={() => history()}
         >
           <Undo2 size={18} />
         </button>
@@ -418,14 +430,14 @@
           class="icon"
           aria-label="編集をやり直す"
           disabled={!forward.length}
-          on:click={() => history(true)}
+          onclick={() => history(true)}
         >
           <Redo2 size={18} />
         </button>
       </div>
       <button
         class="primary"
-        on:click={() => {
+        onclick={() => {
           accept({ tokens, declared: current.declared })
           dialog.close()
         }}

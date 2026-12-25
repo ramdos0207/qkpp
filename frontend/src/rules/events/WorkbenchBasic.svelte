@@ -6,11 +6,15 @@
   import NumberKinds, { knownKinds } from '../NumberKinds.svelte'
   import type { Data } from './preset-editor'
 
-  export let p: Data
-  export let inactive = false
-  export let invalidParams = false
-  export let set: (row: Data, key: string, value: unknown) => void
-  export let commit: () => void
+  interface Props {
+    p: Data
+    inactive?: boolean
+    invalidParams?: boolean
+    set: (row: Data, key: string, value: unknown) => void
+    commit: () => void
+  }
+
+  let { p, inactive = false, invalidParams = $bindable(false), set, commit }: Props = $props()
 
   const labels: Record<string, string> = {
     handSize: '配札枚数',
@@ -34,7 +38,7 @@
       ゲーム名<input
         value={p.name ?? ''}
         maxlength="80"
-        on:change={(e) => set(p, 'name', e.currentTarget.value)}
+        onchange={(e) => set(p, 'name', e.currentTarget.value)}
       />
     </label>
     {#each groups as group}
@@ -52,7 +56,7 @@
                   <input
                     type="checkbox"
                     checked={v}
-                    on:change={(e) => set(p.params, k, e.currentTarget.checked)}
+                    onchange={(e) => set(p.params, k, e.currentTarget.checked)}
                   />
                   {labels[k] ?? k}
                 </label>
@@ -71,10 +75,7 @@
                 <label class="field">
                   {labels[k] ?? k}
                   {#if k === 'refill' && ['fifo', 'shuffle', 'none'].includes(v)}
-                    <select
-                      value={v}
-                      on:change={(e) => set(p.params, k, e.currentTarget.value)}
-                    >
+                    <select value={v} onchange={(e) => set(p.params, k, e.currentTarget.value)}>
                       <option value="fifo">古い順</option>
                       <option value="shuffle">シャッフル</option>
                       <option value="none">補充しない</option>
@@ -83,10 +84,10 @@
                     <input
                       type="number"
                       value={v}
-                      on:change={(e) => set(p.params, k, e.currentTarget.valueAsNumber)}
+                      onchange={(e) => set(p.params, k, e.currentTarget.valueAsNumber)}
                     />
                   {:else}
-                    <input value={v} on:change={(e) => set(p.params, k, e.currentTarget.value)} />
+                    <input value={v} onchange={(e) => set(p.params, k, e.currentTarget.value)} />
                   {/if}
                 </label>
               {/if}
@@ -107,14 +108,14 @@
         <input
           type="checkbox"
           checked={p.book?.type === 'decimal'}
-          on:change={(e) => set(p, 'book', e.currentTarget.checked ? { type: 'decimal' } : null)}
+          onchange={(e) => set(p, 'book', e.currentTarget.checked ? { type: 'decimal' } : null)}
         />
         出した十進数を図鑑に自己申告する
       </label>
       <label class="field">
         botの仮配札で復元する情報<select
           value={p.simulation ?? ''}
-          on:change={(e) => set(p, 'simulation', e.currentTarget.value || null)}
+          onchange={(e) => set(p, 'simulation', e.currentTarget.value || null)}
         >
           <option value="">指定なし</option>
           <option value="numbers">素数大富豪</option>

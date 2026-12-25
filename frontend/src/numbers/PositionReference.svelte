@@ -8,17 +8,21 @@
   import { position, zoneName, type Content, type Recording } from './position'
   import type { Reference } from './position-drafts'
 
-  export let value: Content
-  export let source: Reference
-  export let open: (recording: Recording) => void
+  interface Props {
+    value: Content
+    source: Reference
+    open: (recording: Recording) => void
+  }
 
-  let analysis: PositionLab | undefined
-  let checked: MoveRecord[] | undefined
-  let first = -1
-  let error = ''
-  let stopped = ''
-  let showAll = false
-  const symbolsOnly = cardsOnly(value.settings)
+  let { value, source, open }: Props = $props()
+
+  let analysis = $state<PositionLab>()
+  let checked = $state<MoveRecord[]>()
+  let first = $state(-1)
+  let error = $state('')
+  let stopped = $state('')
+  let showAll = $state(false)
+  const symbolsOnly = $derived(cardsOnly(value.settings))
 
   function describe(m: MoveRecord, onlyCards: boolean) {
     const parts: string[] = []
@@ -71,11 +75,11 @@
     <span class="number">{source.log.length}手</span>
   </div>
   <div class="row">
-    <button disabled={!!analysis} on:click={compare}>
+    <button disabled={!!analysis} onclick={compare}>
       {analysis ? '照合中…' : '同じ手順を試す'}
     </button>
     {#if checked?.length}
-      <button on:click={() => checked && open({ log: checked, cursor: first < 0 ? 0 : first })}>
+      <button onclick={() => checked && open({ log: checked, cursor: first < 0 ? 0 : first })}>
         {first >= 0 ? '違いの直前を検討' : '卓で検討'}
       </button>
     {/if}
@@ -114,7 +118,7 @@
               <div>
                 <button
                   class="link"
-                  on:click={() => checked && open({ log: checked, cursor: i + 1 })}
+                  onclick={() => checked && open({ log: checked, cursor: i + 1 })}
                 >
                   {i + 1}手目の後を検討
                 </button>

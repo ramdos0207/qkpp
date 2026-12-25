@@ -1,12 +1,18 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import { numeric, type Declared, type Token } from './draft'
 
-  export let tokens: Token[]
-  export let hand: string[]
-  export let declared: Declared
-  export let change: (next: Declared) => void
-  $: indices = tokens.filter(numeric)
-  $: jokers = indices.filter((i) => hand[i] === 'X')
+  interface Props {
+    tokens: Token[]
+    hand: string[]
+    declared: Declared
+    change: (next: Declared) => void
+    children?: Snippet
+  }
+
+  let { tokens, hand, declared, change, children }: Props = $props()
+  const indices = $derived(tokens.filter(numeric))
+  const jokers = $derived(indices.filter((i) => hand[i] === 'X'))
 
   function choose(index: number, value: string) {
     const next = { ...declared }
@@ -18,12 +24,12 @@
 
 {#if jokers.length}
   <div class="row declarations">
-    <slot />
+    {@render children?.()}
     {#each jokers as idx (idx)}
       {@const pos = tokens.indexOf(idx)}
       <label class="row joker">
         {indices.indexOf(idx) + 1}枚目のX
-        <select value={declared[idx] ?? ''} on:change={(e) => choose(idx, e.currentTarget.value)}>
+        <select value={declared[idx] ?? ''} onchange={(e) => choose(idx, e.currentTarget.value)}>
           <option value="">未定</option>
           {#each Array(14) as _, val}
             <option value={val} disabled={val === 0 && (pos === 0 || !numeric(tokens[pos - 1]))}>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { call, jstDay, me, online, sound } from '../app'
   import {
     type Score,
@@ -15,12 +15,16 @@
   import LearningTable from './LearningTable.svelte'
   import MoveLog from '../play/Score.svelte'
 
-  export let mode: RaceMode
-  const daily = mode.path === 'daily'
-  const autoStart = takeRaceStart(mode.path)
-  let run: Run | undefined
-  let moves: MoveRecord[] = []
-  $: room = run && raceRoom(run, moves)
+  interface Props {
+    mode: RaceMode
+  }
+
+  let { mode }: Props = $props()
+  const daily = $derived(mode.path === 'daily')
+  const autoStart = untrack(() => takeRaceStart(mode.path))
+  let run = $state<Run>()
+  let moves: MoveRecord[] = $state([])
+  const room = $derived(run && raceRoom(run, moves))
   function describe(m: MoveRecord) {
     return m.penalty
       ? '誤宣言・+10秒'
@@ -31,14 +35,14 @@
           : ''
   }
   let sync = 0
-  let time = 0
-  let busy = autoStart
-  let error = ''
-  let rankingError = ''
-  let scores: Score[] = []
-  let givingUp = false
-  let currentDay = $jstDay
-  let notice = ''
+  let time = $state(0)
+  let busy = $state(autoStart)
+  let error = $state('')
+  let rankingError = $state('')
+  let scores: Score[] = $state([])
+  let givingUp = $state(false)
+  let currentDay = $state($jstDay)
+  let notice = $state('')
   let revision = 0
   async function ranking() {
     const request = ++revision
@@ -64,9 +68,13 @@
     givingUp = false
     error = ''
   }
-  $: if (daily && currentDay !== $jstDay) rollover($jstDay)
-  $: showRanking = !busy && !run?.hand.length
-  $: if ($online && showRanking && (!daily || currentDay === $jstDay)) void ranking()
+  $effect(() => {
+    if (daily && currentDay !== $jstDay) rollover($jstDay)
+  })
+  const showRanking = $derived(!busy && !run?.hand.length)
+  $effect(() => {
+    if ($online && showRanking && (!daily || currentDay === $jstDay)) void ranking()
+  })
   onMount(() => {
     if (autoStart) void submit()
     const timer = window.setInterval(() => {
@@ -126,10 +134,11 @@
     <div class="stack panel">
       <p>{mode.deal}</p>
       <p>{raceRules}<br />{racePenalties}</p>
-      <div><button class="primary" on:click={() => submit()}>開始</button></div>
+      <div><button class="primary" onclick={() => submit()}>開始</button></div>
     </div>
   {:else if room}
     {#if run.hand.length}
+      {@const race = run}
       {#key run.id}
         <LearningTable
           {room}
@@ -140,24 +149,24 @@
           quiz={{ title: '手札を出し切る', cards: [], text: 'あと' + run.hand.length + '枚' }}
           exercise={{ pass: false, draw: true, drawLabel: '引く +3秒' }}
         >
-          <svelte:fragment slot="above">
-            {#if run.mistake}<p class="error" role="status">
+          {#snippet above()}
+            {#if race.mistake}<p class="error" role="status">
                 誤宣言で10秒加算されました。札を組み直してください。
               </p>{/if}
-          </svelte:fragment>
+          {/snippet}
           <div class="row">
             {#if givingUp}
-              <button class="danger" disabled={busy} on:click={() => submit()}>
+              <button class="danger" disabled={busy} onclick={() => submit()}>
                 最初からやり直す
               </button>
-              <button on:click={() => (givingUp = false)}>戻る</button>
-            {:else}<button class="link" disabled={busy} on:click={() => (givingUp = true)}>
+              <button onclick={() => (givingUp = false)}>戻る</button>
+            {:else}<button class="link" disabled={busy} onclick={() => (givingUp = true)}>
                 やり直す
               </button>{/if}
           </div>
-          <svelte:fragment slot="side">
+          {#snippet side()}
             <MoveLog {room} title="手順" labelFor={describe} />
-          </svelte:fragment>
+          {/snippet}
         </LearningTable>
       {/key}
     {:else}
@@ -169,7 +178,7 @@
         <strong class="accent">
           {run.record ? '自己ベストです。' : 'すべての札を出し切りました。'}
         </strong>
-        <button class="primary" disabled={busy} on:click={() => submit()}>もう一度</button>
+        <button class="primary" disabled={busy} onclick={() => submit()}>もう一度</button>
       </div>
     {/if}
     {#if !run.hand.length && run.log.length}<div class="row">

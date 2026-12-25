@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy, untrack } from 'svelte'
   import { saveFile } from './browser'
   import {
     prefs,
@@ -16,17 +17,16 @@
     sound,
     ink,
   } from './app'
-  import { onDestroy } from 'svelte'
   import { levels } from './play/api'
   import Card from './Card.svelte'
   import Updates from './Updates.svelte'
   import HomeSettings from './HomeSettings.svelte'
   import { selectedLinks } from './destinations'
-  let initial = { ...$prefs }
-  let form: Preferences = { ...initial }
-  let loaded = false
-  let saving = false
-  let error = ''
+  let initial = $state({ ...$prefs })
+  let form: Preferences = $state(untrack(() => ({ ...initial })))
+  let loaded = $state(false)
+  let saving = $state(false)
+  let error = $state('')
   const options = [
     ['controls', '操作'],
     ['display', '表示'],
@@ -36,9 +36,8 @@
     ['a11y', 'アクセシビリティ'],
     ['backup', '書き出し・読み込み'],
   ] as const
-  let panel: string = options.find(([key]) => key === $route[1])?.[0] || options[0][0]
-  $: panel = options.find(([key]) => key === $route[1])?.[0] || options[0][0]
-  $: preview = panel === 'display' || panel === 'a11y'
+  let panel: string = $derived(options.find(([key]) => key === $route[1])?.[0] || options[0][0])
+  const preview = $derived(panel === 'display' || panel === 'a11y')
   const keys = [
     ['playKey', '出す'],
     ['passKey', 'パス'],
@@ -91,9 +90,16 @@
     form = merged
     if (pending) toast('別の端末で設定が変わりました。編集中の項目はそのままです。')
   }
-  $: if ($ready) sync($me)
-  $: if (loaded) prefs.set(normalize(form))
-  $: changed = JSON.stringify(initial) !== JSON.stringify(form)
+  $effect(() => {
+    if ($ready) {
+      const user = $me
+      untrack(() => sync(user))
+    }
+  })
+  $effect(() => {
+    if (loaded) prefs.set(normalize(form))
+  })
+  const changed = $derived(JSON.stringify(initial) !== JSON.stringify(form))
   onDestroy(() => {
     active = false
     if (loaded && $me.id === owner) prefs.set(initial)
@@ -199,7 +205,7 @@
   <div class="tabs">
     {#each options as [key, label]}<button
         class:active={panel === key}
-        on:click={() => (panel = key)}
+        onclick={() => (panel = key)}
       >
         {label}
       </button>{/each}
@@ -235,7 +241,7 @@
               {#each keys as [key, label]}
                 <label class="field">
                   {label}
-                  <input readonly value={form[key]} on:keydown={(e) => shortcut(e, key)} />
+                  <input readonly value={form[key]} onkeydown={(e) => shortcut(e, key)} />
                 </label>
               {/each}
             </div>
@@ -306,7 +312,7 @@
             <div class="row">
               <input id={key} type="color" bind:value={form[key]} />
               <output class="num">{form[key]}</output>
-              <button aria-label={label + 'を戻す'} on:click={() => (form[key] = defaults[key])}>
+              <button aria-label={label + 'を戻す'} onclick={() => (form[key] = defaults[key])}>
                 戻す
               </button>
             </div>
@@ -321,7 +327,7 @@
                   aria-pressed={form.accent === color}
                   style:background={color}
                   style:color={ink(color)}
-                  on:click={() => (form.accent = color)}
+                  onclick={() => (form.accent = color)}
                 >
                   {form.accent === color ? '選択' : ''}
                 </button>
@@ -334,11 +340,11 @@
           効果音　{form.volume}%<input type="range" min="0" max="100" bind:value={form.volume} />
         </label>
         <div class="row">
-          <button on:click={() => sound('turn')}>手番の音</button><button
-            on:click={() => sound('card')}
+          <button onclick={() => sound('turn')}>手番の音</button><button
+            onclick={() => sound('card')}
           >
             札の音
-          </button><button on:click={() => sound('win')}>勝利の音</button>
+          </button><button onclick={() => sound('win')}>勝利の音</button>
         </div>
         <label class="check">
           <input type="checkbox" bind:checked={form.cardSounds} />札を選ぶ音・出す音を鳴らす
@@ -351,7 +357,7 @@
               <option value={10}>10秒前</option><option value={30}>30秒前</option>
             </select>
           </label>
-          <button on:click={() => sound('clock')}>警告音を試す</button>
+          <button onclick={() => sound('clock')}>警告音を試す</button>
         </div>
         <label class="check">
           <input
@@ -385,7 +391,7 @@
           <input
             type="checkbox"
             bind:checked={form.desktop}
-            on:change={() => queueMicrotask(desktop)}
+            onchange={() => queueMicrotask(desktop)}
           />ブラウザ通知を使う
         </label>
         <small class="muted">
@@ -409,7 +415,7 @@
       {:else if panel === 'backup'}
         <section class="stack">
           <h2>環境設定の書き出し</h2>
-          <div><button on:click={exportFile}>ファイルに書き出す</button></div>
+          <div><button onclick={exportFile}>ファイルに書き出す</button></div>
         </section>
         <hr />
         <section class="stack">
@@ -418,7 +424,7 @@
             type="file"
             aria-label="設定ファイル"
             accept=".json,application/json"
-            on:change={(event) => importFile(event.currentTarget)}
+            onchange={(event) => importFile(event.currentTarget)}
           />
           <p>読み込んだ内容は「設定を保存」を押すと確定します。</p>
         </section>
@@ -477,17 +483,17 @@
   {#if error}<p role="alert" class="error">{error}</p>{/if}
   <div class="spread">
     <div class="row">
-      <button class="primary" disabled={!changed || saving} on:click={save}>設定を保存</button>
+      <button class="primary" disabled={!changed || saving} onclick={save}>設定を保存</button>
       <button
         disabled={!changed || saving}
-        on:click={() => {
+        onclick={() => {
           form = { ...initial }
           error = ''
         }}
       >
         取り消す
       </button>
-      <button on:click={() => (form = { ...defaults })}>初期値に戻す</button>
+      <button onclick={() => (form = { ...defaults })}>初期値に戻す</button>
     </div>
     <small class="muted">
       {$me.guest ? 'この端末に保存します。' : '登録したアカウントで共有します。'}{changed

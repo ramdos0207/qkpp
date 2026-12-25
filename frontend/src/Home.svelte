@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowRight, ChevronRight, Plus, Search } from 'lucide-svelte'
+  import { ArrowRight, ChevronRight, Plus, Search } from '@lucide/svelte'
   import {
     me,
     prefs,
@@ -33,22 +33,21 @@
   import Card from './Card.svelte'
   import Updates from './Updates.svelte'
 
-  let lobby: Lobby = { online: 0, rooms: [] }
-  let busy = false
-  let loaded = false
-  let input = ''
-  let opponent = profiles[cached('level', 2) - 1]?.id ?? 'easy'
-  let daily = ''
-  let puzzle: { title: string; solved: boolean } | undefined
-  let collected = 0
+  let lobby: Lobby = $state({ online: 0, rooms: [] })
+  let busy = $state(false)
+  let loaded = $state(false)
+  let input = $state('')
+  let opponent = $state(profiles[cached('level', 2) - 1]?.id ?? 'easy')
+  let daily = $state('')
+  let puzzle = $state<{ title: string; solved: boolean }>()
+  let collected = $state(0)
   const stars = new Map(ulam(11).map(({ x, y, n }) => [x + 11 * y, Number(n)]))
-  let illuminated = new Set<number>()
+  let illuminated = $state(new Set<number>())
   const queue = queueRefresh(refresh)
   onDestroy(queue.stop)
   let lastRead = 0
   let date = -1
   let lastUser = ''
-  $: if ($online) void queue.load($lobbyRevision)
   async function refresh() {
     try {
       const state = await call<Lobby>('play.lobby')
@@ -88,8 +87,6 @@
     if (profile) remember('level', profile.level)
     void run(() => solo(preset($prefs.botPreset), opponent, $prefs.botSeats))
   }
-  $: links = selectedLinks($prefs.homeLinks)
-  $: rooms = lobby.rooms.filter((r) => !r.paused).sort((a, b) => priority(b) - priority(a))
   function priority(r: Summary) {
     return r.myTurn ? 5 : r.joined ? 4 : r.invited ? 3 : roomEntry(r).action === 'join' ? 2 : 1
   }
@@ -98,6 +95,13 @@
     if (!value) go('/math')
     else go('/math/lookup/' + encodeURIComponent(value))
   }
+  $effect(() => {
+    if ($online) void queue.load($lobbyRevision)
+  })
+  const links = $derived(selectedLinks($prefs.homeLinks))
+  const rooms = $derived(
+    lobby.rooms.filter((r) => !r.paused).sort((a, b) => priority(b) - priority(a)),
+  )
 </script>
 
 <Updates disabled={busy} />
@@ -106,7 +110,7 @@
     <div class="headline">
       <h1>素数大富豪</h1>
       <div class="row">
-        <button class="create" disabled={!$online || busy} on:click={() => run(() => create())}>
+        <button class="create" disabled={!$online || busy} onclick={() => run(() => create())}>
           <Plus size={20} />部屋を作る
         </button>
         <a href="#/learn/tutorial" class="button how">遊び方</a>
@@ -129,7 +133,13 @@
       <h2>素数判定</h2>
       <ArrowRight size={20} />
     </a>
-    <form class="row" on:submit|preventDefault={lookup}>
+    <form
+      class="row"
+      onsubmit={(event) => {
+        event.preventDefault()
+        lookup()
+      }}
+    >
       <input
         aria-label="数字または札"
         placeholder="数字または札（例：QK）"
@@ -182,7 +192,7 @@
                 </b>
                 <small class="num">{room.seats}{room.capacity ? '/' + room.capacity : ''}人</small>
               </div>
-              <button disabled={busy || !$online} on:click={() => run(() => enterRoom(room))}>
+              <button disabled={busy || !$online} onclick={() => run(() => enterRoom(room))}>
                 {entry.label}
               </button>
             </div>
@@ -211,7 +221,7 @@
       </div>
       <div class="row">
         <BotSelect target={$prefs.botPreset} bind:value={opponent} disabled={busy} />
-        <button disabled={!$online || busy} on:click={bot}>対局開始</button>
+        <button disabled={!$online || busy} onclick={bot}>対局開始</button>
       </div>
     </section>
     <nav
@@ -222,7 +232,7 @@
     >
       {#each links as link}
         {#if link.path === 'feedback'}
-          <button class="bare" aria-haspopup="dialog" on:click={() => feedbackOpen.set(true)}>
+          <button class="bare" aria-haspopup="dialog" onclick={() => feedbackOpen.set(true)}>
             {link.name}<ChevronRight size={16} />
           </button>
         {:else}

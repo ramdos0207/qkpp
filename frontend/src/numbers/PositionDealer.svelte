@@ -1,26 +1,34 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import { hasRule, validateDraft, type Review } from '../rules/types'
   import { PositionLab } from './position-lab'
   import { parse, zoneName, type Content, type Placement } from './position'
   import { remainingDeck } from './position-pack'
 
-  export let value: Content
-  export let dealing: boolean
-  export let place: (next: Partial<Placement>, notice: string) => void
-
-  let seed = 57
-  let lastCount = value.hands.length
-  let people = Math.min(16, lastCount)
-  let first: number | null = null
-  let error = ''
-  let active: PositionLab | undefined
-  $: if (lastCount !== value.hands.length) {
-    lastCount = value.hands.length
-    people = Math.min(16, lastCount)
+  interface Props {
+    value: Content
+    dealing: boolean
+    place: (next: Partial<Placement>, notice: string) => void
   }
-  $: diamond = hasRule(value.settings, 'diamondStart')
-  $: if (first !== null && first >= people) first = null
+
+  let { value, dealing = $bindable(), place }: Props = $props()
+
+  let seed = $state(57)
+  let lastCount = $state(untrack(() => value.hands.length))
+  let people = $state(untrack(() => Math.min(16, lastCount)))
+  let first: number | null = $state(null)
+  let error = $state('')
+  let active: PositionLab | undefined
+  $effect(() => {
+    if (lastCount !== value.hands.length) {
+      lastCount = value.hands.length
+      people = Math.min(16, lastCount)
+    }
+  })
+  const diamond = $derived(hasRule(value.settings, 'diamondStart'))
+  $effect(() => {
+    if (first !== null && first >= people) first = null
+  })
   onDestroy(() => active?.close())
 
   async function deal(append = false) {
@@ -111,16 +119,16 @@
         配札番号
         <input type="number" inputmode="numeric" min="0" max="4294967295" bind:value={seed} />
       </label>
-      <button on:click={() => (seed = crypto.getRandomValues(new Uint32Array(1))[0])}>
+      <button onclick={() => (seed = crypto.getRandomValues(new Uint32Array(1))[0])}>
         番号を変える
       </button>
     </div>
     <div>
-      <button on:click={() => deal()}>配置を入れ替えて配る</button>
+      <button onclick={() => deal()}>配置を入れ替えて配る</button>
     </div>
     {#if !hasRule(value.settings, 'dealAll') || hasRule(value.settings, 'draw')}
       <div>
-        <button on:click={() => deal(true)}>残りの札だけ山札に足す</button>
+        <button onclick={() => deal(true)}>残りの札だけ山札に足す</button>
       </div>
       <small class="muted">
         山札の末尾に追加します。スート未指定の札は同じ数字の札に対応させます。

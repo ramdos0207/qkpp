@@ -1,21 +1,40 @@
 <script lang="ts">
-  import { Maximize, Minimize } from 'lucide-svelte'
+  import { Maximize, Minimize } from '@lucide/svelte'
   import { clock, times, type Frame, type Setup } from './board'
 
-  export let setup: Setup
-  export let frame: Frame
-  export let elapsed: number
-  export let places: number[]
-  export let complete: boolean
-  export let busy: boolean
-  export let editing: boolean
-  export let low: boolean
-  export let warningMs: number
-  export let fullscreen: boolean
-  export let switchSeat: (i: number) => void
-  export let toggleClock: () => void
-  export let nextTurn: () => void
-  export let toggleFull: () => void
+  interface Props {
+    setup: Setup
+    frame: Frame
+    elapsed: number
+    places: number[]
+    complete: boolean
+    busy: boolean
+    editing: boolean
+    low: boolean
+    warningMs: number
+    fullscreen: boolean
+    switchSeat: (i: number) => void
+    toggleClock: () => void
+    nextTurn: () => void
+    toggleFull: () => void
+  }
+
+  let {
+    setup,
+    frame,
+    elapsed,
+    places,
+    complete,
+    busy,
+    editing,
+    low,
+    warningMs,
+    fullscreen,
+    switchSeat,
+    toggleClock,
+    nextTurn,
+    toggleFull,
+  }: Props = $props()
 </script>
 
 <div class="clock stack">
@@ -26,7 +45,7 @@
         class:active={!complete && i === frame.seat}
         disabled={busy || complete || editing || places.includes(i)}
         class:expired={remaining <= 0}
-        on:click={() => switchSeat(i)}
+        onclick={() => switchSeat(i)}
       >
         <span>{setup.players[i].name}</span><strong class="num">
           {places.includes(i)
@@ -45,17 +64,13 @@
     <div class="row">
       <!-- Undo restores a declaration for correction. Keep its seat fixed,
          but let the scorekeeper resume or pause that player's clock. -->
-      <button disabled={complete || busy} on:click={toggleClock}>
+      <button disabled={complete || busy} onclick={toggleClock}>
         {frame.running ? '一時停止' : '時計を開始'}
       </button>
-      <button disabled={complete || busy || editing} on:click={nextTurn}>次の手番</button>
+      <button disabled={complete || busy || editing} onclick={nextTurn}>次の手番</button>
     </div>
     {#if document.fullscreenEnabled}
-      <button
-        class="icon"
-        on:click={toggleFull}
-        aria-label={fullscreen ? '全画面を終了' : '全画面'}
-      >
+      <button class="icon" onclick={toggleFull} aria-label={fullscreen ? '全画面を終了' : '全画面'}>
         {#if fullscreen}<Minimize size={20} />{:else}<Maximize size={20} />{/if}
       </button>
     {/if}

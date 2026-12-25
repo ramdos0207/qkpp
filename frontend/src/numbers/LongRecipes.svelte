@@ -1,27 +1,32 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { prefs } from '../app'
   import Card from '../Card.svelte'
   import { label } from './notation'
   import { longRecipes } from './compute'
 
-  export let number: string
-  export let count: string
-  export let initial: string[]
-  export let achieved: Set<string>
+  interface Props {
+    number: string
+    count: string
+    initial: string[]
+    achieved: Set<string>
+  }
+
+  let { number, count, initial, achieved }: Props = $props()
 
   // Adjacent rows come from a single Wasm page. Render one complete recipe
   // and up to 24 cards at a time even if the entry has hundreds of digits.
-  const total = BigInt(count)
-  const size = BigInt(initial.length || 1)
-  let rows = initial
-  let start = 0n
-  let index = 0n
-  let target = ''
-  let cardStart = 0
-  let busy = false
-  let error = ''
-  $: recipe = rows[Number(index - start)]
-  $: cards = recipe?.slice(cardStart, cardStart + 24)
+  const total = $derived(BigInt(count))
+  const size = $derived(BigInt(initial.length || 1))
+  let rows = $state(untrack(() => initial))
+  let start = $state(0n)
+  let index = $state(0n)
+  let target = $state('')
+  let cardStart = $state(0)
+  let busy = $state(false)
+  let error = $state('')
+  const recipe = $derived(rows[Number(index - start)])
+  const cards = $derived(recipe?.slice(cardStart, cardStart + 24))
 
   async function select(next: bigint) {
     if (busy) return
@@ -57,17 +62,23 @@
   {#if recipe}
     {#if total > 1n}
       <div class="row">
-        <button disabled={busy || !index} on:click={() => select(0n)}>最初へ</button>
-        <button disabled={busy || !index} on:click={() => select(index - 1n)}>前へ</button>
-        <button disabled={busy || index + 1n === total} on:click={() => select(index + 1n)}>
+        <button disabled={busy || !index} onclick={() => select(0n)}>最初へ</button>
+        <button disabled={busy || !index} onclick={() => select(index - 1n)}>前へ</button>
+        <button disabled={busy || index + 1n === total} onclick={() => select(index + 1n)}>
           次へ
         </button>
-        <button disabled={busy || index + 1n === total} on:click={() => select(total - 1n)}>
+        <button disabled={busy || index + 1n === total} onclick={() => select(total - 1n)}>
           最後へ
         </button>
       </div>
       {#if total > size}
-        <form class="row" on:submit|preventDefault={jump}>
+        <form
+          class="row"
+          onsubmit={(event) => {
+            event.preventDefault()
+            jump()
+          }}
+        >
           <input
             aria-label="並びの番号"
             inputmode="numeric"
@@ -97,10 +108,10 @@
         <div class="spread">
           <small class="num">{cardStart + 1}〜{cardStart + cards.length}枚目</small>
           <div class="row">
-            <button disabled={!cardStart} on:click={() => (cardStart -= 24)}>前の札</button>
+            <button disabled={!cardStart} onclick={() => (cardStart -= 24)}>前の札</button>
             <button
               disabled={cardStart + cards.length >= recipe.length}
-              on:click={() => (cardStart += 24)}
+              onclick={() => (cardStart += 24)}
             >
               次の札
             </button>

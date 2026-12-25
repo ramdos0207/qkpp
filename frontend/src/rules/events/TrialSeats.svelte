@@ -7,16 +7,26 @@
   import type { TrialSeat } from './trial-bots'
   import type { Publication, Revision } from './types'
 
-  export let count: number
-  export let seats: TrialSeat[]
-  export let current: string
-  export let original: string
-  export let reference: string
+  interface Props {
+    count: number
+    seats: TrialSeat[]
+    current: string
+    original: string
+    reference: string
+  }
 
-  let dialog: HTMLDialogElement
-  let code: CodeEditor
-  let editing = false
-  let issues: Issue[] = []
+  let {
+    count = $bindable(),
+    seats = $bindable(),
+    current,
+    original,
+    reference = $bindable(),
+  }: Props = $props()
+
+  let dialog = $state<HTMLDialogElement>()!
+  let code = $state<CodeEditor>()!
+  let editing = $state(false)
+  let issues: Issue[] = $state([])
   export async function report(problems: Issue[]) {
     issues = problems
     editing = true
@@ -24,20 +34,20 @@
     await tick()
     code?.focus(offsetAt(reference, problems[0]))
   }
-  let file: HTMLInputElement
-  let error = ''
-  let reading = false
-  let origin = ''
+  let file = $state<HTMLInputElement>()!
+  let error = $state('')
+  let reading = $state(false)
+  let origin = $state('')
   type Entry = Pick<Publication, 'id' | 'name' | 'author'> & {
     format: 'bot' | 'toml'
   }
-  let entries: Entry[] | undefined
-  let versions: Revision[] = []
-  let selected = ''
-  let version = ''
-  $: active = seats.slice(0, count)
-  $: humans = active.filter((seat) => seat.kind === 'human').length
-  $: comparing = active.some((seat) => seat.kind === 'reference')
+  let entries = $state<Entry[]>()
+  let versions: Revision[] = $state([])
+  let selected = $state('')
+  let version = $state('')
+  const active = $derived(seats.slice(0, count))
+  const humans = $derived(active.filter((seat) => seat.kind === 'human').length)
+  const comparing = $derived(active.some((seat) => seat.kind === 'reference'))
 
   function assign(humans: number) {
     seats = seats.map((seat, i) => ({ ...seat, kind: i < humans ? 'human' : 'current' }))
@@ -105,7 +115,7 @@
 <button
   aria-haspopup="dialog"
   disabled={count < 2 || count > 16 || !Number.isInteger(count)}
-  on:click={() => dialog.showModal()}
+  onclick={() => dialog.showModal()}
 >
   席とbotを設定
 </button>
@@ -116,14 +126,14 @@
   <div class="stack">
     <div class="spread">
       <h2>席とbot</h2>
-      <button disabled={reading} on:click={() => dialog.close()}>閉じる</button>
+      <button disabled={reading} onclick={() => dialog.close()}>閉じる</button>
     </div>
     <div class="row">
-      <button on:click={() => assign(count)}>全席を人間に</button>
-      <button on:click={() => assign(1)}>席1以外をbotに</button>
-      <button on:click={() => assign(0)}>全席をbotに</button>
+      <button onclick={() => assign(count)}>全席を人間に</button>
+      <button onclick={() => assign(1)}>席1以外をbotに</button>
+      <button onclick={() => assign(0)}>全席をbotに</button>
       <button
-        on:click={() => {
+        onclick={() => {
           count = 2
           assign(0)
           seats[1] = { kind: 'reference', level: seats[0].level }
@@ -174,10 +184,10 @@
     {/if}
     <fieldset class="stack" disabled={reading}>
       <div class="row">
-        <button disabled={!current} on:click={() => useSource(current)}> 今の戦略を控える </button>
-        <button disabled={!original} on:click={() => useSource(original)}> 元の戦略を使う </button>
-        <button on:click={() => file.click()}>ファイルから読み込む</button>
-        <button on:click={() => browse('list')}>
+        <button disabled={!current} onclick={() => useSource(current)}> 今の戦略を控える </button>
+        <button disabled={!original} onclick={() => useSource(original)}> 元の戦略を使う </button>
+        <button onclick={() => file.click()}>ファイルから読み込む</button>
+        <button onclick={() => browse('list')}>
           {entries ? '公開一覧を更新' : '公開作品から選ぶ'}
         </button>
         <input
@@ -186,14 +196,14 @@
           accept=".ts"
           aria-label="比較用botのファイル"
           bind:this={file}
-          on:change={read}
+          onchange={read}
         />
       </div>
       {#if entries?.length}
         <select
           aria-label="比較する公開作品"
           value={selected}
-          on:change={(e) => browse('versions', e.currentTarget.value)}
+          onchange={(e) => browse('versions', e.currentTarget.value)}
         >
           <option value="">公開作品を選択</option>
           {#each entries as item}
@@ -209,7 +219,7 @@
                 <option value={revision.id}>v{revision.version}　{revision.summary}</option>
               {/each}
             </select>
-            <button on:click={() => browse('load')}>この版の戦略を使う</button>
+            <button onclick={() => browse('load')}>この版の戦略を使う</button>
           </div>
         {/if}
       {:else if entries}
@@ -225,7 +235,7 @@
             file="bot"
             {issues}
             bind:value={reference}
-            on:input={() => {
+            oninput={() => {
               origin = ''
               error = ''
               issues = []
@@ -237,7 +247,7 @@
     </fieldset>
     {#if reading}<small role="status">読み込んでいます。</small>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <button class="primary" disabled={reading} on:click={() => dialog.close()}>設定を終える</button>
+    <button class="primary" disabled={reading} onclick={() => dialog.close()}>設定を終える</button>
   </div>
 </dialog>
 

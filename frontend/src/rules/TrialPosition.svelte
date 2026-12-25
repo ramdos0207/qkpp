@@ -2,25 +2,35 @@
   import { cached, me, remember, toast } from '../app'
   import { prepareLayout, type Layout } from './trial-position'
   import { hasRule, type Settings } from './types'
-  export let settings: Settings
-  export let players: number
-  export let layout: Layout
-  export let seed: number
-  export let busy: boolean
+  interface Props {
+    settings: Settings
+    players: number
+    layout: Layout
+    seed: number
+    busy: boolean
+  }
+
+  let { settings, players = $bindable(), layout = $bindable(), seed, busy }: Props = $props()
 
   type Stored = { name: string; position: Layout }
-  let title = ''
-  let error = ''
-  let saved: Stored[] = []
-  let sure = false
-  $: key = 'rules.positions.' + $me.id
-  $: saved = cached<Stored[]>(key, [])
-  $: exists = saved.some((item) => item.name === title.trim())
-  $: if (layout.turn >= players) layout.turn = 0
-  $: if (layout.fieldSeat >= players || layout.fieldSeat === layout.turn)
-    layout.fieldSeat = (layout.turn + 1) % players
+  let title = $state('')
+  let error = $state('')
+  let saved: Stored[] = $state([])
+  let sure = $state(false)
+  const key = $derived('rules.positions.' + $me.id)
+  $effect(() => {
+    saved = cached<Stored[]>(key, [])
+  })
+  const exists = $derived(saved.some((item) => item.name === title.trim()))
+  $effect(() => {
+    if (layout.turn >= players) layout.turn = 0
+  })
+  $effect(() => {
+    if (layout.fieldSeat >= players || layout.fieldSeat === layout.turn)
+      layout.fieldSeat = (layout.turn + 1) % players
+  })
   function load(item: Stored) {
-    layout = structuredClone(item.position)
+    layout = $state.snapshot(item.position)
     players = layout.hands.length
     title = item.name
     sure = false
@@ -59,7 +69,7 @@
       <label class="field">
         端末に保存した局面
         <select
-          on:change={(e) => {
+          onchange={(e) => {
             load(saved[Number(e.currentTarget.value)])
             e.currentTarget.value = ''
           }}
@@ -130,7 +140,7 @@
     {#if hasRule(settings, 'draw')}
       <label class="check"><input type="checkbox" bind:checked={layout.drew} />ドロー済み</label>
     {/if}
-    <button type="button" on:click={() => (layout = prepareLayout(settings, players, seed))}>
+    <button type="button" onclick={() => (layout = prepareLayout(settings, players, seed))}>
       札を自動で埋める
     </button>
   </div>
@@ -139,17 +149,17 @@
     </small>{/if}
   <div class="save">
     <label class="field">
-      保存名<input maxlength="40" bind:value={title} on:input={() => (sure = false)} />
+      保存名<input maxlength="40" bind:value={title} oninput={() => (sure = false)} />
     </label>
-    <button type="button" disabled={!title.trim()} on:click={() => store()}>
+    <button type="button" disabled={!title.trim()} onclick={() => store()}>
       {exists ? '局面を更新' : '端末に保存'}
     </button>
     {#if exists}
       {#if sure}
-        <button class="danger" type="button" on:click={() => store(true)}>削除を確定</button>
-        <button type="button" on:click={() => (sure = false)}>キャンセル</button>
+        <button class="danger" type="button" onclick={() => store(true)}>削除を確定</button>
+        <button type="button" onclick={() => (sure = false)}>キャンセル</button>
       {:else}
-        <button type="button" on:click={() => (sure = true)}>削除</button>
+        <button type="button" onclick={() => (sure = true)}>削除</button>
       {/if}
     {/if}
   </div>

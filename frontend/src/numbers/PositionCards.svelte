@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Undo2, Redo2, ArrowLeft, ArrowRight } from 'lucide-svelte'
+  import { Undo2, Redo2, ArrowLeft, ArrowRight } from '@lucide/svelte'
   import { prefs } from '../app'
   import { cardsOnly } from '../play/mode'
   import Card from '../Card.svelte'
@@ -24,8 +24,12 @@
     type Place,
   } from './position'
 
-  export let value: Content
-  export let dealing: boolean
+  interface Props {
+    value: Content
+    dealing: boolean
+  }
+
+  let { value = $bindable(), dealing = $bindable() }: Props = $props()
   const suits = [
     ['', '指定なし'],
     ['s', 'スペード'],
@@ -33,22 +37,22 @@
     ['d', 'ダイヤ'],
     ['c', 'クラブ'],
   ]
-  let suit = ''
-  let target: Zone = 0
-  let source: Zone = 0
-  let destination: Zone = 'deck'
-  let picked: number[] = []
-  let editing: Zone | null = null
-  let undo: Placement[] = []
-  let redo: Placement[] = []
+  let suit = $state('')
+  let target: Zone = $state(0)
+  let source: Zone = $state(0)
+  let destination: Zone = $state('deck')
+  let picked: number[] = $state([])
+  let editing: Zone | null = $state(null)
+  let undo: Placement[] = $state([])
+  let redo: Placement[] = $state([])
   let cpuHand = ''
-  let notice = ''
-  let error = ''
-  $: places = zones(value)
-  $: total = countCards(value)
-  $: display = fieldNumber(value)
-  $: table = parse(value.field)
-  $: showXs = table.length > 1 && table.includes('X') && !cardsOnly(value.settings)
+  let notice = $state('')
+  let error = $state('')
+  const places = $derived(zones(value))
+  const total = $derived(countCards(value))
+  const display = $derived(fieldNumber(value))
+  const table = $derived(parse(value.field))
+  const showXs = $derived(table.length > 1 && table.includes('X') && !cardsOnly(value.settings))
   const prompt = (zone: Zone, own: number) =>
     typeof zone === 'number'
       ? (zone === own ? '自分' : 'CPU') + 'の手札（' + zoneName(zone) + '）'
@@ -168,7 +172,7 @@
     <input
       type="checkbox"
       checked={value.noCpuTurn}
-      on:change={(e) => toggleCpu(e.currentTarget.checked)}
+      onchange={(e) => toggleCpu(e.currentTarget.checked)}
     />{noCpuTurnLabel}
   </label>
   {#if value.noCpuTurn}
@@ -180,10 +184,10 @@
   <div class="spread">
     <h3>札の配置　<span class="number">計{total}枚</span></h3>
     <div class="row">
-      <button disabled={!undo.length} on:click={() => restore(false)} title="札の配置を1つ戻す">
+      <button disabled={!undo.length} onclick={() => restore(false)} title="札の配置を1つ戻す">
         <Undo2 size={16} aria-hidden="true" />元に戻す
       </button>
-      <button disabled={!redo.length} on:click={() => restore(true)}>
+      <button disabled={!redo.length} onclick={() => restore(true)}>
         <Redo2 size={16} aria-hidden="true" />やり直す
       </button>
     </div>
@@ -208,7 +212,7 @@
       {#each ranks as c}
         <button
           class="bare"
-          on:click={() => add(c)}
+          onclick={() => add(c)}
           aria-label={zoneName(target) +
             'に' +
             (c === 'X' ? 'ジョーカー' : label(c, $prefs.notation === 'numbers')) +
@@ -249,9 +253,9 @@
         spellcheck="false"
         value={text}
         placeholder={zone === 'field' ? '空欄で空の場' : zone === 'deck' ? '例　23' : '例　573'}
-        on:focus={() => (target = zone)}
-        on:input={(e) => edit(zone, e.currentTarget.value)}
-        on:blur={() => (editing = null)}
+        onfocus={() => (target = zone)}
+        oninput={(e) => edit(zone, e.currentTarget.value)}
+        onblur={() => (editing = null)}
       />
       {#if text.trim() && !cards.length}
         <small class="error">札を読めません。10〜13には T・J・Q・K を使ってください。</small>
@@ -261,7 +265,7 @@
             {@const selected = active && picked.includes(i)}
             <button
               class="bare"
-              on:click={() => select(zone, i)}
+              onclick={() => select(zone, i)}
               aria-pressed={selected}
               title={zoneName(zone) + 'の' + (i + 1) + '枚目'}
             >
@@ -276,21 +280,21 @@
           <div class="spread">
             <b>{picked.length}枚選択中</b>
             <div class="row">
-              <button class="link" on:click={() => (picked = cards.map((_, j) => j))}>
+              <button class="link" onclick={() => (picked = cards.map((_, j) => j))}>
                 全選択
               </button>
-              <button class="link" on:click={() => (picked = [])}>選択を解除</button>
+              <button class="link" onclick={() => (picked = [])}>選択を解除</button>
             </div>
           </div>
           <div class="row">
-            <button on:click={() => move(source, 'first')}>先頭へ</button>
-            <button aria-label="1つ前へ" on:click={() => move(source, 'before')}>
+            <button onclick={() => move(source, 'first')}>先頭へ</button>
+            <button aria-label="1つ前へ" onclick={() => move(source, 'before')}>
               <ArrowLeft size={16} />
             </button>
-            <button aria-label="1つ後ろへ" on:click={() => move(source, 'after')}>
+            <button aria-label="1つ後ろへ" onclick={() => move(source, 'after')}>
               <ArrowRight size={16} />
             </button>
-            <button on:click={() => move(source)}>末尾へ</button>
+            <button onclick={() => move(source)}>末尾へ</button>
           </div>
           <div class="row move">
             <label class="field">
@@ -301,11 +305,11 @@
                   </option>{/each}
               </select>
             </label>
-            <button class="primary" on:click={() => move(destination)}>移す</button>
-            {#if destination === 'deck'}<button on:click={() => move(destination, 'first')}>
+            <button class="primary" onclick={() => move(destination)}>移す</button>
+            {#if destination === 'deck'}<button onclick={() => move(destination, 'first')}>
                 先頭に移す
               </button>{/if}
-            <button class="danger" on:click={() => move(null)}>削除</button>
+            <button class="danger" onclick={() => move(null)}>削除</button>
           </div>
         </div>
       {/if}
@@ -321,7 +325,7 @@
       <input
         value={value.jokers}
         placeholder="例　0,13"
-        on:input={(e) => change({ jokers: e.currentTarget.value })}
+        oninput={(e) => change({ jokers: e.currentTarget.value })}
       />
     </label>
     {#if !display}<small class="error">
@@ -333,7 +337,7 @@
       <p>Xの1枚出しでは、相手の手番を挟まずに場が流れます。</p>
       <div>
         <button
-          on:click={() =>
+          onclick={() =>
             change(
               value.noCpuTurn
                 ? { field: '', jokers: '' }
@@ -350,7 +354,7 @@
     {#if !value.noCpuTurn}
       <label class="field">
         手番
-        <select value={value.turn} on:change={(e) => setTurn(Number(e.currentTarget.value))}>
+        <select value={value.turn} onchange={(e) => setTurn(Number(e.currentTarget.value))}>
           {#each value.hands as _, i}<option value={i}>{zoneName(i)}</option>{/each}
         </select>
       </label>
@@ -360,7 +364,7 @@
         最後に出した席
         <select
           value={value.seat}
-          on:change={(e) => change({ seat: Number(e.currentTarget.value) })}
+          onchange={(e) => change({ seat: Number(e.currentTarget.value) })}
         >
           {#each value.hands as _, i}<option value={i} disabled={i === value.turn}>
               {zoneName(i)}
@@ -372,7 +376,7 @@
       <input
         type="checkbox"
         checked={value.revolution}
-        on:change={(e) => change({ revolution: e.currentTarget.checked })}
+        onchange={(e) => change({ revolution: e.currentTarget.checked })}
       />革命中
     </label>
   </div>
@@ -380,20 +384,20 @@
     {#if !value.noCpuTurn}
       <button
         disabled={value.hands.length >= 16}
-        on:click={() => change({ hands: [...value.hands, ''] })}
+        onclick={() => change({ hands: [...value.hands, ''] })}
       >
         席を追加
       </button>
       {#if value.hands.length >= 16}<small>自分を含めて16人までです。</small>{/if}
       {#if value.hands.length > 2}
-        <button on:click={removeSeat}>最後の席を外す</button>
+        <button onclick={removeSeat}>最後の席を外す</button>
       {:else}
-        <button on:click={swap}>席を入れ替える</button>
+        <button onclick={swap}>席を入れ替える</button>
       {/if}
     {/if}
     <button
       class="link"
-      on:click={() =>
+      onclick={() =>
         change(
           { hands: value.hands.map(() => ''), deck: '', field: '', jokers: '' },
           '札をすべて外しました。',

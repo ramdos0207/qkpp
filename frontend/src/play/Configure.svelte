@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte'
-  import { ArrowLeft, Redo2, Undo2, X } from 'lucide-svelte'
+  import { onMount, tick, untrack } from 'svelte'
+  import { ArrowLeft, Redo2, Undo2, X } from '@lucide/svelte'
   import { call, me, toast } from '../app'
   import Rules from '../rules/Rules.svelte'
   import Trial, { type TrialDeal } from '../rules/Trial.svelte'
@@ -32,11 +32,15 @@
   } from './roomConfig'
   import { seating, usesDeck } from './setup'
 
-  export let room: Room
-  export let busy: boolean
-  export let reload: () => Promise<void>
-  export let close: () => void
-  export let incoming: Settings | undefined = undefined
+  interface Props {
+    room: Room
+    busy: boolean
+    reload: () => Promise<void>
+    close: () => void
+    incoming?: Settings
+  }
+
+  let { room, busy, reload, close, incoming }: Props = $props()
 
   const titles = {
     main: '部屋の設定',
@@ -46,54 +50,40 @@
   }
   type Page = keyof typeof titles
   const account = $me.id
-  let page: Page = 'main'
-  let original = room.config
-  let originalRules = currentRules(room)
-  let originalEvent = room.eventPreset
-  let seats = room.players
-  let setupRevision = room.setupRevision
-  let draft: Config = structuredClone(incoming ? { ...original, settings: incoming } : original)
-  let custom = incoming ? undefined : originalRules.custom
-  let ruleHistory = new RuleHistory(originalRules)
-  let formVersion = 0
-  let restored = ''
-  let restoredAt = -1
-  let modal: HTMLDialogElement
-  let heading: HTMLElement
-  let body: HTMLElement
-  let templatesButton: HTMLButtonElement
-  let presetsButton: HTMLButtonElement
-  let rulesButton: HTMLButtonElement
-  let presetSelect: HTMLSelectElement
-  let saving = false
-  let failure = ''
-  let notice = incoming ? 'ルールを読み込みました。保存すると参加者・観戦者にも反映されます。' : ''
-  let trial: { settings: Settings; seats: number } | undefined
-  let previousDeal: TrialDeal | undefined
-  let testButton: HTMLButtonElement
+  let page: Page = $state('main')
+  const initial = untrack(() => room)
+  const imported = untrack(() => incoming)
+  const initialRules = currentRules(initial)
+  let original = $state.raw(initial.config)
+  let originalRules = $state.raw(initialRules)
+  let originalEvent = $state.raw(initial.eventPreset)
+  let seats = $state.raw(initial.players)
+  let setupRevision = $state(initial.setupRevision)
+  let draft: Config = $state(
+    $state.snapshot(imported ? { ...initial.config, settings: imported } : initial.config),
+  )
+  let custom = $state(imported ? undefined : initialRules.custom)
+  let ruleHistory = $state.raw(new RuleHistory(initialRules))
+  let formVersion = $state(0)
+  let restored = $state('')
+  let restoredAt = $state(-1)
+  let modal = $state<HTMLDialogElement>()!
+  let heading = $state<HTMLElement>()!
+  let body = $state<HTMLElement>()!
+  let templatesButton = $state<HTMLButtonElement>()!
+  let presetsButton = $state<HTMLButtonElement>()!
+  let rulesButton = $state<HTMLButtonElement>()!
+  let presetSelect = $state<HTMLSelectElement>()!
+  let saving = $state(false)
+  let failure = $state('')
+  let notice = $state(
+    imported ? 'ルールを読み込みました。保存すると参加者・観戦者にも反映されます。' : '',
+  )
+  let trial = $state<{ settings: Settings; seats: number }>()
+  let previousDeal = $state<TrialDeal>()
+  let testButton = $state<HTMLButtonElement>()!
   let lastScroll = 0
   onMount(() => modal.showModal())
-
-  $: stale = setupRevision !== room.setupRevision
-  $: if (!stale) seats = room.players
-  $: onlySeats =
-    stale &&
-    settingsKey(originalEvent) === settingsKey(room.eventPreset) &&
-    seatsChanged(room, original, seats)
-  $: alone = room.players.every((p) => p.level || p.uid === room.host)
-  $: changingAudience =
-    draft.access !== original.access || (draft.access === 'club' && draft.club !== original.club)
-  $: canRank =
-    !custom &&
-    !modified(draft.settings) &&
-    seats.every((p) => !p.guest && p.botKind !== 'custom' && p.botKind !== 'published')
-  $: ruleError = custom ? '' : validateDraft(draft.settings)
-  $: plan = custom || ruleError ? undefined : seating(draft.settings, seats.length)
-  $: rules = { settings: draft.settings, custom }
-  $: changes = ruleError || stale ? [] : compareRules(originalRules, rules)
-  $: actions = ruleHistory.record(rules, !ruleError, editedField())
-  $: editing = page === 'main' || page === 'rules'
-  $: changed = !!changes.length || !!ruleError || settingsKey(draft) !== settingsKey(original)
 
   function editedField() {
     const field = document.activeElement
@@ -124,7 +114,7 @@
   }
 
   function setRules(next: RoomRules, message = '') {
-    draft.settings = structuredClone(next.settings)
+    draft.settings = $state.snapshot(next.settings)
     custom = next.custom
     notice = message
     failure = restored = ''
@@ -166,7 +156,7 @@
     if (saving || stale || custom) return
     if (!plan) return showError(ruleError, 'rules')
     lastScroll = body.scrollTop
-    trial = { settings: structuredClone(draft.settings), seats: Math.min(16, plan.seats) }
+    trial = { settings: $state.snapshot(draft.settings), seats: Math.min(16, plan.seats) }
     await tick()
     modal?.scrollTo(0, 0)
   }
@@ -210,7 +200,7 @@
   }
   function resetDraft() {
     trackRoom()
-    draft = structuredClone(original)
+    draft = $state.snapshot(original)
     custom = originalRules.custom
     ruleHistory = new RuleHistory(originalRules)
     previousDeal = undefined
@@ -251,7 +241,7 @@
     }
     saving = true
     failure = ''
-    const config = structuredClone(draft)
+    const config = $state.snapshot(draft)
     config.ranked = canRank && draft.ranked
     if (config.access !== 'club') config.club = ''
     try {
@@ -277,6 +267,36 @@
       saving = false
     }
   }
+  const stale = $derived(setupRevision !== room.setupRevision)
+  $effect(() => {
+    if (!stale) seats = room.players
+  })
+  const onlySeats = $derived(
+    stale &&
+      settingsKey(originalEvent) === settingsKey(room.eventPreset) &&
+      seatsChanged(room, original, seats),
+  )
+  const alone = $derived(room.players.every((p) => p.level || p.uid === room.host))
+  const changingAudience = $derived(
+    draft.access !== original.access || (draft.access === 'club' && draft.club !== original.club),
+  )
+  const canRank = $derived(
+    !custom &&
+      !modified(draft.settings) &&
+      seats.every((p) => !p.guest && p.botKind !== 'custom' && p.botKind !== 'published'),
+  )
+  const ruleError = $derived(custom ? '' : validateDraft(draft.settings))
+  const plan = $derived(custom || ruleError ? undefined : seating(draft.settings, seats.length))
+  const rules = $derived({ settings: draft.settings, custom })
+  const changes = $derived(ruleError || stale ? [] : compareRules(originalRules, rules))
+  let actions = $state.raw({ revision: 0, undo: false, redo: false })
+  $effect.pre(() => {
+    actions = ruleHistory.record($state.snapshot(rules), !ruleError, editedField())
+  })
+  const editing = $derived(page === 'main' || page === 'rules')
+  const changed = $derived(
+    !!changes.length || !!ruleError || settingsKey(draft) !== settingsKey(original),
+  )
 </script>
 
 {#snippet undoRedo()}
@@ -286,7 +306,7 @@
       disabled={saving || stale || !actions.undo}
       aria-label="ルールを1つ戻す"
       title="ルールを1つ戻す"
-      on:click={() => restoreRules(-1)}
+      onclick={() => restoreRules(-1)}
     >
       <Undo2 size={18} />
     </button>
@@ -295,7 +315,7 @@
       disabled={saving || stale || !actions.redo}
       aria-label="ルールの変更をやり直す"
       title="ルールの変更をやり直す"
-      on:click={() => restoreRules(1)}
+      onclick={() => restoreRules(1)}
     >
       <Redo2 size={18} />
     </button>
@@ -328,11 +348,11 @@
   aria-label={trial ? '保存前の試し対局' : undefined}
   bind:this={modal}
   data-trial={trial ? '' : undefined}
-  on:keydown={(event) => {
+  onkeydown={(event) => {
     if (event.key === 'Escape' && !event.isComposing) back(event)
   }}
-  on:cancel={back}
-  on:close={close}
+  oncancel={back}
+  onclose={close}
 >
   {#if trial}
     <div class="practice">
@@ -353,7 +373,7 @@
           disabled={saving}
           aria-label="部屋の設定に戻る"
           title="部屋の設定に戻る"
-          on:click={() => navigate('main')}
+          onclick={() => navigate('main')}
         >
           <ArrowLeft size={20} />
         </button>
@@ -364,12 +384,12 @@
           bind:this={templatesButton}
           class="templates"
           disabled={saving}
-          on:click={() => navigate('templates')}
+          onclick={() => navigate('templates')}
           aria-label="テンプレートを使う"
         >
           <span>テンプレート<span class="verb">を使う</span></span>
         </button>
-        <button class="icon" aria-label="閉じる" disabled={saving} on:click={() => modal.close()}>
+        <button class="icon" aria-label="閉じる" disabled={saving} onclick={() => modal.close()}>
           <X size={20} />
         </button>
       {:else if page === 'rules'}
@@ -377,7 +397,7 @@
       {/if}
     </div>
 
-    <div class="body" bind:this={body} inert={saving} on:focusout={() => ruleHistory.endInput()}>
+    <div class="body" bind:this={body} inert={saving} onfocusout={() => ruleHistory.endInput()}>
       {#if page === 'presets'}
         <PresetPicker choose={choosePreset} />
       {:else if page === 'templates'}
@@ -403,7 +423,7 @@
                 <select
                   bind:this={presetSelect}
                   value={custom ? '' : draft.settings.preset}
-                  on:change={(e) => setRules({ settings: preset(e.currentTarget.value as Preset) })}
+                  onchange={(e) => setRules({ settings: preset(e.currentTarget.value as Preset) })}
                 >
                   {#if custom}<option value="" disabled>公式に切り替え</option>{/if}
                   {#each Object.entries(presets) as [id, name]}<option value={id}>
@@ -411,10 +431,10 @@
                     </option>{/each}
                 </select>
               </label>
-              <button bind:this={presetsButton} on:click={() => navigate('presets')}>
+              <button bind:this={presetsButton} onclick={() => navigate('presets')}>
                 自作・公開から選ぶ
               </button>
-              {#if !custom}<button bind:this={rulesButton} on:click={() => navigate('rules')}>
+              {#if !custom}<button bind:this={rulesButton} onclick={() => navigate('rules')}>
                   ルールを調整
                 </button>{/if}
             </div>
@@ -433,7 +453,7 @@
                   <small class="accent">公式の設定から変更あり</small>
                   <button
                     class="link"
-                    on:click={() => setRules({ settings: preset(draft.settings.preset) })}
+                    onclick={() => setRules({ settings: preset(draft.settings.preset) })}
                   >
                     公式の設定に戻す
                   </button>
@@ -449,7 +469,7 @@
                 <summary>待合室からのルール変更　{changes.length}件</summary>
                 {#each changes as line}<p class="number">{line}</p>{/each}
               </details>
-              <button class="link" on:click={() => setRules(originalRules)}>
+              <button class="link" onclick={() => setRules(originalRules)}>
                 ルールだけ元に戻す
               </button>
             {/if}
@@ -503,9 +523,9 @@
         {#if stale && !saving}
           <div class="row">
             {#if onlySeats}
-              <button disabled={busy} on:click={refreshSeats}>入力を残して席を更新</button>
+              <button disabled={busy} onclick={refreshSeats}>入力を残して席を更新</button>
             {/if}
-            <button disabled={busy} on:click={resetDraft}>入力を破棄して読み直す</button>
+            <button disabled={busy} onclick={resetDraft}>入力を破棄して読み直す</button>
             <button class="primary" disabled>設定を保存</button>
           </div>
         {:else if editing}
@@ -515,11 +535,11 @@
             {/if}
             <div class="row buttons">
               {#if !custom}
-                <button disabled={saving} on:click={beginTrial} bind:this={testButton}>
+                <button disabled={saving} onclick={beginTrial} bind:this={testButton}>
                   保存前に試す
                 </button>
               {/if}
-              <button class="primary" disabled={saving || stale || busy} on:click={() => submit()}>
+              <button class="primary" disabled={saving || stale || busy} onclick={() => submit()}>
                 設定を保存
               </button>
             </div>

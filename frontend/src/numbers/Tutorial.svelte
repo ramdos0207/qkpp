@@ -101,21 +101,27 @@
     },
   ]
   const storage = 'lessons.' + $me.id
-  let complete = cached<number[]>(storage, [])
-  let index = lessons.findIndex((_, i) => !complete.includes(i))
-  if (index < 0) index = 0
-  let showHint = false
-  let result: { title: string; cards: string[]; text: string } | undefined
-  let drew = false
-  let feedback = ''
-  let busy = false
-  let tab = 'rules'
-  $: lesson = lessons[index]
-  $: room = soloRoom(lesson.cards + (drew ? '7' : ''), lesson.field, {
-    factors: !!lesson.expression,
-    draw: !!lesson.draw,
-    drew,
-  })
+  let complete = $state(cached<number[]>(storage, []))
+  let index = $state(
+    Math.max(
+      0,
+      lessons.findIndex((_, i) => !complete.includes(i)),
+    ),
+  )
+  let showHint = $state(false)
+  let result = $state<{ title: string; cards: string[]; text: string }>()
+  let drew = $state(false)
+  let feedback = $state('')
+  let busy = $state(false)
+  let tab = $state('rules')
+  const lesson = $derived(lessons[index])
+  const room = $derived(
+    soloRoom(lesson.cards + (drew ? '7' : ''), lesson.field, {
+      factors: !!lesson.expression,
+      draw: !!lesson.draw,
+      drew,
+    }),
+  )
   function choose(i: number) {
     index = i
     showHint = drew = false
@@ -156,8 +162,8 @@
 
 <div class="stack">
   <nav class="tabs" aria-label="学ぶ内容">
-    <button class:active={tab === 'rules'} on:click={() => (tab = 'rules')}>ルールを体験</button>
-    <button class:active={tab === 'tips'} on:click={() => (tab = 'tips')}>判定のコツ</button>
+    <button class:active={tab === 'rules'} onclick={() => (tab = 'rules')}>ルールを体験</button>
+    <button class:active={tab === 'tips'} onclick={() => (tab = 'tips')}>判定のコツ</button>
   </nav>
   {#if tab === 'tips'}
     <Tips />
@@ -188,32 +194,34 @@
             <p>{lesson.after}</p>
             <div class="row">
               {#if index + 1 < lessons.length}
-                <button class="primary" on:click={() => choose(index + 1)}>次へ</button>
+                <button class="primary" onclick={() => choose(index + 1)}>次へ</button>
               {:else}<a class="button primary" href="#/learn/solo">botと対局</a>{/if}
-              <button on:click={() => choose(index)}>もう一度</button>
+              <button onclick={() => choose(index)}>もう一度</button>
             </div>
           </div>
         {:else}
           {#if feedback}<p role="status">{feedback}</p>{/if}
           <div class="row">
-            <button class="link" on:click={() => (showHint = !showHint)}>
+            <button class="link" onclick={() => (showHint = !showHint)}>
               {showHint ? 'ヒントを閉じる' : 'ヒント'}
             </button>
             {#if showHint}<p>{lesson.hint}</p>{/if}
           </div>
         {/if}
-        <div class="stack" slot="side">
-          <h3>進み具合　{complete.length} / {lessons.length}</h3>
-          <div class="list">
-            {#each lessons as item, i}
-              <button class:current={index === i} on:click={() => choose(i)}>
-                <span>{i + 1}. {item.name}</span>{#if complete.includes(i)}<span class="accent">
-                    済
-                  </span>{/if}
-              </button>
-            {/each}
+        {#snippet side()}
+          <div class="stack">
+            <h3>進み具合　{complete.length} / {lessons.length}</h3>
+            <div class="list">
+              {#each lessons as item, i}
+                <button class:current={index === i} onclick={() => choose(i)}>
+                  <span>{i + 1}. {item.name}</span>{#if complete.includes(i)}<span class="accent">
+                      済
+                    </span>{/if}
+                </button>
+              {/each}
+            </div>
           </div>
-        </div>
+        {/snippet}
       </LearningTable>
     {/key}
   {/if}

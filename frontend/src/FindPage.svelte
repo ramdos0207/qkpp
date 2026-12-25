@@ -1,15 +1,19 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  export let close: () => void
-  import { Search, X, ArrowRight } from 'lucide-svelte'
+  import { Search, X, ArrowRight } from '@lucide/svelte'
   import { feedbackOpen, prefs, route } from './app'
   import { searchLinks, selectedLinks } from './destinations'
   import { normalize } from './numbers/notation'
-  let dialog: HTMLDialogElement
-  let input: HTMLInputElement
-  let list: HTMLElement
-  let filter = ''
-  let current = 0
+  interface Props {
+    close: () => void
+  }
+
+  let { close }: Props = $props()
+  let dialog = $state<HTMLDialogElement>()!
+  let input = $state<HTMLInputElement>()!
+  let list = $state<HTMLElement>()!
+  let filter = $state('')
+  let current = $state(0)
   function shortcuts(raw: string) {
     const query = normalize(raw)
     const out: { name: string; path: string; group: string }[] = []
@@ -24,16 +28,18 @@
     }
     return out
   }
-  $: links = selectedLinks($prefs.homeLinks)
-  $: top = filter.trim() ? [] : links
-  $: matches = [
+  const links = $derived(selectedLinks($prefs.homeLinks))
+  const top = $derived(filter.trim() ? [] : links)
+  const matches = $derived([
     ...top,
     ...shortcuts(filter),
     ...searchLinks(filter).filter((d) => !top.includes(d)),
-  ]
-  $: active = matches[current]
+  ])
+  const active = $derived(matches[current])
   const start = $route
-  $: if ($route !== start && dialog?.open) dialog.close()
+  $effect(() => {
+    if ($route !== start && dialog?.open) dialog.close()
+  })
   onMount(() => {
     dialog.showModal()
     input.focus()
@@ -57,10 +63,10 @@
   }
 </script>
 
-<dialog closedby="any" bind:this={dialog} aria-labelledby="finder-title" on:close={close}>
+<dialog closedby="any" bind:this={dialog} aria-labelledby="finder-title" onclose={close}>
   <div class="spread">
     <h2 id="finder-title">機能を探す</h2>
-    <button class="bare" aria-label="閉じる" on:click={() => dialog.close()}>
+    <button class="bare" aria-label="閉じる" onclick={() => dialog.close()}>
       <X size={20} />
     </button>
   </div>
@@ -74,11 +80,11 @@
       placeholder="例　数譜、革命、QK、6=2*3"
       autocomplete="off"
       bind:value={filter}
-      on:input={() => {
+      oninput={() => {
         current = 0
         list.scrollTop = 0
       }}
-      on:keydown={key}
+      onkeydown={key}
     />
   </div>
   <nav bind:this={list} aria-label="移動先">
@@ -97,7 +103,7 @@
           class:chosen={current === i}
           id={'page-' + i}
           aria-haspopup="dialog"
-          on:click={() => {
+          onclick={() => {
             dialog.close()
             feedbackOpen.set(true)
           }}
@@ -109,7 +115,7 @@
           class:chosen={current === i}
           id={'page-' + i}
           href={'#/' + item.path}
-          on:click={() => dialog.close()}
+          onclick={() => dialog.close()}
         >
           {@render label()}
         </a>

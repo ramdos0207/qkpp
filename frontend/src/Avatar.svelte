@@ -1,8 +1,12 @@
 <script lang="ts">
-  export let user: { name: string; icon?: string; iconUrl?: string }
-  export let size = 36
-  let failed: string | undefined
-  $: letter = user.icon || [...user.name][0]?.toUpperCase() || 'Q'
+  interface Props {
+    user: { name: string; icon?: string; iconUrl?: string }
+    size?: number
+  }
+
+  let { user, size = 36 }: Props = $props()
+  let failed = $state<string>()
+  const letter = $derived(user.icon || [...user.name][0]?.toUpperCase() || 'Q')
 </script>
 
 <span
@@ -17,7 +21,7 @@
       width={size}
       height={size}
       alt=""
-      on:error={(event) => (failed = event.currentTarget.getAttribute('src') || '')}
+      onerror={(event) => (failed = event.currentTarget.getAttribute('src') || '')}
     />
   {:else}
     {letter}

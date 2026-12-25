@@ -6,18 +6,22 @@
   import { renderBase } from './draft'
   import SuggestedMove from './SuggestedMove.svelte'
 
-  export let position: Review
-  export let actual: Action
-  export let settings: Settings
-  export let busy: boolean
-  export let pause: () => void
-  export let inspect: (value: string) => void
-  export let tryLine: (first?: Action, line?: Action[]) => void
+  interface Props {
+    position: Review
+    actual: Action
+    settings: Settings
+    busy: boolean
+    pause: () => void
+    inspect: (value: string) => void
+    tryLine: (first?: Action, line?: Action[]) => void
+  }
 
-  const classic = cardsOnly(settings)
-  const played = actionKey(actual)
-  let selected = 0
-  $: candidate = position.candidates[selected]
+  let { position, actual, settings, busy, pause, inspect, tryLine }: Props = $props()
+
+  const classic = $derived(cardsOnly(settings))
+  const played = $derived(actionKey(actual))
+  let selected = $state(0)
+  const candidate = $derived(position.candidates[selected])
 
   function label({ action, text }: Candidate) {
     if (classic || action.type !== 'play' || !action.cards?.length) return text
@@ -32,7 +36,7 @@
       {@const value = classic ? '' : renderBase(move.value, settings.base)}
       <button
         aria-pressed={i === selected}
-        on:click={() => {
+        onclick={() => {
           pause()
           selected = i
         }}

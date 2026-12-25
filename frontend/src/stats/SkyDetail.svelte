@@ -1,37 +1,45 @@
 <script lang="ts">
-  import { ChevronLeft, ChevronRight, X } from 'lucide-svelte'
+  import { ChevronLeft, ChevronRight, X } from '@lucide/svelte'
   import { dateText, numberInfo } from '../app'
   import { sources } from './model'
   import type { Star } from './sky'
 
-  export let star: Star
-  export let subject: string
-  export let width: number
-  export let height: number
-  export let close: () => void
-  export let step: (direction: number) => void
-  export let single: boolean
+  interface Props {
+    star: Star
+    subject: string
+    width: number
+    height: number
+    close: () => void
+    step: (direction: number) => void
+    single: boolean
+  }
 
-  $: ({ n, x, y, entry } = star)
+  let { star, subject, width, height, close, step, single }: Props = $props()
+
+  const { n, x, y, entry } = $derived(star)
 
   // Prefer the side with more room. On narrow screens open above or below the star.
-  let panelHeight = 0
-  $: panelWidth = Math.min(336, width - 24)
-  $: beside = Math.max(x, width - x) >= panelWidth + 36
-  $: below = y < height / 2
-  $: available = beside
-    ? height - 24
-    : Math.min(height - 24, Math.max(120, Math.max(y, height - y) - 36))
-  $: left = beside
-    ? x < width / 2
-      ? x + 24
-      : x - panelWidth - 24
-    : Math.max(12, Math.min(x - panelWidth / 2, width - panelWidth - 12))
-  $: top = Math.max(
-    12,
-    Math.min(
-      beside ? y - panelHeight / 2 : below ? y + 24 : y - panelHeight - 24,
-      height - panelHeight - 12,
+  let panelHeight = $state(0)
+  const panelWidth = $derived(Math.min(336, width - 24))
+  const beside = $derived(Math.max(x, width - x) >= panelWidth + 36)
+  const below = $derived(y < height / 2)
+  const available = $derived(
+    beside ? height - 24 : Math.min(height - 24, Math.max(120, Math.max(y, height - y) - 36)),
+  )
+  const left = $derived(
+    beside
+      ? x < width / 2
+        ? x + 24
+        : x - panelWidth - 24
+      : Math.max(12, Math.min(x - panelWidth / 2, width - panelWidth - 12)),
+  )
+  const top = $derived(
+    Math.max(
+      12,
+      Math.min(
+        beside ? y - panelHeight / 2 : below ? y + 24 : y - panelHeight - 24,
+        height - panelHeight - 12,
+      ),
     ),
   )
 </script>
@@ -54,7 +62,7 @@
       {:else if entry?.hnp}<b class="accent">実戦で出した</b>{/if}
       <span class="muted">{entry ? entry.count + '回' : '未発見'}</span>
     </div>
-    <button class="bare" aria-label="詳細を閉じる" on:click={close}><X size={20} /></button>
+    <button class="bare" aria-label="詳細を閉じる" onclick={close}><X size={20} /></button>
   </div>
   {#if entry}
     <div class="encounter">
@@ -67,11 +75,11 @@
     </div>
   {/if}
   <div class="actions row">
-    <button class="icon" aria-label="前の星" disabled={single} on:click={() => step(-1)}>
+    <button class="icon" aria-label="前の星" disabled={single} onclick={() => step(-1)}>
       <ChevronLeft size={20} />
     </button>
-    <button class="primary" on:click={() => numberInfo(n, subject)}>図鑑で見る</button>
-    <button class="icon" aria-label="次の星" disabled={single} on:click={() => step(1)}>
+    <button class="primary" onclick={() => numberInfo(n, subject)}>図鑑で見る</button>
+    <button class="icon" aria-label="次の星" disabled={single} onclick={() => step(1)}>
       <ChevronRight size={20} />
     </button>
   </div>

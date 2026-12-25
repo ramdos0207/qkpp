@@ -146,7 +146,7 @@
   </p>
   <nav class="row" aria-label="AssemblyScript の目次">
     {#each topics as topic, i}
-      <button class="link" on:click={() => jump(i)}>{topic}</button>
+      <button class="link" onclick={() => jump(i)}>{topic}</button>
     {/each}
   </nav>
 </section>

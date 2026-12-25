@@ -15,13 +15,17 @@
   import Deck from './Deck.svelte'
   import NumberKinds from './NumberKinds.svelte'
 
-  export let config: Settings = preset()
+  interface Props {
+    config?: Settings
+  }
+
+  let { config = $bindable(preset()) }: Props = $props()
   function select(id: Preset) {
     config = preset(id)
   }
-  $: classic = config.preset === 'classic'
-  $: warning = validateDraft(config)
-  $: changed = modified(config)
+  const classic = $derived(config.preset === 'classic')
+  const warning = $derived(validateDraft(config))
+  const changed = $derived(modified(config))
 </script>
 
 {#snippet numberInput(key: (typeof numbers)[number]['key'])}
@@ -40,14 +44,14 @@
       <select
         aria-label="公式プリセット"
         value={config.preset}
-        on:change={(e) => select(e.currentTarget.value as Preset)}
+        onchange={(e) => select(e.currentTarget.value as Preset)}
       >
         {#each Object.entries(presets) as [id, name]}<option value={id}>{name}</option>{/each}
       </select>
       {#if changed}
         <div class="spread">
           <small class="accent">公式の設定から変更あり</small>
-          <button on:click={() => select(config.preset)}>公式の設定に戻す</button>
+          <button onclick={() => select(config.preset)}>公式の設定に戻す</button>
         </div>
       {:else}
         <small class="muted">{descriptions[config.preset]}</small>

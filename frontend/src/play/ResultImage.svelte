@@ -1,32 +1,35 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
-  import { ChevronLeft, ChevronRight, Download, Share2, X } from 'lucide-svelte'
+  import { onMount, untrack } from 'svelte'
+  import { ChevronLeft, ChevronRight, Download, Share2, X } from '@lucide/svelte'
   import type { Active } from './api'
   import { displayName, highlights } from './highlights'
   import { renderImage } from './download'
 
-  export let room: Active
-  export let anonymous: boolean
-  export let close: () => void
+  interface Props {
+    room: Active
+    anonymous: boolean
+    close: () => void
+  }
 
-  let dialog: HTMLDialogElement
-  const initial = highlights(room).find((item) => !item.move.penalty)?.index ?? -1
-  const moves = room.view.log.flatMap((m, index) => {
-    if (index < (room.practiceFrom || 0) || m.penalty || m.action.type !== 'play') return []
-    const line = m.text.length > 36 ? m.text.slice(0, 35) + '…' : m.text
-    return [{ index, seat: m.seat, line }]
-  })
-  const authors = new Set(moves.map((m) => m.seat))
-  let seat = -1
-  let selected = initial
+  let { room, anonymous = $bindable(), close }: Props = $props()
+
+  let dialog = $state<HTMLDialogElement>()!
+  const initial = untrack(() => highlights(room).find((item) => !item.move.penalty)?.index ?? -1)
+  const moves = $derived(
+    room.view.log.flatMap((m, index) => {
+      if (index < (room.practiceFrom || 0) || m.penalty || m.action.type !== 'play') return []
+      const line = m.text.length > 36 ? m.text.slice(0, 35) + '…' : m.text
+      return [{ index, seat: m.seat, line }]
+    }),
+  )
+  const authors = $derived(new Set(moves.map((m) => m.seat)))
+  let seat = $state(-1)
+  let selected = $state(initial)
   let generation = 0
-  let preview: string | undefined
-  let file: File | undefined
-  let shareable = false
-  let error = ''
-  $: list = seat === -1 ? moves : moves.filter((m) => m.seat === seat)
-  $: place = list.findIndex((m) => m.index === selected)
-  $: void render(selected, anonymous)
+  let preview = $state<string>()
+  let file = $state<File>()
+  let shareable = $state(false)
+  let error = $state('')
 
   onMount(() => {
     dialog.showModal()
@@ -50,7 +53,7 @@
   async function render(index: number, mask: boolean) {
     const request = ++generation
     // Immediately remove an unmasked preview while redrawing it anonymously.
-    release()
+    untrack(release)
     error = ''
     try {
       const next = await renderImage(room, mask, index === initial ? undefined : index)
@@ -77,13 +80,18 @@
         error = '共有できませんでした。画像を保存してお使いください。'
     }
   }
+  const list = $derived(seat === -1 ? moves : moves.filter((m) => m.seat === seat))
+  const place = $derived(list.findIndex((m) => m.index === selected))
+  $effect(() => {
+    void render(selected, anonymous)
+  })
 </script>
 
-<dialog closedby="any" bind:this={dialog} on:close={close} aria-label="結果画像を編集">
+<dialog closedby="any" bind:this={dialog} onclose={close} aria-label="結果画像を編集">
   <div class="stack">
     <div class="spread">
       <h2>結果画像を編集</h2>
-      <button class="icon" aria-label="閉じる" on:click={() => dialog.close()}>
+      <button class="icon" aria-label="閉じる" onclick={() => dialog.close()}>
         <X size={20} />
       </button>
     </div>
@@ -99,7 +107,7 @@
         {#if authors.size > 1}
           <label class="field">
             札を出した人
-            <select value={seat} on:change={(e) => byPlayer(Number(e.currentTarget.value))}>
+            <select value={seat} onchange={(e) => byPlayer(Number(e.currentTarget.value))}>
               <option value={-1}>全員</option>
               {#each room.players as player, i}
                 {#if authors.has(i)}
@@ -116,7 +124,7 @@
             class="icon"
             disabled={place <= 0}
             aria-label="前の手を載せる"
-            on:click={() => (selected = list[place - 1].index)}
+            onclick={() => (selected = list[place - 1].index)}
           >
             <ChevronLeft size={20} />
           </button>
@@ -137,7 +145,7 @@
             class="icon"
             disabled={place + 1 >= list.length}
             aria-label="次の手を載せる"
-            on:click={() => (selected = list[place + 1].index)}
+            onclick={() => (selected = list[place + 1].index)}
           >
             <ChevronRight size={20} />
           </button>
@@ -154,7 +162,7 @@
     <div class="spread">
       <small class="muted num">PNG　1200 × 630</small>
       <div class="row">
-        {#if shareable}<button on:click={share}><Share2 size={16} />画像を共有</button>{/if}
+        {#if shareable}<button onclick={share}><Share2 size={16} />画像を共有</button>{/if}
         {#if preview && file}
           <a class="button primary" href={preview} download={file.name}>
             <Download size={16} />この画像を保存

@@ -2,27 +2,19 @@
   import { me } from '../app'
   import { type Change, type EventDetail, type Fixture } from './model'
   import Board from './Board.svelte'
-  export let event: EventDetail
-  export let host: boolean
-  export let saving: boolean
-  export let change: Change
-  export let names: Map<string, string>
-  let round = 0
-  let mine = false
-  let pending = false
+  interface Props {
+    event: EventDetail
+    host: boolean
+    saving: boolean
+    change: Change
+    names: Map<string, string>
+  }
 
-  $: team = event.teamSize > 1
-  $: bracket = event.mode === 'knockout'
-  $: tables = new Map(event.tables.map((t) => [t.id, t]))
-  $: clubs = new Map(event.teams.map((t) => [t.id, t.name]))
-  $: owned = event.teams.find((t) => t.members.includes($me.id))?.id || $me.id
-  $: visible = event.fixtures.filter(
-    (f) => (!mine || f.sides.includes(owned)) && (!pending || !f.complete),
-  )
-  $: rounds = bracket
-    ? Array.from({ length: event.round }, (_, i) => i + 1)
-    : [round || event.round]
-  $: groups = buckets(visible)
+  let { event, host, saving, change, names }: Props = $props()
+  let round = $state(0)
+  let mine = $state(false)
+  let pending = $state(false)
+
   function buckets(fixtures: Fixture[]) {
     const map = new Map<number, Fixture[]>()
     for (const f of fixtures) {
@@ -32,6 +24,18 @@
     }
     return map
   }
+  const team = $derived(event.teamSize > 1)
+  const bracket = $derived(event.mode === 'knockout')
+  const tables = $derived(new Map(event.tables.map((t) => [t.id, t])))
+  const clubs = $derived(new Map(event.teams.map((t) => [t.id, t.name])))
+  const owned = $derived(event.teams.find((t) => t.members.includes($me.id))?.id || $me.id)
+  const visible = $derived(
+    event.fixtures.filter((f) => (!mine || f.sides.includes(owned)) && (!pending || !f.complete)),
+  )
+  const rounds = $derived(
+    bracket ? Array.from({ length: event.round }, (_, i) => i + 1) : [round || event.round],
+  )
+  const groups = $derived(buckets(visible))
 </script>
 
 <div class="row filters">

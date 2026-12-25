@@ -1,19 +1,19 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { X } from 'lucide-svelte'
+  import { X } from '@lucide/svelte'
   import { call, feedbackOpen, me, online, route } from './app'
 
   const limit = 2000
-  let dialog: HTMLDialogElement
-  let field: HTMLTextAreaElement
-  let done: HTMLButtonElement
-  let message = ''
-  let sending = false
-  let sent = false
-  let error = ''
-  $: content = message.trim()
-  $: length = [...content].length
-  $: canSend = $online && !sending && length > 0 && length <= limit
+  let dialog = $state<HTMLDialogElement>()!
+  let field = $state<HTMLTextAreaElement>()!
+  let done = $state<HTMLButtonElement>()!
+  let message = $state('')
+  let sending = $state(false)
+  let sent = $state(false)
+  let error = $state('')
+  const content = $derived(message.trim())
+  const length = $derived([...content].length)
+  const canSend = $derived($online && !sending && length > 0 && length <= limit)
 
   onMount(() => {
     dialog.showModal()
@@ -48,13 +48,13 @@
   closedby="any"
   bind:this={dialog}
   aria-labelledby="feedback-title"
-  on:close={() => feedbackOpen.set(false)}
+  onclose={() => feedbackOpen.set(false)}
 >
   <div class="stack">
     <div class="spread">
       <h2 id="feedback-title">フィードバック</h2>
       {#if !sent}
-        <button class="bare" aria-label="閉じる" on:click={() => dialog.close()}>
+        <button class="bare" aria-label="閉じる" onclick={() => dialog.close()}>
           <X size={24} />
         </button>
       {/if}
@@ -62,11 +62,17 @@
     {#if sent}
       <p role="status">フィードバックを送信しました。ありがとうございます。</p>
       <div class="row">
-        <button class="primary" bind:this={done} on:click={() => dialog.close()}>閉じる</button>
-        <button on:click={another}>続けて送る</button>
+        <button class="primary" bind:this={done} onclick={() => dialog.close()}>閉じる</button>
+        <button onclick={another}>続けて送る</button>
       </div>
     {:else}
-      <form class="stack" on:submit|preventDefault={send}>
+      <form
+        class="stack"
+        onsubmit={(event) => {
+          event.preventDefault()
+          send()
+        }}
+      >
         <div class="field">
           <label class="sr-only" for="feedback">内容</label>
           <textarea
@@ -78,7 +84,7 @@
             aria-invalid={length > limit}
             disabled={sending}
             bind:value={message}
-            on:input={() => (error = '')}></textarea>
+            oninput={() => (error = '')}></textarea>
           <small class="muted num count" class:error={length > limit} id="feedback-count">
             {length} / {limit}文字
           </small>

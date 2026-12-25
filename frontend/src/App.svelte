@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Bell, Settings, X, Menu, UserRound, Search } from 'lucide-svelte'
+  import { Bell, Settings, X, Menu, UserRound, Search } from '@lucide/svelte'
   import {
     banner,
     route,
@@ -52,41 +52,50 @@
     history: () => import('./History.svelte'),
     events: () => import('./Events.svelte'),
   }
-  let expanded: string | undefined
-  let menu = false
-  let menuButton: HTMLButtonElement
-  let searching = false
+  let expanded = $state<string>()
+  let menu = $state(false)
+  let menuButton = $state<HTMLButtonElement>()!
+  let searching = $state(false)
   function findPage() {
     close()
     searching = true
   }
-  $: section = $route[0]
-  $: active = ['room', 'watch', 'replay', 'events', 'history', 'rules', 'bots'].includes(section)
-    ? 'play'
-    : section
-  $: overlay = section === 'overlay'
-  $: document.body.classList.toggle('overlay', overlay)
+  const section = $derived($route[0])
+  const active = $derived(
+    ['room', 'watch', 'replay', 'events', 'history', 'rules', 'bots'].includes(section)
+      ? 'play'
+      : section,
+  )
+  const overlay = $derived(section === 'overlay')
+  $effect(() => {
+    document.body.classList.toggle('overlay', overlay)
+  })
   // Numbers handles both routes. Re-importing it on a change between them
   // would mount it twice and consume a pending score sheet on the first mount.
-  $: subpage = section + '/' + $route[1]
-  $: traqLogin = subpage === 'user/login' && $route[2] === 'traq' && $route.length === 3
-  $: pageId = isUnknownLesson($route)
-    ? ''
-    : Object.hasOwn(routes, subpage)
-      ? subpage
-      : section === 'learn'
-        ? 'math'
-        : section
-  $: page = !traqLogin && Object.hasOwn(routes, pageId) ? routes[pageId]() : undefined
-  $: night = pageId === 'stats' && $route[1] === 'sky'
-  $: title =
+  const subpage = $derived(section + '/' + $route[1])
+  const traqLogin = $derived(
+    subpage === 'user/login' && $route[2] === 'traq' && $route.length === 3,
+  )
+  const pageId = $derived(
+    isUnknownLesson($route)
+      ? ''
+      : Object.hasOwn(routes, subpage)
+        ? subpage
+        : section === 'learn'
+          ? 'math'
+          : section,
+  )
+  const page = $derived(!traqLogin && Object.hasOwn(routes, pageId) ? routes[pageId]() : undefined)
+  const night = $derived(pageId === 'stats' && $route[1] === 'sky')
+  const title = $derived(
     section === 'settings'
       ? '設定'
       : pageId === 'feedback/admin'
         ? 'フィードバック一覧'
         : ([...navigation, ...destinations].find(
             (item) => item.path === (subpage === 'guide/bot-sdk' ? subpage : section),
-          )?.name ?? '素数大富豪')
+          )?.name ?? '素数大富豪'),
+  )
   function close() {
     expanded = undefined
     menu = false
@@ -115,7 +124,7 @@
 </script>
 
 <svelte:head><title>{section ? title + ' | QK++' : 'QK++ | 素数大富豪'}</title></svelte:head>
-<svelte:window on:hashchange={close} on:keydown={handleKey} />
+<svelte:window onhashchange={close} onkeydown={handleKey} />
 {#snippet logo(size: number)}
   <a href="#/" class="logo">
     <img src="/icon.svg" width={size} height={size} alt="QK++ ホーム" />
@@ -127,7 +136,10 @@
   <a
     href="#content"
     class="skip"
-    on:click|preventDefault={() => document.querySelector('main')?.focus()}
+    onclick={(event) => {
+      event.preventDefault()
+      document.querySelector('main')?.focus()
+    }}
   >
     本文へ移動
   </a>
@@ -144,7 +156,7 @@
           class="bare search-pages"
           aria-label="機能を探す"
           title={$prefs.findShortcut ? '機能を探す（Ctrl / ⌘ + K）' : '機能を探す'}
-          on:click={findPage}
+          onclick={findPage}
         >
           <Search size={20} />
         </button>
@@ -180,7 +192,7 @@
           class="bare mobile"
           aria-label={menu ? 'メニューを閉じる' : 'メニューを開く'}
           aria-expanded={menu}
-          on:click={() => (menu = !menu)}
+          onclick={() => (menu = !menu)}
         >
           {#if menu}<X size={24} />{:else}<Menu size={24} />{/if}
         </button>
@@ -188,34 +200,34 @@
     </div>
     {#if menu}
       <nav class="mobile shell drawer" aria-label="メニュー">
-        <button class="link" on:click={findPage}><Search size={16} />機能を探す</button>
+        <button class="link" onclick={findPage}><Search size={16} />機能を探す</button>
         {#each navigation as item}
           <div class="group">
             <a
               href={'#/' + item.path}
-              on:click={close}
+              onclick={close}
               aria-current={active === item.path ? 'page' : undefined}
             >
               {item.name}
             </a>
             <div class="children">
               {#each item.pages as child}
-                <a href={'#/' + child.path} on:click={close}>{child.name}</a>
+                <a href={'#/' + child.path} onclick={close}>{child.name}</a>
               {/each}
             </div>
           </div>
         {/each}
         <div class="group children">
-          <a href="#/user" on:click={close}>ユーザー</a>
-          <a href="#/settings" on:click={close}>設定</a>
-          <a href="#/notices" on:click={close}>通知</a>
+          <a href="#/user" onclick={close}>ユーザー</a>
+          <a href="#/settings" onclick={close}>設定</a>
+          <a href="#/notices" onclick={close}>通知</a>
         </div>
       </nav>
     {/if}
   </header>
   {#if !$online && $ready}
     <div class="connection">
-      オフラインです。端末での素数判定を使えます。<button class="link" on:click={connect}>
+      オフラインです。端末での素数判定を使えます。<button class="link" onclick={connect}>
         再接続
       </button>
     </div>
@@ -233,12 +245,11 @@
       {#await page}
         <p class="empty" role="status">読み込み中…</p>
       {:then component}
-        {#key $identityVersion + (['rules', 'bots'].includes(section) ? $route.join('/') : '')}<svelte:component
-            this={component.default}
+        {#key $identityVersion + (['rules', 'bots'].includes(section) ? $route.join('/') : '')}<component.default
           />{/key}
       {:catch}
         <p class="error">画面を読み込めませんでした。接続を確認してください。</p>
-        <button on:click={() => location.reload()}>再読み込み</button>
+        <button onclick={() => location.reload()}>再読み込み</button>
       {/await}
     {:else}
       <h1>ページが見つかりません</h1>
@@ -246,7 +257,7 @@
     {/if}
     {#snippet failed(_error, reset)}
       <p class="error">画面を表示できませんでした。再読み込みしてください。</p>
-      <button on:click={reset}>もう一度試す</button>
+      <button onclick={reset}>もう一度試す</button>
     {/snippet}
   </svelte:boundary>
 </main>
@@ -258,7 +269,7 @@
         {#each footerPages as item}
           <a href={'#/' + item.path}>{item.name}</a>
         {/each}
-        <button class="link" aria-haspopup="dialog" on:click={() => feedbackOpen.set(true)}>
+        <button class="link" aria-haspopup="dialog" onclick={() => feedbackOpen.set(true)}>
           フィードバック
         </button>
       </nav>
@@ -274,10 +285,10 @@
 {#if $banner && !overlay}
   <div role="status" class="toast" class:failure={$banner.error}>
     <span>{$banner.message}</span>
-    {#if $banner.path}<button class="bare" on:click={() => go($banner?.path || '/')}>
+    {#if $banner.path}<button class="bare" onclick={() => go($banner?.path || '/')}>
         開く
       </button>{/if}
-    <button class="bare" on:click={() => banner.set(null)} aria-label="閉じる">
+    <button class="bare" onclick={() => banner.set(null)} aria-label="閉じる">
       <X size={20} />
     </button>
   </div>

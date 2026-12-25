@@ -4,11 +4,15 @@
   import { audiences } from './live-screen'
   import type { Audience } from './board'
 
-  export let audience: Audience
-  export let key: string
-  export let shareUrl: string
-  export let sharing: boolean
-  export let share: () => void
+  interface Props {
+    audience: Audience
+    key: string
+    shareUrl: string
+    sharing: boolean
+    share: () => void
+  }
+
+  let { audience, key, shareUrl, sharing, share }: Props = $props()
 
   async function copyLink() {
     if (await copyToClipboard(shareUrl)) toast('リンクをコピーしました。')
@@ -31,12 +35,12 @@
         </p>
       {/if}
       {#if key}<small>共有範囲を変えるには共有を停止して設定に戻ってください。</small>{/if}
-      <button on:click={share} disabled={sharing}>{key ? '共有を停止' : 'リンクを作る'}</button>
+      <button onclick={share} disabled={sharing}>{key ? '共有を停止' : 'リンクを作る'}</button>
     </div>
     {#if shareUrl}
       <a href={shareUrl} target="_blank" rel="noreferrer">{shareUrl}</a>
       <div>
-        <button on:click={copyLink}>リンクをコピー</button>
+        <button onclick={copyLink}>リンクをコピー</button>
       </div>
     {/if}
   </div>

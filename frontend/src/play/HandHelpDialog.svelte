@@ -1,16 +1,20 @@
 <script lang="ts">
-  import { BookmarkPlus, X } from 'lucide-svelte'
+  import { BookmarkPlus, X } from '@lucide/svelte'
   import { prefs } from '../app'
   import { hasRule, type Settings } from '../rules/types'
 
-  export let settings: Settings
-  export let symbolsOnly: boolean
-  export let allowFactors: boolean
-  export let drawEnabled: boolean
-  export let planKey: boolean
-  export let jokerKey: boolean
+  interface Props {
+    settings: Settings
+    symbolsOnly: boolean
+    allowFactors: boolean
+    drawEnabled: boolean
+    planKey: boolean
+    jokerKey: boolean
+  }
 
-  let dialog: HTMLDialogElement
+  let { settings, symbolsOnly, allowFactors, drawEnabled, planKey, jokerKey }: Props = $props()
+
+  let dialog = $state<HTMLDialogElement>()!
 
   export function open() {
     dialog?.showModal()
@@ -21,14 +25,15 @@
   <div class="stack">
     <div class="spread">
       <h2>手札の操作</h2>
-      <button class="icon" aria-label="閉じる" on:click={() => dialog.close()}>
+      <button class="icon" aria-label="閉じる" onclick={() => dialog.close()}>
         <X size={20} />
       </button>
     </div>
     <p>札を押すと選択、もう一度押すと解除します。相手の手番中も出す札を用意できます。</p>
     <p>
-      手札の印は <b>引</b>（ドロー）・<b>罰</b>（誤宣言）・<b>控</b>（控え番号）です。
-      「{allowFactors ? '札と式を編集' : '選んだ札を編集'}」で並びや記号を調整できます。
+      手札の印は <b>引</b>（ドロー）・<b>罰</b>（誤宣言）・<b>控</b>（控え番号）です。 「{allowFactors
+        ? '札と式を編集'
+        : '選んだ札を編集'}」で並びや記号を調整できます。
     </p>
     {#if !symbolsOnly}
       <details>
@@ -36,7 +41,9 @@
         <div class="stack notes">
           <p>
             A=1、T=10、J=11、Q=12、K=13 です。{#if settings.base === 10}Q、Kの順なら
-              <b class="num">1213</b>（2枚出し）になります。{:else}各札を{settings.base}進数で表してつなぎます。{/if}
+              <b class="num">
+                1213
+              </b>（2枚出し）になります。{:else}各札を{settings.base}進数で表してつなぎます。{/if}
           </p>
           <p>
             {#if hasRule(settings, 'jokerCut')}Xの1枚出しで場が流れます（3回連続は失格）。{/if}他の札と使うXは0〜13を宣言します（先頭0は不可）。
@@ -63,9 +70,13 @@
       <dl>
         <dt>札</dt>
         <dd>A〜K、1〜9、0またはT、X</dd>
-        <dt>出す / パス{#if drawEnabled} / 引く{/if}</dt>
+        <dt>
+          出す / パス{#if drawEnabled}
+            / 引く{/if}
+        </dt>
         <dd>
-          {$prefs.playKey} / {$prefs.passKey}{#if drawEnabled} / {$prefs.drawKey}{/if}
+          {$prefs.playKey} / {$prefs.passKey}{#if drawEnabled}
+            / {$prefs.drawKey}{/if}
         </dd>
         <dt>解除</dt>
         <dd>Backspaceで末尾、Escで全解除</dd>

@@ -18,37 +18,54 @@
     count: number
     wins: number
   }
-  export let rows: Lead[]
-  export let side: string
-  export let timing: string
-  export let first: number
-  export let selected: number
+  interface Props {
+    rows: Lead[]
+    side: string
+    timing: string
+    first: number
+    selected: number
+  }
+
+  let {
+    rows,
+    side = $bindable(),
+    timing = $bindable(),
+    first = $bindable(),
+    selected = $bindable(),
+  }: Props = $props()
   const sum = (rows: Lead[]) => rows.reduce((n, row) => n + row.count, 0)
   function groupBySize(rows: Lead[]) {
     const counts = new Map<number, number>()
     for (const row of rows) counts.set(row.size, (counts.get(row.size) ?? 0) + row.count)
     return [...counts].sort(([a], [b]) => a - b)
   }
-  $: fields = [...new Set(rows.map((row) => row.firstCards))].sort((a, b) => a - b)
-  $: if (!fields.includes(first)) first = -1
-  $: filtered = rows.filter(
-    (row) =>
-      (side === 'all' || row.starter === (side === 'first')) &&
-      (timing === 'all' || row.opening === (timing === 'opening')) &&
-      (first === -1 || row.firstCards === first),
-  )
-  $: total = sum(filtered)
-  $: counts = groupBySize(filtered)
-  $: size =
-    counts.find(([n]) => n === selected)?.[0] ??
-    counts.reduce((best, item) => (item[1] > best[1] ? item : best), [0, 0])[0]
-  $: chosen = filtered.filter((r) => r.size === size)
-  $: count = sum(chosen)
-  $: result = Object.entries(outcomes).map(([key, label]) => {
-    const matches = chosen.filter((r) => r.outcome === key)
-    const wins = matches.reduce((n, row) => n + row.wins, 0)
-    return { key, label, wins, losses: sum(matches) - wins }
+  const fields = $derived([...new Set(rows.map((row) => row.firstCards))].sort((a, b) => a - b))
+  $effect(() => {
+    if (!fields.includes(first)) first = -1
   })
+  const filtered = $derived(
+    rows.filter(
+      (row) =>
+        (side === 'all' || row.starter === (side === 'first')) &&
+        (timing === 'all' || row.opening === (timing === 'opening')) &&
+        (first === -1 || row.firstCards === first),
+    ),
+  )
+  const total = $derived(sum(filtered))
+  const counts = $derived(groupBySize(filtered))
+  const size = $derived(
+    counts.find(([n]) => n === selected)?.[0] ??
+      counts.reduce((best, item) => (item[1] > best[1] ? item : best), [0, 0])[0],
+  )
+  const chosen = $derived(filtered.filter((r) => r.size === size))
+  const count = $derived(sum(chosen))
+  const result = $derived(
+    Object.entries(outcomes).map(([key, label]) => {
+      const matches = chosen.filter((r) => r.outcome === key)
+      const wins = matches.reduce((n, row) => n + row.wins, 0)
+      return { key, label, wins, losses: sum(matches) - wins }
+    }),
+  )
 </script>
 
 <div class="row filters">
@@ -88,7 +105,7 @@
       </div>
       <div class="sizes" role="group" aria-label="結果を見る枚数">
         {#each counts as [n, times]}
-          <button class="number" aria-pressed={n === size} on:click={() => (selected = n)}>
+          <button class="number" aria-pressed={n === size} onclick={() => (selected = n)}>
             <span>{n}枚</span>
             <ShareBar {total} value={times} />
             <span class="num">{percent(times, total)}</span>

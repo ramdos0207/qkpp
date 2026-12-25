@@ -10,28 +10,27 @@
   import Review from './Review.svelte'
   import { setupStreamDisplay } from './StreamLinks.svelte'
 
-  export let mode: string
-  export let id: string
-  export let secret: string
+  interface Props {
+    mode: string
+    id: string
+    secret: string
+  }
+
+  let { mode, id, secret }: Props = $props()
 
   setupStreamDisplay()
 
-  let room: Room | undefined
-  let failure = ''
-  let busy = false
+  let room = $state.raw<Room>()
+  let failure = $state('')
+  let busy = $state(false)
   let generation = 0
-  let synchronized = false
+  let synchronized = $state(false)
   const queue = queueRefresh(fetchTable)
   const load = queue.load
   onDestroy(queue.stop)
-  let clockOffset = 0
-  const overlay = mode === 'overlay'
-  const spectator = overlay || mode === 'watch'
-
-  $: syncing = !$online || !synchronized
-  $: locked = busy || syncing
-  $: if ($online) void load($tableRevision)
-  else invalidate()
+  let clockOffset = $state(0)
+  const overlay = $derived(mode === 'overlay')
+  const spectator = $derived(overlay || mode === 'watch')
 
   // A reply already in flight when a phone sleeps can describe a previous
   // turn or an old audience. Wait for a read started *after* waking up.
@@ -119,19 +118,27 @@
       busy = false
     }
   }
+  const syncing = $derived(!$online || !synchronized)
+  const locked = $derived(busy || syncing)
+  $effect(() => {
+    if ($online) void load($tableRevision)
+    else invalidate()
+  })
   // The result and review pages need the score sheet of a finished table.
-  $: active = room?.phase === 'finished' && room.view && !overlay ? (room as Active) : null
+  const active = $derived(
+    room?.phase === 'finished' && room.view && !overlay ? (room as Active) : null,
+  )
 </script>
 
-<svelte:window on:pageshow={(event) => event.persisted && refreshOnReturn()} />
-<svelte:document on:visibilitychange={refreshOnReturn} />
+<svelte:window onpageshow={(event) => event.persisted && refreshOnReturn()} />
+<svelte:document onvisibilitychange={refreshOnReturn} />
 
 {#if room?.phase === 'playing'}<ClockWarning {room} {syncing} {overlay} {clockOffset} />{/if}
 {#if failure}
   <div class="stack">
     <p class="error">{failure}</p>
     <div class="row">
-      <button on:click={() => load()}>再読み込み</button><a href="#/play"> ロビーに戻る </a>
+      <button onclick={() => load()}>再読み込み</button><a href="#/play"> ロビーに戻る </a>
     </div>
   </div>
 {:else if !room}
