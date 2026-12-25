@@ -73,6 +73,38 @@ fn file_migrations_run_in_order_before_typed_decoding() {
     assert_eq!(json!(read_snapshot(&current, steps).unwrap()), json!(db));
 }
 
+#[tokio::test]
+async fn legacy_practice_gets_one_persisted_week_of_grace() -> Result {
+    let (mut db, _, _) = fixture();
+    let practice = db.write(
+        "alice",
+        "play.practice",
+        &json!({
+            "level":1,"seat":0,"position":{
+                "settings":{},"hands":[["3"],["5"]],"deck":[],"turn":0,"revolution":false
+            }
+        }),
+    )?;
+    let key = practice["id"].as_str().unwrap();
+    let mut data = json!(db);
+    let room = data["play"]["rooms"][key].as_object_mut().unwrap();
+    room.remove("creator");
+    room.remove("idle_deadline");
+    let mut db: Db = serde_json::from_value(data)?;
+    let path = env::temp_dir().join(format!("qk-{}.json", id()));
+    let store = Store::File(path.clone());
+    let start = now();
+    store.upgrade_rooms(&mut db).await?;
+    let bytes = fs::read(&path).await?;
+    fs::remove_file(path).await?;
+    let mut reloaded = read_snapshot(&bytes, FILE_MIGRATIONS)?;
+    let room = &json!(reloaded)["play"]["rooms"][key];
+    assert_eq!(room["creator"], "alice");
+    assert!(room["idle_deadline"].as_i64().unwrap() >= start + 7 * 86_400_000);
+    assert!(!reloaded.play.upgrade_rooms(start + 86_400_000));
+    Ok(())
+}
+
 fn fixture() -> (Db, Value, Value) {
     let mut db = Db::default();
     for uid in ["alice", "bob"] {
@@ -243,10 +275,22 @@ async fn postgres_schema_roundtrip_and_rollback() -> Result {
     let mut writer = pg.writer.lock().await;
     let tx = writer.transaction().await?;
     persist(&tx, &Db::default(), &expected).await?;
+    // Simulate a live room from before creator quotas. Its chat is stored
+    // separately and must survive the one-time state update.
+    tx.execute("UPDATE qk_rooms SET state=(state::jsonb - 'creator' - 'idle_deadline')::json WHERE NOT finished", &[]).await?;
     tx.commit().await?;
     drop(writer);
     drop(pg);
-    let (pg, db) = Postgres::open(&url).await?;
+    let (pg, mut db) = Postgres::open(&url).await?;
+    let store = Store::Postgres(Box::new(pg));
+    store.upgrade_rooms(&mut db).await?;
+    drop(store);
+    let (pg, mut db) = Postgres::open(&url).await?;
+    assert!(!db.play.upgrade_rooms(now()));
+    assert_eq!(
+        json!(db)["play"]["rooms"][live["id"].as_str().unwrap()]["creator"],
+        "alice"
+    );
     assert!(db.users.is_empty() && db.sessions.is_empty());
     assert_eq!(json!(db)["stats"], json!(Db::default())["stats"]);
     assert_eq!(json!(db)["play"]["rooms"].as_object().unwrap().len(), 1);

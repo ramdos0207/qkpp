@@ -173,6 +173,10 @@ paths:
         changed に play がある場合は、true の項目だけ再取得します。table は直近の play.room（form・replayIndex なし）で取得した対局中の卓、
         lobby は play.lobby、notices は me と notices.list に対応します。play を省略した通知は画面全体が対象です。
         要求は1メッセージ・1フレーム当たり192 KiB、1接続当たり毎秒60件までです。
+        play.create、play.solo、play.practice、play.branch、新規の play.rematch の作成要求は全接続で合算し、
+        1分間に登録者10回、ゲスト5回、同一IP全体で60回までです。失敗した要求も数えます。
+        大会を除き、作成した未終了の部屋は登録者10件（うち待合室3件）、ゲスト3件（同2件）までです。
+        休止中や通信対局も含みます。既存の再戦先を開く場合はどちらの制限も受けません。
         再接続後は play.room 等で現在の状態を確認してください。古い index や nonce は使えません。
         x-websocket.operations のキーが op の値です。request と result はそれぞれ data 部分のみを定義します。
       responses:
@@ -369,7 +373,7 @@ paths:
             result: {$ref: '#/components/schemas/Id'}
           play.practice:
             summary: 任意の局面から指定した席でbotと指し直す
-            description: position.hands の要素数が自分を含む人数です。2〜16人で開始できます。
+            description: position.hands の要素数が自分を含む人数です。2〜16人で開始できます。未終局で24時間進行がないと削除します。
             access: 全員
             effect: write
             request:
@@ -384,6 +388,7 @@ paths:
             result: {$ref: '#/components/schemas/Id'}
           play.branch:
             summary: 終局した対局で指定手数まで進めた状態から、山札やドローの状態を保持してbotと指し直す
+            description: 未終局で24時間進行がないと指し直しの卓だけを削除します。
             access: 対象のリプレイを閲覧できる人
             effect: write
             request:
@@ -448,6 +453,7 @@ paths:
             result: {$ref: '#/components/schemas/Id'}
           play.resume:
             summary: 手番の停滞や時間切れ、botの手詰まりで休止した対局を再開する
+            description: 再開だけでは保持期限を延長しません。通常卓は7日間進行がないと非レート戦を削除し、レート戦では手番の人を自動投了とします。人間が全員上がるか退出してbotだけで停滞した卓は削除します。大会・通信対局は対象外で、人間1人のレート戦は従来の時計に従います。
             access: 参加者
             effect: write
             request: {$ref: '#/components/schemas/RoomId'}

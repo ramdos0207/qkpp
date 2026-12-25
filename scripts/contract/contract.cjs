@@ -263,6 +263,21 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const auth = (data, cookie) => post('/api/session', data, cookie)
   const start = await auth({ action: 'start' })
   const guest = await connect(start.cookie)
+  await t.test('guest room limits span tabs and creation operations', async () => {
+    const cookie = (await auth({ action: 'start' })).cookie
+    const a = await connect(cookie), b = await connect(cookie)
+    const first = await a('play.create')
+    const second = await b('play.create')
+    await a('play.create', {}, false)
+    const solo = await b('play.solo', { level: 1 })
+    await a('play.solo', { level: 1 }, false)
+    await b('play.leave', first)
+    await a('play.leave', solo)
+    // Room capacity is available again, but the sixth request must wait.
+    await b('play.create', {}, false)
+    await a('play.leave', second)
+    await Promise.all([a.close(), b.close()])
+  })
   await guest('admin.seed', {}, false)
   await guest('admin.seedStatus', {}, false)
   await guest('guest.name', { name: '例' })
@@ -763,7 +778,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     await admin.close()
   })
   // Registration, friends and clubs.
-  const owner = await connect(host.cookie),
+  let owner = await connect(host.cookie),
     peer = await connect(other.cookie)
   await t.test('icons persist across restart and obsolete URLs stop serving images', async () => {
     assert.equal((await owner('me')).iconUrl, iconUrl)
@@ -1091,6 +1106,12 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert(spectator.eventView.hands.flat().every(c => c.card === '?'))
   assert(spectator.eventView.deck.every(c => c === '?'))
   await owner('play.leave', solo)
+  // Continue in a fresh rate window and verify the waiting rematch survived.
+  await stopServer()
+  await startServer(host.me.id)
+  owner = await connect(host.cookie)
+  peer = await connect(other.cookie)
+  assert.deepEqual(await owner('play.rematch', room), rematch)
   const position = {
     hands: [['5', '7', '3'], ['K']],
     deck: [],

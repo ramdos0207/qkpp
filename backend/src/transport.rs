@@ -35,6 +35,9 @@ pub struct Limiter(Mutex<RequestWindows>);
 type RequestWindows = HashMap<(String, &'static str), (Instant, usize)>;
 impl Limiter {
     pub fn allow(&self, who: impl ToString, kind: &'static str, limit: usize) -> bool {
+        self.record(who, kind) <= limit
+    }
+    fn record(&self, who: impl ToString, kind: &'static str) -> usize {
         let mut map = self.0.lock().unwrap();
         if map.len() > 2048 {
             map.retain(|_, v| v.0.elapsed().as_secs() < 60);
@@ -46,9 +49,18 @@ impl Limiter {
             *entry = (Instant::now(), 0)
         }
         entry.1 += 1;
-        entry.1 <= limit
+        entry.1
+    }
+
+    fn room_attempt(&self, uid: &str, ip: IpAddr) -> Result<usize, String> {
+        let count = self.record(uid, "room-user");
+        if count > 10 || !self.allow(ip, "room-ip", 60) {
+            return Err(ROOM_RATE_ERROR.into());
+        }
+        Ok(count)
     }
 }
+const ROOM_RATE_ERROR: &str = "部屋の作成回数が上限に達しました。1分待ってからお試しください。";
 pub fn remote(peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
     if std::env::var("QK_BEHIND_PROXY").as_deref() == Ok("1")
         && let Some(ip) = headers
@@ -300,10 +312,25 @@ async fn process(
             | "rules.get"
             | "feedback.list"
     ) {
+        // Reject bursts before loading builds and replays. Only after loading
+        // the account do we know whether the lower guest limit applies.
+        let mut attempts = 0;
+        if matches!(
+            op.as_str(),
+            "play.create" | "play.solo" | "play.practice" | "play.branch"
+        ) {
+            attempts = server.limiter.room_attempt(uid, ip)?;
+        }
         let mut current = server.db.write().await;
         let mut writer = server.store.writer().await;
         let mut change = writer.begin(&current).await?;
         change.load(token, uid, Some(&op), &data).await?;
+        if op == "play.rematch" && !change.before.play.has_rematch(&data) {
+            attempts = server.limiter.room_attempt(uid, ip)?;
+        }
+        if attempts > 5 && !change.before.users[uid].registered() {
+            return Err(ROOM_RATE_ERROR.into());
+        }
         let mut db = change.before.clone();
         let result = db.write(uid, &op, &data)?;
         change.play_only = matches!(op.as_str(), "play.action" | "play.chat" | "play.resume");
@@ -554,5 +581,25 @@ mod tests {
         let stale = dispatch(&server, "a", "token", ip, draw(), &mut trials).await;
         assert_eq!(stale["ok"], false);
         assert!(stale.get("code").is_none());
+    }
+
+    #[test]
+    fn room_attempts_share_user_and_ip_windows_across_connections() {
+        let limiter = Limiter::default();
+        let ip = IpAddr::from([192, 0, 2, 1]);
+        let other = IpAddr::from([192, 0, 2, 2]);
+        for n in 1..=10 {
+            assert_eq!(limiter.room_attempt("alice", ip), Ok(n));
+        }
+        assert!(limiter.room_attempt("alice", other).is_err());
+        for n in 0..50 {
+            assert_eq!(limiter.room_attempt(&format!("user{n}"), ip), Ok(1));
+        }
+        assert!(limiter.room_attempt("bob", ip).is_err());
+        assert!(limiter.room_attempt("bob", other).is_ok());
+        for window in limiter.0.lock().unwrap().values_mut() {
+            window.0 -= Duration::from_secs(60);
+        }
+        assert_eq!(limiter.room_attempt("alice", ip), Ok(1));
     }
 }

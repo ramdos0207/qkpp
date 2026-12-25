@@ -33,6 +33,58 @@ pub(crate) struct Activity {
 }
 
 impl Play {
+    pub(crate) fn has_rematch(&self, data: &Value) -> bool {
+        self.rooms
+            .get(string(data, "id"))
+            .and_then(|room| room.rematch.as_ref())
+            .is_some_and(|id| self.rooms.contains_key(id))
+    }
+
+    // Backfill once before accepting requests. Persist the grace period so
+    // that restarting does not extend it, including for old practice games.
+    pub(crate) fn upgrade_rooms(&mut self, now: i64) -> bool {
+        let legacy: Vec<_> = self
+            .rooms
+            .values()
+            .filter(|r| r.creator.is_empty() && !r.done())
+            .map(|r| r.id.clone())
+            .collect();
+        for id in &legacy {
+            let room = self.rooms.get_mut(id).unwrap();
+            room.creator = room.host.clone();
+            if room.started() {
+                room.idle_deadline = now + turns::WEEK_MS;
+            }
+        }
+        !legacy.is_empty()
+    }
+
+    fn check_capacity(&self, uid: &str, registered: bool, waiting: bool) -> Result<(), String> {
+        let (max_rooms, max_waiting) = if registered { (10, 3) } else { (3, 2) };
+        let mut count = 0;
+        let mut lobbies = 0;
+        for room in self.rooms.values() {
+            if room.creator != uid || room.tournament || room.done() {
+                continue;
+            }
+            count += 1;
+            if !room.started() {
+                lobbies += 1;
+            }
+        }
+        if count >= max_rooms {
+            return Err(format!(
+                "作成した未終了の部屋が{max_rooms}件あります。ロビーの「参加・招待」から退室するか、対局を終了してください。"
+            ));
+        }
+        if waiting && lobbies >= max_waiting {
+            return Err(format!(
+                "作成した待合室が{max_waiting}件あります。ロビーの「参加・招待」から退室するか、対局を始めてください。"
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn activity(&self, before: &Play) -> Option<Activity> {
         if self.rooms.len() != before.rooms.len() {
             return None;
@@ -789,6 +841,8 @@ impl Room {
             }
             return Ok(json!({"id":id}));
         }
+        db.play
+            .check_capacity(uid, db.users[uid].registered(), true)?;
         let mut next = Room::new(uid, now);
         next.config = self.config.clone();
         next.players = self.players.clone();
@@ -861,6 +915,14 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
     {
         return Err("ビルドIDを指定してください。".into());
     }
+    // Check before building a table, copying a replay, or sending invitations.
+    if matches!(
+        op,
+        "play.create" | "play.solo" | "play.practice" | "play.branch"
+    ) {
+        db.play
+            .check_capacity(uid, db.users[uid].registered(), op == "play.create")?;
+    }
     match op {
         "play.create" => return new_room(db, uid, data, now),
         "play.branch" => return branch(db, uid, data, now),
@@ -890,6 +952,11 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
         let me = room
             .seat(uid)
             .ok_or("参加者だけが操作できます。待合室で参加してください。")?;
+        if matches!(op, "play.action" | "play.resume") && room.idle_expired(now) {
+            return Err(
+                "長期間進行がなかったため、対局を続けられません。ロビーを確認してください。".into(),
+            );
+        }
         // A leave request sent from the lobby may arrive just after another
         // client starts the game. Never turn that request into a resignation.
         // Account withdrawal can leave a room in either phase.

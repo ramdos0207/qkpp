@@ -123,6 +123,11 @@ pub struct Room {
     pub key: String,
     pub created: i64,
     pub modified: i64,
+    // Host succession never transfers the creator's quota.
+    #[serde(default)]
+    pub creator: String,
+    #[serde(default)]
+    pub idle_deadline: i64,
     pub host: String,
     pub invited: Vec<String>,
     pub config: Config,
@@ -164,6 +169,8 @@ impl Room {
             key: super::id(),
             created: now,
             modified: now,
+            creator: uid.into(),
+            idle_deadline: 0,
             host: uid.into(),
             invited: Vec::new(),
             config: Config::default(),

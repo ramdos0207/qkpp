@@ -11,8 +11,54 @@ use qk_engine::{
 
 const IDLE_MS: i64 = 15 * 60_000;
 const DAY_MS: i64 = 24 * 60 * 60_000;
+pub(super) const WEEK_MS: i64 = 7 * DAY_MS;
+
+enum IdleAction {
+    Discard,
+    Resign,
+    ResumeBot,
+}
 
 impl Room {
+    fn retention(&self) -> i64 {
+        if self.practice { DAY_MS } else { WEEK_MS }
+    }
+
+    // Independent of the turn clock. Check even while paused, before polling
+    // bots, and on a late request racing the next tick.
+    fn idle_action(&self, now: i64) -> Option<IdleAction> {
+        if now < self.idle_deadline
+            || self.tournament
+            || self.config.clock.mode == Mode::Correspondence
+        {
+            return None;
+        }
+        let game = self.event_game.as_ref()?;
+        if game.finished() {
+            return None;
+        }
+        if !self.config.ranked
+            || !self
+                .players
+                .iter()
+                .enumerate()
+                .any(|(i, p)| p.level == 0 && game.active(i))
+        {
+            return Some(IdleAction::Discard);
+        }
+        if self.rated_solo() {
+            return None; // Existing 24-hour or consecutive-miss rule.
+        }
+        if self.players[game.turn()].level > 0 {
+            return self.paused.then_some(IdleAction::ResumeBot);
+        }
+        Some(IdleAction::Resign)
+    }
+
+    pub(super) fn idle_expired(&self, now: i64) -> bool {
+        self.idle_action(now).is_some()
+    }
+
     // Use the original seats, even if other humans have since left or won.
     fn rated_solo(&self) -> bool {
         self.config.ranked && self.players.iter().filter(|p| p.level == 0).count() == 1
@@ -104,6 +150,7 @@ impl Room {
     /// Start play on a prepared table: a new deal, a rematch or a practice
     /// position. Every table is driven by the same event engine.
     pub fn begin(&mut self, db: &mut Db, game: Table, now: i64) {
+        self.idle_deadline = now + self.retention();
         self.timer = Timers::new(self.config.clock, self.players.len(), now);
         self.notify_turn(db, game.turn());
         self.bot = None;
@@ -118,6 +165,7 @@ impl Room {
         timeout: bool,
         now: i64,
     ) -> Result<(), String> {
+        let retention = self.retention();
         let game = self.event_game.as_mut().ok_or("対局前です。")?;
         game.restore()?;
         let from = game.turn();
@@ -132,6 +180,10 @@ impl Room {
         }
         self.bot = None;
         self.modified = now;
+        // Automatic passes and stalled bots cannot keep a room alive.
+        if !timeout && (self.players[seat].level == 0 || game.idle_turns() == 0) {
+            self.idle_deadline = now + retention;
+        }
         let finished = game.finished();
         if finished || game.turn_number() != turn {
             if !self.practice {
@@ -307,7 +359,7 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
                     }
                 } else {
                     let grace = if room.config.clock.mode == Mode::Correspondence {
-                        7 * DAY_MS
+                        WEEK_MS
                     } else {
                         IDLE_MS
                     };
@@ -321,6 +373,15 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
         if game.finished() {
             continue;
         }
+        let turn = game.turn();
+        if let Some(action) = room.idle_action(now) {
+            match action {
+                IdleAction::Discard => expired.push(id.clone()),
+                IdleAction::Resign => moves.push((id.clone(), turn, None)),
+                IdleAction::ResumeBot => pauses.push((id.clone(), false)),
+            }
+            continue;
+        }
         if room.paused {
             // Older servers paused rated solo games after two misses, often
             // on a bot turn. Give the player a chance to finish the game.
@@ -329,7 +390,6 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
             }
             continue;
         }
-        let turn = game.turn();
         let level = room.players[turn].level;
         if room.expired(now) {
             moves.push((id.clone(), turn, None));
@@ -359,7 +419,10 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
     let db = &mut staged;
     let mut changed = !expired.is_empty() || !pauses.is_empty();
     for id in expired {
-        db.play.rooms.remove(&id);
+        let room = db.play.rooms.remove(&id).unwrap();
+        if let Some(game) = &room.event_game {
+            crate::social::clear_turn(db, &room.players[game.turn()].uid, &id);
+        }
     }
     for (id, pause) in pauses {
         let room = db.play.rooms.get_mut(&id).unwrap();
@@ -397,11 +460,16 @@ fn pending(current: &mut Db, now: i64) -> Option<Db> {
             }
         } else {
             let mut room = db.play.rooms[&id].clone();
-            let resign = room.players[seat].level == 0
-                && room.rated_solo()
-                && (room.config.clock.mode == Mode::None || room.timer.misses[seat] >= 1);
+            let idle = matches!(room.idle_action(now), Some(IdleAction::Resign));
+            let resign = idle
+                || room.players[seat].level == 0
+                    && room.rated_solo()
+                    && (room.config.clock.mode == Mode::None || room.timer.misses[seat] >= 1);
+            if idle {
+                room.paused = false;
+            }
             if room.event_step(db, seat, None, !resign, now).is_err()
-                || !room.done() && room.abandoned(db)
+                || !idle && !room.done() && room.abandoned(db)
             {
                 room.paused = true;
             }

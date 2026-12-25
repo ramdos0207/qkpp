@@ -262,17 +262,31 @@ async fn load(
 
 impl Store {
     pub async fn open() -> Result<(Self, Db)> {
-        if let Ok(url) = env::var("DATABASE_URL") {
+        let (store, mut db) = if let Ok(url) = env::var("DATABASE_URL") {
             let (pg, db) = Postgres::open(&url).await?;
-            return Ok((Self::Postgres(Box::new(pg)), db));
-        }
-        let path = PathBuf::from(env::var_os("QK_DATA").unwrap_or_else(|| "data/qk.json".into()));
-        let db = match fs::read(&path).await {
-            Ok(bytes) => read_snapshot(&bytes, FILE_MIGRATIONS)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Db::default(),
-            Err(e) => return Err(e.into()),
+            (Self::Postgres(Box::new(pg)), db)
+        } else {
+            let path =
+                PathBuf::from(env::var_os("QK_DATA").unwrap_or_else(|| "data/qk.json".into()));
+            let db = match fs::read(&path).await {
+                Ok(bytes) => read_snapshot(&bytes, FILE_MIGRATIONS)?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Db::default(),
+                Err(e) => return Err(e.into()),
+            };
+            (Self::File(path), db)
         };
-        Ok((Self::File(path), db))
+        store.upgrade_rooms(&mut db).await?;
+        Ok((store, db))
+    }
+
+    async fn upgrade_rooms(&self, db: &mut Db) -> Result {
+        let mut staged = db.clone();
+        if staged.play.upgrade_rooms(crate::now()) {
+            let mut writer = self.writer().await;
+            let change = writer.begin(db).await?;
+            self.save(db, change, staged).await?;
+        }
+        Ok(())
     }
 
     pub fn disconnected(&self) -> bool {
