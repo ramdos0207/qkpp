@@ -198,10 +198,21 @@ QK_LAYOUT_PATHS=/settings,/settings/display npm --prefix frontend run test:brows
 
 ### GitHub Actions
 
-[CI](../.github/workflows/ci.yml) はプルリクエストと `main` への push で次の2種類のジョブを並行して実行します。Actions 画面から手動でも実行できます。
+[CI](../.github/workflows/ci.yml) はプルリクエストと `main` への push で実行します。Actions 画面から手動でも実行できます。
 
-- **Verify** は `mise.toml` のツールを使い、`setup`、Chromium のインストール、`verify`、PostgreSQL 版の `contract` を実行します。Playwright の `test.only` が残っていると CI は失敗します。ブラウザテストの失敗箇所は GitHub 上で確認でき、スクリーンショットなどは実行結果の `playwright-results` に7日間保存されます。
-- **Docker Compose** は linux/amd64 と linux/arm64 のそれぞれで配布用イメージをビルドし、全サービスの起動後に nginx 経由で API、Service Worker、Wasm、アイコンを取得します。失敗時はサービスのログを表示し、終了時に CI 専用のコンテナとボリュームを削除します。
+**Verify** は、ローカルの `verify` と PostgreSQL 版の契約テストを次の6ジョブに分けて並列実行した結果をまとめます。いずれかが失敗してもほかの検証は続き、全件成功したときだけ **Verify** が通ります。
+
+| ジョブ | 検証内容 |
+| --- | --- |
+| Rust | ワークスペースのテスト、書式、Clippy |
+| Rules and frontend | 公式ルールの再現性、試し対局、Svelte と TypeScript の型チェック |
+| API (JSON) | ファイル保存での API 契約 |
+| API (PostgreSQL) | PostgreSQL 16 の初期化・移行と API 契約 |
+| Browser (1/2)、Browser (2/2) | 各ジョブで Wasm とフロントをビルドし、Playwright が全テストを2組に分けて Chromium で実行 |
+
+ブラウザの片方だけを再現するには、ビルド後に `mise run --skip-tools browser --shard=1/2` または `--shard=2/2` を指定します。`test.only` が残っていると CI は失敗します。失敗時のスクリーンショットなどは `playwright-results-1`、`playwright-results-2` に7日間保存されます。
+
+**Docker Compose** も並行して linux/amd64 と linux/arm64 のそれぞれで配布用イメージをビルドし、全サービスの起動後に nginx 経由で API、Service Worker、Wasm、アイコンを取得します。失敗時はサービスのログを表示し、終了時に CI 専用のコンテナとボリュームを削除します。
 
 `main` への push では、上記の検証と並行して **Build GHCR images** が linux/amd64 と linux/arm64 向けのイメージをビルドします。各ビルドが終わると、`ghcr.io/ramdos0207/qkpp-frontend`、`ghcr.io/ramdos0207/qkpp-backend`、`ghcr.io/ramdos0207/qkpp-compiler` に `<SHA>-amd64` または `<SHA>-arm64` のタグで push します。
 

@@ -9,15 +9,18 @@ task.run_auto_install = false
 [env]
 CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = "clang"
 
-[tasks.setup]
+[tasks.deps]
 description = "Install JavaScript and Rust dependencies"
 run = [
   "npm --prefix frontend ci",
   "npm --prefix rules ci",
   "npm --prefix scripts/contract ci",
   "cargo fetch --locked",
-  "mise run --skip-tools wasm",
 ]
+
+[tasks.setup]
+description = "Install dependencies and build the offline Wasm module"
+run = [{ task = "deps" }, { task = "wasm" }]
 
 [tasks.wasm]
 description = "Build the shared number library for offline use"
@@ -48,15 +51,35 @@ run = "npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPor
 description = "Run QK++ locally"
 depends = ["compiler", "api", "ui"]
 
-[tasks.check]
-description = "Test the game, math, server and client"
-depends = ["wasm"]
+[tasks.check-rules]
 run = [
   "npm --prefix rules test",
   "node frontend/scripts/event-presets.mjs",
-  "cargo test --locked --workspace",
-  "npm --prefix frontend run check",
-  "npm --prefix frontend run build",
+]
+
+[tasks.test-rust]
+run = "cargo test --locked --workspace"
+
+[tasks.check-frontend]
+run = "npm --prefix frontend run check"
+
+[tasks.build-frontend]
+depends = ["wasm"]
+run = "npm --prefix frontend run build"
+
+[tasks.check]
+description = "Test the game, math, server and client"
+run = [
+  { task = "check-rules" },
+  { task = "test-rust" },
+  { task = "check-frontend" },
+  { task = "build-frontend" },
+]
+
+[tasks.lint-rust]
+run = [
+  "cargo fmt --all -- --check",
+  "cargo clippy --locked --workspace --all-targets -- -D warnings",
 ]
 
 [tasks.e2e]
@@ -67,12 +90,15 @@ run = "npm --prefix frontend run test:e2e"
 description = "Validate the HTTP and WebSocket contracts on an isolated server"
 run = "npm --prefix scripts/contract test"
 
+[tasks.browser]
+description = "Run Playwright against the built frontend"
+run = "unset QK_LAYOUT_PATHS && npm --prefix frontend run test:browser --"
+
 [tasks.verify]
 description = "Build, check and run all tests including a temporary production preview"
 depends = ["check"]
 run = [
-  "cargo fmt --all -- --check",
-  "cargo clippy --locked --workspace --all-targets -- -D warnings",
-  "npm --prefix scripts/contract test",
-  "unset QK_LAYOUT_PATHS && npm --prefix frontend run test:browser",
+  { task = "lint-rust" },
+  { task = "contract" },
+  { task = "browser" },
 ]

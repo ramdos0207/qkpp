@@ -14,10 +14,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: Verify
+  checks:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Rust
+            suite: rust
+          - name: Rules and frontend
+            suite: rules
+          - name: API (JSON)
+            suite: contract
+            postgres: '0'
+          - name: API (PostgreSQL)
+            suite: contract
+            postgres: '1'
+          - name: Browser (1/2)
+            suite: browser
+            shard: 1
+          - name: Browser (2/2)
+            suite: browser
+            shard: 2
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,27 +53,56 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
           key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', '**/package-lock.json') }}
-      - name: Install dependencies and build Wasm
-        id: setup
-        run: mise run --skip-tools setup
+      - name: Install dependencies
+        run: mise run --skip-tools deps
+
+      - name: Test Rust, check formatting and run Clippy
+        if: matrix.suite == 'rust'
+        run: |
+          mise run --skip-tools test-rust
+          mise run --skip-tools lint-rust
+      - name: Check rules, presets and frontend types
+        if: matrix.suite == 'rules'
+        run: |
+          mise run --skip-tools check-rules
+          mise run --skip-tools check-frontend
+      - name: Test API contracts
+        if: matrix.suite == 'contract'
+        env:
+          QK_CONTRACT_POSTGRES: ${{ matrix.postgres }}
+        run: mise run --skip-tools contract
+
       - name: Install Chromium
+        if: matrix.suite == 'browser'
         working-directory: frontend
         run: npx playwright install --with-deps --only-shell chromium
-      - name: Check rules, Rust, frontend, API and browser
-        run: mise run --skip-tools verify
+      - name: Build frontend and preview server
+        if: matrix.suite == 'browser'
+        run: |
+          mise run --skip-tools build-frontend
+          cargo build --locked -p qk-server --features test-traq
+      - name: Run Playwright
+        if: matrix.suite == 'browser'
+        run: mise run --skip-tools browser --shard=${{ matrix.shard }}/2
       - name: Upload Playwright failure details
-        if: failure()
+        if: failure() && matrix.suite == 'browser'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-results
+          name: playwright-results-${{ matrix.shard }}
           path: frontend/test-results/
           if-no-files-found: ignore
           retention-days: 7
-      - name: Test PostgreSQL migrations and API
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        env:
-          QK_CONTRACT_POSTGRES: '1'
-        run: mise run --skip-tools contract
+
+  # Keep a single required check for all verification jobs.
+  verify:
+    name: Verify
+    needs: checks
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every check to pass
+        run: test "${{ needs.checks.result }}" = success
 
   compose:
     name: Docker Compose (${{ matrix.arch }})
