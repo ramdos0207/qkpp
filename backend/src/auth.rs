@@ -1,4 +1,8 @@
-pub mod traq;
+pub mod mail;
+pub mod oauth;
+mod services;
+pub use services::Services;
+const TOO_MANY: &str = "試行回数が多すぎます。1分待ってから再度お試しください。";
 
 use crate::{App, Db, Reply, field, id, now, social, stats, text, transport};
 use argon2::{
@@ -38,8 +42,10 @@ pub struct User {
     pub(crate) icon_png: Option<std::sync::Arc<str>>,
     pub email: String,
     pub(crate) password: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) traq_id: Option<String>,
+    #[serde(default)]
+    pub(crate) identities: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub(crate) email_verified: bool,
     pub prefs: Value,
     pub privacy: HashMap<String, String>,
     pub favorite: String,
@@ -124,7 +130,7 @@ fn handle(data: &Value) -> Result<String, String> {
 fn email(data: &Value) -> Result<String, String> {
     let address = field(data, "email").to_ascii_lowercase();
     if address.len() > 254
-        || address.contains(char::is_whitespace)
+        || address.contains(|c: char| c.is_whitespace() || c.is_control() || ",;<>".contains(c))
         || !address.split_once('@').is_some_and(|(name, host)| {
             !name.is_empty()
                 && !host.contains('@')
@@ -184,7 +190,9 @@ pub fn me(db: &Db, uid: &str) -> Value {
     identity["guest"] = json!(!user.registered());
     identity["admin"] = json!(user.admin());
     identity["email"] = json!(user.email);
-    identity["traq"] = json!(user.traq_id.is_some());
+    identity["providers"] = json!(user.identities.keys().collect::<Vec<_>>());
+    identity["emailVerified"] = json!(user.email_verified);
+    identity["hasPassword"] = json!(!user.password.is_empty());
     identity["prefs"] = user.prefs.clone();
     identity["privacy"] = json!(user.privacy);
     identity["favorite"] = json!(user.favorite);
@@ -274,6 +282,19 @@ fn session_cookie(secret: &str, https: bool) -> axum::http::HeaderValue {
     .unwrap()
 }
 
+async fn check_owner(
+    server: &App,
+    token: &str,
+    user: &User,
+    password: &str,
+    new: &str,
+) -> Result<String, String> {
+    if user.password.is_empty() && !server.auth.as_ref().is_some_and(|s| s.confirmed(token)) {
+        return Err("本人確認が必要です。連携済みのアカウントで認証してください。".into());
+    }
+    credentials(server, password, user.password.clone(), new).await
+}
+
 async fn perform(
     server: &App,
     token: &str,
@@ -288,7 +309,7 @@ async fn perform(
         return Ok((me(&snapshot, uid), None));
     }
     let pwd = data["password"].as_str().unwrap_or_default();
-    let (target, old, new) = match action {
+    let (target, old, hash) = match action {
         "register" => {
             if pwd.is_empty() {
                 return Err("パスワードを入力してください。".into());
@@ -299,58 +320,79 @@ async fn perform(
             {
                 return Err("すでに登録済みです。別の登録にはログアウトしてください。".into());
             }
-            (existing.clone().unwrap_or_else(id), String::new(), pwd)
+            (
+                existing.clone().unwrap_or_else(id),
+                None,
+                credentials(server, "", String::new(), pwd).await?,
+            )
         }
         "login" => {
             let address = email(data)?;
-            let user = snapshot
+            let u = snapshot
                 .users
                 .values()
                 .find(|u| {
                     u.registered() && u.email == address && !u.suspended && !u.password.is_empty()
                 })
                 .ok_or(BAD_LOGIN)?;
-            (user.id.clone(), user.password.clone(), "")
+            credentials(server, pwd, u.password.clone(), "").await?;
+            (u.id.clone(), Some(u.password.clone()), String::new())
         }
-        "change" | "delete" => {
+        "change" | "delete" | "unlink" => {
             let uid = existing.as_ref().ok_or(BAD_LOGIN)?;
             crate::registered(&snapshot, uid)?;
-            if snapshot.users[uid].password.is_empty() {
+            let u = &snapshot.users[uid];
+            let new = if action == "change" {
+                data["newPassword"].as_str().unwrap_or_default()
+            } else {
+                ""
+            };
+            if action == "change" && u.password.is_empty() && new.is_empty() {
+                return Err("新しいパスワードを入力してください。".into());
+            }
+            let hash = check_owner(server, token, u, pwd, new).await?;
+            (uid.clone(), Some(u.password.clone()), hash)
+        }
+        "reset" => {
+            let new = data["newPassword"].as_str().unwrap_or_default();
+            if !(10..=1024).contains(&new.len()) || new.chars().count() < 10 {
                 return Err(
-                    "パスワードで本人確認ができません。アカウント設定を開き直してください。".into(),
+                    "新しいパスワードは10文字以上、1024バイト以内で設定してください。".into(),
                 );
             }
+            let u = mail::reset(server, &snapshot, data)?;
             (
-                uid.clone(),
-                snapshot.users[uid].password.clone(),
-                data["newPassword"].as_str().unwrap_or_default(),
+                u.id.clone(),
+                Some(u.password.clone()),
+                credentials(server, "", String::new(), new).await?,
             )
         }
-        "start" | "logout" => (id(), String::new(), ""),
+        "start" | "logout" => (id(), None, String::new()),
         _ => return Err("操作が不明です。再読み込みしてください。".into()),
     };
     drop(snapshot);
-    let hash = if !old.is_empty() || !new.is_empty() {
-        credentials(server, pwd, old.clone(), new).await?
-    } else {
-        String::new()
-    };
     let mut current = server.db.write().await;
     let mut writer = server.store.writer().await;
     let mut change = writer.begin(&current).await?;
     change.load(token, &target, None, data).await?;
     let before = &change.before;
     if existing != identify(before, token)
-        || (!old.is_empty()
-            && !before
-                .users
-                .get(&target)
-                .is_some_and(|u| u.password == old && !u.deleted && !u.suspended))
+        || old.as_ref().is_some_and(|hash| {
+            !before.users.get(&target).is_some_and(|u| {
+                &u.password == hash
+                    && u.registered()
+                    && !u.suspended
+                    && (action != "reset" || u.email_verified)
+                    && (!matches!(action, "login" | "reset")
+                        || u.email == field(data, "email").to_ascii_lowercase())
+            })
+        })
     {
         return Err("認証情報が変わりました。再度ログインしてください。".into());
     }
     let mut db = before.clone();
     let mut uid = target;
+    let mut notice = None;
     if action == "register" || action == "change" {
         let mail = email(data)?;
         if db.users.values().any(|u| u.id != uid && u.email == mail) {
@@ -364,19 +406,66 @@ async fn perform(
             register(&mut db, &uid, display_name(data)?, handle, &data["prefs"]);
         }
         let user = db.users.get_mut(&uid).unwrap();
+        let changed = user.email != mail;
+        if (changed || !user.email_verified)
+            && let Some(sender) = mail::mailer(server)
+        {
+            sender.verify(token, &mail, data)?;
+            user.email_verified = true;
+        } else if changed {
+            if user.email_verified {
+                return Err("メールを確認できません。管理者にお問い合わせください。".into());
+            }
+            user.email_verified = false;
+        }
+        if action == "change" {
+            notice = mail::notification(
+                &before.users[&uid],
+                if changed {
+                    "メールアドレスを変更しました"
+                } else {
+                    "ログイン情報を更新しました"
+                },
+            );
+        }
         user.email = mail;
         user.password = hash;
+    } else if action == "reset" {
+        let user = db.users.get_mut(&uid).unwrap();
+        user.password = hash;
+        notice = mail::notification(user, "パスワードを再設定しました");
     }
-    if action == "change" {
+    if action == "unlink" {
+        let provider = field(data, "provider");
+        let u = db.users.get_mut(&uid).unwrap();
+        if u.identities.remove(provider).is_none()
+            || (u.password.is_empty()
+                && !u.identities.keys().any(|name| {
+                    server
+                        .auth
+                        .as_ref()
+                        .is_some_and(|s| s.providers.contains_key(name))
+                }))
+        {
+            return Err("他のログイン方法を追加してから解除してください。".into());
+        }
+        notice = mail::notification(u, "外部アカウントの連携を解除しました");
+    }
+    if matches!(action, "change" | "unlink" | "reset") {
         db.revoke(&uid);
     }
+    if action == "reset" {
+        uid = id();
+    }
     if action == "delete" {
+        notice = mail::notification(&before.users[&uid], "退会が完了しました");
         withdraw(&mut change, &mut db, &uid).await?;
         uid = id();
     }
     let secret = rotate(&mut db, token, &uid);
     let result = me(&db, &uid);
     server.commit(&mut current, change, db, None).await?;
+    mail::notify(server, notice);
     Ok((result, Some(secret)))
 }
 pub async fn session(
@@ -394,7 +483,16 @@ pub async fn session(
     } else {
         server.limiter.allow(ip, "auth", 30)
     };
-    let traq_enabled = server.traq.is_some();
+    let mail_enabled = mail::mailer(&server).is_some();
+    let providers = server
+        .auth
+        .as_ref()
+        .map(|s| s.providers.keys().cloned().collect::<Vec<_>>())
+        .unwrap_or_default();
+    let confirmed = server
+        .auth
+        .as_ref()
+        .is_some_and(|s| s.confirmed(&cookie(&headers)));
     let reply = if allowed {
         // Once the database commit starts, a cancelled HTTP request must
         // not interrupt the corresponding in-memory update.
@@ -417,7 +515,7 @@ pub async fn session(
         user
     });
     let mut reply = transport::response(0, result);
-    reply["traqEnabled"] = json!(traq_enabled);
+    reply["auth"] = json!({"providers":providers,"mail":mail_enabled,"confirmed":confirmed && !out.contains_key(header::SET_COOKIE)});
     (out, Json(reply)).into_response()
 }
 

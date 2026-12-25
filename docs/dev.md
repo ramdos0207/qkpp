@@ -79,25 +79,26 @@
 
 生成中はタブを閉じてもサーバーで処理が続きます。再度タブを開くと進捗を確認できます。保存時にも管理者のセッションと参加者を確認し、新規ユーザーと全局の記録を一括で保存します。ログアウトやサーバーの停止で保存できなかった場合は再実行してください。同じ組み合わせ・ルールのシード対局は、再起動後も重複しません。
 
-### traQ 認証
+### メール確認と外部ログイン
 
-[初期設定](../README.md#traqでログインする任意)は Compose と開発サーバーで共通です。Compose では次の値をバックエンドだけに渡します。単体起動では対局サーバーが作業ディレクトリの `.env` から次の3項目だけを使い、プロセスの環境変数を優先します。
+認証設定は対局サーバーだけに渡します。単体起動では作業ディレクトリの `.env` からも下表の値を読み、プロセスの環境変数を優先します。DB 接続先をこの読み込みで変更することはありません。秘密情報をフロントのビルドに渡さないでください。
 
-| 環境変数 | 設定する値 |
+| 設定 | 値 |
 | --- | --- |
-| `QK_TRAQ_CLIENT_ID` | traQに登録したクライアントID |
-| `QK_TRAQ_CLIENT_SECRET` | そのクライアントのシークレット。フロントの環境変数やビルドに含めないでください |
-| `QK_TRAQ_REDIRECT_URI` | `https://公開ホスト名/api/auth/traq/callback`。traQへの登録値と一致させてください。HTTPは localhost、127.0.0.1、[::1] のみ許可します |
+| `QK_ORIGIN` | 外部認証の公開元。例は `https://qk.ramdos.net`。末尾のスラッシュは省略。HTTP は localhost とループバックのみ |
+| `QK_RESEND_API_KEY` と `QK_MAIL_FROM` | [Resend](https://resend.com/api-keys) の送信専用キーと確認済みドメインの送信元。例は `"QK++ <noreply@qk.ramdos.net>"` |
+| `QK_GOOGLE_CLIENT_ID` と `QK_GOOGLE_CLIENT_SECRET` | [Google](https://console.cloud.google.com/auth/clients) のウェブアプリ用クライアント。戻り先は `https://qk.ramdos.net/api/auth/google/callback` |
+| `QK_X_CLIENT_ID` と `QK_X_CLIENT_SECRET` | [X](https://console.x.com/) の OAuth 2.0 機密クライアント。戻り先は `https://qk.ramdos.net/api/auth/x/callback` |
 
-公開時は HTTPS で配信し、`QK_SECURE_COOKIE=1` を設定します。前段のプロキシでもコールバックのクエリをログに記録しないでください。バックエンドから `https://q.trap.jp` へ HTTPS 接続できる必要があります。
+本番は HTTPS で運用し、環境変数 `QK_SECURE_COOKIE=1` を設定してください。外部サービスごとに両方の値を空にすると無効になり、片方だけだと起動を中止します。Resend が未設定なら開発用に未確認のままメール登録ができ、再設定と通知は無効です。公開前に Resend の設定と実際の受信を確認してください。
 
-認可コード方式で PKCE（S256）を使います。認証の開始から5分以内に同じブラウザで完了してください。対局サーバーを再起動した場合はやり直してください。[traQのIDトークン](https://github.com/traPtitech/traQ/blob/master/router/oauth2/token_endpoint.go)の署名、発行元、宛先、期限、nonce を確認し、`sub` を非公開の識別子として保存します。認可コードとトークンは永続化しません。
+外部サービスには `QK_ORIGIN` に各コールバックのパスを付けた URL を完全一致で登録します。ローカルの開発用クライアントなら Compose は `http://localhost:8080`、mise は `http://127.0.0.1:5173` に置き換えます。上流プロキシでもコールバックのクエリ文字列をログに残さないでください。
 
-初回登録時は [traQ ID](https://github.com/traPtitech/traQ/blob/master/service/oidc/userinfo.go) を公開の表示名とユーザーIDの初期値にします。ユーザーIDは小文字に変換し、形式が合わないときや使用中のときは自動生成します。表示名はあとから編集できます。
+認可コード方式で PKCE（S256）を使い、5分以内に同じブラウザで完了します。[Google の仕様](https://developers.google.com/identity/openid-connect/openid-connect)に合わせて `openid email` を要求します。メールアドレスは保存・照合せず、署名、発行元、宛先、期限、nonce を検証した ID トークンの `sub` を使います。X は `tweet.read users.read` で `GET /2/users/me` の ID を取得します。外部の識別子は非公開で、認可コードやアクセストークンは永続化しません。
 
-初回登録時のみ、対局サーバーが認証済みの `preferred_username` を使い、`https://q.trap.jp/api/v3/public/icon/{username}` から公開アイコンを取得します。PNG・GIFの最初のフレームの中央を正方形に切り抜き、通常のアイコンと同じ128×128ピクセルのPNGで保存します。取得や変換に失敗した場合は画像なしで登録します。再ログイン時はアイコンを再取得せず、登録済みの名前や設定も上書きしません。
+メールの確認コードは10分で失効し、5回の入力失敗または成功で無効になります。登録とメール変更では送信したブラウザで入力します。再設定は確認済みのアドレスだけに送ります。コードのハッシュと認証途中の状態はサーバーのメモリーにあるため、再起動した場合は再度要求してください。パスワード変更・連携の変更・退会時の通知は保存後に送信し、配信失敗時の自動再送はありません。
 
-ログアウトの対象は QK++ だけです。退会はアカウント設定で確認欄にチェックし、登録時と同じtraQアカウントで認証すると確定します。
+v1 から v2 への更新では、[PostgreSQL](../backend/src/storage/auth_v2.sql) と開発用 JSON の両方で旧 traQ 識別子と対象セッションを削除します。対局履歴の参照は維持し、他のログイン方法には移しません。既存のメール登録者はログイン後にアカウント画面からアドレスを確認してください。
 
 ### 計算枠と待ち時間
 
@@ -124,7 +125,7 @@ Compose の `compiler` はネットワークを無効にし、非特権ユーザ
 - CSP は同一オリジンを基本とし、数の判定用の Wasm、QR コードやプレビュー用の `data:`・`blob:` 画像、スタイル属性を許可します。Nginx は公開ホストとポートを使って WebSocket の接続先も明示します。Vite の開発時のみ、ホットリロード用にインラインの `style` 要素を許可します。
 - Service Worker は HTML や Worker スクリプトの応答ヘッダーも保存します。ヘッダーだけの変更も反映するため、[オフラインキャッシュのバージョン](../frontend/scripts/offline.mjs)の計算には Nginx と Vite の設定も含めています。
 - Nginx はバックエンドへ `X-Real-IP` を上書きして渡します。前段がプロキシのときは、そのアドレスが全員に使われると認証の回数制限を共有します。アクセス元ごとに制御する場合は信頼するプロキシを限定して実際の接続元を復元してください。
-- メールアドレスの到達確認やパスワード再発行メールはありません。公開前にアカウントの扱い、データ保持期間や問い合わせ窓口を決めてください。ブラウザ通知はサイトを開いている間に利用でき、閉じていた期間の通知は次の接続時にサイト内で確認できます。
+- 公開前にアカウントの扱い、データ保持期間や問い合わせ窓口を決めてください。ブラウザ通知はサイトを開いている間に利用でき、閉じていた期間の通知は次の接続時にサイト内で確認できます。
 - 対局記録や公開作品、自由記述、バックアップの取り扱いに注意してください。退会しても対局や発見は匿名化した形で残ります。招待リンクや限定リプレイのURLは、受け取った人が再共有できます。
 
 ### バックアップの復元を試す
@@ -163,7 +164,7 @@ QK_PORT=8081 docker compose -p qkpp-restore up -d --build
 
 初回または依存関係の更新後は `mise run --skip-tools setup` で依存を準備します。`npm --prefix frontend run build` はビルドごとに `frontend/dist/licenses.json` を生成します。開発用の Vite では初回のアクセス時に生成し、再起動まで保持します。
 
-- [Vite プラグイン](../frontend/scripts/licenses.ts) が配信する JavaScript の依存を集め、フォント、ビルド時に挿入される補助コード、traQ ロゴ、ルールと bot のコンパイラの表記を加えます。QR コードのライブラリを更新したら、[同梱する表記](../frontend/src/play/qrcode-notice.txt)も確認してください。
+- [Vite プラグイン](../frontend/scripts/licenses.ts) が配信する JavaScript の依存を集め、フォント、ビルド時に挿入される補助コード、ルールと bot のコンパイラの表記を加えます。QR コードのライブラリを更新したら、[同梱する表記](../frontend/src/play/qrcode-notice.txt)も確認してください。
 - [Rust 用スクリプト](../frontend/scripts/rust-licenses.mjs) は数の計算用 Wasm とビルド環境向けの対局サーバーについて、Cargo の通常依存と Rust 標準ライブラリを掲載します。共通の依存は一度だけ掲載します。`mise run --skip-tools wasm` で Wasm と一緒に標準ライブラリの著作権表示を `frontend/public/rust-copyright.html` にコピーします。
 - Docker の backend イメージには Rust と AssemblyScript の表記を `/usr/share/doc/qk-server/` にも保存します。ベースイメージの OS パッケージは集計対象外です。
 - AssemblyScript の更新時は `mise run --skip-tools rules` を実行し、公式ルール・bot と一緒に [LICENSE と NOTICE](../rules/assemblyscript/) をコミットします。`npm --prefix rules test` でインストール済みの原文との一致を確認できます。

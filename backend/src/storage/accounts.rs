@@ -26,7 +26,8 @@ fn user(row: Row) -> Result<User> {
     Ok(User {
         email: String::from_utf8(row.get("email"))?,
         password: row.get("password_hash"),
-        traq_id: row.get("traq_id"),
+        identities: row.try_get::<_, Json<_>>("identities")?.0,
+        email_verified: row.get("email_verified"),
         prefs: row.try_get::<_, Json<_>>("prefs")?.0,
         ..profile(&row)?
     })
@@ -51,8 +52,8 @@ pub(super) async fn session(tx: &Transaction<'_>, db: &mut Db, token: &str) -> R
     if let Some(row) = tx
         .query_opt(
             "SELECT u.id,handle,name,created_ms,deleted,suspended,icon,icon_id,privacy,
-                    favorite,bio,email,password_hash,traq_id,prefs,s.expires_ms FROM qk_sessions s
-            JOIN qk_users u ON u.id=s.uid WHERE s.digest=$1",
+                    favorite,bio,email,password_hash,identities,email_verified,prefs,s.expires_ms FROM qk_sessions s
+            JOIN qk_credentials u ON u.id=s.uid WHERE s.digest=$1",
             &[&token],
         )
         .await?
@@ -114,12 +115,14 @@ pub(super) async fn prepare(
     target: Option<&str>,
 ) -> Result {
     let action = field(data, "action");
-    if action == "login" || target.is_some() && matches!(action, "change" | "register") {
+    if matches!(action, "login" | "reset")
+        || target.is_some() && matches!(action, "change" | "register")
+    {
         let address = field(data, "email").to_ascii_lowercase();
         let handle = field(data, "handle").to_ascii_lowercase();
         for r in tx
             .query(
-                "SELECT * FROM qk_users WHERE (email<>''::bytea AND email=$1) OR
+                "SELECT * FROM qk_credentials WHERE (email<>''::bytea AND email=$1) OR
                     (handle<>'' AND handle=$2)",
                 &[&address.as_bytes(), &handle],
             )
@@ -129,22 +132,20 @@ pub(super) async fn prepare(
         }
     }
     if let Some(uid) = target {
-        // Only the verified callback can start a traQ write. Resolve the
-        // subject under the write lock before upgrading a guest.
-        if action == "traq" {
-            if let Some(row) = tx
-                .query_opt(
-                    "SELECT * FROM qk_users WHERE traq_id=$1",
-                    &[&field(data, "sub")],
-                )
-                .await?
-            {
+        if action == "oauth" {
+            if let Some(row) = tx.query_opt(
+                "SELECT * FROM qk_credentials WHERE id=(SELECT uid FROM qk_auth_identities WHERE provider=$1 AND subject=$2)",
+                &[&field(data, "provider"), &field(data, "sub")],
+            ).await? {
                 db.users.insert(row.get("id"), user(row)?);
+                return Ok(());
+            }
+            if db.users.get(uid).is_some_and(User::registered) {
                 return Ok(());
             }
             handles(tx, db, &[field(data, "handle").to_owned()]).await?;
         }
-        if matches!(action, "register" | "traq") {
+        if matches!(action, "register" | "oauth") {
             stats::postgres::transfer(tx, db, uid).await?;
             learning::postgres::load(tx, db, uid, "register", data).await?;
         }
@@ -172,11 +173,11 @@ pub(super) async fn save(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
             }
             tx.execute(
                 "INSERT INTO qk_users(id,handle,name,email,password_hash,created_ms,
-                        deleted,suspended,icon,prefs,privacy,favorite,bio,traq_id)
+                        deleted,suspended,icon,prefs,privacy,favorite,bio,email_verified)
                     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
                     ON CONFLICT(id) DO UPDATE SET
                         handle=$2,name=$3,email=$4,password_hash=$5,created_ms=$6,deleted=$7,
-                        suspended=$8,icon=$9,prefs=$10,privacy=$11,favorite=$12,bio=$13,traq_id=$14",
+                        suspended=$8,icon=$9,prefs=$10,privacy=$11,favorite=$12,bio=$13,email_verified=$14",
                 &[
                     id,
                     &u.handle,
@@ -191,10 +192,25 @@ pub(super) async fn save(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
                     &Json(&u.privacy),
                     &u.favorite,
                     &Json(&u.bio),
-                    &u.traq_id,
+                    &u.email_verified,
                 ],
             )
             .await?;
+            let identities_changed = match before.users.get(id) {
+                Some(old) => old.identities != u.identities,
+                None => !u.identities.is_empty(),
+            };
+            if identities_changed {
+                tx.execute("DELETE FROM qk_auth_identities WHERE uid=$1", &[id])
+                    .await?;
+                for (provider, subject) in &u.identities {
+                    tx.execute(
+                        "INSERT INTO qk_auth_identities(uid,provider,subject) VALUES($1,$2,$3)",
+                        &[id, provider, subject],
+                    )
+                    .await?;
+                }
+            }
             if before.users.get(id).and_then(|old| old.icon_id.as_ref()) != u.icon_id.as_ref() {
                 let png = u
                     .icon_png

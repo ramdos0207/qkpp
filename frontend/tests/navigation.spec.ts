@@ -102,7 +102,6 @@ test('OSS notices open from home and can be filtered by package or license', asy
     ['@lucide/svelte', 'Cole Bemis'],
     ['@fontsource/ibm-plex-sans-jp', 'Copyright 2018 IBM Corp.'],
     ['qrcode-generator', 'Kazuhiko Arase'],
-    ['traQ ロゴ', '東京工業大学デジタル創作同好会traP'],
     ['num-bigint', 'The Rust Project Developers'],
     ['AssemblyScript', 'Daniel Wirtz'],
     ['webpki-roots', 'Community Data License Agreement'],

@@ -81,18 +81,60 @@ paths:
         最初に action=start を送ります。有効なセッションがあれば再利用し、なければゲストを発行します。
         register はその日のゲスト記録を引き継ぎます。logout と delete の成功時は新しいゲストになります。
         change と delete はそのアカウントの既存セッションをすべて失効させます。
-        traQ登録者はパスワードでの change と delete を利用できません。退会時は /api/auth/traq で再認証します。
+        auth.mail が有効なら register と未確認・変更先メールの change に /api/mail の verify コードが必要です。
+        reset は確認済みメールの reset コードでパスワードを変更し、全セッションを失効させてゲストに戻ります。
+        unlink は最後のログイン方法を残し、成功時に他のセッションを失効させます。
+        change・unlink・delete は現在のパスワード、未設定なら連携済みサービスの confirm による本人確認が必要です。
         同じIPから毎分 start は240回、その他のアクションは合計30回までです。超過時は ok=false を返します。
       security:
         - {}
         - sessionCookie: []
-  /api/auth/traq:
+  /api/mail:
     post:
-      summary: traQでログインまたは退会のための本人確認を始める
-      operationId: beginTraq
+      summary: メールアドレス確認または再設定のコードを送る
       description: |
-        セッション応答の traqEnabled が true のときに利用できます。登録した戻り先と同じ Origin が必要です。
-        login はゲスト用、delete はtraQ登録者用です。初回登録のみゲストの当日分の記録と prefs を引き継ぎます。
+        8桁のコードは10分間、5回まで試行できます。verify は現在のセッションに紐付きます。
+        reset は登録の有無によらず同じ応答を返します。毎分IPごとに10回、宛先ごとに3回までです。
+      operationId: mailCode
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, email]
+              properties:
+                action: {type: string, enum: [verify, reset]}
+                email: {$ref: '#/components/schemas/Email'}
+      responses:
+        '200':
+          description: 送信要求の受付結果です。
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [id, ok, data]
+                    properties:
+                      id: {const: 0}
+                      ok: {const: true}
+                      data: {type: object, additionalProperties: false}
+                  - {$ref: '#/components/schemas/Failure'}
+        '403':
+          description: 許可されていないオリジンです。
+  /api/auth/{provider}:
+    post:
+      summary: 外部サービスでの認証を開始する
+      operationId: beginAuth
+      parameters:
+        - {name: provider, in: path, required: true, schema: {$ref: '#/components/schemas/Provider'}}
+      description: |
+        セッション応答の auth.providers で利用可能な方法を確認できます。登録した戻り先と同じ Origin が必要です。
+        login はゲスト用です。初回登録時のみ当日分の記録と prefs を引き継ぎます。
+        confirm と delete は連携済みサービスでの本人確認と退会です。
+        link は現在のパスワード、未設定なら5分以内の confirm が必要です。
         成功時はブラウザを data.url に移動します。同じセッションの最新の要求だけが5分間有効です。
         /api/session の start 以外の操作と毎分30回の制限を共有します。
       security:
@@ -105,11 +147,12 @@ paths:
               type: object
               required: [action]
               properties:
-                action: {type: string, enum: [login, delete]}
+                action: {type: string, enum: [login, delete, confirm, link]}
+                password: {$ref: '#/components/schemas/Password'}
                 prefs: {$ref: '#/components/schemas/Preferences'}
       responses:
         '200':
-          description: traQの認可URLまたはエラーです。
+          description: 外部サービスの認可URLまたはエラーです。
           content:
             application/json:
               schema:
@@ -135,14 +178,14 @@ paths:
           description: Content-Type が application/json ではありません。
         '422':
           description: 要求形式が不正です。
-  /api/auth/traq/callback:
+  /api/auth/{provider}/callback:
     get:
-      summary: traQから認可結果を受け取り、セッションを更新する
-      operationId: completeTraq
-      description: 初回登録時のみtraQの公開アイコンを取り込みます。画像を取得・変換できない場合もログインは完了し、再ログイン時はアイコンを変更しません。
+      summary: 認可結果を受け取り、セッションを更新する
+      operationId: completeAuth
       security:
         - sessionCookie: []
       parameters:
+        - {name: provider, in: path, required: true, schema: {$ref: '#/components/schemas/Provider'}}
         - {name: state, in: query, required: true, schema: {type: string}}
         - {name: code, in: query, schema: {type: string}}
         - {name: error, in: query, schema: {type: string}}
@@ -154,7 +197,7 @@ paths:
               required: true
               schema:
                 type: string
-                enum: ['/#/', '/#/user/login/traq-error', '/#/user/settings/traq-error']
+                enum: ['/#/', '/#/user/login/auth-error', '/#/user/settings/auth-error', '/#/user/settings']
             Set-Cookie:
               description: 成功時のみ新しい qk_session。退会時は全セッションを失効させてゲストを発行します。
               schema: {type: string}
@@ -1530,6 +1573,7 @@ components:
       maxLength: 24
       minLength: 1
       description: 制御文字、半角コロン、「退会したユーザー」は使用できません。
+    Provider: {type: string, enum: [google, x]}
     SessionRequest:
       oneOf:
         - type: object
@@ -1540,6 +1584,7 @@ components:
           required: [action, name, handle, email, password]
           properties:
             action: {const: register}
+            code: {type: string}
             name: {$ref: '#/components/schemas/DisplayName'}
             handle: {$ref: '#/components/schemas/Handle'}
             email: {$ref: '#/components/schemas/Email'}
@@ -1552,22 +1597,42 @@ components:
             email: {$ref: '#/components/schemas/Email'}
             password: {$ref: '#/components/schemas/Password'}
         - type: object
-          required: [action, email, password]
+          required: [action, email]
           properties:
             action: {const: change}
+            code: {type: string}
             email: {$ref: '#/components/schemas/Email'}
             password: {$ref: '#/components/schemas/Password'}
             newPassword: {$ref: '#/components/schemas/Password'}
         - type: object
-          required: [action, password]
+          required: [action]
           properties:
             action: {const: delete}
             password: {$ref: '#/components/schemas/Password'}
+        - type: object
+          required: [action, provider]
+          properties:
+            action: {const: unlink}
+            provider: {$ref: '#/components/schemas/Provider'}
+            password: {$ref: '#/components/schemas/Password'}
+        - type: object
+          required: [action, email, code, newPassword]
+          properties:
+            action: {const: reset}
+            email: {$ref: '#/components/schemas/Email'}
+            code: {type: string}
+            newPassword: {$ref: '#/components/schemas/Password'}
     SessionResponse:
       type: object
-      required: [traqEnabled]
+      required: [auth]
       properties:
-        traqEnabled: {type: boolean, description: サーバーでtraQ認証が設定済みかどうか}
+        auth:
+          type: object
+          required: [providers, mail, confirmed]
+          properties:
+            providers: {type: array, items: {$ref: '#/components/schemas/Provider'}}
+            mail: {type: boolean}
+            confirmed: {type: boolean}
       oneOf:
         - type: object
           required: [id, ok, data]
@@ -1672,7 +1737,7 @@ components:
         name: {type: string}
     Me:
       type: object
-      required: [id, name, handle, icon, guest, admin, email, traq, prefs, privacy, favorite, bio, clubs, friends, unread, lastNotice]
+      required: [id, name, handle, icon, guest, admin, email, emailVerified, hasPassword, providers, prefs, privacy, favorite, bio, clubs, friends, unread, lastNotice]
       properties:
         id: {type: string}
         name: {type: string}
@@ -1681,8 +1746,10 @@ components:
         iconUrl: {$ref: '#/components/schemas/IconUrl'}
         guest: {type: boolean}
         admin: {type: boolean}
-        email: {type: string, description: ゲストとtraQ登録者は空文字列}
-        traq: {type: boolean, description: traQで登録したアカウントかどうか}
+        email: {type: string, description: 未設定なら空文字列}
+        emailVerified: {type: boolean}
+        hasPassword: {type: boolean}
+        providers: {type: array, items: {$ref: '#/components/schemas/Provider'}, description: 連携済みのサービス}
         prefs:
           anyOf:
             - {$ref: '#/components/schemas/Preferences'}

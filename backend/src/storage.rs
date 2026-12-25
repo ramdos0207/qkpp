@@ -123,22 +123,6 @@ pub(crate) fn unavailable(error: Failure) -> String {
 }
 
 impl Server {
-    pub(crate) async fn has_traq_account(&self, subject: &str) -> Result<bool> {
-        if let Store::Postgres(pg) = &self.store {
-            return Ok(pg
-                .reader()
-                .await
-                .query_opt("SELECT 1 FROM qk_users WHERE traq_id=$1", &[&subject])
-                .await?
-                .is_some());
-        }
-        let db = self.db.read().await;
-        Ok(db
-            .users
-            .values()
-            .any(|u| u.traq_id.as_deref() == Some(subject)))
-    }
-
     pub(crate) async fn icon(&self, uid: &str, version: &str) -> Result<Option<Vec<u8>>> {
         if let Store::Postgres(pg) = &self.store {
             let row = pg
@@ -414,9 +398,26 @@ async fn persist(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
 
 // Append only. Entry 0 upgrades v1 to v2, entry 1 upgrades v2 to v3, etc.
 // SQL steps also migrate JSON columns. File steps run before typed decoding.
-const SQL_MIGRATIONS: &[&str] = &[];
+const SQL_MIGRATIONS: &[&str] = &[include_str!("storage/auth_v2.sql")];
 type FileMigration = fn(&mut Value) -> Result;
-const FILE_MIGRATIONS: &[FileMigration] = &[];
+const FILE_MIGRATIONS: &[FileMigration] = &[|db| {
+    let mut retired = std::collections::HashSet::new();
+    for (uid, user) in db["users"].as_object_mut().ok_or("Missing users")? {
+        if user
+            .as_object_mut()
+            .ok_or("Invalid user")?
+            .remove("traq_id")
+            .is_some_and(|v| !v.is_null())
+        {
+            retired.insert(uid.clone());
+        }
+    }
+    db["sessions"]
+        .as_object_mut()
+        .ok_or("Missing sessions")?
+        .retain(|_, s| !s["uid"].as_str().is_some_and(|uid| retired.contains(uid)));
+    Ok(())
+}];
 
 fn pending<T>(version: i32, steps: &[T]) -> Result<&[T]> {
     if version < 1 || version as usize > steps.len() + 1 {

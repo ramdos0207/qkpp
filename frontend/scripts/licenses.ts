@@ -34,15 +34,6 @@ function collect(root: string, bundled: (Package & { text?: string })[]): Licens
     if (!entries.some((entry) => entry.name === name)) extra(name, 'LICENSE')
   extra('vite', 'LICENSE.md')
   extra('rolldown', 'LICENSE', 'THIRD-PARTY-LICENSE')
-  const logo = read('public/traq-logo.svg').match(/<!--([\s\S]*?)-->/)?.[1]
-  entries.push({
-    group: 'client',
-    name: 'traQ ロゴ',
-    version: '',
-    identifier: 'MIT',
-    texts: [logo ?? ''],
-  })
-
   // The compiler image installs the dependencies from rules, including devDependencies.
   const rules = JSON.parse(read('../rules/package-lock.json')).packages
   for (const path of Object.keys(rules)) {

@@ -133,7 +133,7 @@ impl Db {
 struct Server {
     store: storage::Store,
     db: RwLock<Db>,
-    traq: Option<auth::traq::Provider>,
+    auth: Option<auth::Services>,
     changed: watch::Sender<u64>,
     activity: tokio::sync::broadcast::Sender<Arc<play::Activity>>,
     revocations: tokio::sync::broadcast::Sender<transport::Revocation>,
@@ -145,12 +145,12 @@ struct Server {
 }
 type App = Arc<Server>;
 impl Server {
-    fn new(store: storage::Store, db: Db, traq: Option<auth::traq::Provider>) -> App {
+    fn new(store: storage::Store, db: Db, auth: Option<auth::Services>) -> App {
         let (changed, _) = watch::channel(0u64);
         Arc::new(Self {
             store,
             db: RwLock::new(db),
-            traq,
+            auth,
             changed,
             activity: tokio::sync::broadcast::channel(64).0,
             revocations: tokio::sync::broadcast::channel(64).0,
@@ -237,7 +237,7 @@ async fn shutdown() {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let (store, db) = storage::Store::open().await?;
-    let server = Server::new(store, db, auth::traq::Provider::configured());
+    let server = Server::new(store, db, auth::Services::configured()?);
     let ticker = server.clone();
     tokio::spawn(async move {
         let mut clock = tokio::time::interval(std::time::Duration::from_millis(500));

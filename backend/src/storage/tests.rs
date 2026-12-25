@@ -32,6 +32,23 @@ fn file_store_checks_the_format_and_version_before_reading_data() {
 }
 
 #[test]
+fn v1_revokes_only_retired_logins() -> Result {
+    let (db, _, _) = fixture();
+    let mut data = json!(db);
+    for user in data["users"].as_object_mut().unwrap().values_mut() {
+        let user = user.as_object_mut().unwrap();
+        user.remove("identities");
+        user.remove("email_verified");
+    }
+    data["users"]["bob"]["traq_id"] = json!("former");
+    data["sessions"]["former"] = json!({"uid":"bob","expires":now()+60000});
+    let snapshot = json!({"format":SNAPSHOT_FORMAT,"version":1,"data":data});
+    let migrated = read_snapshot(&serde_json::to_vec(&snapshot)?, FILE_MIGRATIONS)?;
+    assert_eq!(json!(migrated), json!(db));
+    Ok(())
+}
+
+#[test]
 fn file_migrations_run_in_order_before_typed_decoding() {
     let (db, _, _) = fixture();
     let mut data = json!(db);
@@ -263,7 +280,11 @@ async fn postgres_schema_roundtrip_and_rollback() -> Result {
         .await?;
     assert_eq!((row.get::<_, i32>(0), row.get::<_, i32>(1)), (3, 10));
     tx.rollback().await?;
-    control.batch_execute("DROP TABLE probe").await?;
+    control.batch_execute("DROP TABLE probe;
+        INSERT INTO qk_users(id,handle,name,email,password_hash,created_ms,deleted,suspended,icon,prefs,privacy,favorite,bio,traq_id)
+        SELECT id,id,id,''::bytea,'',1,false,false,'null','null','{}','','null',subject
+        FROM (VALUES ('legacy','former'),('existing',NULL)) AS old(id,subject);
+        INSERT INTO qk_sessions SELECT id,id,1 FROM qk_users").await?;
     let (pg, _) = Postgres::open(&url).await?;
     let tables = control
         .query(
@@ -271,7 +292,18 @@ async fn postgres_schema_roundtrip_and_rollback() -> Result {
             &[],
         )
         .await?;
-    assert_eq!(tables.len(), 29);
+    assert_eq!(tables.len(), 30);
+    let migrated = control
+        .query_one(
+            "SELECT uid,email_verified FROM qk_sessions JOIN qk_credentials ON id=uid",
+            &[],
+        )
+        .await?;
+    assert_eq!(migrated.get::<_, String>(0), "existing");
+    assert!(!migrated.get::<_, bool>(1));
+    control
+        .batch_execute("DELETE FROM qk_sessions; DELETE FROM qk_users")
+        .await?;
     let mut writer = pg.writer.lock().await;
     let tx = writer.transaction().await?;
     persist(&tx, &Db::default(), &expected).await?;
@@ -458,7 +490,7 @@ async fn postgres_schema_roundtrip_and_rollback() -> Result {
     );
     let app = Server::new(Store::Postgres(Box::new(pg)), db, None);
     assert_eq!(read(&app, "stats.numbers", &json!({})).await, numbers);
-    assert_eq!(read(&app, "me", &json!({})).await["traq"], false);
+    assert_eq!(read(&app, "me", &json!({})).await["providers"], json!([]));
     assert_eq!(
         json!(&*app.db.read().await)["stats"],
         json!(Db::default())["stats"]

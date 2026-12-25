@@ -20,18 +20,18 @@ docker compose up -d --build --wait
 
 `docker compose down` で停止してもデータは残ります。**`docker compose down -v` はデータも削除します。**
 
-リリース版の保存形式は v1 です。開発中のデータは引き継ぎません。切り替え前に対局を終えてバックアップを取り、[空の DB または新しい開発用ファイル](docs/dev.md#postgresql-での保存と初期化)を指定してください。
+現在の保存形式は v2 です。更新前に対局を終えてバックアップを取ってください。v1 は起動時に移行します。旧 traQ ログインは終了し、該当セッションも失効します。リリース前の開発版からは[新しい保存先に切り替えてください](docs/dev.md#開発版からの切り替え)。
 
 ```sh
 umask 077
 docker compose exec -T db pg_dump -U qkpp -Fc qkpp > "$HOME/qkpp-$(date +%Y%m%d-%H%M%S).dump"
 ```
 
-## traQでログインする（任意）
+## メール確認と外部ログインを有効にする
 
-1. [traQ BOT Console](https://bot-console.trap.jp/clients) でシークレットを使う OAuth 2.0 クライアントを作成し、スコープに `openid` を指定します。
-2. [.env.example](.env.example) にある起動方法別のリダイレクト URI を traQ に登録し、ルートの `.env` に[同じ URI と認証情報](docs/dev.md#traq-認証)を設定します。
-3. `docker compose up -d` を実行するか、開発サーバーを再起動します。
+1. [.env.example](.env.example) を参考に、ルートの `.env` に[認証設定](docs/dev.md#メール確認と外部ログイン)を記入します。既存のファイルは上書きせず追記してください。
+2. Resend の送信元とキーを設定すると、新規登録・メール変更時の確認とパスワード再設定が有効になります。Google と X はそれぞれ OAuth クライアントを設定したものだけ表示します。
+3. Compose では `docker compose up -d --build --wait` を実行します。単体起動の場合は開発サーバーを再起動します。
 
 ## 開発する
 

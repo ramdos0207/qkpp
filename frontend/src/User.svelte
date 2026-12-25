@@ -3,8 +3,10 @@
   import {
     me,
     account,
-    traqAuthUrl,
-    traqEnabled,
+    authUrl,
+    authConfig,
+    requestCode,
+    type Provider,
     prefs,
     call,
     go,
@@ -61,6 +63,12 @@
   const section = $derived($route[1] || '')
   const registering = $derived(section === 'register')
   const emailLogin = $derived(section === 'login' && $route[2] === 'email')
+  const resetting = $derived(section === 'login' && $route[2] === 'reset' && $authConfig.mail)
+  const providerName = { google: 'Google', x: 'X' }
+  const linked = $derived($authConfig.providers.filter((p) => $me.providers.includes(p)))
+  const needsProof = $derived(!$me.hasPassword && !$authConfig.confirmed)
+  let code = $state('')
+  let sentTo = $state('')
   const publicHandle = $derived(pages.includes(section) ? '' : section)
   const mine = $derived(!publicHandle || publicHandle === $me.handle)
   const pageKey = $derived($me.id + '/' + $route.join('/'))
@@ -75,11 +83,12 @@
       readingIcon = false
       bio = $me.bio || ''
       password = newPassword = deletePassword = error = ''
-      if ($route[2] === 'traq-error') {
+      code = sentTo = ''
+      if ($route[2] === 'auth-error') {
         error =
           section === 'settings'
-            ? '退会できませんでした。登録時と同じtraQアカウントで認証してください。'
-            : 'traQでのログインが完了しませんでした。もう一度お試しください。'
+            ? '認証が完了しませんでした。連携先とログイン中のアカウントを確認してください。'
+            : 'ログインが完了しませんでした。もう一度お試しください。'
       }
       terms = false
       privacy = {
@@ -103,27 +112,57 @@
     else toast('コピーできませんでした。ブラウザの権限を確認してください。', true)
   }
 
-  async function auth(action: string) {
+  async function sendCode() {
+    if (saving) return
+    error = code = sentTo = ''
+    saving = true
+    const recipient = email
+    try {
+      await requestCode(recipient, resetting)
+      sentTo = recipient
+    } catch (e) {
+      error = (e as Error).message
+    } finally {
+      saving = false
+    }
+  }
+  async function external(provider: Provider, action: 'login' | 'link' | 'confirm' | 'delete') {
+    if (saving) return
+    saving = true
+    error = ''
+    try {
+      location.assign(await authUrl(provider, action, password))
+    } catch (e) {
+      error = (e as Error).message
+    } finally {
+      saving = false
+    }
+  }
+  async function auth(action: string, provider?: Provider) {
     if (saving) return
     error = ''
     saving = true
     try {
-      if (action === 'traq' || action === 'traqDelete') {
-        location.assign(await traqAuthUrl(action === 'traq' ? 'login' : 'delete'))
-        saving = false
-        return
-      }
       const fields: Record<string, object> = {
-        register: { email, password, handle, name, prefs: $prefs },
+        register: { email, password, handle, name, code, prefs: $prefs },
+        reset: { email, code, newPassword: password },
+        unlink: { provider, password },
         login: { email, password },
         logout: {},
-        change: { email, password, ...(newPassword ? { newPassword } : {}) },
+        change: { email, password, code, ...(newPassword ? { newPassword } : {}) },
         delete: { password: deletePassword },
       }
       const user = await account(action, fields[action])
       me.set(user)
       password = newPassword = deletePassword = ''
-      const destination = action === 'register' || action === 'change' ? '#/user' : '#/'
+      const destination =
+        action === 'reset'
+          ? '#/user/login/email/reset-done'
+          : action === 'unlink'
+            ? '#/user/settings'
+            : action === 'register' || action === 'change'
+              ? '#/user'
+              : '#/'
       location.replace(location.pathname + location.search + destination)
       location.reload()
     } catch (e) {
@@ -181,16 +220,47 @@
   }
 </script>
 
+{#snippet verification()}
+  <div class="stack">
+    <div>
+      <button type="button" disabled={saving || !email} onclick={sendCode}>
+        {sentTo && sentTo === email ? '確認コードを再送' : '確認コードを送信'}
+      </button>
+    </div>
+    {#if sentTo && sentTo === email}
+      <small role="status">
+        {resetting
+          ? '確認済みのアドレスであればコードが届きます。'
+          : '確認コードを送信しました。'}10分以内に入力してください。
+      </small>
+    {/if}
+    <label class="field">
+      確認コード<input
+        required
+        autocomplete="one-time-code"
+        inputmode="numeric"
+        pattern="[0-9]+"
+        minlength="8"
+        maxlength="8"
+        placeholder="8桁の数字"
+        bind:value={code}
+      />
+    </label>
+  </div>
+{/snippet}
+
 {#if !$ready}
   <p class="empty">接続しています。</p>
 {:else if $me.guest && mine && section !== 'search'}
   <div class="login page">
     <h1>
-      {registering
-        ? 'メールアドレスで新規登録'
-        : emailLogin
-          ? 'メールアドレスでログイン'
-          : 'ログイン'}
+      {resetting
+        ? 'パスワードの再設定'
+        : registering
+          ? 'メールアドレスで新規登録'
+          : emailLogin
+            ? 'メールアドレスでログイン'
+            : 'ログイン'}
     </h1>
     {#if !registering}
       <p class="warning">
@@ -198,12 +268,20 @@
       </p>
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    {#if !emailLogin && !registering}
+    {#if emailLogin && $route[3] === 'reset-done'}<p role="status">
+        パスワードを再設定しました。新しいパスワードでログインしてください。
+      </p>{/if}
+    {#if !emailLogin && !registering && !resetting}
       <div class="stack methods">
-        {#if $traqEnabled}
-          <button disabled={saving} onclick={() => auth('traq')}>
-            <img src="/traq-logo.svg" alt="" width="24" height="22" />traQでログイン
+        {#each $authConfig.providers as provider}
+          <button disabled={saving} onclick={() => external(provider, 'login')}>
+            {providerName[provider]}でログイン
           </button>
+        {/each}
+        {#if $authConfig.providers.length}
+          <small class="muted">
+            初回は新しいアカウントを作成します。今のアカウントに追加する場合は、ログイン後に「アカウント」で連携してください。
+          </small>
         {/if}
         <button disabled={saving} onclick={() => go('/user/login/email')}>
           メールアドレスでログイン
@@ -217,7 +295,7 @@
         class="stack"
         onsubmit={(event) => {
           event.preventDefault()
-          auth(section)
+          auth(resetting ? 'reset' : section)
         }}
       >
         {#if registering}
@@ -247,24 +325,32 @@
             autocomplete="email"
           />
         </label>
+        {#if (registering && $authConfig.mail) || resetting}{@render verification()}{/if}
         <label class="field">
-          パスワード<input
+          {resetting ? '新しいパスワード' : 'パスワード'}<input
             required
             type="password"
-            minlength={registering ? 10 : 1}
+            minlength={registering || resetting ? 10 : 1}
             bind:value={password}
-            autocomplete={registering ? 'new-password' : 'current-password'}
+            autocomplete={registering || resetting ? 'new-password' : 'current-password'}
           />
         </label>
         {#if registering}
           <small class="muted">
-            10文字以上で設定してください。メールでの再発行はできません。レート戦の結果、ランキング、大会成績、新種発見者の名前は公開されます。
+            10文字以上で設定してください。レート戦の結果、ランキング、大会成績、新種発見者の名前は公開されます。
           </small>
         {/if}
         <button type="submit" class="primary" disabled={saving}>
-          {saving ? '処理中…' : registering ? '登録する' : 'ログイン'}
+          {saving
+            ? '処理中…'
+            : resetting
+              ? 'パスワードを再設定'
+              : registering
+                ? '登録する'
+                : 'ログイン'}
         </button>
       </form>
+      {#if emailLogin && $authConfig.mail}<a href="#/user/login/reset">パスワードを忘れた方</a>{/if}
       <a href="#/user/login">ログイン方法の選択に戻る</a>
     {/if}
   </div>
@@ -392,9 +478,65 @@
             <button onclick={() => copyText($me.id, '内部IDをコピーしました。')}>コピー</button>
           </div>
         </section>
-        {#if $me.traq}
-          <p>traQでログインしています。</p>
-        {:else}
+        {#if !$me.hasPassword}
+          <section class="stack">
+            <h2>本人確認</h2>
+            <small>
+              {needsProof
+                ? 'ログイン方法の追加・解除には本人確認が必要です。'
+                : '本人確認が済みました。5分以内に操作してください。'}
+            </small>
+            <div class="row">
+              {#each linked as provider}
+                <button disabled={saving} onclick={() => external(provider, 'confirm')}>
+                  {providerName[provider]}で本人確認
+                </button>
+              {/each}
+            </div>
+          </section>
+        {/if}
+        {#if $me.hasPassword}
+          <label class="field">
+            現在のパスワード<input
+              type="password"
+              required
+              autocomplete="current-password"
+              bind:value={password}
+            />
+          </label>
+        {/if}
+        {#if $authConfig.providers.length}
+          <section class="stack">
+            <h2>外部アカウント</h2>
+            {#if $me.hasPassword}<small>
+                連携・解除するには現在のパスワードを入力してください。
+              </small>{/if}
+            {#each $authConfig.providers as provider}
+              <div class="spread">
+                <strong>{providerName[provider]}</strong>
+                {#if $me.providers.includes(provider)}
+                  <button
+                    disabled={saving || needsProof || (!$me.hasPassword && linked.length === 1)}
+                    onclick={() => auth('unlink', provider)}
+                  >
+                    {providerName[provider]}の連携を解除
+                  </button>
+                {:else}
+                  <button
+                    disabled={saving || needsProof}
+                    onclick={() => external(provider, 'link')}
+                  >
+                    {providerName[provider]}と連携
+                  </button>
+                {/if}
+              </div>
+            {/each}
+            {#if !$me.hasPassword && linked.length === 1}<small>
+                解除するには他のログイン方法を追加してください。
+              </small>{/if}
+          </section>
+        {/if}
+        {#if $me.hasPassword || $authConfig.mail}
           <form
             class="stack"
             onsubmit={(event) => {
@@ -402,28 +544,25 @@
               auth('change')
             }}
           >
+            <h2>メールアドレスとパスワード</h2>
             <label class="field">
               メールアドレス<input type="email" required bind:value={email} autocomplete="email" />
             </label>
+            {#if $authConfig.mail && (email !== $me.email || !$me.emailVerified)}
+              {@render verification()}
+            {:else if $me.emailVerified && email === $me.email}<small>確認済みです。</small>{/if}
             <label class="field">
               新しいパスワード<input
+                required={!$me.hasPassword}
                 type="password"
                 minlength="10"
                 autocomplete="new-password"
                 bind:value={newPassword}
-                placeholder="変更する場合のみ10文字以上"
-              />
-            </label>
-            <label class="field">
-              現在のパスワード<input
-                type="password"
-                required
-                autocomplete="current-password"
-                bind:value={password}
+                placeholder={$me.hasPassword ? '変更する場合のみ10文字以上' : '10文字以上'}
               />
             </label>
             <small class="muted">変更すると他の端末からログアウトします。</small>
-            <div><button class="primary" disabled={saving}>変更を保存</button></div>
+            <div><button class="primary" disabled={saving || needsProof}>変更を保存</button></div>
           </form>
         {/if}
         <details>
@@ -433,11 +572,17 @@
             <label class="check">
               <input type="checkbox" bind:checked={terms} />退会してアカウントを削除します
             </label>
-            {#if $me.traq}
-              <p>登録時と同じtraQアカウントで認証すると、退会が確定します。</p>
-              <button class="danger" disabled={!terms || saving} onclick={() => auth('traqDelete')}>
-                traQで認証して退会
-              </button>
+            {#if !$me.hasPassword}
+              <p>連携済みのアカウントで認証すると、退会が確定します。</p>
+              {#each linked as provider}
+                <button
+                  class="danger"
+                  disabled={!terms || saving}
+                  onclick={() => external(provider, 'delete')}
+                >
+                  {providerName[provider]}で認証して退会
+                </button>
+              {/each}
             {:else}
               <label class="field">
                 パスワードの確認<input
@@ -600,9 +745,6 @@
   .methods button {
     font-size: var(--md);
     min-height: 48px;
-  }
-  :global([data-theme='dark']) .methods img {
-    filter: brightness(1.7);
   }
   .form {
     max-width: 640px;

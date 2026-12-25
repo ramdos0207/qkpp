@@ -17,9 +17,7 @@ export async function withPreview(use, settings = {}) {
       root: ui,
       preview: {
         host: '127.0.0.1',
-        port: settings.QK_TRAQ_REDIRECT_URI
-          ? Number(new URL(settings.QK_TRAQ_REDIRECT_URI).port)
-          : 0,
+        port: settings.QK_ORIGIN ? Number(new URL(settings.QK_ORIGIN).port) : 0,
         strictPort: true,
         proxy: { '/api': { target: api.origin, ws: true } },
       },
@@ -34,8 +32,8 @@ export async function withPreview(use, settings = {}) {
 // Use a fresh file store on loopback even if DATABASE_URL is configured.
 export async function startServer(settings = {}) {
   // Parallel previews share Cargo's output path. Build the same executable
-  // for every worker. Only the traQ tests supply a local issuer to the child.
-  const testTraq = process.env.QK_ISOLATE_ACCOUNTS === '1' || settings.QK_TEST_TRAQ_PORT
+  // for every worker. Only the auth tests supply a local issuer to the child.
+  const testAuth = process.env.QK_ISOLATE_ACCOUNTS === '1' || settings.QK_TEST_AUTH_PORT
   const built = execFileSync(
     'cargo',
     [
@@ -45,7 +43,7 @@ export async function startServer(settings = {}) {
       'qk-server',
       '--message-format=json-render-diagnostics',
       ...(settings.QK_TEST_OFFSET_MS !== undefined ? ['--features', 'test-clock'] : []),
-      ...(testTraq ? ['--features', 'test-traq'] : []),
+      ...(testAuth ? ['--features', 'test-auth'] : []),
     ],
     { cwd: ui, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
   )

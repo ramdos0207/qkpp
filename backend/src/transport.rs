@@ -23,8 +23,9 @@ pub fn router(state: App) -> Router {
         .route("/api/health", get(|| async { Json(json!({"ok":true})) }))
         .route("/api/session", post(auth::session))
         .route("/api/icons/{uid}/{version}", get(icon))
-        .route("/api/auth/traq", post(auth::traq::begin))
-        .route(auth::traq::CALLBACK, get(auth::traq::callback))
+        .route("/api/mail", post(auth::mail::request))
+        .route("/api/auth/{provider}", post(auth::oauth::begin))
+        .route("/api/auth/{provider}/callback", get(auth::oauth::callback))
         .route("/api/ws", get(upgrade))
         .layer(DefaultBodyLimit::max(32 * 1024))
         .with_state(state)
@@ -78,7 +79,9 @@ pub fn allowed(headers: &HeaderMap) -> bool {
     let Ok(origin) = origin.to_str() else {
         return false;
     };
-    if let Ok(required) = std::env::var("QK_ORIGIN") {
+    if let Ok(required) = std::env::var("QK_ORIGIN")
+        && !required.is_empty()
+    {
         return origin == required;
     }
     let Some(host) = headers.get(header::HOST).and_then(|h| h.to_str().ok()) else {

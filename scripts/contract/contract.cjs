@@ -12,7 +12,7 @@ const { setTimeout: wait } = require('node:timers/promises')
 const Swagger = require('@apidevtools/swagger-parser')
 const Ajv = require('ajv/dist/2020')
 const Ws = require('ws')
-const { mockTraq } = require('./traq.cjs')
+const { mockAuth } = require('./auth.cjs')
 
 const root = resolve(__dirname, '../..')
 const ajv = new Ajv({ strict: false, validateFormats: false, allErrors: true })
@@ -26,7 +26,7 @@ function buildServer() {
       '--locked',
       '-p',
       'qk-server',
-      '--features', 'test-traq',
+      '--features', 'test-auth',
       '--message-format=json-render-diagnostics',
     ],
     { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
@@ -71,10 +71,10 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   // Concurrent Cargo builds may replace the executable between restarts.
   const binary = join(dir, 'qk-server')
   copyFileSync(built, binary)
-  const traq = await mockTraq()
-  writeFileSync(join(dir, '.env'), Object.entries(traq.env)
-    .filter(([key]) => key.startsWith('QK_TRAQ_'))
-    .map(([key, value]) => key + '=' + value).join('\n'), { mode: 0o600 })
+  const mock = await mockAuth()
+  writeFileSync(join(dir, '.env'), Object.entries(mock.env)
+    .filter(([key]) => key !== 'QK_TEST_AUTH_PORT')
+    .map(([key, value]) => key + '=' + JSON.stringify(value)).join('\n'), { mode: 0o600 })
   const { listen } = await import('../../rules/compiler/server.mjs')
   const compilerPath = join(dir, 'compiler.sock')
   let compiler = await listen(compilerPath)
@@ -92,8 +92,8 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     processHandle = spawn(binary, [], {
       cwd: dir,
       env: {
-        QK_BIND: '127.0.0.1:' + traq.port,
-        QK_TEST_TRAQ_PORT: traq.env.QK_TEST_TRAQ_PORT,
+        QK_BIND: '127.0.0.1:' + mock.port,
+        QK_TEST_AUTH_PORT: mock.env.QK_TEST_AUTH_PORT,
         ...storage,
         QK_COMPILER_SOCKET: compilerPath,
         QK_ADMIN_ID: admin,
@@ -129,7 +129,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   }
   t.after(async () => {
     await stopServer()
-    await traq.close()
+    await mock.close()
     await new Promise((resolve) => compiler.close(resolve))
     if (postgres) execFileSync('docker', ['stop', postgres])
     rmSync(dir, { recursive: true, force: true })
@@ -167,7 +167,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   }
 
   async function post(path, data, cookie = '', success = true) {
-    const shape = spec.paths[path].post
+    const shape = spec.paths[path.startsWith('/api/auth/') ? '/api/auth/{provider}' : path].post
     validate(
       shape.requestBody.content['application/json'].schema,
       data,
@@ -380,69 +380,74 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   const account = async (handle, cookie) => {
     const email = handle + '@example.invalid',
       password = randomUUID()
+    cookie ||= (await auth({ action: 'start' })).cookie
+    await post('/api/mail', { action: 'verify', email }, cookie)
+    const code = mock.code(email)
+    assert(code)
     const who = await auth(
-      { action: 'register', email, password, name: handle, handle },
+      { action: 'register', email, password, name: handle, handle, code },
       cookie,
     )
     return { ...who, email, password }
   }
   const host = await account('first1', start.cookie),
     other = await account('other1')
-  const traqPath = '/api/auth/traq'
-  const callbackPath = traqPath + '/callback'
+  const googlePath = '/api/auth/google'
   const iconPath = '/api/icons/{uid}/{version}'
-  async function authorize(cookie, action = 'login') {
-    const { me } = await post(traqPath, { action, prefs: { theme: 'dark' } }, cookie)
-    assert.equal(new URL(me.url).origin, traq.issuer)
+  async function authorize(cookie, action = 'login', path = googlePath, password) {
+    const { me } = await post(path, { action, password, prefs: { theme: 'dark' } }, cookie)
+    assert.equal(new URL(me.url).origin, mock.issuer)
     const consent = await fetch(me.url, { redirect: 'manual' })
     const target = new URL(consent.headers.get('location'))
-    assert.equal(target.origin + target.pathname, origin + callbackPath)
+    assert.equal(target.origin + target.pathname, origin + path + '/callback')
     return target
   }
-  async function callback(cookie, target, location = '/#/user/login/traq-error') {
+  async function callback(cookie, target, location = '/#/user/login/auth-error') {
     const response = await fetch(target, { redirect: 'manual', headers: { cookie } })
-    const headers = spec.paths[callbackPath].get.responses['303'].headers
+    const headers = spec.paths['/api/auth/{provider}/callback'].get.responses['303'].headers
     assert.equal(response.status, 303)
     assert.equal(response.headers.get('cache-control'), 'no-store')
-    validate(headers.Location.schema, response.headers.get('location'), 'traQ redirect')
+    validate(headers.Location.schema, response.headers.get('location'), 'OAuth redirect')
     assert.equal(response.headers.get('location'), location)
     const session = response.headers.get('set-cookie')
-    if (location.endsWith('traq-error')) {
+    if (location.endsWith('auth-error')) {
       assert(!session)
       return
     }
-    validate(headers['Set-Cookie'].schema, session, 'traQ session cookie')
+    validate(headers['Set-Cookie'].schema, session, 'OAuth session cookie')
     assert(session.includes('HttpOnly') && session.includes('SameSite=Lax'))
     const rotated = session.split(';')[0]
     assert(rotated !== cookie)
     return auth({ action: 'start' }, rotated)
   }
   const before = await auth({ action: 'start' })
-  await t.test('traQ binds the callback to one browser and verifies the ID token', async () => {
-    await post(traqPath, { action: 'login' }, host.cookie, false)
-    await post(traqPath, { action: 'delete' }, before.cookie, false)
-    traq.cancel = true
+  await t.test('Google binds the callback to one browser and verifies the ID token', async () => {
+    await post(googlePath, { action: 'login' }, host.cookie, false)
+    await post(googlePath, { action: 'delete' }, before.cookie, false)
+    mock.cancel = true
     const denied = await authorize(before.cookie)
     await callback(before.cookie, denied)
-    traq.cancel = false
+    mock.cancel = false
     const target = await authorize(before.cookie)
     await callback(other.cookie, target)
     const changed = new URL(target)
     changed.searchParams.set('state', randomUUID())
     await callback(before.cookie, changed)
-    assert.equal(traq.exchanges, 0)
-    traq.invalidSignature = true
+    assert.equal(mock.exchanges, 0)
+    mock.invalidSignature = true
     await callback(before.cookie, target)
-    traq.invalidSignature = false
+    mock.invalidSignature = false
     await callback(before.cookie, target)
-    assert.equal(traq.exchanges, 1)
+    assert.equal(mock.exchanges, 1)
     for (const [key, value] of Object.entries({ nonce: 'wrong', iss: 'wrong', aud: 'wrong', exp: 1 })) {
-      traq.claims[key] = value
+      mock.claims[key] = value
       await callback(before.cookie, await authorize(before.cookie))
-      delete traq.claims[key]
+      delete mock.claims[key]
     }
     assert.equal((await auth({ action: 'start' }, before.cookie)).me.guest, true)
-    assert.deepEqual(traq.iconRequests, [])
+    await post('/api/session', {
+      action: 'register', name: 'Missing', handle: 'missing', email: 'missing@example.invalid', password: randomUUID(),
+    }, before.cookie, false)
   })
   let member
   async function playThree(client) {
@@ -455,26 +460,32 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     })
     return (await client('play.room', room)).result
   }
-  await t.test('traQ upgrades a guest without merging a matching local handle', async () => {
+  await t.test('Google upgrades a guest without publishing private identity data', async () => {
     const client = await connect(before.cookie)
     await client('math.mark', { kind: 'lookup', number: '47' })
     assert.deepEqual((await playThree(client))[before.me.id].achievements, [])
     await client.close()
+    mock.claims.email = host.email
+    mock.claims.email_verified = true
     member = await callback(before.cookie, await authorize(before.cookie), '/#/')
     assert.equal(member.me.id, before.me.id)
     assert.equal(member.me.guest, false)
-    assert.equal(member.me.traq, true)
-    assert.equal(member.me.name, 'First1')
+    assert.deepEqual(member.me.providers, ['google'])
+    assert.equal(member.me.name, member.me.handle)
+    assert.notEqual(member.me.id, host.me.id)
+    delete mock.claims.email
+    delete mock.claims.email_verified
     assert.match(member.me.handle, /^qk[a-f0-9]{12}$/)
-    assert.deepEqual(traq.iconRequests, ['/api/v3/public/icon/First1'])
-    await getIcon(member.me.iconUrl)
     assert.equal(member.me.email, '')
     assert.equal(member.me.prefs.theme, 'dark')
-    assert(!JSON.stringify(member.me).includes(traq.claims.sub))
+    assert(!JSON.stringify(member.me).includes(mock.claims.sub))
     assert.notEqual((await auth({ action: 'start' }, before.cookie)).me.id, member.me.id)
+    await post('/api/auth/x', { action: 'link' }, member.cookie, false)
     const password = randomUUID()
     await post('/api/session', { action: 'change', email: 'new@example.invalid', password }, member.cookie, false)
     await post('/api/session', { action: 'delete', password }, member.cookie, false)
+    member = await callback(member.cookie, await authorize(member.cookie, 'confirm'), '/#/user/settings')
+    await post('/api/session', { action: 'unlink', provider: 'google' }, member.cookie, false)
   })
   const first = await connect(host.cookie),
     second = await connect(other.cookie)
@@ -705,12 +716,11 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await first.close()
   await second.close()
   // Seed a previously suspended account in the isolated store while the server is down.
-  const memberSubject = traq.claims.sub
-  traq.claims.sub = randomUUID()
+  const memberSubject = mock.claims.sub
+  mock.claims.sub = randomUUID()
   const visitor = await auth({ action: 'start' })
   const suspended = await callback(visitor.cookie, await authorize(visitor.cookie), '/#/')
   await stopServer()
-  traq.iconRequests.length = 0
   // Verify the actual output of the isolated compiler against the offline catalog.
   let stored
   if (postgres) {
@@ -729,7 +739,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
         Number.isInteger(value) && !Number.isSafeInteger(value) ? JSON.rawJSON(context.source) : value,
     )
     assert.equal(snapshot.format, 'QK++/snapshot')
-    assert.equal(snapshot.version, 1)
+    assert.equal(snapshot.version, 2)
     snapshot.data.users[suspended.me.id].suspended = true
     writeFileSync(storage.QK_DATA, JSON.stringify(snapshot))
     stored = snapshot.data.social.rules.find((r) => r.id === pinned.id)
@@ -739,16 +749,15 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.deepEqual(stored.artifact.rules, JSON.parse(source('rules/events.json')).doubt)
   await new Promise((resolve) => compiler.close(resolve))
   await startServer(host.me.id)
-  await t.test('a suspended traQ account cannot resume its session or sign in again', async () => {
+  await t.test('a suspended Google account cannot resume its session or sign in again', async () => {
     const blocked = await auth({ action: 'start' }, suspended.cookie)
     assert.equal(blocked.me.guest, true)
     await callback(blocked.cookie, await authorize(blocked.cookie))
   })
-  traq.claims.sub = memberSubject
-  await t.test('traQ login after restart and deletion require the correct subject', async () => {
+  mock.claims.sub = memberSubject
+  await t.test('Google login after restart and deletion require the correct subject', async () => {
     const client = await connect(member.cookie)
-    assert.equal((await client('me')).traq, true)
-    await getIcon(member.me.iconUrl)
+    assert.deepEqual((await client('me')).providers, ['google'])
     await client('users.edit', { name: member.me.name, iconRgba })
     const edited = (await client('me')).iconUrl
     assert.notEqual(edited, member.me.iconUrl)
@@ -771,30 +780,90 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     assert.deepEqual((await playThree(client))[member.me.id].achievements, [])
     await client.close()
     const guest = await auth({ action: 'start' })
-    traq.claims.preferred_username = 'Renamed'
     const again = await callback(guest.cookie, await authorize(guest.cookie), '/#/')
     assert.equal(again.me.id, member.me.id)
-    assert.equal(again.me.name, 'First1')
+    assert.equal(again.me.name, member.me.name)
     assert.equal(again.me.iconUrl, edited)
-    const sub = traq.claims.sub
-    traq.claims.sub = randomUUID()
-    await callback(again.cookie, await authorize(again.cookie, 'delete'), '/#/user/settings/traq-error')
-    traq.claims.sub = sub
+    const sub = mock.claims.sub
+    mock.claims.sub = randomUUID()
+    await callback(again.cookie, await authorize(again.cookie, 'delete'), '/#/user/settings/auth-error')
+    mock.claims.sub = sub
     const deleted = await callback(again.cookie, await authorize(again.cookie, 'delete'), '/#/')
     assert.equal(deleted.me.guest, true)
-    assert.deepEqual(traq.iconRequests, [])
     await getIcon(edited, 404)
     assert.equal((await auth({ action: 'start' }, member.cookie)).me.guest, true)
-    traq.icon = null
     const fresh = await callback(deleted.cookie, await authorize(deleted.cookie), '/#/')
     assert.notEqual(fresh.me.id, member.me.id)
-    assert.equal(fresh.me.handle, 'renamed')
+    assert.equal(fresh.me.name, fresh.me.handle)
     assert.equal(fresh.me.iconUrl, undefined)
-    assert.deepEqual(traq.iconRequests, ['/api/v3/public/icon/Renamed'])
     const admin = await connect(host.cookie)
     const profile = await admin('users.profile', { handle: fresh.me.handle })
-    assert(!('traq' in profile) && !JSON.stringify(profile).includes(sub))
+    assert(!('providers' in profile) && !JSON.stringify(profile).includes(sub))
     await admin.close()
+  })
+  await t.test(
+    'X linking checks current credentials, unique ownership and session rotation',
+    async () => {
+      const x = '/api/auth/x'
+      const user = await account('linked1')
+      await post(x, { action: 'link', password: randomUUID() }, user.cookie, false)
+      const linked = await callback(
+        user.cookie,
+        await authorize(user.cookie, 'link', x, user.password),
+        '/#/user/settings',
+      )
+      assert.deepEqual(linked.me.providers, ['x'])
+      assert.equal(linked.me.emailVerified, true)
+      await callback(
+        host.cookie,
+        await authorize(host.cookie, 'link', x, host.password),
+        '/#/user/settings/auth-error',
+      )
+      const visitor = await auth({ action: 'start' })
+      const same = await callback(
+        visitor.cookie,
+        await authorize(visitor.cookie, 'login', x),
+        '/#/',
+      )
+      assert.equal(same.me.id, user.me.id)
+      const removed = await auth(
+        { action: 'unlink', provider: 'x', password: user.password },
+        same.cookie,
+      )
+      assert.deepEqual(removed.me.providers, [])
+      assert((await auth({ action: 'start' }, linked.cookie)).me.guest)
+    },
+  )
+  await t.test('reset codes work once and revoke all sessions', async () => {
+    const user = await account('reset1')
+    const { email } = user
+    const request = { action: 'reset', email }
+    const guest = await auth({ action: 'start' })
+    const count = mock.mail.length
+    const missing = await post(
+      '/api/mail',
+      { action: 'reset', email: 'missing@example.invalid' },
+      guest.cookie,
+    )
+    assert.deepEqual(missing.me, {})
+    await post('/api/mail', request, guest.cookie)
+    for (
+      let n = 0;
+      n < 100 && !mock.mail.slice(count).some((m) => m.subject.includes('再設定'));
+      n++
+    )
+      await wait(20)
+    assert.equal(mock.code('missing@example.invalid'), undefined)
+    const reset = { ...request, code: mock.code(email), newPassword: randomUUID() }
+    await post('/api/session', { ...reset, code: 'invalid' }, guest.cookie, false)
+    const result = await auth(reset, guest.cookie)
+    assert(result.me.guest)
+    await post('/api/session', reset, result.cookie, false)
+    assert((await auth({ action: 'start' }, user.cookie)).me.guest)
+    assert.equal(
+      (await auth({ action: 'login', email, password: reset.newPassword })).me.id,
+      user.me.id,
+    )
   })
   // Registration, friends and clubs.
   let owner = await connect(host.cookie),

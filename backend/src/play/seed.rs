@@ -250,7 +250,7 @@ mod tests {
                 u.registered()
                     && u.email.is_empty()
                     && u.password.is_empty()
-                    && u.traq_id.is_none()
+                    && u.identities.is_empty()
             );
         }
         db.users.remove(&original.id);

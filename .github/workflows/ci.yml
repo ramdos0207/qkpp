@@ -80,7 +80,7 @@ jobs:
         if: matrix.suite == 'browser'
         run: |
           mise run --skip-tools build-frontend
-          cargo build --locked -p qk-server --features test-traq
+          cargo build --locked -p qk-server --features test-auth
       - name: Run Playwright
         if: matrix.suite == 'browser'
         run: mise run --skip-tools browser --shard=${{ matrix.shard }}/2

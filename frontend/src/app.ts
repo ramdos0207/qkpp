@@ -7,7 +7,9 @@ import { get, writable } from 'svelte/store'
 export type Identity = { id: string; name: string; handle: string; icon: string; iconUrl?: string }
 export type Me = Identity & {
   guest: boolean
-  traq: boolean
+  providers: Provider[]
+  hasPassword: boolean
+  emailVerified: boolean
   email?: string
   favorite?: string
   bio?: string
@@ -25,14 +27,18 @@ const guest: Me = {
   handle: '',
   icon: '',
   guest: true,
-  traq: false,
+  providers: [],
+  hasPassword: false,
+  emailVerified: false,
   admin: false,
   clubs: [],
   friends: [],
   unread: 0,
 }
 export const me = writable<Me>(guest)
-export const traqEnabled = writable(false)
+export type Provider = 'google' | 'x'
+type Auth = { providers: Provider[]; mail: boolean; confirmed: boolean }
+export const authConfig = writable<Auth>({ providers: [], mail: false, confirmed: false })
 // A reconnect can switch identities when another tab closes a session.
 // Remount once per switch so open forms and previous results cannot carry over.
 export const identityVersion = writable(0)
@@ -404,18 +410,25 @@ async function postAuth(path: string, action: string, fields: object) {
   })
   if (!response.headers.get('content-type')?.includes('application/json'))
     throw new Error('サーバーに接続できません。時間をおいてお試しください。')
-  const reply: Reply & { traqEnabled?: boolean } = await response.json()
+  const reply: Reply & { auth?: Auth } = await response.json()
   if (!reply.ok) throw new Error(reply.error)
   return reply
 }
 export async function account(action: string, fields: object = {}) {
   const reply = await postAuth('/api/session', action, fields)
-  traqEnabled.set(!!reply.traqEnabled)
+  if (reply.auth) authConfig.set(reply.auth)
   return reply.data as Me
 }
-export async function traqAuthUrl(action: 'login' | 'delete'): Promise<string> {
-  const fields = action === 'login' ? { prefs: get(prefs) } : {}
-  const reply = await postAuth('/api/auth/traq', action, fields)
+export async function requestCode(email: string, reset: boolean) {
+  await postAuth('/api/mail', reset ? 'reset' : 'verify', { email })
+}
+export async function authUrl(
+  provider: Provider,
+  action: 'login' | 'link' | 'confirm' | 'delete',
+  password: string,
+): Promise<string> {
+  const fields = action === 'login' ? { prefs: get(prefs) } : action === 'link' ? { password } : {}
+  const reply = await postAuth('/api/auth/' + provider, action, fields)
   return reply.data.url
 }
 export async function connect() {
