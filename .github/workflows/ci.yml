@@ -123,6 +123,15 @@ jobs:
           persist-credentials: false
       - name: Build and wait for healthy services
         run: docker compose up --build --detach --wait --wait-timeout 120
+      - name: Check browser security headers through nginx
+        run: |
+          for asset in / /api/health /assets/missing.js; do
+            headers=$(curl --silent --show-error --output /dev/null \
+              --write-out '%header{x-frame-options} %header{content-security-policy}' "http://127.0.0.1:8080$asset")
+            [[ "$headers" == "DENY default-src 'self';"* ]]
+            [[ "$headers" == *"frame-ancestors 'none';"* ]]
+            [[ "$headers" == *"script-src 'self' 'wasm-unsafe-eval';"* ]]
+          done
       - name: Check API and offline assets through nginx
         run: |
           for asset in api/health sw.js qk_math.wasm licenses.json rust-copyright.html icon-192.png icon-512.png apple-touch-icon.png; do

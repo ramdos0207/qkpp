@@ -57,6 +57,7 @@ WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY frontend/ ./
+COPY deploy/nginx.conf /app/deploy/nginx.conf
 COPY rules/package-lock.json /app/rules/
 COPY rules/assemblyscript/ /app/rules/assemblyscript/
 COPY rules/presets/ /app/rules/presets/

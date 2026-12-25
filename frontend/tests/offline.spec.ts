@@ -12,7 +12,10 @@ test('after one visit, a cold offline reload can judge a number and run the cloc
   await context.setOffline(true)
   try {
     await page.goto('/#/math/live')
-    await page.reload()
+    const offline = await page.reload()
+    expect(offline?.fromServiceWorker()).toBe(true)
+    expect(offline?.headers()['content-security-policy']).toContain("frame-ancestors 'none'")
+    expect(offline?.headers()['x-frame-options']).toBe('DENY')
     await expect(page.getByText(/オフラインです/)).toBeVisible()
     await page.getByRole('button', { name: '対局を始める' }).click()
     await page.getByRole('button', { name: '時計を開始' }).click()

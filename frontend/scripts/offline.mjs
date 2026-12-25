@@ -22,6 +22,9 @@ const assets = (await readdir(dir, { recursive: true, withFileTypes: true }))
 if (!assets.includes('/qk_math.wasm') || !assets.includes('/rust-copyright.html'))
   throw new Error('Run mise run --skip-tools wasm to build qk_math.wasm and copy the Rust notices.')
 const hash = createHash('sha256')
+// Cached responses include headers, even when the asset bytes haven't changed.
+for (const config of ['../../deploy/nginx.conf', '../vite.config.ts'])
+  hash.update(await readFile(new URL(config, import.meta.url)))
 const integrity = {}
 for (const file of assets) {
   const bytes = await readFile(dir + file)

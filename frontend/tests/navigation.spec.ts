@@ -1,5 +1,30 @@
 import { expect, test } from './fixtures'
 
+test('the app blocks inline scripts and same-origin framing', async ({ page }) => {
+  const response = await page.goto('/')
+  expect(response?.headers()['x-frame-options']).toBe('DENY')
+  expect(response?.headers()['content-security-policy']).toContain("frame-ancestors 'none'")
+  await expect(page.locator('main')).toBeVisible()
+  const ran = await page.evaluate(() => {
+    const script = document.createElement('script')
+    script.textContent = 'document.body.dataset.inline = "ran"'
+    document.body.append(script)
+    return document.body.dataset.inline
+  })
+  expect(ran).toBeUndefined()
+
+  // Use a parent without frame-src restrictions to exercise the child's policy.
+  await page.route('**/parent.html', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<iframe src="/"></iframe>' }),
+  )
+  await page.goto('/parent.html')
+  expect(
+    await page
+      .locator('iframe')
+      .evaluate((frame: HTMLIFrameElement) => frame.contentDocument === null),
+  ).toBe(true)
+})
+
 test('header links reveal one list at a time and still open the section on click', async ({
   page,
 }) => {
