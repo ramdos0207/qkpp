@@ -81,8 +81,11 @@ paths:
         最初に action=start を送ります。有効なセッションがあれば再利用し、なければゲストを発行します。
         register はその日のゲスト記録を引き継ぎます。logout と delete の成功時は新しいゲストになります。
         change と delete はそのアカウントの既存セッションをすべて失効させます。
+        login はメールアドレスが未登録の場合とパスワードが誤っている場合に同じエラーを返します。
+        auth.emailRegistration が無効なら、新規登録とメールアドレスの変更はできません。
         auth.mail が有効なら register と未確認・変更先メールの change に /api/mail の verify コードが必要です。
-        reset は確認済みメールの reset コードでパスワードを変更し、全セッションを失効させてゲストに戻ります。
+        確認コードを検証した後にだけメールアドレスの重複を調べます。
+        reset はアカウント検索前にコードを検証します。発行時のアカウントと認証情報が一致すればパスワードを変更し、全セッションを失効させてゲストに戻ります。
         unlink は最後のログイン方法を残し、成功時に他のセッションを失効させます。
         change・unlink・delete は現在のパスワード、未設定なら連携済みサービスの confirm による本人確認が必要です。
         同じIPから毎分 start は240回、その他のアクションは合計30回までです。超過時は ok=false を返します。
@@ -94,7 +97,8 @@ paths:
       summary: メールアドレス確認または再設定のコードを送る
       description: |
         8桁のコードは10分間、5回まで試行できます。verify は現在のセッションに紐付きます。
-        reset は登録の有無によらず同じ応答を返します。毎分IPごとに10回、宛先ごとに3回までです。
+        reset は宛先の検索・コード発行・送信を非同期で行います。受付成功はメールの送信を保証しません。
+        登録の有無やコードの保存枠の空きによらず同じ受付結果を返します。毎分IPごとに10回、宛先ごとに3回までです。
       operationId: mailCode
       security:
         - sessionCookie: []
@@ -1679,10 +1683,11 @@ components:
       properties:
         auth:
           type: object
-          required: [providers, mail, confirmed]
+          required: [providers, mail, emailRegistration, confirmed]
           properties:
             providers: {type: array, items: {$ref: '#/components/schemas/Provider'}}
             mail: {type: boolean}
+            emailRegistration: {type: boolean, description: メールで新規登録できるか。メール送信なしで有効になるのはデバッグビルドのみ。}
             confirmed: {type: boolean}
       oneOf:
         - type: object

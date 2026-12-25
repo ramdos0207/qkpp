@@ -37,8 +37,13 @@ const guest: Me = {
 }
 export const me = writable<Me>(guest)
 export type Provider = 'google' | 'x'
-type Auth = { providers: Provider[]; mail: boolean; confirmed: boolean }
-export const authConfig = writable<Auth>({ providers: [], mail: false, confirmed: false })
+type Auth = { providers: Provider[]; mail: boolean; emailRegistration: boolean; confirmed: boolean }
+export const authConfig = writable<Auth>({
+  providers: [],
+  mail: false,
+  emailRegistration: false,
+  confirmed: false,
+})
 // A reconnect can switch identities when another tab closes a session.
 // Remount once per switch so open forms and previous results cannot carry over.
 export const identityVersion = writable(0)
@@ -395,6 +400,8 @@ function disconnect() {
   }
   pending.clear()
   online.set(false)
+  // Keep the identity for reconnect detection, but discard the private address.
+  if (get(me).email) me.update((user) => ({ ...user, email: '' }))
   connecting = false
   ready.set(true)
   if (paused) return
@@ -439,7 +446,6 @@ export async function connect() {
   try {
     const user = await account('start')
     if (generation !== attempt) return
-    updateMe(user, true)
     const ws = (socket = new WebSocket(
       (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/ws',
     ))
@@ -452,6 +458,7 @@ export async function connect() {
       lastFrame = performance.now()
       delay = 500
       connecting = false
+      updateMe(user, true)
       online.set(true)
       ready.set(true)
       refresh()

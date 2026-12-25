@@ -868,6 +868,38 @@ test('account settings show the internal ID immediately and keep withdrawal coll
   }
 })
 
+test('offline account settings discard credentials and wait for the current session', async ({
+  page,
+  context,
+}) => {
+  const user = await register(page)
+  await page.goto('/#/user/settings')
+  const email = page.getByLabel('メールアドレス', { exact: true })
+  const password = page.getByLabel('現在のパスワード', { exact: true })
+  const offline = page.getByText('再接続するとアカウント画面を表示します。')
+  await expect(email).toHaveValue(user.email)
+  await email.fill('edited@example.invalid')
+  await password.fill(user.password)
+  try {
+    await context.setOffline(true)
+    await expect(offline).toBeVisible()
+    await expect(page.locator('main input, main code')).toHaveCount(0)
+    await context.setOffline(false)
+    await expect(email).toHaveValue(user.email)
+    await expect(password).toHaveValue('')
+
+    await context.setOffline(true)
+    await expect(offline).toBeVisible()
+    await context.clearCookies()
+    await context.setOffline(false)
+    await expect(button(page, 'メールアドレスでログイン')).toBeVisible()
+    await expect(email).toHaveCount(0)
+    await expect(page.locator('main')).not.toContainText(user.handle)
+  } finally {
+    await context.setOffline(false)
+  }
+})
+
 test('credential changes invalidate open devices and withdrawal requires separate confirmation', async ({
   page,
   browser,

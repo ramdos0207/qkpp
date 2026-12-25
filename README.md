@@ -30,7 +30,7 @@ docker compose exec -T db pg_dump -U qkpp -Fc qkpp > "$HOME/qkpp-$(date +%Y%m%d-
 ## メール確認と外部ログインを有効にする
 
 1. [.env.example](.env.example) を参考に、ルートの `.env` に[認証設定](docs/dev.md#メール確認と外部ログイン)を記入します。既存のファイルは上書きせず追記してください。
-2. Resend の送信元とキーを設定すると、新規登録・メール変更時の確認とパスワード再設定が有効になります。Google と X はそれぞれ OAuth クライアントを設定したものだけ表示します。
+2. リリースビルドでメールによる新規登録・アドレス変更・パスワード再設定を使うには、Resend の送信元とキーが必要です。Google と X はそれぞれ OAuth クライアントを設定したものだけ表示します。
 3. Compose では `docker compose up -d --build --wait` を実行します。単体起動の場合は開発サーバーを再起動します。
 
 ## 開発する

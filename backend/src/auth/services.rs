@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg_attr(test, derive(Default))]
 pub struct Services {
     pub(super) providers: BTreeMap<String, Provider>,
     pub(super) mail: Option<Mailer>,

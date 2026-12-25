@@ -21,7 +21,14 @@ use sha2::{Digest, Sha256};
 use std::{collections::HashMap, net::SocketAddr};
 
 const SESSION_MS: i64 = 30 * 86_400_000;
+// Local development without a mail service must never be a release fallback.
+const ALLOW_UNVERIFIED_EMAIL: bool = cfg!(debug_assertions);
 const BAD_LOGIN: &str = "メールアドレスまたはパスワードが違います。入力を確認してください。";
+// Synthetic PHC with the same cost as Argon2::default(). It never grants access.
+const DUMMY_HASH: &str = concat!(
+    "$argon2id$v=19$m=19456,t=2,p=1$",
+    "AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+);
 
 pub(crate) fn admin_id() -> Option<String> {
     std::env::var("QK_ADMIN_ID")
@@ -301,6 +308,16 @@ async fn perform(
     data: &Value,
 ) -> Result<(Value, Option<String>), String> {
     let action = field(data, "action");
+    // PostgreSQL loads the target account as part of the snapshot.
+    let reset = if action == "reset" {
+        let new = data["newPassword"].as_str().unwrap_or_default();
+        if !(10..=1024).contains(&new.len()) || new.chars().count() < 10 {
+            return Err("新しいパスワードは10文字以上、1024バイト以内で設定してください。".into());
+        }
+        Some((new, mail::verify_reset(server, data)?))
+    } else {
+        None
+    };
     let (snapshot, _) = server.snapshot(token, None, "", data).await?;
     let existing = identify(&snapshot, token);
     if action == "start"
@@ -328,15 +345,13 @@ async fn perform(
         }
         "login" => {
             let address = email(data)?;
-            let u = snapshot
-                .users
-                .values()
-                .find(|u| {
-                    u.registered() && u.email == address && !u.suspended && !u.password.is_empty()
-                })
-                .ok_or(BAD_LOGIN)?;
-            credentials(server, pwd, u.password.clone(), "").await?;
-            (u.id.clone(), Some(u.password.clone()), String::new())
+            let account = snapshot.users.values().find(|u| {
+                u.registered() && u.email == address && !u.suspended && !u.password.is_empty()
+            });
+            let hash = account.map_or(DUMMY_HASH, |u| &u.password);
+            let verified = credentials(server, pwd, hash.to_owned(), "").await?;
+            let u = account.ok_or(BAD_LOGIN)?;
+            (u.id.clone(), Some(verified), String::new())
         }
         "change" | "delete" | "unlink" => {
             let uid = existing.as_ref().ok_or(BAD_LOGIN)?;
@@ -354,13 +369,8 @@ async fn perform(
             (uid.clone(), Some(u.password.clone()), hash)
         }
         "reset" => {
-            let new = data["newPassword"].as_str().unwrap_or_default();
-            if !(10..=1024).contains(&new.len()) || new.chars().count() < 10 {
-                return Err(
-                    "新しいパスワードは10文字以上、1024バイト以内で設定してください。".into(),
-                );
-            }
-            let u = mail::reset(server, &snapshot, data)?;
+            let (new, proof) = reset.unwrap();
+            let u = proof.user(&snapshot)?;
             (
                 u.id.clone(),
                 Some(u.password.clone()),
@@ -369,6 +379,27 @@ async fn perform(
         }
         "start" | "logout" => (id(), None, String::new()),
         _ => return Err("操作が不明です。再読み込みしてください。".into()),
+    };
+    // Verify before loading a potential duplicate, including on PostgreSQL.
+    // The write transaction below still checks session validity and uniqueness.
+    let address = if matches!(action, "register" | "change") {
+        let address = email(data)?;
+        let current = (action == "change").then(|| &snapshot.users[&target]);
+        let unchanged = current.is_some_and(|u| u.email == address);
+        let confirmed = current.is_some_and(|u| u.email_verified);
+        let verified = if unchanged && confirmed {
+            true
+        } else if let Some(sender) = mail::mailer(server) {
+            sender.verify(token, &address, data)?;
+            true
+        } else if unchanged || (ALLOW_UNVERIFIED_EMAIL && !confirmed) {
+            false
+        } else {
+            return Err("メールを確認できません。管理者にお問い合わせください。".into());
+        };
+        Some((address, verified))
+    } else {
+        None
     };
     drop(snapshot);
     let mut current = server.db.write().await;
@@ -393,8 +424,7 @@ async fn perform(
     let mut db = before.clone();
     let mut uid = target;
     let mut notice = None;
-    if action == "register" || action == "change" {
-        let mail = email(data)?;
+    if let Some((mail, verified)) = address {
         if db.users.values().any(|u| u.id != uid && u.email == mail) {
             return Err("このメールアドレスは使えません。別のアドレスでお試しください。".into());
         }
@@ -406,28 +436,17 @@ async fn perform(
             register(&mut db, &uid, display_name(data)?, handle, &data["prefs"]);
         }
         let user = db.users.get_mut(&uid).unwrap();
-        let changed = user.email != mail;
-        if (changed || !user.email_verified)
-            && let Some(sender) = mail::mailer(server)
-        {
-            sender.verify(token, &mail, data)?;
-            user.email_verified = true;
-        } else if changed {
-            if user.email_verified {
-                return Err("メールを確認できません。管理者にお問い合わせください。".into());
-            }
-            user.email_verified = false;
-        }
         if action == "change" {
             notice = mail::notification(
                 &before.users[&uid],
-                if changed {
+                if user.email != mail {
                     "メールアドレスを変更しました"
                 } else {
                     "ログイン情報を更新しました"
                 },
             );
         }
+        user.email_verified = verified;
         user.email = mail;
         user.password = hash;
     } else if action == "reset" {
@@ -515,22 +534,85 @@ pub async fn session(
         user
     });
     let mut reply = transport::response(0, result);
-    reply["auth"] = json!({"providers":providers,"mail":mail_enabled,"confirmed":confirmed && !out.contains_key(header::SET_COOKIE)});
+    reply["auth"] = json!({
+        "providers": providers,
+        "mail": mail_enabled,
+        "emailRegistration": mail_enabled || ALLOW_UNVERIFIED_EMAIL,
+        "confirmed": confirmed && !out.contains_key(header::SET_COOKIE)
+    });
     (out, Json(reply)).into_response()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Server, encounter, storage::Store};
-    use uuid::Uuid;
+    use crate::{Server, storage::Store};
+
+    #[tokio::test]
+    async fn missing_login_uses_the_same_password_work_as_a_bad_password() {
+        let app = Server::new(Store::Memory, Db::default(), None);
+        let password = id();
+        let hash = credentials(&app, "", String::new(), &password)
+            .await
+            .unwrap();
+        let real = PasswordHash::new(&hash).unwrap();
+        let dummy = PasswordHash::new(DUMMY_HASH).unwrap();
+        assert_eq!(dummy.algorithm, real.algorithm);
+        assert_eq!(dummy.version, real.version);
+        assert_eq!(dummy.params, real.params);
+        assert_eq!(dummy.hash.unwrap().len(), real.hash.unwrap().len());
+        assert_eq!(
+            Argon2::default().verify_password(password.as_bytes(), &dummy),
+            Err(argon2::password_hash::Error::Password)
+        );
+        let address = "member@example.invalid";
+        app.db.write().await.users.insert(
+            "member".into(),
+            User {
+                id: "member".into(),
+                handle: "member".into(),
+                email: address.into(),
+                password: hash,
+                ..Default::default()
+            },
+        );
+        for email in [address, "unknown@example.invalid"] {
+            let data = json!({"action":"login","email":email,"password":"incorrect"});
+            // Both paths must wait for the same Argon2 slot. Avoid wall-clock thresholds.
+            let slots = app.passwords.available_permits() as u32;
+            let permits = app.passwords.acquire_many(slots).await.unwrap();
+            let login = perform(&app, "", &data);
+            tokio::pin!(login);
+            tokio::select! {
+                biased;
+                _ = &mut login => panic!("login skipped the password worker"),
+                _ = std::future::ready(()) => {}
+            }
+            drop(permits);
+            assert_eq!(login.await.unwrap_err(), BAD_LOGIN);
+        }
+    }
+
+    #[cfg(not(debug_assertions))]
+    #[tokio::test]
+    async fn registration_requires_mail_in_release_builds() {
+        let app = Server::new(Store::Memory, Db::default(), None);
+        let data = json!({"action":"register","name":"新規","handle":"user1",
+            "email":"guest@example.invalid","password":id()});
+        let error = perform(&app, "", &data).await.unwrap_err();
+        assert!(error.contains("メールを確認できません"));
+        assert!(app.db.read().await.users.is_empty());
+    }
+
+    #[cfg(debug_assertions)]
     #[tokio::test]
     async fn guest_upgrade_and_revocation() {
+        use crate::encounter;
         let app = Server::new(Store::Memory, Db::default(), None);
         let (guest, token) = perform(&app, "", &json!({"action":"start"})).await.unwrap();
         let uid = guest["id"].as_str().unwrap();
         let before = digest(&token.unwrap());
-        let password = Uuid::new_v4().to_string();
+        let password = id();
         let email = "guest@example.invalid";
         let user = json!({"action":"register","name":"新規","handle":"user1","email":email,"password":password});
         {

@@ -61,7 +61,7 @@
   ]
   const pages = ['login', 'register', 'edit', 'privacy', 'settings', 'search', 'friends', 'admin']
   const section = $derived($route[1] || '')
-  const registering = $derived(section === 'register')
+  const registering = $derived(section === 'register' && $authConfig.emailRegistration)
   const emailLogin = $derived(section === 'login' && $route[2] === 'email')
   const resetting = $derived(section === 'login' && $route[2] === 'reset' && $authConfig.mail)
   const providerName = { google: 'Google', x: 'X' }
@@ -76,7 +76,7 @@
     if ($ready && initialized !== pageKey) {
       initialized = pageKey
       name = $me.name === 'ゲスト' ? '' : $me.name
-      email = $me.email || ''
+      email = section === 'settings' ? $me.email || '' : ''
       favorite = $me.favorite || ''
       icon = $me.icon || ''
       pendingIcon = undefined
@@ -272,6 +272,9 @@
         パスワードを再設定しました。新しいパスワードでログインしてください。
       </p>{/if}
     {#if !emailLogin && !registering && !resetting}
+      {#if section === 'register'}
+        <p>現在、メールアドレスでの新規登録はできません。管理者にお問い合わせください。</p>
+      {/if}
       <div class="stack methods">
         {#each $authConfig.providers as provider}
           <button disabled={saving} onclick={() => external(provider, 'login')}>
@@ -286,9 +289,11 @@
         <button disabled={saving} onclick={() => go('/user/login/email')}>
           メールアドレスでログイン
         </button>
-        <button disabled={saving} onclick={() => go('/user/register')}>
-          メールアドレスで新規登録
-        </button>
+        {#if $authConfig.emailRegistration}
+          <button disabled={saving} onclick={() => go('/user/register')}>
+            メールアドレスで新規登録
+          </button>
+        {/if}
       </div>
     {:else}
       <form
@@ -546,7 +551,13 @@
           >
             <h2>メールアドレスとパスワード</h2>
             <label class="field">
-              メールアドレス<input type="email" required bind:value={email} autocomplete="email" />
+              メールアドレス<input
+                type="email"
+                required
+                readonly={!$authConfig.emailRegistration || (!$authConfig.mail && $me.emailVerified)}
+                bind:value={email}
+                autocomplete="email"
+              />
             </label>
             {#if $authConfig.mail && (email !== $me.email || !$me.emailVerified)}
               {@render verification()}

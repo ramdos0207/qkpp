@@ -20,6 +20,21 @@ test('unconfigured providers and reset are hidden', async ({ page }) => {
   await expect(page.getByText('パスワードを忘れた方')).toHaveCount(0)
 })
 
+test('disabled email registration keeps password login available', async ({ page }) => {
+  await page.route('**/api/session', async (route) => {
+    const response = await route.fetch()
+    const json = await response.json()
+    json.auth.emailRegistration = false
+    await route.fulfill({ response, json })
+  })
+  await page.goto('/#/user/register')
+  await expect(page.getByText(/メールアドレスでの新規登録はできません/)).toBeVisible()
+  await expect(button(page, 'メールアドレスで新規登録')).toHaveCount(0)
+  await expect(button(page, '登録する')).toHaveCount(0)
+  await button(page, 'メールアドレスでログイン').click()
+  await expect(page.getByLabel('パスワード', { exact: true })).toBeVisible()
+})
+
 test('Google consent, reauthentication, X linking, unlinking and withdrawal', async ({ page }) => {
   const mock = await mockAuth()
   try {

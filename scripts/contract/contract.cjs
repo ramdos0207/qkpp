@@ -191,6 +191,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     return {
       cookie: result.headers.get('set-cookie')?.split(';')[0] || cookie,
       me: body.data,
+      error: body.error,
     }
   }
 
@@ -851,16 +852,24 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
       guest.cookie,
     )
     assert.deepEqual(missing.me, {})
-    await post('/api/mail', request, guest.cookie)
+    const accepted = await post('/api/mail', request, guest.cookie)
+    assert.deepEqual(accepted, missing)
     for (
       let n = 0;
       n < 100 && !mock.mail.slice(count).some((m) => m.subject.includes('再設定'));
       n++
     )
       await wait(20)
-    assert.equal(mock.code('missing@example.invalid'), undefined)
-    const reset = { ...request, code: mock.code(email), newPassword: randomUUID() }
-    await post('/api/session', { ...reset, code: 'invalid' }, guest.cookie, false)
+    const messages = mock.mail.slice(count).filter((m) => m.subject.includes('再設定'))
+    assert.deepEqual(messages.map((m) => m.to), [[email]])
+    const code = mock.code(email)
+    assert(code)
+    const reset = { ...request, code, newPassword: randomUUID() }
+    const invalid = { ...reset, code: 'invalid' }
+    const wrong = await post('/api/session', invalid, guest.cookie, false)
+    const unknown = await post('/api/session', { ...invalid, email: 'missing@example.invalid' }, guest.cookie, false)
+    assert.match(wrong.error, /確認コード/)
+    assert.deepEqual(wrong, unknown)
     const result = await auth(reset, guest.cookie)
     assert(result.me.guest)
     await post('/api/session', reset, result.cookie, false)
@@ -1693,6 +1702,38 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
       assert(Object.values(room.result).every(entry => !('hnp' in entry)))
     }
     await admin.close()
+  })
+  await t.test('login and unverified email requests do not disclose registered addresses', async () => {
+    const guest = await auth({ action: 'start' })
+    const available = 'available@example.invalid'
+    const login = { action: 'login', password: randomUUID() }
+    const register = { action: 'register', name: 'New', handle: 'newplayer', password: randomUUID() }
+    const change = { action: 'change', password: other.password }
+    for (const fields of [login, register, change]) {
+      const cookie = fields === change ? other.cookie : guest.cookie
+      async function failure(email, code) {
+        const result = await post('/api/session', { ...fields, email, code }, cookie, false)
+        assert.equal(result.cookie, cookie)
+        return result.error
+      }
+      const error = await failure(available)
+      assert.equal(await failure(host.email), error)
+      if (fields === login) {
+        assert.match(error, /メールアドレスまたはパスワード/)
+        continue
+      }
+      assert.match(error, /確認コード/)
+      await post('/api/mail', { action: 'verify', email: host.email }, cookie)
+      const code = mock.code(host.email)
+      assert(code)
+      const incorrect = code === '00000000' ? '00000001' : '00000000'
+      assert.equal(await failure(host.email, incorrect), error)
+      assert.equal(await failure(available, incorrect), error)
+      assert.match(await failure(host.email, code), /メールアドレスは使えません/)
+      assert.equal(await failure(host.email, code), error)
+    }
+    assert.equal((await auth({ action: 'start' }, guest.cookie)).me.guest, true)
+    assert.equal((await auth({ action: 'start' }, other.cookie)).me.email, other.email)
   })
   // Account lifecycle.
   const logout = await auth({ action: 'logout' }, host.cookie)

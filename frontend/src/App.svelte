@@ -235,6 +235,8 @@
       {#key $identityVersion}<Home />{/key}
     {:else if !$ready}
       <p class="empty" role="status">接続しています。</p>
+    {:else if !$online && section === 'user' && ['settings', 'login', 'register'].includes($route[1])}
+      <p class="empty" role="status">再接続するとアカウント画面を表示します。</p>
     {:else if page}
       {#await page}
         <p class="empty" role="status">読み込み中…</p>
