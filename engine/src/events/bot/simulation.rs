@@ -193,6 +193,7 @@ impl Simulation {
         }
         self.steps -= 1;
         t.apply(t.turn(), t.revision(), input, 0, Recording::Trial(viewer))
+            .map(drop)
             .map_err(|_| REJECTED)
     }
 

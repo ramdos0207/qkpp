@@ -44,7 +44,16 @@ struct Host<'a, 'b> {
     ranks: Vec<usize>,
 }
 impl Run<'_> {
-    pub(super) fn call(&mut self, name: &str, seat: usize) -> Result<i32> {
+    pub(super) fn call_ui(&mut self, name: &str, seat: usize) -> Result<i32> {
+        self.call(&format!("ui_{name}"), seat, name)
+    }
+
+    pub(super) fn call(
+        &mut self,
+        name: &str,
+        seat: usize,
+        label: impl std::fmt::Display,
+    ) -> Result<i32> {
         let module = self.module;
         let engine = module.engine();
         let mut linker = Linker::new(engine);
@@ -63,7 +72,8 @@ impl Run<'_> {
             .table_elements(512)
             .trap_on_grow_failure(true)
             .build();
-        let fuel = self.budget.min(3_000_000);
+        let remaining = RULE_FUEL - self.fuel.used;
+        let fuel = remaining.min(CALLBACK_FUEL);
         let mut store = Store::new(
             engine,
             Host {
@@ -85,8 +95,21 @@ impl Run<'_> {
         let used = fuel - store.get_fuel().unwrap();
         drop(store);
         drop(linker);
-        self.budget -= used;
-        result.map_err(|e| format!("{name} の実行に失敗しました。{e}"))
+        self.fuel.used += used;
+        if used > self.fuel.peak {
+            self.fuel.peak = used;
+            self.fuel.callback = label.to_string();
+        }
+        result.map_err(|e| {
+            if e.as_trap_code() != Some(wasmi::core::TrapCode::OutOfFuel) {
+                return format!("{name} の実行に失敗しました。{e}");
+            }
+            if remaining < CALLBACK_FUEL {
+                format!("ルールの {label} で1操作の処理量が上限（{}万fuel）に達しました。各関数で繰り返している計算を減らしてください。", RULE_FUEL / 10_000)
+            } else {
+                format!("ルールの {label} で関数1回の処理量が上限（{}万fuel）に達しました。ループの終了条件を確認し、計算の回数を減らしてください。", CALLBACK_FUEL / 10_000)
+            }
+        })
     }
 }
 fn invoke(mut c: Caller<'_, Host>, key: i32, a: i32, b: i32, d: i32) -> Vm<i32> {
@@ -101,7 +124,8 @@ fn invoke(mut c: Caller<'_, Host>, key: i32, a: i32, b: i32, d: i32) -> Vm<i32> 
     let result = dispatch(memory, h, key, a, b, d, |cost| {
         let left = fuel.get().checked_sub(cost);
         fuel.set(left.unwrap_or(0));
-        require(left.is_some())
+        left.map(|_| ())
+            .ok_or_else(|| wasmi::core::TrapCode::OutOfFuel.into())
     });
     c.set_fuel(fuel.get())?;
     result

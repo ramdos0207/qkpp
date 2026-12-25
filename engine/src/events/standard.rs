@@ -282,6 +282,7 @@ impl Table {
             action => {
                 let input = self.action_input(seat, action)?;
                 self.apply(seat, self.revision(), input, 0, Recording::Commit)
+                    .map(drop)
             }
         }
     }
@@ -580,6 +581,7 @@ impl Table {
     ) -> Result<()> {
         let input = self.action_input(seat, action)?;
         self.apply(seat, 0, input, 0, Recording::Trace(trace))
+            .map(drop)
     }
     pub(crate) fn from_board(g: &Game) -> Result<Self> {
         let n = g.hands.len();

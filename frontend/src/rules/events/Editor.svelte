@@ -20,6 +20,7 @@
   import BotEditor from '../../play/BotEditor.svelte'
   import { exampleBot } from '../../play/bot-sources'
   import Board from './Board.svelte'
+  import TrialFuel from './TrialFuel.svelte'
   import TrialSeats from './TrialSeats.svelte'
   import TrialSeries from './TrialSeries.svelte'
   import { botOptions, type SeriesPlan, type TrialSeat } from './trial-bots'
@@ -474,7 +475,7 @@
         </div>
         <button onclick={resumeEditing}><ArrowLeft size={16} />編集に戻る</button>
       </div>
-      {#if error}<pre role="alert" class="error">{error}</pre>{/if}
+      {#if error}<pre role="alert" class="error" {@attach showError}>{error}</pre>{/if}
       <div class="spread">
         <div class="row">
           <label class="viewer">
@@ -529,6 +530,9 @@
           {/each}
           {#if paused && !view.ranks.length}<small role="status">botは一時停止中です。</small>{/if}
         </div>
+      {/if}
+      {#if view.fuel}
+        <TrialFuel fuel={view.fuel} actor={view.names[view.log.at(-1)?.seat ?? -1]} />
       {/if}
       {#if estimates}
         <section class="stack" aria-label="推定勝率">

@@ -19,7 +19,16 @@ export type Field = {
 }
 export type Controls = { id: string; label: string; enabled: boolean; inputs: Field[] }
 export type WinEstimates = { from: number; history: number[][]; estimate: string }
+type RuleFuel = { used: number; peak: number; callback: string; warning?: string }
+export type TrialFuel = {
+  limit: number
+  callbackLimit: number
+  rule: RuleFuel
+  view: RuleFuel
+  bot: { used: number; limit: number; init: number; initLimit: number } | null
+}
 export type EventView = {
+  fuel?: TrialFuel
   name: string
   names: string[]
   revision: number

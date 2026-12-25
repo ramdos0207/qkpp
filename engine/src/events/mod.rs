@@ -11,7 +11,7 @@ pub use history::{FieldRun, TurnSummary};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::OnceLock;
 use wasmi::{Config, Engine, Module};
 
@@ -158,7 +158,7 @@ pub struct Table {
     games: Vec<Position>,
     // Prior positions omit the immutable card catalogue and append-only log.
     // A byte bound prevents custom State from multiplying without limit.
-    replay: std::collections::VecDeque<String>,
+    replay: VecDeque<String>,
     series: Option<Vec<usize>>,
     #[serde(skip)]
     module: Option<Module>,
@@ -177,6 +177,18 @@ enum Phase {
     Query,
     Notation,
 }
+const RULE_FUEL: u64 = 16_000_000;
+const CALLBACK_FUEL: u64 = 3_000_000;
+
+#[derive(Default, Serialize)]
+struct RuleFuel {
+    used: u64,
+    peak: u64,
+    callback: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warning: Option<String>,
+}
+
 struct Run<'a> {
     module: &'a Module,
     preset: &'a Value,
@@ -193,7 +205,7 @@ struct Run<'a> {
     output: String,
     generations: Vec<i32>,
     series: Option<Vec<usize>>,
-    budget: u64,
+    fuel: RuleFuel,
     primes: usize,
     play_steps: usize,
 }
@@ -253,6 +265,14 @@ impl Table {
         seed: u64,
         first: Option<usize>,
     ) -> Result<Self> {
+        Self::new_with_fuel(bundle, names, seed, first).map(|(table, _)| table)
+    }
+    fn new_with_fuel(
+        bundle: Bundle,
+        names: Vec<String>,
+        seed: u64,
+        first: Option<usize>,
+    ) -> Result<(Self, RuleFuel)> {
         let n = names.len();
         if !(2..=MAX_PLAYERS).contains(&n) || first.is_some_and(|i| i >= n) {
             return Err("人数と先手を確認してください。".into());
@@ -275,8 +295,8 @@ impl Table {
             series: None,
             module,
         };
-        t.start(seed, first)?;
-        Ok(t)
+        let fuel = t.start(seed, first)?;
+        Ok((t, fuel))
     }
     fn undealt(&self, n: usize, seed: u64) -> Result<Position> {
         let deck = &self.bundle.preset["deck"];
@@ -350,7 +370,7 @@ impl Table {
         }
         Ok(p)
     }
-    fn start(&mut self, seed: u64, first: Option<usize>) -> Result<()> {
+    fn start(&mut self, seed: u64, first: Option<usize>) -> Result<RuleFuel> {
         let n = self.names.len();
         let mut p = self.undealt(n, seed)?;
         let mut rng = p.rng();
@@ -366,9 +386,10 @@ impl Table {
         r.p.number = 1;
         r.events("onTurnStart", Phase::Turn)?;
         capacity::check(&self.games, &mut r.p)?;
-        self.pos = r.p;
+        let (pos, fuel) = (r.p, r.fuel);
+        self.pos = pos;
         self.replay.clear();
-        Ok(())
+        Ok(fuel)
     }
     fn run(&self, p: Position) -> Result<Run<'_>> {
         let n = p.cards.len();
@@ -388,7 +409,7 @@ impl Table {
             output: String::new(),
             generations: vec![0; n],
             series: None,
-            budget: 16_000_000,
+            fuel: RuleFuel::default(),
             primes: 0,
             play_steps: 0,
         })
@@ -418,6 +439,9 @@ impl Table {
         self.pos.seats.get(i).is_some_and(Seat::active)
     }
     pub fn rematch(&mut self, seed: u64, first: Option<usize>) -> Result<()> {
+        self.rematch_with_fuel(seed, first).map(drop)
+    }
+    fn rematch_with_fuel(&mut self, seed: u64, first: Option<usize>) -> Result<RuleFuel> {
         if !self.finished()
             || self.series.is_some()
             || self.games.len() >= 32
@@ -428,17 +452,24 @@ impl Table {
         self.start(seed, first)
     }
     pub fn view(&self, viewer: Option<usize>, form: Input) -> Result<Value> {
-        if viewer.is_some_and(|s| s >= self.names.len()) {
-            return Err("席がありません。".into());
-        }
         self.current_view(viewer, form, Projection::Live)
+            .map(|(view, _)| view)
     }
     /// Reveal only current hand faces to an authorized spectator. Keep the
     /// spectator's onView, notation, hidden field cards and lack of card IDs.
     pub fn spectator_with_hands(&self) -> Result<Value> {
         self.current_view(None, Input::default(), Projection::SpectatorHands)
+            .map(|(view, _)| view)
     }
-    fn current_view(&self, viewer: Option<usize>, form: Input, mode: Projection) -> Result<Value> {
+    fn current_view(
+        &self,
+        viewer: Option<usize>,
+        form: Input,
+        mode: Projection,
+    ) -> Result<(Value, RuleFuel)> {
+        if viewer.is_some_and(|s| s >= self.names.len()) {
+            return Err("席がありません。".into());
+        }
         let mut r = self.run(self.pos.clone())?;
         let mut view = r.project(viewer, form, mode)?;
         if self.finished() {
@@ -446,7 +477,7 @@ impl Table {
         }
         view["seriesFinished"] = json!(self.series.is_some());
         view["seriesRanks"] = json!(self.series);
-        Ok(view)
+        Ok((view, r.fuel))
     }
     pub fn replay(&self, viewer: Option<usize>, index: usize) -> Result<Value> {
         if !self.finished() || viewer.is_some_and(|i| i >= self.names.len()) {
@@ -483,6 +514,15 @@ impl Table {
         }
     }
     pub fn act(&mut self, seat: usize, revision: usize, input: Input, elapsed: u32) -> Result<()> {
+        self.act_with_fuel(seat, revision, input, elapsed).map(drop)
+    }
+    fn act_with_fuel(
+        &mut self,
+        seat: usize,
+        revision: usize,
+        input: Input,
+        elapsed: u32,
+    ) -> Result<RuleFuel> {
         if input.id.starts_with('$') {
             return Err("手番と操作を確認してください。".into());
         }
@@ -490,13 +530,14 @@ impl Table {
     }
     pub fn timeup(&mut self, elapsed: u32) -> Result<()> {
         self.system_action(self.turn(), "$timeout", elapsed)
+            .map(drop)
     }
     pub fn leave(&mut self, seat: usize) -> Result<()> {
-        self.system_action(seat, "$leave", 0)
+        self.system_action(seat, "$leave", 0).map(drop)
     }
     // A broken callback cannot veto a resignation or extend an expired turn.
     // Discard all its effects and commit only the mandatory system transition.
-    fn system_action(&mut self, seat: usize, id: &str, elapsed: u32) -> Result<()> {
+    fn system_action(&mut self, seat: usize, id: &str, elapsed: u32) -> Result<RuleFuel> {
         if self.finished() || !self.active(seat) {
             return Err("この席の対局は終了しています。".into());
         }
@@ -504,18 +545,16 @@ impl Table {
             id: id.into(),
             ..Default::default()
         };
-        if self
-            .apply(
-                seat,
-                self.revision(),
-                input.clone(),
-                elapsed,
-                Recording::Commit,
-            )
-            .is_ok()
-        {
-            return Ok(());
-        }
+        let error = match self.apply(
+            seat,
+            self.revision(),
+            input.clone(),
+            elapsed,
+            Recording::Commit,
+        ) {
+            Ok(fuel) => return Ok(fuel),
+            Err(error) => error,
+        };
         let mut p = self.pos.clone();
         let turn = p.number;
         let leave = id == "$leave";
@@ -560,7 +599,10 @@ impl Table {
             self.games.push(self.pos.clone());
             self.series = Some(vec![]);
         }
-        Ok(())
+        Ok(RuleFuel {
+            warning: Some(error),
+            ..Default::default()
+        })
     }
     fn apply(
         &mut self,
@@ -569,7 +611,7 @@ impl Table {
         input: Input,
         elapsed: u32,
         mut recording: Recording<'_>,
-    ) -> Result<()> {
+    ) -> Result<RuleFuel> {
         if self.finished() || !self.active(seat) || revision != self.revision() || revision >= 2048
         {
             return Err("局面が変わりました。最新の手番を確認してください。".into());
@@ -621,7 +663,7 @@ impl Table {
                 } else {
                     r.next = -2;
                     r.phase = Phase::Click;
-                    r.call(&format!("ui_{}", string(&action["onClick"])), seat)?;
+                    r.call_ui(string(&action["onClick"]), seat)?;
                 }
                 if let Some(Err(msg)) = r.verdict.take() {
                     return Err(msg);
@@ -664,12 +706,17 @@ impl Table {
             for i in viewers {
                 r.mask(if i == self.names.len() { None } else { Some(i) })?;
                 r.phase = Phase::Notation;
-                let line =
-                    if !notation.is_empty() && r.call(&format!("ui_{notation}"), seat).is_ok() {
-                        r.output.clone()
-                    } else {
-                        r.fallback()
-                    };
+                let line = if notation.is_empty() {
+                    r.fallback()
+                } else {
+                    match r.call_ui(&notation, seat) {
+                        Ok(_) => r.output.clone(),
+                        Err(error) => {
+                            r.fuel.warning = Some(error);
+                            r.fallback()
+                        }
+                    }
+                };
                 lines[i] = line.replace(['\r', '\n'], " ");
             }
             r.p.history.last_mut().unwrap().lines = lines;
@@ -678,7 +725,7 @@ impl Table {
             r.events("onGameEnd", Phase::End)?;
         }
         capacity::check(&self.games, &mut r.p)?;
-        let (p, series) = (r.p, r.series);
+        let (p, series, fuel) = (r.p, r.series, r.fuel);
         if !simulation {
             self.remember();
         }
@@ -691,14 +738,14 @@ impl Table {
             };
         }
         self.pos = p;
-        Ok(())
+        Ok(fuel)
     }
 }
 
 impl Run<'_> {
     fn events(&mut self, key: &str, phase: Phase) -> Result<()> {
         self.phase = phase;
-        for i in 0..items(&self.preset["events"][key]).len() {
+        for (i, id) in items(&self.preset["events"][key]).iter().enumerate() {
             let before = (phase == Phase::Play).then(|| {
                 (
                     self.p.clone(),
@@ -712,7 +759,11 @@ impl Run<'_> {
             } else {
                 i
             };
-            self.call(&format!("{key}_{slot}"), self.pending.actor)?;
+            self.call(
+                &format!("{key}_{slot}"),
+                self.pending.actor,
+                format_args!("{}.{key}", string(id)),
+            )?;
             if let Some((p, record, next, generations)) = before {
                 self.play_steps = i + 1;
                 if self.verdict.is_some() {
@@ -774,6 +825,11 @@ impl Run<'_> {
     }
 }
 
+struct MoveFuel {
+    rule: RuleFuel,
+    bot: Option<bot::BotFuel>,
+}
+
 // Trial undo reuses the table's size-limited replay frames. Each redo
 // frame carries just the removed move, not a copy of the entire log.
 #[derive(Default)]
@@ -782,6 +838,8 @@ pub(crate) struct Trial {
     reference: Option<bot::Policy>,
     current: bot::Policy,
     redo: Vec<(Position, Option<Vec<usize>>)>,
+    // In replay order: undoable positions, current position, then redoable positions.
+    fuel: VecDeque<MoveFuel>,
 }
 impl Trial {
     pub fn active(&self) -> bool {
@@ -807,9 +865,12 @@ impl Trial {
                 .filter(|n| (2..=16).contains(n))
                 .ok_or("試し対局の人数は2〜16人です。")?;
             let names = (1..=n).map(|i| format!("席{i}")).collect();
-            let table = Table::new(bundle, names, cmd["seed"].as_u64().unwrap_or(57), Some(0))?;
+            let (table, rule) =
+                Table::new_with_fuel(bundle, names, cmd["seed"].as_u64().unwrap_or(57), Some(0))?;
+            let fuel = MoveFuel { rule, bot: None };
             let view = Self::render(
                 &table,
+                Some(&fuel),
                 &cmd,
                 Input::default(),
                 false,
@@ -822,6 +883,7 @@ impl Trial {
             current.validate()?;
             self.current = current;
             self.table = Some(table);
+            self.fuel = VecDeque::from([fuel]);
             self.reference = None;
             self.redo.clear();
             return Ok(view);
@@ -863,11 +925,13 @@ impl Trial {
                 // Start an independent game with the same compiled rules and opponent.
                 let games = std::mem::take(&mut table.games);
                 let series = table.series.take();
-                if let Err(error) = table.start(cmd["seed"].as_u64().unwrap_or(57), Some(0)) {
-                    table.games = games;
-                    table.series = series;
-                    return Err(error);
-                }
+                let rule = table
+                    .start(cmd["seed"].as_u64().unwrap_or(57), Some(0))
+                    .inspect_err(|_| {
+                        table.games = games;
+                        table.series = series;
+                    })?;
+                self.fuel = VecDeque::from([MoveFuel { rule, bot: None }]);
                 self.redo.clear();
             }
             "events.undo" => {
@@ -902,14 +966,16 @@ impl Trial {
                 table.series = series;
             }
             "events.next" => {
-                table.rematch(cmd["seed"].as_u64().unwrap_or(57), Some(0))?;
+                let rule = table.rematch_with_fuel(cmd["seed"].as_u64().unwrap_or(57), Some(0))?;
+                self.fuel = VecDeque::from([MoveFuel { rule, bot: None }]);
                 self.redo.clear();
             }
             "events.view" => form = input,
             _ => {
                 let batch = op == "events.bot" && cmd["batch"] == true;
-                match op {
-                    "events.act" => table.act(
+                let mut bot = None;
+                let rule = match op {
+                    "events.act" => table.act_with_fuel(
                         seat,
                         cmd["revision"]
                             .as_u64()
@@ -938,24 +1004,33 @@ impl Trial {
                         } else {
                             &self.current
                         };
-                        let input =
+                        let (input, usage) =
                             table.trial_bot(seat, level, seed, policy, cmd["botsOnly"] == true)?;
-                        table.act(seat, revision as usize, input, 0)?;
+                        bot = Some(usage);
+                        table.act_with_fuel(seat, revision as usize, input, 0)?
                     }
-                    "events.leave" => table.leave(seat)?,
-                    "events.timeout" => table.timeup(0)?,
+                    "events.leave" => table.system_action(seat, "$leave", 0)?,
+                    "events.timeout" => table.system_action(table.turn(), "$timeout", 0)?,
                     _ => return Err("操作がありません。".into()),
-                }
+                };
                 if batch {
                     table.replay.clear();
                 } else if table.replay.len() > 64 {
                     table.replay.pop_front();
                 }
+                self.fuel
+                    .truncate(self.fuel.len().saturating_sub(self.redo.len()));
                 self.redo.clear();
+                self.fuel.push_back(MoveFuel { rule, bot });
+                // Batch play and the replay byte cap can discard several frames at once.
+                while self.fuel.len() > table.replay.len() + 1 {
+                    self.fuel.pop_front();
+                }
             }
         }
         Self::render(
             table,
+            self.fuel.get(table.replay.len()),
             &cmd,
             form,
             !self.redo.is_empty(),
@@ -963,19 +1038,31 @@ impl Trial {
         )
     }
 
-    fn render(table: &Table, cmd: &Value, form: Input, redo: bool, current: bool) -> Result<Value> {
+    fn render(
+        table: &Table,
+        fuel: Option<&MoveFuel>,
+        cmd: &Value,
+        form: Input,
+        redo: bool,
+        current: bool,
+    ) -> Result<Value> {
         if cmd["batch"] == true {
             return Ok(json!({
                 "turn": table.turn(), "revision": table.revision(), "ranks": table.ranks()
             }));
         }
+        let fuel = fuel.ok_or("処理量を取得できません。試し対局を開始し直してください。")?;
         let viewer = match cmd["viewer"].as_i64() {
             Some(-1) => None,
             Some(n) if n >= 0 => Some(n as usize),
             _ if cmd["bots"][table.turn()] == true => None,
             _ => Some(table.turn()),
         };
-        let mut view = table.view(viewer, form)?;
+        let (mut view, display) = table.current_view(viewer, form, Projection::Live)?;
+        view["fuel"] = json!({
+            "limit": RULE_FUEL, "callbackLimit": CALLBACK_FUEL,
+            "rule": fuel.rule, "view": display, "bot": fuel.bot,
+        });
         view["hasBot"] = json!(current || table.has_bot());
         view["undo"] = json!(!table.replay.is_empty());
         view["redo"] = json!(redo);

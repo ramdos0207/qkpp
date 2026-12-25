@@ -245,7 +245,8 @@ impl Table {
                 steps += 1;
                 positions.push(Observation::table(&table.pos, table.revision()));
                 let seat = table.turn();
-                let Ok(input) = table.trial_input(seat, level, rng.gen(), program.clone(), true)
+                let Ok((input, _)) =
+                    table.trial_input(seat, level, rng.gen(), program.clone(), true)
                 else {
                     break;
                 };

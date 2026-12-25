@@ -136,7 +136,7 @@ pub(super) fn check(p: &Value) -> Result<()> {
 impl Run<'_> {
     fn eval(&mut self, v: &Value, seat: usize, as_text: bool) -> Result<Value> {
         if let Some(name) = v["fn"].as_str() {
-            let n = self.call(&format!("ui_{name}"), seat)?;
+            let n = self.call_ui(name, seat)?;
             return Ok(if as_text {
                 json!(self.output)
             } else {

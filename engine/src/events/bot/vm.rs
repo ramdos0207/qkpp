@@ -6,6 +6,17 @@ use wasmi::{
 };
 type Vm<T> = std::result::Result<T, Error>;
 const SDK_VERSION: u8 = 1;
+const INIT_FUEL: u64 = 2_000_000;
+const TURN_FUEL: u64 = 24_000_000;
+
+fn init_error(e: Error) -> String {
+    if e.as_trap_code() == Some(wasmi::core::TrapCode::OutOfFuel) {
+        format!("botの初期化で処理量が上限（{}万fuel）に達しました。グローバル変数の初期値を求める計算を減らしてください。", INIT_FUEL / 10_000)
+    } else {
+        e.to_string()
+    }
+}
+
 fn bad() -> Error {
     Error::new("botのWasm、入力または処理量を確認してください。")
 }
@@ -64,13 +75,19 @@ fn load(module: &Module, search: Option<Search>) -> Vm<(Store<Host>, InstancePre
         },
     );
     store.limiter(|h| &mut h.limits);
-    store.set_fuel(2_000_000)?;
+    store.set_fuel(INIT_FUEL)?;
     let instance = linker.instantiate(&mut store, module)?;
     Ok((store, instance))
 }
 pub(in crate::events) fn validate(wasm: &str) -> Result<()> {
     let module = module(wasm)?;
-    load(&module, None).map_err(|_| bad().to_string())?;
+    load(&module, None).map_err(|e| {
+        if e.as_trap_code() == Some(wasmi::core::TrapCode::OutOfFuel) {
+            init_error(e)
+        } else {
+            bad().to_string()
+        }
+    })?;
     use wasmi::core::ValType::I32;
     if let Some(export) = module.get_export("generate") {
         if !matches!(export, wasmi::ExternType::Func(ty) if ty.params() == [I32, I32] && ty.results().is_empty())
@@ -207,11 +224,12 @@ impl Program {
         seed: u64,
         deadline: Option<Instant>,
     ) -> Result<Thinking> {
-        let (mut store, instance) = load(&self.module, Some(search)).map_err(|e| e.to_string())?;
+        let (mut store, instance) = load(&self.module, Some(search)).map_err(init_error)?;
         // Instantiation and the optional Wasm start function always have a hard limit.
-        let instance = instance.start(&mut store).map_err(|e| e.to_string())?;
+        let instance = instance.start(&mut store).map_err(init_error)?;
+        let init_used = INIT_FUEL - store.get_fuel().unwrap();
         if self.extended_budget {
-            store.set_fuel(24_000_000).map_err(|e| e.to_string())?;
+            store.set_fuel(TURN_FUEL).unwrap();
         }
         store.data_mut().deadline = deadline;
         store.data_mut().generating = self.generates();
@@ -220,6 +238,12 @@ impl Program {
             instance,
             args: [Val::I32(level.into()), Val::I32(seed as i32)],
             paused: None,
+            init_used,
+            limit: if self.extended_budget {
+                TURN_FUEL
+            } else {
+                INIT_FUEL
+            },
         })
     }
 }
@@ -230,11 +254,42 @@ pub struct Thinking {
     instance: Instance,
     args: [Val; 2],
     paused: Option<ResumableCall>,
+    init_used: u64,
+    limit: u64,
 }
 
 const SLICE: u64 = 250_000;
 
 impl Thinking {
+    pub(super) fn trial_fuel(&self) -> BotFuel {
+        BotFuel {
+            init: self.init_used,
+            init_limit: INIT_FUEL,
+            used: self.limit - self.store.get_fuel().unwrap(),
+            limit: self.limit,
+        }
+    }
+
+    fn fuel_error(&self) -> String {
+        let name = if self.store.data().generating {
+            "generate"
+        } else {
+            "choose"
+        };
+        if self.store.data().deadline.is_some() {
+            return format!("botの {name} に1回の実行枠（{}万fuel）を超える命令があります。一度に処理するデータを減らしてください。", SLICE / 10_000);
+        }
+        format!("botの {name} で1操作の処理量が上限（{}万fuel）に達しました。ループの終了条件を確認し、候補や試行の数を減らしてください。", self.limit / 10_000)
+    }
+
+    fn execution_error(&self, e: &Error) -> String {
+        if e.as_trap_code() == Some(wasmi::core::TrapCode::OutOfFuel) {
+            self.fuel_error()
+        } else {
+            e.to_string()
+        }
+    }
+
     /// None means the caller should return this turn to the back of the queue.
     pub fn step(&mut self) -> Result<Option<(Input, u64)>> {
         let h = self.store.data_mut();
@@ -282,7 +337,7 @@ impl Thinking {
                 }
                 Some(ResumableCall::Finished) => unreachable!(),
             }
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| self.execution_error(&e))?;
             match call {
                 ResumableCall::Finished if generating => {
                     self.store.data_mut().generating = false;
@@ -296,12 +351,12 @@ impl Thinking {
                 ResumableCall::HostTrap(ref p)
                     if p.host_error().downcast_ref::<Yield>().is_none() =>
                 {
-                    return Err(p.host_error().to_string());
+                    return Err(self.execution_error(p.host_error()));
                 }
                 ResumableCall::OutOfFuel(ref p)
                     if deadline.is_none() || p.required_fuel() > SLICE =>
                 {
-                    return Err(bad().to_string());
+                    return Err(self.fuel_error());
                 }
                 _ => {
                     self.paused = Some(call);
@@ -327,7 +382,10 @@ fn charge(c: &mut Caller<Host>, cost: u64) -> Vm<()> {
     if c.data().deadline.is_some() {
         c.set_fuel(fuel.saturating_sub(cost))
     } else {
-        c.set_fuel(fuel.checked_sub(cost).ok_or_else(bad)?)
+        c.set_fuel(
+            fuel.checked_sub(cost)
+                .ok_or(wasmi::core::TrapCode::OutOfFuel)?,
+        )
     }
 }
 fn input(c: &Caller<Host>, ptr: i32) -> Vm<Input> {

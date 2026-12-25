@@ -812,6 +812,7 @@ required=true
   const next = await request('timeout')
   assert.equal(next.turn, 1)
   assert.equal(next.discard.length, 0)
+  assert.match(next.fuel.rule.warning, /judge\.onTimeup.*300万fuel/)
   assert.equal(next.actions.find((a) => a.id === 'give').enabled, true)
   assert.deepEqual((await request('leave', { seat: 0 })).ranks, [2, 1])
 })

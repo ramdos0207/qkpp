@@ -276,6 +276,30 @@ fn user_code_only_gets_the_bot_abi_and_limited_resources() {
 }
 
 #[test]
+fn bot_fuel_errors_identify_start_generation_and_choice() {
+    let mut table = edited("Qs", "X");
+    for (phase, code) in [
+        ("初期化", r#"(func $init (loop br 0)) (start $init)"#),
+        (
+            "generate",
+            r#"(func (export "generate") (param i32 i32) (loop br 0))"#,
+        ),
+        ("choose", ""),
+    ] {
+        // In choose, a host charge for serializing the view exceeds the remaining fuel.
+        let policy = custom(&format!(
+            r#"(module
+            (import "bot" "query" (func $query (param i32 i32 i32) (result i32)))
+            {code}
+            (func (export "choose") (param i32 i32) (result i32)
+                (loop i32.const 16 i32.const -1 i32.const 0 call $query drop br 0) unreachable))"#
+        ));
+        let err = table.bot_turn(0, 1, 57, &policy).err().unwrap();
+        assert!(err.contains(phase) && err.contains("200万fuel"), "{err}");
+    }
+}
+
+#[test]
 fn retired_bot_queries_are_rejected_even_during_generation() {
     let mut table = edited("Qs", "X");
     for key in [26, 28, 29] {

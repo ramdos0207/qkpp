@@ -67,6 +67,15 @@ struct Choice {
     replies: i32,
     guess: bool,
 }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct BotFuel {
+    init: u64,
+    init_limit: u64,
+    used: u64,
+    limit: u64,
+}
+
 struct Search {
     view: Value,
     choices: Vec<Choice>,
@@ -126,7 +135,7 @@ impl Table {
         seed: u64,
         policy: &Policy,
         bots_only: bool,
-    ) -> Result<Input> {
+    ) -> Result<(Input, BotFuel)> {
         let program = vm::Program::new(self.bot_wasm(policy), true)?;
         self.trial_input(seat, level, seed, program, bots_only)
     }
@@ -138,13 +147,11 @@ impl Table {
         seed: u64,
         program: vm::Program,
         bots_only: bool,
-    ) -> Result<Input> {
+    ) -> Result<(Input, BotFuel)> {
         let search = self.bot_search(seat, level, seed, &program, bots_only)?;
-        program
-            .start(search, level, seed, None)?
-            .step()?
-            .map(|turn| turn.0)
-            .ok_or_else(|| "botの処理量が上限を超えました。".into())
+        let mut turn = program.start(search, level, seed, None)?;
+        let (input, _) = turn.step()?.ok_or("botの手を決定できませんでした。")?;
+        Ok((input, turn.trial_fuel()))
     }
 
     fn bot_wasm<'a>(&'a self, policy: &'a Policy) -> Option<&'a str> {

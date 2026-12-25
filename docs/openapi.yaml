@@ -2012,16 +2012,48 @@ components:
         - properties: {op: {const: events.bot}}
           required: [revision]
         - properties: {op: {enum: [events.view, events.undo, events.redo, events.next, events.timeout, events.leave]}}
+    RuleFuel:
+      type: object
+      required: [used, peak, callback]
+      properties:
+        used: {type: integer, minimum: 0, description: 合計消費量。時間切れ・退出の代替処理で計測できなかった場合は0}
+        peak: {type: integer, minimum: 0, description: 関数1回の最大消費量}
+        callback: {type: string, description: 最大消費量の関数名。呼び出しがなければ空文字列}
+        warning: {type: string, description: 時間切れ・退出・数譜で代替処理に切り替えた理由}
+    TrialFuel:
+      type: object
+      description: 試し対局専用。配札または直前の確定操作と、今回の画面表示は別々に計測する。
+      required: [limit, callbackLimit, rule, view, bot]
+      properties:
+        limit: {type: integer, minimum: 1, description: ルールの1操作または1画面表示の上限}
+        callbackLimit: {type: integer, minimum: 1, description: ルールの関数1回の上限}
+        rule: {$ref: '#/components/schemas/RuleFuel'}
+        view: {$ref: '#/components/schemas/RuleFuel'}
+        bot:
+          description: botが操作した場合の初期化と手の選択の消費量と上限。配札と手動操作はnull。
+          type: [object, 'null']
+          required: [init, initLimit, used, limit]
+          properties:
+            init: {type: integer, minimum: 0}
+            initLimit: {type: integer, minimum: 1}
+            used: {type: integer, minimum: 0, description: generate と choose の合計}
+            limit: {type: integer, minimum: 1}
     TrialResult:
       anyOf:
         - const: true
         - type: object
           required: [turn, revision, ranks]
+          additionalProperties: false
           properties:
             turn: {type: integer}
             revision: {type: integer, minimum: 0}
             ranks: {type: array, items: {type: integer}}
-        - {$ref: '#/components/schemas/EventView'}
+        - allOf:
+            - {$ref: '#/components/schemas/EventView'}
+            - type: object
+              required: [fuel]
+              properties:
+                fuel: {$ref: '#/components/schemas/TrialFuel'}
         - {$ref: '#/components/schemas/View'}
         - {$ref: '#/components/schemas/Review'}
         - {$ref: '#/components/schemas/WinEstimates'}

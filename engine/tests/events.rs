@@ -153,7 +153,73 @@ fn gcd_charges_each_remainder_and_exhaustion_rolls_back_the_move() {
     // of the same size fit once, but repeated division exhausts the callback.
     play_with_calls("gcd", &a, &a, 40).unwrap();
     play_with_calls("gcd", &a, &b, 1).unwrap();
-    assert!(play_with_calls("gcd", &a, &b, 40).is_err());
+    let error = play_with_calls("gcd", &a, &b, 40).unwrap_err();
+    assert!(
+        error.contains("game.onPlay") && error.contains("300万fuel"),
+        "{error}"
+    );
+}
+
+#[test]
+fn rule_fuel_distinguishes_a_callback_from_the_whole_operation() {
+    for (count, limit) in [(1, "300万fuel"), (32, "1600万fuel")] {
+        let mut bundle = json!(table())["bundle"].clone();
+        bundle["preset"]["events"]["onStart"] = json!(vec!["game"; count]);
+        let callbacks = (0..count)
+            .map(|i| {
+                let iterations = if count == 1 { 10_000_000 } else { 500_000 };
+                format!(
+                    r#"(func (export "onStart_{i}") (param i32) (result i32)
+                i32.const {iterations} local.set 0
+                loop local.get 0 i32.const 1 i32.sub local.tee 0 br_if 0 end
+                i32.const 0)"#
+                )
+            })
+            .collect::<String>();
+        let wasm = wat::parse_str(format!(
+            r#"(module (@custom "qk.rule.sdk" "\01") {callbacks})"#
+        ))
+        .unwrap();
+        bundle["wasm"] = json!(STANDARD.encode(wasm));
+        let err = Table::new(
+            serde_json::from_value(bundle).unwrap(),
+            vec!["A".into(), "B".into()],
+            57,
+            Some(0),
+        )
+        .err()
+        .unwrap();
+        assert!(err.contains("game.onStart") && err.contains(limit), "{err}");
+    }
+}
+
+#[test]
+fn trial_fuel_follows_replay_eviction_and_new_branches() {
+    let mut trial = qk_engine::Trial::default();
+    let bundle = Bundle::builtin("standard").unwrap();
+    trial
+        .execute(json!({"op":"events.start","bundle":bundle}))
+        .unwrap();
+    let mut moves = vec![];
+    for _ in 0..66 {
+        let mut view = trial.execute(json!({"op":"events.timeout"})).unwrap();
+        moves.push(view["fuel"].take());
+    }
+    for i in (1..65).rev() {
+        let view = trial.execute(json!({"op":"events.undo"})).unwrap();
+        assert_eq!(view["fuel"], moves[i]);
+    }
+    assert!(trial.execute(json!({"op":"events.undo"})).is_err());
+    let view = trial.execute(json!({"op":"events.redo"})).unwrap();
+    assert_eq!(view["fuel"], moves[2]);
+    let branch = trial
+        .execute(json!({"op":"events.bot","revision":3,"batch":true}))
+        .unwrap();
+    assert!(branch.get("fuel").is_none());
+    let view = trial.execute(json!({"op":"events.view"})).unwrap();
+    assert_eq!(view["undo"], false);
+    assert_eq!(view["redo"], false);
+    assert!(view["fuel"]["bot"]["used"].as_u64().unwrap() > 0);
 }
 
 #[test]
