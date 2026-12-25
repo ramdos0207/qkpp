@@ -11,9 +11,11 @@ test('large lists keep a bounded page and reset after filtering', async ({ page 
   )
   const name = 'あいうえお'.repeat(4)
   const owner = { name, handle: 'member', id: 'member' }
+  const cohost = { name: '共同主催者', handle: 'cohost', id: 'cohost' }
   const rows = Array.from({ length: 365 }, (_, i) => ({
     id: 'item' + i,
     owner,
+    hosts: i === 0 ? [cohost] : [],
     teamSize: 1,
     venue: name,
     onsite: true,
@@ -85,8 +87,11 @@ test('large lists keep a bounded page and reset after filtering', async ({ page 
   await next.press('Enter')
   await expect(page.locator('main h2').first()).toContainText(name + '30')
   await checkWidths(page)
-  await page.getByLabel('大会を検索').fill('364')
+  const search = page.getByLabel('大会を検索')
+  await search.fill('364')
   await expect(page.locator('main .event')).toHaveCount(1)
+  await search.fill(cohost.name)
+  await expect(page.locator('main .event h2')).toHaveText(name + '0')
   await page.goto('/#/clubs')
   await next.press('Enter')
   await expect(page.locator('main h2').first()).toContainText(name + '30')

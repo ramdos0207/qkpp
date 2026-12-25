@@ -8,7 +8,9 @@ import { withPreview } from '../scripts/test-server.mjs'
 test.skip(process.env.QK_ISOLATE_ACCOUNTS !== '1', 'Uses a temporary store and an admin account')
 
 test('only the admin can seed games and follow progress across reloads', async ({ page }) => {
-  test.setTimeout(180_000)
+  // All 55 bot games run sequentially while other Playwright workers share the CPU.
+  const seedTimeout = 300_000
+  test.setTimeout(test.info().timeout + seedTimeout)
   const dir = await mkdtemp(join(tmpdir(), 'qk-seed-'))
   const store = { QK_DATA: join(dir, 'seed.json') }
   const tabs = page.getByRole('navigation', { name: 'ユーザー' })
@@ -53,7 +55,7 @@ test('only the admin can seed games and follow progress across reloads', async (
         await expect(main.getByRole('status')).toContainText('対局中')
         await expect(button).toBeDisabled()
         await expect(main.getByRole('status')).toHaveText('全55局を保存しました。', {
-          timeout: 150_000,
+          timeout: seedTimeout,
         })
         await expect(button).toBeDisabled()
         await expect(main.getByRole('link', { name: '@epsilon' })).toHaveAttribute(
