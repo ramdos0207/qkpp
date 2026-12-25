@@ -16,7 +16,12 @@ test('one example supports all five levels, including after editing the book', a
   const code = await source.inputValue()
   expect(code).toContain('rememberPrimes(level)')
   expect(code).not.toContain('loadBook(')
-  expect(code).toContain('72469858462393JQQJTKK')
+  const { prime }: { prime: [number, string][] } = JSON.parse(
+    await readFile('../rules/bots/patterns.json', 'utf8'),
+  )
+  const pattern = prime.find(([level, cards]) => level === 5 && cards.length === 21)?.[1]
+  if (!pattern) throw new Error('達人の暗記表に21枚の定型がありません。')
+  expect(code).toContain(pattern)
   for (const n of ['1', '2', '3', '4', '5']) {
     await level.selectOption(n)
     await expect(source).toHaveValue(code)
@@ -26,9 +31,9 @@ test('one example supports all five levels, including after editing the book', a
   const position = await source.evaluate((el: HTMLTextAreaElement) => el.selectionStart)
   expect((await source.inputValue()).slice(position)).toMatch(/^function rememberBasics/)
   await expect.poll(() => source.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
-  await source.fill((await source.inputValue()).replace('72469858462393JQQJTKK', ''))
+  const edited = code.replace(pattern, '')
+  await source.fill(edited)
   await page.getByRole('button', { name: 'botの下書きを保存' }).click()
-  const edited = await source.inputValue()
   await page.reload()
   await examples.selectOption('draft')
   await load.click()
