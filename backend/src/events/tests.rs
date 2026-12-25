@@ -5,6 +5,13 @@ fn event(n: usize, mode: &str) -> Event {
         id: id(),
         name: "test".into(),
         owner: "a".into(),
+        version: String::new(),
+        setup: None,
+        hosts: vec![],
+        chat: vec![],
+        bots: HashMap::new(),
+        withdrawn: vec![],
+        target: 1,
         about: String::new(),
         start: 100,
         mode: mode.into(),
@@ -329,14 +336,16 @@ fn team_progression_handles_byes_and_fixed_board_order() {
         let mut byes = HashSet::new();
         let mut boards = 0;
         while !db.events.list[0].ended {
-            write(&mut db, "host", "events.advance", &json!({"id":id})).unwrap();
+            if mode != "league" || db.events.list[0].round == 0 {
+                write(&mut db, "host", "events.advance", &json!({"id":id})).unwrap();
+            }
             let e = &mut db.events.list[0];
             assert!(e.round <= 5);
             let mut active = HashSet::new();
             let current: Vec<_> = e
                 .tables
                 .iter()
-                .filter(|t| t.round == e.round)
+                .filter(|t| !t.complete() || t.round == e.round && t.players.len() == 1)
                 .cloned()
                 .collect();
             for chunk in current.chunks(5) {
@@ -355,8 +364,7 @@ fn team_progression_handles_byes_and_fixed_board_order() {
                         assert!(p.ends_with(&format!("u{pos}")));
                     }
                     boards += 1;
-                    e.result(&t.id, &t.players[usize::from(pos < 2)], "")
-                        .unwrap();
+                    write(&mut db,"host","events.result",&json!({"eventId":id,"tableId":t.id,"winner":t.players[usize::from(pos<2)]})).unwrap();
                 }
             }
         }
@@ -434,4 +442,192 @@ fn singles_round_trip_with_an_explicit_team_size() {
     assert!(serde_json::from_value::<Event>(record).is_err());
     assert_eq!(loaded.team_size, 1);
     assert_eq!(loaded.pairs().len(), 2);
+}
+
+fn singles(n: usize, mode: &str, onsite: bool, target: usize) -> (Db, String) {
+    let (mut db, id) = setup(1, 0, mode, onsite);
+    db.events.list[0].target = target;
+    for i in 0..n {
+        let uid = format!("player{i}");
+        person(&mut db, &uid);
+        write(
+            &mut db,
+            &uid,
+            "events.enter",
+            &json!({"id":id,"enter":true}),
+        )
+        .unwrap();
+    }
+    check_in(&mut db, &id);
+    write(&mut db, "host", "events.advance", &json!({"id":id})).unwrap();
+    (db, id)
+}
+
+#[test]
+fn leagues_fill_free_slots_across_rounds_without_repeats_or_double_booking() {
+    for n in 3..=9 {
+        let (mut db, id) = singles(n, "league", true, 1);
+        let mut seen = HashSet::new();
+        let mut overlap = false;
+        while !db.events.list[0].ended {
+            let e = &db.events.list[0];
+            let mut busy = HashSet::new();
+            let pending: Vec<_> = e.tables.iter().filter(|t| !t.complete()).collect();
+            for t in &pending {
+                assert!(t.players.iter().all(|p| busy.insert(p)));
+                overlap |= t.round < e.round;
+            }
+            let t = pending.last().unwrap();
+            let mut pair = t.players.clone();
+            pair.sort();
+            assert!(seen.insert(pair));
+            let data = json!({"eventId":id,"tableId":t.id,"winner":t.players[0]});
+            write(&mut db, "host", "events.result", &data).unwrap();
+        }
+        assert_eq!(seen.len(), n * (n - 1) / 2);
+        if n >= 5 {
+            assert!(overlap);
+        }
+    }
+}
+
+#[test]
+fn best_of_three_reuses_settings_and_resigning_from_event_stops_series() {
+    let (mut db, id) = singles(2, "league", false, 2);
+    let first = db.events.list[0].tables[0].clone();
+    for game in 0..2 {
+        let t = db.events.list[0].tables[0].clone();
+        let room = json!({"id":t.room,"ready":true});
+        for uid in &t.players {
+            play::write(&mut db, uid, "play.ready", &room).unwrap();
+        }
+        if game == 0 {
+            play::write(&mut db, &t.players[1], "play.leave", &room).unwrap();
+            assert!(!db.events.list[0].ended);
+            assert_ne!(first.room, db.events.list[0].tables[0].room);
+            completed(&mut db, &first.room, &first.players[0]);
+            assert_eq!(db.events.list[0].tables[0].games.len(), 1);
+            db = serde_json::from_value(serde_json::to_value(&db).unwrap()).unwrap();
+        } else {
+            write(&mut db, &t.players[0], "events.withdraw", &json!({"id":id})).unwrap();
+            assert_eq!(
+                play::read(&db, "host", "play.room", &room).unwrap()["phase"],
+                "finished"
+            );
+        }
+    }
+    let e = &db.events.list[0];
+    assert!(e.ended && e.tables[0].forfeit);
+    assert_eq!(e.tables[0].winner, first.players[1]);
+    assert_eq!(e.tables[0].games.len(), 2);
+    assert_eq!(e.ranked()[0].0, first.players[1]);
+}
+
+#[test]
+fn onsite_race_and_withdrawal_before_the_next_round() {
+    for mode in ["league", "swiss", "knockout"] {
+        let (mut db, id) = singles(5, mode, true, 2);
+        let t = db.events.list[0]
+            .tables
+            .iter()
+            .find(|t| !t.complete())
+            .unwrap()
+            .clone();
+        let result = json!({"eventId":id,"tableId":t.id,"winner":t.players[0],"game":0});
+        write(&mut db, "host", "events.result", &result).unwrap();
+        assert!(write(&mut db, "host", "events.result", &result).is_err());
+        let player = &t.players[0];
+        write(&mut db, player, "events.withdraw", &json!({"id":id})).unwrap();
+        while !db.events.list[0].ended {
+            let e = &db.events.list[0];
+            if let Some(t) = e.tables.iter().find(|t| !t.complete()) {
+                assert!(!t.players.contains(player));
+                let result =
+                    json!({"eventId":id,"tableId":t.id,"winner":t.players[0],"game":t.games.len()});
+                write(&mut db, "host", "events.result", &result).unwrap();
+            } else {
+                write(&mut db, "host", "events.advance", &json!({"id":id})).unwrap();
+            }
+        }
+        assert_eq!(db.events.list[0].ranked().last().unwrap().0, player);
+    }
+}
+
+#[test]
+fn bots_start_automatically_and_legacy_events_use_original_preset() {
+    let (mut db, id) = setup(1, 0, "league", false);
+    let mut stored = serde_json::to_value(&db.events.list[0]).unwrap();
+    for key in [
+        "target",
+        "setup",
+        "bots",
+        "version",
+        "chat",
+        "withdrawn",
+        "hosts",
+    ] {
+        stored.as_object_mut().unwrap().remove(key);
+    }
+    stored["preset"] = json!("classic");
+    db.events.list[0] = serde_json::from_value(stored).unwrap();
+    for _ in 0..2 {
+        write(&mut db, "host", "events.bot", &json!({"id":id,"level":2})).unwrap();
+    }
+    write(&mut db, "host", "events.advance", &json!({"id":id})).unwrap();
+    let t = &db.events.list[0].tables[0];
+    let view = play::read(&db, "host", "play.room", &json!({"id":t.room})).unwrap();
+    assert_eq!(view["phase"], "playing");
+    assert_eq!(view["config"]["settings"]["preset"], "classic");
+    assert_eq!(view["players"][0]["level"], 2);
+    assert_ne!(t.players[0], t.players[1]);
+}
+
+#[test]
+fn cohost_can_edit_until_start_and_roster_replacement_needs_confirmation() {
+    let (mut db, id) = setup(3, 1, "league", true);
+    person(&mut db, "helper");
+    let grant = json!({"id":id,"grant":true,"uid":"helper"});
+    write(&mut db, "host", "events.host", &grant).unwrap();
+    let e = &db.events.list[0];
+    let mut edit = json!({"id":id,"version":e.version,"name":"個人戦","preset":"standard","start":now(),"mode":"swiss","teamSize":1});
+    let roster = e.entries.clone();
+    assert!(write(&mut db, "helper", "events.update", &edit).is_err());
+    edit["resetEntries"] = json!(roster);
+    write(&mut db, "helper", "events.update", &edit).unwrap();
+    assert!(db.events.list[0].entries.is_empty());
+    assert!(db.events.list[0].teams.is_empty());
+    write(
+        &mut db,
+        "host",
+        "events.host",
+        &json!({"id":id,"grant":false,"uid":"helper"}),
+    )
+    .unwrap();
+    assert!(write(&mut db, "helper", "events.cancel", &json!({"id":id})).is_err());
+}
+
+#[test]
+fn team_withdrawal_affects_only_that_role_in_future_fixtures() {
+    let (mut db, id) = setup(3, 3, "league", true);
+    check_in(&mut db, &id);
+    write(&mut db, "host", "events.advance", &json!({"id":id})).unwrap();
+    let uid = db.events.list[0].tables[0].players[0].clone();
+    write(&mut db, &uid, "events.withdraw", &json!({"id":id})).unwrap();
+    while !db.events.list[0].ended {
+        let t = db.events.list[0]
+            .tables
+            .iter()
+            .find(|t| !t.complete())
+            .unwrap();
+        assert!(!t.players.contains(&uid));
+        let result = json!({"eventId":id,"tableId":t.id,"winner":t.players[0]});
+        write(&mut db, "host", "events.result", &result).unwrap();
+    }
+    let forfeits: Vec<_> = db.events.list[0]
+        .tables
+        .iter()
+        .filter(|t| t.forfeit)
+        .collect();
+    assert_eq!(forfeits.len(), 2);
+    assert!(forfeits.iter().all(|t| t.role == "先鋒" && t.winner != uid));
 }

@@ -37,11 +37,19 @@ function utc(timestamp: number) {
 type Schedule = Pick<
   EventDetail,
   'name' | 'start' | 'mode' | 'preset' | 'onsite' | 'venue' | 'id' | 'about'
->
+> &
+  Partial<Pick<EventDetail, 'customName' | 'target'>>
 
 export function calendar(event: Schedule, origin: string, now = Date.now()) {
   const url = new URL('/#/events/' + encodeURIComponent(event.id), origin)
-  const description = [modes[event.mode] + ' ・ ' + presets[event.preset], event.about, url.href]
+  const description = [
+    modes[event.mode] +
+      ' ・ ' +
+      (event.customName ?? presets[event.preset]) +
+      (event.target ? ' ・ ' + event.target + '本先取' : ''),
+    event.about,
+    url.href,
+  ]
     .filter(Boolean)
     .join('\n')
   // The tournament only has a published start. Do not invent an end time,

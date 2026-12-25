@@ -7,10 +7,10 @@
   import RuleGuide from './RuleGuide.svelte'
 
   interface Props {
-    alone: boolean
+    alone?: boolean
     disabled: boolean
     loadRules: (item: Template) => void
-    apply: (item: Template) => void
+    apply?: (item: Template) => void
   }
 
   let { alone, disabled, loadRules, apply }: Props = $props()
@@ -54,7 +54,7 @@
         bind:value={search}
       />
     {/if}
-    {#if !alone}
+    {#if apply && !alone}
       <small class="muted">ほかの参加者がいるため、ルールだけ読み込めます。</small>
     {/if}
     {#each items as t (t.id)}
@@ -107,7 +107,7 @@
             </div>
             <div class="row choices">
               <button {disabled} onclick={() => loadRules(t)}>ルールだけ読み込む</button>
-              {#if alone}<button class="primary" {disabled} onclick={() => apply(t)}>
+              {#if alone && apply}<button class="primary" {disabled} onclick={() => apply?.(t)}>
                   すべて適用
                 </button>{/if}
             </div>

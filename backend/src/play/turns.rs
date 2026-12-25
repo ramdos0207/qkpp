@@ -275,6 +275,14 @@ impl Room {
             Some(game) => finish(db, &self.id, &game, &uids, self.config.ranked),
             None => crate::stats::finish_events(db, &self.id, table, &uids),
         };
+        if self.tournament {
+            let winner = match table.ranks() {
+                [a, b] if a < b => Some(0),
+                [a, b] if b < a => Some(1),
+                _ => None,
+            };
+            crate::events::completed(db, &self.id, winner.map_or("", |i| &uids[i]));
+        }
     }
 
     /// A custom deck or a no-draw rule can leave bots with nothing to play.

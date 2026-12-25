@@ -203,6 +203,7 @@
         </small>
       </div>
       <a href="#/play">ロビーへ</a>
+      {#if room.eventId}<a href={'#/events/' + room.eventId}>大会に戻る</a>{/if}
     </div>
   {/if}
   {#if view}

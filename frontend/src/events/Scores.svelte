@@ -1,7 +1,4 @@
 <script lang="ts">
-  import { Download } from '@lucide/svelte'
-  import { toast } from '../app'
-  import { certificate } from '../certificate'
   import type { EventDetail } from './model'
   interface Props {
     event: EventDetail
@@ -18,25 +15,6 @@
       ),
     ),
   )
-  const ended = $derived(event.status === 'ended')
-  let busy = $state(false)
-  async function download(i: number, recipient: string, caption: string) {
-    if (!ended || busy || i >= 3) return
-    busy = true
-    try {
-      await certificate(
-        '賞状',
-        recipient,
-        ['優勝', '準優勝', '第3位'][i],
-        caption,
-        new Date(event.start).toLocaleDateString('ja-JP', { dateStyle: 'long' }),
-      )
-    } catch (e) {
-      toast((e as Error).message, true)
-    } finally {
-      busy = false
-    }
-  }
 </script>
 
 <section class="stack">
@@ -47,7 +25,7 @@
           <tr>
             <th>順位</th><th>クラブ</th><th class="desktop">勝</th><th class="desktop">敗</th>
             <th class="desktop">個人の合計勝数</th><th class="desktop">個人の合計敗数</th>
-            <th class="desktop">相手の勝数</th>{#if ended}<th> 賞状 </th>{/if}
+            <th class="desktop">相手の勝数</th>
           </tr>
         </thead>
         <tbody>
@@ -62,25 +40,6 @@
                     {row.wins}勝{row.losses}敗　個人の合計 {row.boardWins}勝{row.boardLosses}敗
                   </small>
                   <small class="mobile muted">相手の勝数 {row.tie}</small>
-                  {#if i < 3 && ended}
-                    <details>
-                      <summary>選手別の賞状</summary>
-                      {#each club.members as p, j}
-                        <button
-                          class="link"
-                          disabled={busy}
-                          onclick={() =>
-                            download(
-                              i,
-                              names.get(p) || '',
-                              event.name + '　' + club.name + ' ' + event.roles[j],
-                            )}
-                        >
-                          <Download size={16} />{event.roles[j]}　{names.get(p)}
-                        </button>
-                      {/each}
-                    </details>
-                  {/if}
                 </td>
                 <td class="desktop">{row.wins}</td><td class="desktop">{row.losses}</td><td
                   class="desktop"
@@ -89,16 +48,6 @@
                 </td><td class="desktop">
                   {row.boardLosses}
                 </td><td class="desktop">{row.tie}</td>
-                {#if ended}<td>
-                    {#if i < 3}
-                      <button
-                        disabled={busy}
-                        onclick={() => download(i, club.name + ' 一同', event.name + '　団体戦')}
-                      >
-                        <Download size={16} />PDF
-                      </button>
-                    {/if}
-                  </td>{/if}
               </tr>
             {/if}
           {/each}
@@ -108,7 +57,12 @@
     <small class="muted">
       {event.mode === 'knockout'
         ? '勝ち進んだ回戦が同じ場合は、'
-        : ''}クラブの勝数、個人の合計勝数、対戦相手の合計勝数、初期抽選順で順位を決めます。組み合わせによる不戦勝は個人の合計勝数に含めません。
+        : ''}クラブの勝数、個人の合計勝数、対戦相手の合計勝数、初期抽選順で順位を決めます。
+      {#if event.mode === 'knockout'}
+        シードはクラブの1勝とし、個人の合計勝数には含めません。
+      {:else if event.mode === 'swiss'}
+        組み合わせによる不戦勝は個人の合計勝数に含めません。
+      {/if}
     </small>
     <h2>選手ごとの成績</h2>
   {/if}
@@ -118,7 +72,7 @@
         <tr>
           {#if team}<th class="desktop">クラブ</th><th>役割</th>{:else}<th>順位</th>{/if}
           <th>名前</th><th>勝</th><th>敗</th>
-          {#if !team}<th class="desktop">相手の勝数</th>{#if ended}<th>賞状</th>{/if}{/if}
+          {#if !team}<th class="desktop">相手の勝数</th>{/if}
         </tr>
       </thead>
       <tbody>
@@ -132,23 +86,13 @@
               <td>{i + 1}</td>
             {/if}
             <td>
-              {names.get(row.user.id)}
+              {names.get(row.user.id)}{#if event.withdrawn.includes(row.user.id)}（棄権）{/if}
               <small class="mobile muted">
                 {team ? assignments.get(row.user.id)?.club : '相手の勝数 ' + row.tie}
               </small>
             </td><td>{row.wins}</td><td>{row.losses}</td>
             {#if !team}
               <td class="desktop">{row.tie}</td>
-              {#if ended}
-                <td>
-                  {#if i < 3}<button
-                      disabled={busy}
-                      onclick={() => download(i, row.user.name, event.name)}
-                    >
-                      <Download size={16} />PDF
-                    </button>{/if}
-                </td>
-              {/if}
             {/if}
           </tr>
         {/each}
@@ -164,8 +108,7 @@
 
 <style>
   th,
-  .role,
-  td:has(button:not(.link)) {
+  .role {
     white-space: nowrap;
   }
   .mobile {
@@ -181,14 +124,5 @@
     .role {
       padding-right: 12px;
     }
-  }
-  details {
-    font-size: var(--sm);
-    color: var(--text);
-  }
-  details button.link {
-    text-align: left;
-    display: flex;
-    min-height: 40px;
   }
 </style>

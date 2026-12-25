@@ -26,7 +26,7 @@ const sections: Record<string, string[][]> = {
     ['play/templates', '部屋テンプレート', '保存 設定 bot ロビー'],
     ['history', '対局履歴', '局後検討 リプレイ 数譜 戦術 過去 検索'],
     ['history/all', 'すべての対局', '対局履歴 公開対局 局後検討 観戦'],
-    ['events', '大会', 'リーグ スイス トーナメント 賞状 団体戦'],
+    ['events', '大会', 'リーグ スイス トーナメント 団体戦 先取'],
   ],
   ルール: [
     ['bots', 'bot編集', 'ボット 公式 お手本 コード 対局 作成 公開 AssemblyScript'],

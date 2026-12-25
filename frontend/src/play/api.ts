@@ -135,6 +135,7 @@ export interface Outcome {
 }
 export type EventPreset = { name: string; actions: { id: string; label?: string }[] }
 export interface Room {
+  eventId?: string
   botTarget?: string | null
   eventPreset?: EventPreset
   eventView?: import('../rules/events/types').EventView

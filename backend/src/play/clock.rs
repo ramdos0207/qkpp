@@ -10,7 +10,7 @@ pub enum Mode {
     Correspondence,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Clock {
     pub mode: Mode,
     pub seconds: u32,

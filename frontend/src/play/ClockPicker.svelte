@@ -6,9 +6,10 @@
     guest: boolean
     friendsOnly: boolean
     ranked: boolean
+    tournament?: boolean
   }
 
-  let { clock = $bindable(), guest, friendsOnly, ranked }: Props = $props()
+  let { clock = $bindable(), guest, friendsOnly, ranked, tournament = false }: Props = $props()
 
   type Mode = Clock['mode']
   const initial: Record<Mode, number> = {
@@ -108,7 +109,7 @@
   {/if}
   {#if clock.mode === 'fischer'}
     <small class="muted">1局分の持ち時間に、手番を終えるたび加算します。</small>
-  {:else if clock.mode === 'none'}
+  {:else if clock.mode === 'none' && !tournament}
     <small class="muted">
       {ranked ? '対人戦では、' : ''}手番が15分間進まないと休止します。参加者は再開できます。
     </small>

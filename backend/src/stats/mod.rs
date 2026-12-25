@@ -6,7 +6,7 @@ pub(crate) mod postgres;
 mod rating;
 mod tactics;
 mod views;
-use crate::{Db, Reply, Shared, User, day, events, field, now, play, social};
+use crate::{Db, Reply, Shared, User, day, field, now, play, social};
 use qk_engine::{Action, Game};
 use rating::{INITIAL_RATING, Rating};
 use serde::{Deserialize, Serialize};
@@ -458,7 +458,6 @@ pub fn finish(db: &mut Db, room: &str, game: &Game, players: &[String], ranked: 
         let discoveries: Vec<_> = current.filter(|e| e.discovery).map(|e| &e.number).collect();
         outcomes[uid] = json!({"delta":deltas.get(uid).copied().unwrap_or_default(),"achievements":achievements,"hnp":hnp,"discoveries":discoveries});
     }
-    events::completed(db, room, &ordered[0]);
     outcomes
 }
 

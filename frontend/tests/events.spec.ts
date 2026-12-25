@@ -94,7 +94,7 @@ async function enter(players: Page[], users: string[], onsite: boolean) {
   return url
 }
 
-test('club tournament accepts a changed lineup and issues team and individual awards', async ({
+test('club tournament accepts a changed lineup and shows team and individual standings', async ({
   page,
   browser,
 }) => {
@@ -136,23 +136,11 @@ test('club tournament accepts a changed lineup and issues team and individual aw
         await expect(other.getByRole('columnheader', { name: '賞状' })).toHaveCount(0)
       }
     }
-    await expect(other.getByRole('columnheader', { name: '賞状' })).toBeVisible()
+    await expect(other.getByRole('heading', { name: '選手ごとの成績' })).toBeVisible()
     await expect(other.locator('tbody tr').first()).toContainText(names[0])
     await expect(other.locator('tbody tr').first()).toContainText('個人の合計 2勝1敗')
     await fits(other)
-    for (const team of [true, false]) {
-      if (!team) await other.getByText('選手別の賞状', { exact: true }).first().click()
-      const pending = other.waitForEvent('download')
-      await (
-        team
-          ? button(other, 'PDF').first()
-          : other.getByRole('button', { name: new RegExp(users[0]) })
-      ).click()
-      const file = await pending
-      const bytes = []
-      for await (const chunk of await file.createReadStream()) bytes.push(chunk)
-      expect(Buffer.concat(bytes).toString('latin1')).toMatch(/^%PDF-1.4[\s\S]*%%EOF\n$/)
-    }
+    await expect(button(other, 'PDF')).toHaveCount(0)
     await button(other, 'トーナメント表').click()
     await expect(other.locator('main .board')).toHaveCount(3)
     await fits(other)
@@ -190,7 +178,7 @@ test('online team boards feed standings, support spectating and resolve unstarte
       await table.getByRole('combobox', { name: '勝者' }).selectOption({ label: users[seat] })
       await table.getByRole('button', { name: '不戦勝を確定' }).click()
     }
-    await expect(page.getByRole('columnheader', { name: '賞状' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '選手ごとの成績' })).toBeVisible()
     for (const name of ['個人の合計勝数', '個人の合計敗数'])
       await expect(page.getByRole('columnheader', { name })).toBeVisible()
     await expect(page.locator('tbody tr').first()).toContainText(names[0])
@@ -198,6 +186,26 @@ test('online team boards feed standings, support spectating and resolve unstarte
     await expect(page.getByText('不戦勝', { exact: false })).toHaveCount(2)
     await expect(page.getByRole('link', { name: '局後検討', exact: true })).toHaveCount(1)
   })
+})
+
+test('a ten-bot knockout shows six seeds advancing to round two and two first-round games', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await register(page)
+  await page.goto('/#/events/new')
+  await page.getByLabel('大会名').fill('botトーナメント')
+  await select(page, '対戦形式').selectOption('knockout')
+  await button(page, '大会を公開').click()
+  for (let i = 1; i <= 10; i++) {
+    await button(page, 'botを追加').click()
+    await expect(button(page, 'botを外す')).toHaveCount(i)
+  }
+  await button(page, '大会開始').click()
+  await expect(page.getByText('シード（第2回戦へ）', { exact: true })).toHaveCount(6)
+  await expect(page.locator('main .board')).toHaveCount(2)
+  await expect(page.getByText('不戦勝', { exact: true })).toHaveCount(0)
+  await fits(page)
 })
 
 test('calendar text folds by UTF-8 bytes and escapes arbitrary venue and description lines', () => {
@@ -246,4 +254,135 @@ test('an open tournament can be saved to a calendar from a narrow screen', async
   expect(contents).toContain('LOCATION:和室\r\n')
   expect(contents.replaceAll('\r\n ', '')).toContain('URL:' + page.url())
   await fits(page)
+})
+
+test('a cohost edits league rules, adds a bot and sees chat and a series withdrawal', async ({
+  page,
+  browser,
+}) => {
+  const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
+  try {
+    const [, handle] = await Promise.all([register(page), register(other)])
+    await page.goto('/#/events/new')
+    await page.getByLabel('大会名').fill('春リーグ')
+    await select(page, '対戦形式').selectOption('league')
+    await button(page, '大会を公開').click()
+    await expect(page).toHaveURL(/#\/events\/[a-f0-9]+$/)
+    await other.goto(page.url())
+    await expect(button(other, '参加登録')).toBeVisible()
+    await expect(other.getByLabel('大会へのメッセージ')).toHaveCount(0)
+    await page.getByText('共同主催者を管理').click()
+    await page.getByLabel('共同主催者を検索').fill(handle)
+    await button(page, '共同主催者に追加').click()
+    await button(other, '大会の設定を変更').click()
+    await other.getByLabel('先取本数').fill('2')
+    await button(other, 'ルールを調整').click()
+    await other.getByLabel('配札', { exact: true }).fill('6')
+    await select(other, '時計').selectOption('fischer')
+    await expect(other.getByLabel('レート戦', { exact: true })).toBeDisabled()
+    await fits(other)
+    await button(other, '設定を保存').click()
+    await expect(page.getByText('2本先取')).toBeVisible()
+    await button(other, 'botを追加').click()
+    await expect(button(page, 'botを外す')).toBeVisible()
+    await other.getByLabel('大会へのメッセージ').fill('まもなく開始します')
+    await button(other, '送信').click()
+    await expect(page.getByRole('log', { name: '大会チャットの履歴' })).toContainText(
+      'まもなく開始します',
+    )
+    await button(page, '参加登録').click()
+    await button(page, 'チェックイン').click()
+    await button(other, '大会開始').click()
+    await expect(button(page, '大会の設定を変更')).toHaveCount(0)
+    await expect(button(other, '次の回戦へ')).toHaveCount(0)
+    await page.locator('.board').getByRole('link', { name: '卓に入る' }).click()
+    await button(page, '準備完了').click()
+    await button(page, '投了する').click()
+    await page.getByRole('link', { name: '大会に戻る' }).click()
+    await expect(page.locator('.board')).toContainText('第2局')
+    await expect(page.locator('.board')).toContainText(/0 – 1|1 – 0/)
+    await button(page, '途中棄権').click()
+    await expect(other.locator('tbody tr').last()).toContainText('棄権')
+    await fits(other)
+  } finally {
+    await other.close()
+  }
+})
+
+test('a two-win onsite match records each game and counts one match win', async ({
+  page,
+  browser,
+}) => {
+  const other = await browser.newPage()
+  try {
+    const [host, peer] = await Promise.all([register(page), register(other)])
+    await page.goto('/#/events/new')
+    await page.getByLabel('大会名').fill('二本先取')
+    await page.getByLabel('先取本数').fill('2')
+    await select(page, '会場').selectOption({ label: '対面' })
+    await page.getByLabel('会場名').fill('和室')
+    await button(page, '大会を公開').click()
+    await expect(page).toHaveURL(/#\/events\/[a-f0-9]+$/)
+    await other.goto(page.url())
+    for (const p of [page, other]) {
+      await button(p, '参加登録').click()
+      await button(p, 'チェックイン').click()
+    }
+    await button(page, '大会開始').click()
+    for (const [i, winner] of [host, peer, host].entries()) {
+      await expect(button(page, '第' + (i + 1) + '局を登録')).toBeVisible()
+      await select(page, '勝者').selectOption({ label: winner })
+      await button(page, '第' + (i + 1) + '局を登録').click()
+    }
+    await expect(page.locator('tbody tr').first()).toContainText(host)
+    await expect(page.locator('tbody tr').first().locator('td').nth(2)).toHaveText('1')
+  } finally {
+    await other.close()
+  }
+})
+
+test('a five-player league releases a new pairing while the other first-round table stays open', async ({
+  page,
+  browser,
+}) => {
+  const guests = await Promise.all(Array.from({ length: 4 }, () => browser.newPage()))
+  try {
+    const players = [page, ...guests]
+    await Promise.all(players.map(register))
+    await page.goto('/#/events/new')
+    await page.getByLabel('大会名').fill('五人リーグ')
+    await select(page, '対戦形式').selectOption('league')
+    await select(page, '会場').selectOption({ label: '対面' })
+    await page.getByLabel('会場名').fill('和室')
+    await button(page, '大会を公開').click()
+    await expect(page).toHaveURL(/#\/events\/[a-f0-9]+$/)
+    await Promise.all(guests.map((p) => p.goto(page.url())))
+    await Promise.all(
+      players.map(async (p) => {
+        await button(p, '参加登録').click()
+        await button(p, 'チェックイン').click()
+        await expect(button(p, 'チェックイン取消')).toBeVisible()
+      }),
+    )
+    await expect(page.getByText(/5人チェックイン/)).toBeVisible()
+    await button(page, '大会開始').click()
+    const boards = page.locator('main .board')
+    await expect(boards).toHaveCount(2)
+    await boards.first().getByLabel('勝者').selectOption({ index: 1 })
+    await boards.first().getByRole('button', { name: '結果を確定' }).click()
+    await expect(boards).toHaveCount(3)
+    await page.getByLabel('未確定のみ').check()
+    await expect(boards).toHaveCount(2)
+    await expect(page.getByRole('heading', { name: '第1回戦' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /第[2-5]回戦/ })).toBeVisible()
+    await select(page, '表示する回戦').selectOption({ label: '第1回戦' })
+    await expect(boards).toHaveCount(1)
+    await button(page, '選手を呼び出す').click()
+    await expect(page.getByText('この卓の選手を呼び出しました。')).toBeVisible()
+    await select(page, '勝者').selectOption({ index: 1 })
+    await button(page, '結果を確定').click()
+    await expect(boards).toHaveCount(0)
+  } finally {
+    await Promise.all(guests.map((p) => p.close()))
+  }
 })

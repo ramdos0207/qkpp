@@ -138,7 +138,8 @@
   <div class="spread">
     <div>
       <div class="row">
-        <small class="accent"><b>待合室</b></small><span class="tag">
+        <small class="accent"><b>待合室</b></small>
+        {#if room.eventId}<a href={'#/events/' + room.eventId}>大会に戻る</a>{/if}<span class="tag">
           {accessLabels[cfg.access]}
         </span>{#if cfg.ranked}<span class="tag">レート戦</span>{/if}
         {#if room.round > 1}<span class="tag">第{room.round}局</span>{/if}

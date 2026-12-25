@@ -5,7 +5,9 @@ mod clock;
 pub(crate) mod postgres;
 mod room;
 pub(crate) mod seed;
+mod tournament;
 mod turns;
+pub(crate) use tournament::{Tournament, resign_tournament};
 
 use crate::{Db, Shared, id, notify, now, social::rules};
 use clock::Mode;
@@ -373,41 +375,6 @@ pub fn cancel_tournament(db: &mut Db, room: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn tournament_title(db: &mut Db, room: &str, title: &str) -> Result<(), String> {
-    let target = waiting_tournament(db, room)?;
-    if title.trim().is_empty() || title.chars().count() > 40 || title.contains(char::is_control) {
-        return Err("大会卓の名前は改行なしで1〜40文字にしてください。".into());
-    }
-    target.config.title = title.trim().to_owned();
-    Ok(())
-}
-
-pub fn tournament(
-    db: &mut Db,
-    players: &[String],
-    preset: &str,
-    spectator_hands: bool,
-) -> Result<String, String> {
-    if players.len() < 2 {
-        return Err("参加者が不足しています。2人以上で組み合わせを作ってください。".into());
-    }
-    let mut room = Room::new(&players[0], now());
-    room.tournament = true;
-    room.config.spectator_hands = spectator_hands;
-    room.config.settings = Settings::preset(preset);
-    room.config.capacity = players.len();
-    room.config.title = "大会卓".into();
-    room.players = players
-        .iter()
-        .map(|uid| Player::human(uid, false))
-        .collect();
-    room.config.ranked = room.default_ranked(db);
-    room.validate(db)?;
-    let id = room.id.clone();
-    insert(db, room)?;
-    Ok(id)
-}
-
 fn add_selected(
     db: &Db,
     uid: &str,
@@ -598,6 +565,61 @@ fn saved_template<'a>(db: &'a Db, uid: &str, template: &str) -> Result<&'a Templ
         .get(uid)
         .and_then(|entries| entries.iter().find(|x| x.id == template))
         .ok_or_else(|| "テンプレートがありません。一覧を更新してください。".into())
+}
+
+// Both waiting rooms and tournaments resolve the selected version on the server.
+fn configure_room(
+    db: &Db,
+    uid: &str,
+    data: &Value,
+    room: &mut Room,
+    config: Config,
+) -> Result<bool, String> {
+    let bundle = if data.get("ruleTemplate").is_some() {
+        // Copy only the reviewed rule snapshot. The host can do this
+        // with other players seated, even for an unpublished preset.
+        let t = saved_template(db, uid, string(data, "ruleTemplate"))?;
+        if data["keepPreset"] == true
+            || data.get("buildId").is_some()
+            || t.event_bundle.is_none()
+            || config.settings != t.config.settings
+        {
+            return Err("テンプレートの自作プリセットを選び直してください。".into());
+        }
+        room.rule_id = t.rule_id.clone();
+        room.rule_hash = t.rule_hash.clone();
+        t.event_bundle.clone()
+    } else if data["keepPreset"] == true {
+        if data.get("buildId").is_some() || config.settings != room.config.settings {
+            return Err("プリセットを保持する場合、ルールの変更はできません。".into());
+        }
+        room.event_bundle.clone()
+    } else if data.get("buildId").is_some() {
+        let build = db.build(uid, data)?;
+        room.rule_id = rules::published(db, string(data, "buildId"))
+            .map(|_| string(data, "buildId").to_owned());
+        room.rule_hash = build.hash().map(str::to_owned);
+        Some(build.rules()?.clone())
+    } else {
+        room.rule_id = None;
+        room.rule_hash = None;
+        None
+    };
+    if let Some(b) = &bundle {
+        b.validate()?;
+    }
+    let changed = room.event_bundle != bundle || room.config.settings != config.settings;
+    room.event_bundle = bundle;
+    if data.get("ruleTemplate").is_some() {
+        room.validate_saved_builds()?;
+    }
+    room.config = config;
+    room.config.title = room.config.title.trim().to_owned();
+    if room.event_bundle.is_some() || !room.config.settings.official() {
+        room.config.ranked = false;
+    }
+    room.validate(db)?;
+    Ok(changed)
 }
 
 fn apply_template(db: &Db, uid: &str, template: &str, room: &mut Room) -> Result<(), String> {
@@ -1038,57 +1060,7 @@ fn write_at(db: &mut Db, uid: &str, op: &str, data: &Value, now: i64) -> Reply {
                         {
                             room.reset_audience();
                         }
-                        let bundle = if data.get("ruleTemplate").is_some() {
-                            // Copy only the reviewed rule snapshot. The host can do this
-                            // with other players seated, even for an unpublished preset.
-                            let t = saved_template(db, uid, string(data, "ruleTemplate"))?;
-                            if data["keepPreset"] == true
-                                || data.get("buildId").is_some()
-                                || t.event_bundle.is_none()
-                                || config.settings != t.config.settings
-                            {
-                                return Err(
-                                    "テンプレートの自作プリセットを選び直してください。".into()
-                                );
-                            }
-                            room.rule_id = t.rule_id.clone();
-                            room.rule_hash = t.rule_hash.clone();
-                            t.event_bundle.clone()
-                        } else if data["keepPreset"] == true {
-                            if data.get("buildId").is_some()
-                                || config.settings != room.config.settings
-                            {
-                                return Err(
-                                    "プリセットを保持する場合、ルールの変更はできません。".into()
-                                );
-                            }
-                            room.event_bundle.clone()
-                        } else if data.get("buildId").is_some() {
-                            let build = db.build(uid, data)?;
-                            room.rule_id = rules::published(db, string(data, "buildId"))
-                                .map(|_| string(data, "buildId").to_owned());
-                            room.rule_hash = build.hash().map(str::to_owned);
-                            Some(build.rules()?.clone())
-                        } else {
-                            room.rule_id = None;
-                            room.rule_hash = None;
-                            None
-                        };
-                        if let Some(b) = &bundle {
-                            b.validate()?;
-                        }
-                        let changed =
-                            room.event_bundle != bundle || room.config.settings != config.settings;
-                        room.event_bundle = bundle;
-                        if data.get("ruleTemplate").is_some() {
-                            room.validate_saved_builds()?;
-                        }
-                        room.config = config;
-                        room.config.title = room.config.title.trim().to_owned();
-                        if room.event_bundle.is_some() || !room.config.settings.official() {
-                            room.config.ranked = false;
-                        }
-                        room.validate(db)?;
+                        let changed = configure_room(db, uid, data, &mut room, config)?;
                         if changed {
                             room.reset_series()
                         } else {

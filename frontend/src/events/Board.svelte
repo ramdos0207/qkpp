@@ -13,21 +13,40 @@
   let { event, table, host, saving, change, names }: Props = $props()
   let winner = $state('')
   let previous = $state('')
+  let count = $state(0)
   $effect(() => {
-    if (previous !== table.winner) {
+    if (previous !== table.winner || count !== table.games.length) {
+      count = table.games.length
       previous = table.winner
       winner = ''
     }
   })
   const invited = $derived(table.players.includes($me.id))
-  const href = $derived(tablePath(event.id, table, $me.id))
-  const manage = $derived(host && event.status === 'playing' && event.round === table.round)
+  const accessible = $derived(
+    invited ||
+      event.config.access === 'public' ||
+      (event.config.access === 'club' && $me.clubs.some((c) => c.id === event.config.club)),
+  )
+  const href = $derived(event.onsite || accessible ? tablePath(event.id, table, $me.id) : '')
+  const score = $derived(
+    table.players.map((p) => table.games.filter((g) => g.winner === p).length).join(' – '),
+  )
+  const manage = $derived(
+    host &&
+      event.status === 'playing' &&
+      !table.forfeit &&
+      (event.mode === 'league' || event.round === table.round),
+  )
   function decide() {
     if (!winner || saving || winner === table.winner) return
     const msg =
       '第' +
       table.table +
-      '卓を' +
+      '卓' +
+      (event.onsite && event.target > 1
+        ? 'の第' + (table.games.length + (table.winner ? 0 : 1)) + '局'
+        : '') +
+      'を' +
       names.get(winner) +
       'さんの' +
       (event.onsite ? '勝利' : '不戦勝') +
@@ -38,6 +57,8 @@
     void change(event.onsite ? 'result' : 'forfeit', {
       eventId: event.id,
       tableId: table.id,
+      game: event.onsite ? table.games.length : undefined,
+      room: event.onsite ? undefined : table.room,
       winner,
       previous: table.winner || undefined,
     })
@@ -48,18 +69,35 @@
   <div class="spread">
     <small class="muted">
       第{table.table}卓 {table.role}
-      {#if table.forfeit}（不戦勝）{/if}
+      {#if table.forfeit}{table.winner ? '（不戦勝）' : '（双方棄権）'}{/if}
+      {#if event.target > 1 && !table.winner && !table.forfeit}
+        第{table.games.length + 1}局{/if}
     </small>
     {#if invited}<small class="accent">自分の卓</small>{/if}
   </div>
   <div class="players">
     {#each table.players as player, i}
-      {#if i === 1}<small class="muted">対</small>{/if}
+      {#if i === 1}{#if event.target > 1}<strong class="num">{score}</strong>{:else}<small
+            class="muted"
+          >
+            対
+          </small>{/if}{/if}
       <div class:accent={table.winner === player}>
         {#if table.winner === player}<strong>勝　</strong>{/if}{names.get(player)}
       </div>
     {/each}
   </div>
+  {#if table.games.length && (event.target > 1 || table.forfeit || table.games.length > 1)}
+    <details>
+      <summary>各局の結果（{table.games.length}局）</summary>
+      {#each table.games as game, i}
+        <div class="spread">
+          <span>第{i + 1}局　{game.winner ? names.get(game.winner) + ' 勝ち' : '引き分け'}</span>
+          {#if game.room && accessible}<a href={'#/replay/' + game.room}>第{i + 1}局を検討</a>{/if}
+        </div>
+      {/each}
+    </details>
+  {/if}
   {#if href || (manage && !table.winner)}
     <div class="row">
       {#if href}
@@ -86,7 +124,13 @@
           </option>{/each}
       </select>
       <button disabled={saving || !winner || winner === table.winner} onclick={decide}>
-        {table.winner ? '訂正を確定' : event.onsite ? '結果を確定' : '不戦勝を確定'}
+        {table.winner
+          ? '訂正を確定'
+          : event.onsite
+            ? event.target > 1
+              ? '第' + (table.games.length + 1) + '局を登録'
+              : '結果を確定'
+            : '不戦勝を確定'}
       </button>
     </div>
   {/if}

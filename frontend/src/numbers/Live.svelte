@@ -43,13 +43,18 @@
     draw: string
     penalties: string
   }
-  const [, , eventId, tableId] = $route
+  const [, , eventId, tableId, gameIndex] = $route
+  const game = Number(gameIndex || 0)
   const path =
     '/math/live' +
     (eventId && tableId
-      ? '/' + encodeURIComponent(eventId) + '/' + encodeURIComponent(tableId)
+      ? '/' +
+        encodeURIComponent(eventId) +
+        '/' +
+        encodeURIComponent(tableId) +
+        (game ? '/' + game : '')
       : '')
-  const localKey = 'live.' + (eventId || '') + '.' + (tableId || '')
+  const localKey = 'live.' + (eventId || '') + '.' + (tableId || '') + (game ? '.' + game : '')
   const saved = cached<{
     setup: Setup
     frame: Frame
@@ -184,7 +189,7 @@
     try {
       const current = await call<EventTable>('events.table', { eventId, tableId })
       if (!attached) return
-      table = current
+      table = { ...current, host: current.host && current.games.length === game }
       if (table.winner || !table.players.some((p) => p.id === winner)) winner = ''
       // A first offline visit may already have saved the placeholder
       // seats. Populate them on reconnect, but never reassign a live score.
@@ -207,7 +212,16 @@
             : labels[i],
           uid: p.id,
         }))
-        title = (table.name + ' 第' + table.round + '回戦 第' + table.table + '卓 ' + table.role)
+        title = (
+          table.name +
+          ' 第' +
+          table.round +
+          '回戦 第' +
+          table.table +
+          '卓 ' +
+          table.role +
+          (table.target > 1 ? ' 第' + (game + 1) + '局' : '')
+        )
           .trim()
           .slice(0, 60)
         recording = true
@@ -243,9 +257,10 @@
     submitting = true
     freeze()
     try {
-      await call('events.result', { eventId, tableId, winner: player.id })
+      await call('events.result', { eventId, tableId, game, winner: player.id })
       if (!attached) return
-      table.winner = player.id
+      if (table.target > 1) await loadTable()
+      else table.winner = player.id
       if (!log.length) go('/events/' + eventId)
     } catch (e) {
       if (!attached) return
@@ -959,6 +974,7 @@
     {table}
     {eventId}
     {tableId}
+    {game}
     {first}
     {confirmed}
     bind:winner

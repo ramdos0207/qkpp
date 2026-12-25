@@ -23,9 +23,11 @@
       {event.teamSize === 1 ? '個人戦' : 'クラブ団体戦（' + event.teamSize + '人制）'}
     </strong>
     <span>{event.onsite ? '対面' + (event.venue ? ' ・ ' + event.venue : '') : 'オンライン'}</span>
-    <span>{modes[event.mode]}</span><span>{presets[event.preset]}</span>
+    <span>{modes[event.mode]}</span><span>{event.customName ?? presets[event.preset]}</span><span>
+      {event.target}本先取
+    </span>
     {#if event.spectatorHands}<span class="tag">観戦者に手札を公開</span>{/if}
-    <span>主催　{event.owner.name}</span>
+    <span>主催　{[event.owner, ...event.hosts].map((h) => h.name).join('、')}</span>
   </div>
 </div>
 

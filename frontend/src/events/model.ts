@@ -1,3 +1,4 @@
+import type { Config, EventPreset } from '../play/api'
 import type { Identity } from '../app'
 import type { Preset } from '../rules/types'
 
@@ -9,6 +10,7 @@ export type Table = {
   table: number
   round: number
   players: string[]
+  games: { winner: string; room: string }[]
   room: string
   winner: string
   forfeit: boolean
@@ -37,10 +39,14 @@ export type Team = {
   ready: boolean
   version: string
 }
-export type Entrant = { user: Identity; checked: boolean; eligible: boolean }
+export type Entrant = { level: number; user: Identity; checked: boolean; eligible: boolean }
 export type EventInfo = {
   id: string
   name: string
+  host: boolean
+  hosts: Identity[]
+  target: number
+  customName: string | null
   owner: Identity
   start: number
   status: keyof typeof status
@@ -63,6 +69,11 @@ export type EventInfo = {
 }
 
 export type EventDetail = EventInfo & {
+  version: string
+  config: Config
+  eventPreset?: EventPreset
+  withdrawn: string[]
+  chat?: { user: Identity; body: string; at: number }[]
   about: string
   roles: string[]
   entrants: Entrant[]
@@ -91,6 +102,9 @@ export function labels(users: Identity[]) {
 
 export function tablePath(eventId: string, t: Table, uid: string) {
   if (t.forfeit || t.players.length === 1) return ''
-  if (!t.room) return t.winner ? '' : '#/math/live/' + eventId + '/' + t.id
+  if (!t.room)
+    return t.winner
+      ? ''
+      : '#/math/live/' + eventId + '/' + t.id + (t.games.length ? '/' + t.games.length : '')
   return (t.winner ? '#/replay/' : t.players.includes(uid) ? '#/room/' : '#/watch/') + t.room
 }

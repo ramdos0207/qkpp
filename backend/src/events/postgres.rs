@@ -82,7 +82,9 @@ pub(crate) async fn load(
             .collect(),
         "delete" => tx
             .query(
-                "SELECT id FROM qk_events WHERE active AND (owner=$1 OR id IN
+                "SELECT id FROM qk_events WHERE (active AND owner=$1) OR event::jsonb->'hosts' ? $1
+                OR EXISTS (SELECT 1 FROM json_array_elements(event->'chat') m WHERE m->>'uid'=$1)
+                OR (active AND id IN
                 (SELECT event FROM qk_entries WHERE uid=$1))",
                 &[&uid],
             )
@@ -94,13 +96,29 @@ pub(crate) async fn load(
         _ => vec![field(data, "id").into()],
     };
     fetch(tx, db, &ids, op == "events.list").await?;
-    let mut users = vec![];
-    let mut clubs = vec![field(data, "club").to_owned()];
+    if matches!(op, "events.create" | "events.update") {
+        if data.get("ruleTemplate").is_some() {
+            play::postgres::load(tx, db, uid, "play.templates", data).await?;
+        }
+        social::postgres::rules(tx, db, uid, op, data).await?;
+    }
+    let mut users = vec![field(data, "uid").to_owned()];
+    let mut clubs = vec![
+        field(data, "club").to_owned(),
+        field(&data["config"], "club").to_owned(),
+    ];
     if let Some(list) = data["members"].as_array() {
         users.extend(list.iter().filter_map(|v| v.as_str().map(str::to_owned)));
     }
     for e in &db.events.list {
         users.push(e.owner.clone());
+        users.extend(e.hosts.iter().cloned());
+        if op == "events.get" {
+            users.extend(e.chat.iter().map(|m| m.uid.clone()));
+        }
+        if let Some(setup) = &e.setup {
+            clubs.push(setup.config.club.clone());
+        }
         if op == "events.list" {
             // Before round one, summary() rechecks eligibility for checked-in
             // players, including events cancelled during registration.
@@ -113,6 +131,9 @@ pub(crate) async fn load(
         }
         clubs.push(e.club.clone());
         clubs.extend(e.teams.iter().map(|t| t.club.clone()));
+    }
+    if op == "events.advance" {
+        social::postgres::follows(tx, db, &users).await?;
     }
     storage::users(tx, db, &users).await?;
     social::postgres::rosters(tx, db, &clubs).await
@@ -145,7 +166,13 @@ pub(crate) async fn save(tx: &Transaction<'_>, before: &Db, db: &Db) -> Result {
                 .await?;
             tx.execute(
                 "INSERT INTO qk_entries(event,uid) SELECT $1,unnest($2::text[])",
-                &[&e.id, &e.entries],
+                &[
+                    &e.id,
+                    &e.entries
+                        .iter()
+                        .filter(|p| !e.bots.contains_key(*p))
+                        .collect::<Vec<_>>(),
+                ],
             )
             .await?;
         }

@@ -3,6 +3,8 @@
 
   export type EventTable = {
     name: string
+    target: number
+    games: { winner: string; room: string }[]
     table: number
     players: Identity[]
     host: boolean
@@ -16,6 +18,7 @@
   import { me, online } from '../app'
 
   interface Props {
+    game: number
     table: EventTable | undefined
     eventId: string | undefined
     tableId: string | undefined
@@ -31,6 +34,7 @@
 
   let {
     table,
+    game,
     eventId,
     tableId,
     first,
@@ -47,6 +51,18 @@
 {#if table}
   <section class="stack">
     <h2>{table.name}　第{table.round}回戦 第{table.table}卓 {table.role}</h2>
+    {#if table.target > 1}
+      <strong>
+        第{game + 1}局 ・ {table.target}本先取　{table.players
+          .map((p) => table.games.filter((g) => g.winner === p.id).length)
+          .join(' – ')}
+      </strong>
+      {#if !table.winner && table.games.length !== game}
+        <a href={'#/math/live/' + eventId + '/' + tableId + '/' + table.games.length}>
+          第{table.games.length + 1}局を記録
+        </a>
+      {/if}
+    {/if}
     {#if table.winner}
       <p role="status">
         大会結果は登録済みです。{confirmed
@@ -56,6 +72,7 @@
       {#if first && table.winner !== first.id}
         <small class="warning">大会結果と数譜の1位が異なります。</small>
       {/if}
+    {:else if table.games[game]}<p role="status">第{game + 1}局を登録しました。</p>
     {:else if table.host}
       <label class="field">
         勝者<select bind:value={winner} disabled={submitting}>

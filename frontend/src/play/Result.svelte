@@ -80,6 +80,7 @@
   <div class="spread">
     <div>
       <h1>対局結果</h1>
+      {#if room.eventId}<a href={'#/events/' + room.eventId}>大会に戻る</a>{/if}
       <div class="row">
         <small class="muted">{room.label} ・ 第{room.round}局 ・ {view.log.length}手</small>
         {#if room.previousId}

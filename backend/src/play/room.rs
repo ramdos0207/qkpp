@@ -23,7 +23,7 @@ pub enum Access {
     Club,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
     pub title: String,
@@ -145,6 +145,8 @@ pub struct Room {
     pub timer: Timers,
     pub result: Value,
     pub tournament: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub event_id: String,
     pub practice: bool,
     pub practice_from: usize,
     pub round: usize,
@@ -184,6 +186,7 @@ impl Room {
             timer: Timers::default(),
             result: Value::Null,
             tournament: false,
+            event_id: String::new(),
             practice: false,
             practice_from: 0,
             round: 1,
@@ -260,12 +263,17 @@ impl Room {
                 }
                 continue;
             }
-            if cfg.access == Access::Club && !crate::member(db, &cfg.club, &p.uid) {
+            // Tournament eligibility is checked for the whole draw before round one.
+            if !self.tournament
+                && cfg.access == Access::Club
+                && !crate::member(db, &cfg.club, &p.uid)
+            {
                 return Err(
                     "クラブに所属していない参加者がいます。参加者を確認してください。".into(),
                 );
             }
-            if cfg.clock.mode == Mode::Correspondence
+            if !self.tournament
+                && cfg.clock.mode == Mode::Correspondence
                 && (p.guest(db) || p.uid != self.host && !crate::friends(db, &self.host, &p.uid))
             {
                 return Err("通信対局はフレンド同士で参加してください。".into());
@@ -621,6 +629,9 @@ impl Room {
             "timer": self.timer,
             "view": view,
         });
+        if !self.event_id.is_empty() {
+            out["eventId"] = json!(self.event_id);
+        }
         if let Some(deadline) = self.solo_deadline() {
             out["timer"]["deadline"] = json!(deadline);
         }

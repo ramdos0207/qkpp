@@ -30,10 +30,15 @@ impl<'a> Fixture<'a> {
                 wins[seat] += 1;
             }
         }
-        let winner = wins
+        let mut winner = wins
             .iter()
             .position(|&n| n > tables.len() / 2)
             .map(|idx| sides[idx].as_str());
+        // If both players withdrew on the same board, that board awards no point.
+        // Resolve equal club scores in draw order when all remaining boards close.
+        if winner.is_none() && tables.iter().all(Table::complete) {
+            winner = Some(&sides[usize::from(wins[1] > wins[0])]);
+        }
         Self {
             tables,
             sides,
@@ -47,7 +52,7 @@ impl<'a> Fixture<'a> {
             "id":first.id,"round":first.round,"sides":self.sides,
             "tables":self.tables.iter().map(|t|&t.id).collect::<Vec<_>>(),
             "wins":self.wins[..self.sides.len()],"winner":self.winner.unwrap_or(""),
-            "complete":self.tables.iter().all(|t|!t.winner.is_empty())
+            "complete":self.tables.iter().all(Table::complete)
         })
     }
 }
@@ -120,13 +125,16 @@ impl Event {
             .map(|p| (p.as_str(), stats[p.as_str()]))
             .collect();
         // Stable order retains the original draw when every tiebreak is equal.
-        order.sort_by_key(|(_, s)| {
-            Reverse((
-                s.reached,
-                s.wins,
-                if self.team_size > 1 { s.board_wins } else { 0 },
-                s.tie,
-            ))
+        order.sort_by_key(|(p, s)| {
+            (
+                self.withdrawn.iter().any(|u| u == p),
+                Reverse((
+                    s.reached,
+                    s.wins,
+                    if self.team_size > 1 { s.board_wins } else { 0 },
+                    s.tie,
+                )),
+            )
         });
         order
     }
@@ -171,35 +179,46 @@ impl Event {
         } else {
             self.players.clone()
         };
-        let mut pairs = vec![];
         if self.mode == "league" {
-            if users.len() % 2 == 1 {
-                users.push(String::new())
-            }
-            let n = users.len();
-            users[1..].rotate_right(self.round % (n - 1));
-            for i in 0..n / 2 {
-                let a = &users[i];
-                let b = &users[n - 1 - i];
-                // A league bye gives no point, unlike a Swiss bye.
-                if !a.is_empty() && !b.is_empty() {
-                    pairs.push(vec![a.clone(), b.clone()])
-                }
-            }
-        } else {
-            // Spread first-round byes across the bracket.
-            let slots = users.len().next_power_of_two() / 2;
-            let byes = slots * 2 - users.len();
-            let mut users = users.into_iter();
-            for i in 0..slots {
-                let bye = (i + 1) * byes / slots > i * byes / slots;
-                pairs.push(users.by_ref().take(if bye { 1 } else { 2 }).collect());
-            }
+            return self.league_pairs(self.round);
+        }
+        users.retain(|u| !self.withdrawn.contains(u));
+        if users.len() < 2 {
+            return vec![];
+        }
+        let mut pairs = vec![];
+        // Spread first-round byes across the bracket.
+        let slots = users.len().next_power_of_two() / 2;
+        let byes = slots * 2 - users.len();
+        let mut users = users.into_iter();
+        for i in 0..slots {
+            let bye = (i + 1) * byes / slots > i * byes / slots;
+            pairs.push(users.by_ref().take(if bye { 1 } else { 2 }).collect());
         }
         pairs
     }
+    pub(super) fn league_pairs(&self, offset: usize) -> Vec<Vec<String>> {
+        let mut users = self.players.clone();
+        if users.len() % 2 == 1 {
+            users.push(String::new());
+        }
+        let n = users.len();
+        users[1..].rotate_right(offset % (n - 1));
+        (0..n / 2)
+            .filter_map(|i| {
+                let a = &users[i];
+                let b = &users[n - 1 - i];
+                (!a.is_empty() && !b.is_empty()).then(|| vec![a.clone(), b.clone()])
+            })
+            .collect()
+    }
     fn swiss_pairs(&self) -> Vec<Vec<String>> {
-        let mut users: Vec<_> = self.ranked().into_iter().map(|(p, _)| p).collect();
+        let mut users: Vec<_> = self
+            .ranked()
+            .into_iter()
+            .map(|(p, _)| p)
+            .filter(|p| !self.withdrawn.iter().any(|u| u == p))
+            .collect();
         let mut pairs = vec![];
         let mut history = HashSet::new();
         let mut rested = HashSet::new();

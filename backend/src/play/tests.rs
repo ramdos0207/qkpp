@@ -1085,22 +1085,31 @@ fn bot_dispatch_uses_real_clock_gate_and_survives_state_persistence() {
     assert_ne!(game(&restored, &id).log[0].action, Action::Timeout);
 }
 
+fn tournament(db: &mut Db, players: &[String], reveal: bool) -> String {
+    Tournament::legacy("standard", reveal).open(
+        db,
+        &players[0],
+        players,
+        &HashMap::new(),
+        "対戦会 第1回戦",
+        ("test", 1),
+    )
+}
+
 #[test]
 fn event_forfeit_only_cancels_unstarted_tournament_rooms() {
     let (mut db, casual) = setup();
     assert!(cancel_tournament(&mut db, &casual).is_err());
-    assert!(tournament_title(&mut db, &casual, "大会卓").is_err());
     let players = vec!["alice".to_string(), "bob".to_string()];
-    let waiting = tournament(&mut db, &players, "standard", false).unwrap();
+    let waiting = tournament(&mut db, &players, false);
     assert_eq!(
         db.play.rooms[&waiting].restriction(&db, "eve"),
         Some("tournament")
     );
-    tournament_title(&mut db, &waiting, "対戦会 第1回戦").unwrap();
     assert_eq!(db.play.rooms[&waiting].config.title, "対戦会 第1回戦");
     cancel_tournament(&mut db, &waiting).unwrap();
     assert!(!db.play.rooms.contains_key(&waiting));
-    let active = tournament(&mut db, &players, "standard", false).unwrap();
+    let active = tournament(&mut db, &players, false);
     for uid in players {
         write(
             &mut db,
@@ -1111,7 +1120,6 @@ fn event_forfeit_only_cancels_unstarted_tournament_rooms() {
         .unwrap();
     }
     assert!(cancel_tournament(&mut db, &active).is_err());
-    assert!(tournament_title(&mut db, &active, "第2回戦").is_err());
     write(&mut db, "alice", "play.leave", &json!({"id":active})).unwrap();
     assert!(cancel_tournament(&mut db, &active).is_err());
 }
@@ -1249,7 +1257,7 @@ fn tournament_spectators_follow_the_first_draw_with_optional_hands() {
     let (mut db, _) = setup();
     let players = ["alice".to_owned(), "bob".to_owned()];
     for reveal in [false, true] {
-        let id = tournament(&mut db, &players, "standard", reveal).unwrap();
+        let id = tournament(&mut db, &players, reveal);
         let ready = json!({"id":id,"ready":true,"setupRevision":0});
         for uid in &players {
             write(&mut db, uid, "play.ready", &ready).unwrap();
@@ -2061,7 +2069,7 @@ fn room_limits_follow_the_creator_and_allow_joining_and_existing_rematches() {
     );
     let other = write(&mut db, "bob", "play.create", &json!({})).unwrap();
     write(&mut db, "alice", "play.join", &other).unwrap();
-    tournament(&mut db, &["alice".into(), "bob".into()], "standard", false).unwrap();
+    tournament(&mut db, &["alice".into(), "bob".into()], false);
     write(&mut db, "bob", "play.leave", &next).unwrap();
     write(&mut db, "alice", "play.create", &json!({})).unwrap();
     assert!(
@@ -2233,4 +2241,59 @@ fn idle_cleanup_discards_stalled_ranked_bots_without_inventing_a_result() {
         db.read("alice", "stats.history", &json!({})).unwrap(),
         json!([])
     );
+}
+
+#[test]
+fn tournament_pins_private_custom_rules_across_restart_and_multiple_games() {
+    let (mut db, _) = setup();
+    let build = test_build(&mut db, "doubt");
+    let data = json!({"name":"大会","preset":"standard","buildId":build,"mode":"league","target":2,"start":now(),"config":{"ranked":true,"access":"private"}});
+    assert!(crate::events::write(&mut db, "bob", "events.create", &data).is_err());
+    let key = crate::events::write(&mut db, "alice", "events.create", &data).unwrap();
+    let details = crate::events::read(&db, "alice", "events.get", &key).unwrap();
+    assert!(!details["customName"].is_null());
+    assert_eq!(details["config"]["ranked"], false);
+    assert!(!details.to_string().contains("wasm"));
+    for uid in ["alice", "bob"] {
+        crate::events::write(
+            &mut db,
+            uid,
+            "events.enter",
+            &json!({"id":key["id"],"enter":true}),
+        )
+        .unwrap();
+        crate::events::write(
+            &mut db,
+            uid,
+            "events.check",
+            &json!({"id":key["id"],"checked":true}),
+        )
+        .unwrap();
+    }
+    let mut db: Db = serde_json::from_value(serde_json::to_value(db).unwrap()).unwrap();
+    crate::events::write(&mut db, "alice", "events.advance", &key).unwrap();
+    for i in 0..2 {
+        let event = crate::events::read(&db, "bob", "events.get", &key).unwrap();
+        let room = json!({"id":event["tables"][0]["room"],"ready":true});
+        assert_eq!(event["tables"][0]["games"].as_array().unwrap().len(), i);
+        let waiting = read(&db, "alice", "play.room", &room).unwrap();
+        assert_eq!(waiting["eventPreset"], details["eventPreset"]);
+        assert!(read(&db, "eve", "play.room", &room).is_err());
+        assert!(
+            write(
+                &mut db,
+                "alice",
+                "play.config",
+                &json!({"id":room["id"],"config":{}})
+            )
+            .is_err()
+        );
+        for uid in ["alice", "bob"] {
+            write(&mut db, uid, "play.ready", &room).unwrap();
+        }
+        write(&mut db, "alice", "play.leave", &room).unwrap();
+    }
+    let final_result = crate::events::read(&db, "bob", "events.get", &key).unwrap();
+    assert_eq!(final_result["status"], "ended");
+    assert_eq!(final_result["standings"][0]["user"]["id"], "bob");
 }

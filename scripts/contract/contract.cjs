@@ -640,6 +640,11 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   assert.equal(applied.players.length, 2)
   await first('play.leave', reuse)
   await second('play.leave', reuse)
+  const eventTemplate = {
+    ...select, name: 'Template league', mode: 'league', preset: 'standard', start: Date.now(),
+  }
+  await first('events.create', eventTemplate, false)
+  const templateLeague = await second('events.create', eventTemplate)
   await second('play.deleteTemplate', { template: ruleSnapshot.id })
   await second('play.bot', { ...custom, policy: { buildId: work.id } }, false)
   await second('play.bot', { ...custom, policy: { buildId: forDoubt.id } })
@@ -933,6 +938,11 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
   await peer('trial.close', { slot: 2 })
   compiler = await listen(compilerPath)
   await owner('rules.delete', pinned)
+  const frozen = await peer('events.get', templateLeague)
+  assert.deepEqual(frozen.eventPreset, ruleSnapshot.eventBundle.preset)
+  assert.equal(frozen.config.ranked, false)
+  assert(!JSON.stringify(frozen).includes('"wasm"'))
+  await peer('events.cancel', templateLeague)
   await peer('play.create', { buildId: savedBuild.buildId }, false)
   assert.equal((await owner('play.room', mine)).players[1].botKind, 'custom')
   await owner('play.config', { ...mine, config: { first: 1 } })
@@ -1478,6 +1488,46 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
       onsite,
       spectatorHands: !onsite,
     })
+  const series = await createEvent(false)
+  const manager = { ...series, uid: other.me.id, grant: true }
+  await peer('events.host', manager, false)
+  await owner('events.chat', { ...series, body: '受付中' })
+  assert.equal((await peer('events.get', series)).chat, undefined)
+  await peer('events.chat', { ...series, body: '非参加者' }, false)
+  await owner('events.host', manager)
+  const seriesDetail = await peer('events.get', series)
+  assert(seriesDetail.host)
+  assert.equal(seriesDetail.chat[0].body, '受付中')
+  const update = {
+    ...series, version: seriesDetail.version, name: '二本先取', preset: 'standard', mode: 'league',
+    start: seriesDetail.start, target: 2, config: {
+      settings: { ...seriesDetail.config.settings, handSize: 6 },
+      clock: { mode: 'fischer', seconds: 90, increment: 3 }, first: 1, ranked: true,
+    },
+  }
+  await peer('events.update', update)
+  await owner('events.update', update, false)
+  await peer('events.bot', { ...series, level: 2 })
+  await owner('events.enter', { ...series, enter: true })
+  await owner('events.check', { ...series, checked: true })
+  await peer('events.advance', series)
+  const current = await owner('events.get', series)
+  await owner('events.update', { ...update, version: current.version }, false)
+  const initial = { id: current.tables[0].room }
+  const waiting = await owner('play.room', initial)
+  assert.equal(waiting.config.settings.handSize, 6)
+  assert.equal(waiting.config.ranked, false)
+  assert.equal(waiting.eventId, series.id)
+  await owner('play.ready', { ...initial, ready: true })
+  await owner('play.leave', initial)
+  const nextBoard = (await peer('events.get', series)).tables[0]
+  assert.equal(nextBoard.games[0].room, initial.id)
+  assert.equal(nextBoard.winner, '')
+  assert.notEqual(nextBoard.room, initial.id)
+  assert.deepEqual((await owner('play.room', { id: nextBoard.room })).config.clock, update.config.clock)
+  await peer('events.withdraw', series, false)
+  await owner('events.withdraw', series)
+  assert.equal((await peer('events.get', series)).status, 'ended')
   const cancel = await createEvent(true)
   await owner('events.cancel', cancel)
   for (const onsite of [true, false]) {

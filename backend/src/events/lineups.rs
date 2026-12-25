@@ -27,7 +27,7 @@ impl Event {
     }
 
     pub(super) fn eligible(&self, db: &Db, uid: &str) -> bool {
-        if self.round > 0 {
+        if self.round > 0 || self.bots.contains_key(uid) {
             return true;
         }
         if !active(db, uid) {
@@ -214,7 +214,7 @@ impl Event {
             .ok_or("受付するか取り消すかを選んでください。")?;
         let club = field(data, "club");
         let user = field(data, "uid");
-        let host = uid == self.owner;
+        let host = self.host(uid);
         let targets = if !club.is_empty() {
             if !(host && self.onsite && self.team_size > 1 && user.is_empty()) {
                 return Err("まとめて受付できるのは対面団体戦の主催者だけです。1人ずつチェックインしてください。".into());

@@ -378,7 +378,7 @@ test('online tournament publishes the organizer’s hand setting and live chat',
   }
 })
 
-test('in-person event runs from enrollment to a PDF award', async ({ page, browser }) => {
+test('in-person event runs from enrollment to final standings', async ({ page, browser }) => {
   const other = await browser.newPage({ viewport: { width: 360, height: 780 } })
   try {
     const host = await register(page)
@@ -412,15 +412,10 @@ test('in-person event runs from enrollment to a PDF award', async ({ page, brows
     await expect(page.locator('main')).not.toContainText(/承認|控え/)
     await expect(button(page, '数譜を保存')).toBeVisible()
     await link(page, '大会に戻る').click()
-    await expect(other.getByRole('columnheader', { name: '賞状' })).toBeVisible()
+    await expect(other.getByRole('columnheader', { name: '順位' })).toBeVisible()
     await expect(other.locator('tbody tr').first()).toContainText(winner)
     await fits(other)
-    const pending = page.waitForEvent('download')
-    await button(page, 'PDF').first().click()
-    const download = await pending
-    const bytes = []
-    for await (const chunk of await download.createReadStream()) bytes.push(chunk)
-    expect(Buffer.concat(bytes).toString('latin1')).toMatch(/^%PDF-1.4[\s\S]*%%EOF\n$/)
+    await expect(button(page, 'PDF')).toHaveCount(0)
   } finally {
     await other.close()
   }

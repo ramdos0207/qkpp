@@ -27,8 +27,8 @@
       (e) =>
         (!filter || e.status === filter) &&
         (!kind || (kind === 'team' ? e.teamSize > 1 : e.teamSize === 1)) &&
-        (!mine || e.owner.id === $me.id || e.joined) &&
-        [e.name, e.owner.name, e.venue].some((v) =>
+        (!mine || e.host || e.joined) &&
+        [e.name, e.owner.name, e.venue, ...e.hosts.map((h) => h.name)].some((v) =>
           v.toLowerCase().includes(term.trim().toLowerCase()),
         ),
     ),

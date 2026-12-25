@@ -25,6 +25,7 @@
     return map
   }
   const team = $derived(event.teamSize > 1)
+  const league = $derived(event.mode === 'league')
   const bracket = $derived(event.mode === 'knockout')
   const tables = $derived(new Map(event.tables.map((t) => [t.id, t])))
   const clubs = $derived(new Map(event.teams.map((t) => [t.id, t.name])))
@@ -32,17 +33,23 @@
   const visible = $derived(
     event.fixtures.filter((f) => (!mine || f.sides.includes(owned)) && (!pending || !f.complete)),
   )
-  const rounds = $derived(
-    bracket ? Array.from({ length: event.round }, (_, i) => i + 1) : [round || event.round],
-  )
   const groups = $derived(buckets(visible))
+  const rounds = $derived(
+    league && !round
+      ? [...groups.keys()].sort((a, b) => a - b)
+      : bracket
+        ? Array.from({ length: event.round }, (_, i) => i + 1)
+        : [round || event.round],
+  )
 </script>
 
 <div class="row filters">
   {#if !bracket}
     <select aria-label="表示する回戦" bind:value={round}>
-      <option value={0}>第{event.round}回戦（最新）</option>
-      {#each Array.from({ length: Math.max(0, event.round - 1) }) as _, i}<option value={i + 1}>
+      <option value={0}>{league ? '全回戦' : '第' + event.round + '回戦（最新）'}</option>
+      {#each Array.from({ length: Math.max(0, event.round - (league ? 0 : 1)) }) as _, i}<option
+          value={i + 1}
+        >
           第{i + 1}回戦
         </option>{/each}
     </select>
@@ -58,13 +65,14 @@
 <div class:bracket class:team class="page">
   {#each rounds as number}
     <section class="stack">
-      {#if bracket}<h2>第{number}回戦</h2>{/if}
+      {#if bracket || league}<h2>第{number}回戦</h2>{/if}
       <div class="matches">
         {#each groups.get(number) || [] as fixture (fixture.id)}
           <article class="fixture stack" class:mine={fixture.sides.includes(owned)}>
             {#if fixture.sides.length === 1}
               <div class="spread">
-                <b>{(team ? clubs : names).get(fixture.sides[0])}</b><span class="tag">不戦勝</span>
+                <b>{(team ? clubs : names).get(fixture.sides[0])}</b>
+                <span class="tag">{bracket ? `シード（第${number + 1}回戦へ）` : '不戦勝'}</span>
               </div>
             {:else}
               {#if team}
@@ -89,7 +97,7 @@
         {:else}<small class="muted">該当する対戦はありません。</small>{/each}
       </div>
     </section>
-  {/each}
+  {:else}<small class="muted">該当する対戦はありません。</small>{/each}
 </div>
 
 <style>
