@@ -208,10 +208,13 @@ setInterval(() => {
 }, 640)
 
 type PlayChange = { table: boolean; lobby: boolean; notices: boolean }
+export class ComputeBusyError extends Error {}
+
 type Reply = {
   id: number
   ok: boolean
   error?: string
+  code?: 'compute_busy'
   data: any
   changed?: boolean
   play?: PlayChange
@@ -453,6 +456,7 @@ export async function connect() {
       pending.delete(message.id)
       clearTimeout(task.timer)
       if (message.ok) task.resolve(message.data)
+      else if (message.code === 'compute_busy') task.reject(new ComputeBusyError(message.error))
       else task.reject(new Error(message.error))
     }
     ws.onclose = () => {

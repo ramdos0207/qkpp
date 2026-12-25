@@ -1,6 +1,7 @@
 //! QK++ game server. Only data projected for the requesting identity is exposed.
 mod auth;
 mod compiler;
+mod compute;
 mod events;
 mod learning;
 mod play;
@@ -136,7 +137,7 @@ struct Server {
     changed: watch::Sender<u64>,
     activity: tokio::sync::broadcast::Sender<Arc<play::Activity>>,
     revocations: tokio::sync::broadcast::Sender<transport::Revocation>,
-    compute: Arc<Semaphore>,
+    compute: compute::Pool,
     seed: std::sync::Mutex<play::seed::Progress>,
     passwords: Arc<Semaphore>,
     limiter: transport::Limiter,
@@ -153,7 +154,7 @@ impl Server {
             changed,
             activity: tokio::sync::broadcast::channel(64).0,
             revocations: tokio::sync::broadcast::channel(64).0,
-            compute: Arc::new(Semaphore::new(4)),
+            compute: Default::default(),
             seed: Default::default(),
             passwords: Arc::new(Semaphore::new(2)),
             limiter: Default::default(),

@@ -168,6 +168,7 @@ paths:
         セッション発行後に同じオリジンから接続し、UTF-8 JSONのテキストメッセージを送信します。
         クライアントは各操作に符号なし整数 id を付けます。返信には同じ id が入ります。
         成功時は ok=true と data、失敗時は ok=false と error を受け取ります。
+        計算枠を取得できない場合は操作開始前に code=compute_busy を返します。待機は最大3秒で、待機列が満員なら即座に返します。
         独立して届く {"changed":true} は状態変更の合図です。必要な画面の読み取りを再実行してください。
         changed に play がある場合は、true の項目だけ再取得します。table は直近の play.room（form・replayIndex なし）で取得した対局中の卓、
         lobby は play.lobby、notices は me と notices.list に対応します。play を省略した通知は画面全体が対象です。
@@ -224,6 +225,7 @@ paths:
             effect: temporary
             description: |
               slot は接続内だけで有効な番号です。同時に4卓まで保持し、切断時にすべて破棄します。
+              code=compute_busy のときだけ、同じ接続で未実行のコマンドを再送できます。通信断や応答の欠落は再送の対象外です。
               start・position・events.start で同じ番号の卓を置き換えます。
               通常の部屋を参照せず、保存、通知、対局履歴、図鑑、成績の更新は行いません。
               公式卓の検討では全席を操作でき、analyze で手札・山札を含む検討結果を取得できます。
@@ -1382,6 +1384,7 @@ components:
         id: {type: integer, minimum: 0}
         ok: {const: false}
         error: {type: string}
+        code: {const: compute_busy, description: WebSocketで計算枠を取得できず、操作を開始しなかった場合だけ付与します。}
     ClientMessage:
       type: object
       description: data の指定が不要な操作では省略できます。op ごとの型は /api/ws の x-websocket.operations を参照してください。

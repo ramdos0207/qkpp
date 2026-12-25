@@ -1,5 +1,5 @@
 import { get } from 'svelte/store'
-import { call, connectionId, online } from '../app'
+import { call, ComputeBusyError, connectionId, online } from '../app'
 
 let serial = 0
 let nextRequest = 0
@@ -10,6 +10,8 @@ export class TrialSession {
   private connection?: number
   private closed = false
   private busy = false
+
+  constructor(private readonly options: { retryBusy?: boolean } = {}) {}
 
   get lost() {
     return this.closed || (this.connection !== undefined && this.connection !== connectionId())
@@ -35,10 +37,20 @@ export class TrialSession {
       if (!get(online)) throw new Error('接続していません。通信が戻ってからお試しください。')
       if (op === 'start' || op === 'position' || op === 'events.start')
         this.connection = connectionId()
-      if (this.lost) throw new Error('接続が切れたため、試し対局を開始し直してください。')
-      const result = await call<T>('trial.run', { slot: this.slot, command: { ...args, op } })
-      if (this.closed) throw new Error('試し対局を終了しました。')
-      return result
+      const data = { slot: this.slot, command: { ...args, op } }
+      for (let attempt = 0; ; attempt++) {
+        if (this.lost) throw new Error('接続が切れたため、試し対局を開始し直してください。')
+        try {
+          const result = await call<T>('trial.run', data)
+          if (this.closed) throw new Error('試し対局を終了しました。')
+          return result
+        } catch (error) {
+          // Only a pre-execution rejection guarantees the move wasn't applied.
+          if (!this.options.retryBusy || !(error instanceof ComputeBusyError) || attempt >= 3)
+            throw error
+          await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt))
+        }
+      }
     } finally {
       this.busy = false
     }

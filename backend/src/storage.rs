@@ -58,7 +58,6 @@ pub enum Store {
 pub struct Postgres {
     writer: Mutex<Client>,
     readers: [Mutex<Client>; 4],
-    aggregates: tokio::sync::Semaphore,
     closed: Arc<AtomicBool>,
 }
 
@@ -101,7 +100,6 @@ impl Postgres {
             Self {
                 writer: Mutex::new(writer),
                 readers,
-                aggregates: tokio::sync::Semaphore::new(2),
                 closed,
             },
             live,
@@ -194,12 +192,6 @@ impl Server {
     ) -> std::result::Result<(Db, Option<Reply>), String> {
         let Store::Postgres(pg) = &self.store else {
             return Ok((self.db.read().await.clone(), None));
-        };
-        // Leave readers available for live tables even during site-wide reports.
-        let _permit = if op.starts_with("stats.") {
-            Some(pg.aggregates.acquire().await.expect("open semaphore"))
-        } else {
-            None
         };
         let mut client = pg.reader().await;
         let tx = client

@@ -1,4 +1,4 @@
-use crate::{App, Reply, auth};
+use crate::{App, Reply, auth, compute, storage::Store};
 use axum::{
     Json, Router,
     extract::{
@@ -152,7 +152,12 @@ struct Request {
 // local to this socket, including when two tabs share a session cookie.
 type Trials = HashMap<u32, qk_engine::Trial>;
 
-async fn trial(server: &App, trials: &mut Trials, op: &str, mut data: Value) -> Reply {
+async fn trial(
+    trials: &mut Trials,
+    op: &str,
+    mut data: Value,
+    slot: Option<compute::Permit>,
+) -> Reply {
     let id = data["slot"]
         .as_u64()
         .and_then(|id| u32::try_from(id).ok())
@@ -165,12 +170,7 @@ async fn trial(server: &App, trials: &mut Trials, op: &str, mut data: Value) -> 
         return Err("試し対局を閉じてから新しい卓を開いてください。".into());
     }
     let command = data["command"].take();
-    let permit = server
-        .compute
-        .clone()
-        .acquire_owned()
-        .await
-        .map_err(|_| "計算を続けられません。再接続してください。")?;
+    let permit = slot.expect("trial.run requires a compute permit");
     let mut table = trials.remove(&id).unwrap_or_default();
     let (table, reply) = tokio::task::spawn_blocking(move || {
         let _permit = permit;
@@ -186,6 +186,42 @@ async fn trial(server: &App, trials: &mut Trials, op: &str, mut data: Value) -> 
     reply
 }
 
+async fn dispatch(
+    server: &App,
+    uid: &str,
+    token: &str,
+    ip: IpAddr,
+    request: Request,
+    trials: &mut Trials,
+) -> Value {
+    use compute::Kind;
+    let id = request.id;
+    let kind = match request.op.as_str() {
+        op if op.starts_with("stats.") && matches!(server.store, Store::Postgres(_)) => {
+            Some(Kind::Aggregate)
+        }
+        "trial.run" | "play.review" | "play.estimates" | "play.decisions" | "stats.book"
+        | "stats.detail" | "stats.history" | "stats.leaders" | "stats.numbers"
+        | "stats.replies" | "learn.verify" | "learn.move" => Some(Kind::Compute),
+        _ => None,
+    };
+    // Only admission failures carry this code. A trial can safely resend
+    // the identical command because no snapshot or trial has been touched.
+    let slot = if let Some(kind) = kind {
+        let Some(slot) = server.compute.acquire(uid, kind).await else {
+            return json!({"id":id, "ok":false, "code":"compute_busy",
+                "error":"計算が混み合っています。少し待ってからもう一度お試しください。"});
+        };
+        Some(slot)
+    } else {
+        None
+    };
+    response(
+        id,
+        process(server, uid, token, ip, request, trials, slot).await,
+    )
+}
+
 async fn process(
     server: &App,
     uid: &str,
@@ -193,6 +229,7 @@ async fn process(
     ip: IpAddr,
     request: Request,
     trials: &mut Trials,
+    slot: Option<compute::Permit>,
 ) -> Reply {
     if request.op.len() > 64 {
         return Err("操作を確認できません。再読み込みしてください。".into());
@@ -316,7 +353,7 @@ async fn process(
             )?;
         }
         drop(view);
-        let result = trial(server, trials, &op, data).await;
+        let result = trial(trials, &op, data, slot).await;
         if server.identify(token).await.as_deref() != Some(uid) {
             return Err("再度ログインしてください。".into());
         }
@@ -324,28 +361,9 @@ async fn process(
     }
     // Expensive projections such as move analysis run on an immutable
     // snapshot. No other table has to wait for a reader to finish searching.
-    if matches!(
-        op.as_str(),
-        "play.review"
-            | "play.estimates"
-            | "play.decisions"
-            | "stats.book"
-            | "stats.detail"
-            | "stats.history"
-            | "stats.leaders"
-            | "stats.numbers"
-            | "stats.replies"
-            | "learn.verify"
-            | "learn.move"
-    ) {
+    if let Some(slot) = slot {
         let snapshot = view;
         let who = uid.to_owned();
-        let slot = server
-            .compute
-            .clone()
-            .acquire_owned()
-            .await
-            .map_err(|_| "計算を続けられません。再接続してください。")?;
         let result = tokio::task::spawn_blocking(move || {
             let _slot = slot;
             snapshot.read(&who, &op, &data)
@@ -404,16 +422,15 @@ async fn run(
                         count+=1;
                         if count>60{break}
                         let Ok(req)=serde_json::from_str::<Request>(&bytes) else{break};
-                        let id=req.id;
                         let room = req.op == "play.room" && req.data.get("form").is_none()
                             && req.data.get("replayIndex").is_none();
-                        let result=process(&server,&uid,&token,ip,req,&mut trials).await;
+                        let result=dispatch(&server,&uid,&token,ip,req,&mut trials).await;
                         if room {
-                            table = result.as_ref().ok()
+                            table = result.get("data")
                                 .filter(|view| view["phase"] == "playing")
                                 .and_then(|view| view["id"].as_str()).map(str::to_owned);
                         }
-                        if !send(&mut socket,Message::Text(response(id,result).to_string().into())).await {break}
+                        if !send(&mut socket,Message::Text(result.to_string().into())).await {break}
                     }
                     Message::Close(_)=>break,
                     _=>{}
@@ -463,5 +480,79 @@ async fn run(
         db.peers.remove(&uid);
         db.online.remove(&uid);
         server.refresh();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Db, Server, User, now};
+    use std::task::{Context, Waker};
+
+    #[tokio::test]
+    async fn busy_is_only_reported_before_execution_and_preserves_the_trial() {
+        let mut db = Db::default();
+        db.users.insert("a".into(), User::default());
+        db.sessions.insert(
+            "token".into(),
+            auth::Session {
+                uid: "a".into(),
+                expires: now() + 60_000,
+            },
+        );
+        let server = Server::new(Store::Memory, db, None);
+        let ip = IpAddr::from([127, 0, 0, 1]);
+        let mut trials = Trials::new();
+        let request = |op: &str, command: Value| Request {
+            id: 7,
+            op: op.into(),
+            data: json!({"slot":1, "command":command}),
+        };
+        let start = request(
+            "trial.run",
+            json!({"op":"start","players":2,"first":0,"seed":57,"settings":{}}),
+        );
+        assert_eq!(
+            dispatch(&server, "a", "token", ip, start, &mut trials).await["ok"],
+            true
+        );
+        let draw = || {
+            request(
+                "trial.run",
+                json!({"op":"action","index":0,"action":{"type":"draw"}}),
+            )
+        };
+        {
+            let pool = &server.compute;
+            let _first = pool.acquire("a", compute::Kind::Compute).await.unwrap();
+            let _second = pool.acquire("a", compute::Kind::Compute).await.unwrap();
+            let mut waiting = [0, 1].map(|_| Box::pin(pool.acquire("a", compute::Kind::Compute)));
+            for slot in &mut waiting {
+                assert!(
+                    slot.as_mut()
+                        .poll(&mut Context::from_waker(Waker::noop()))
+                        .is_pending()
+                );
+            }
+            for req in [draw(), request("play.review", Value::Null)] {
+                let busy = dispatch(&server, "a", "token", ip, req, &mut trials).await;
+                assert_eq!(busy["id"], 7);
+                assert_eq!(busy["ok"], false);
+                assert_eq!(busy["code"], "compute_busy");
+                assert!(busy["error"].is_string());
+            }
+            let close = request("trial.close", Value::Null);
+            assert_eq!(
+                dispatch(&server, "a", "token", ip, close, &mut Trials::new()).await["ok"],
+                true
+            );
+        }
+        assert_eq!(
+            dispatch(&server, "a", "token", ip, draw(), &mut trials).await["ok"],
+            true
+        );
+        let stale = dispatch(&server, "a", "token", ip, draw(), &mut trials).await;
+        assert_eq!(stale["ok"], false);
+        assert!(stale.get("code").is_none());
     }
 }

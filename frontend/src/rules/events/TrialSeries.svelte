@@ -41,7 +41,7 @@
   )
   let games: GameResult[] = $state([])
   let moves = $state(0)
-  const trial = new EventTrial()
+  const trial = new EventTrial({ retryBusy: true })
   let heading = $state<HTMLHeadingElement>()!
   let running = $state(true)
   let error = $state('')

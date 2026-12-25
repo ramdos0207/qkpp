@@ -234,3 +234,62 @@ test('a published version supplies only the opponent strategy', async ({ page })
   ).toContainText('100.0%')
   expect(requests).toEqual(['rules.list', 'rules.get', 'rules.get', 'rules.get'])
 })
+
+test('series retries only unstarted commands and stops retrying on cancellation or exhaustion', async ({
+  page,
+}) => {
+  const commands: object[] = []
+  let reject = true
+  let permanent = false
+  await page.routeWebSocket('**/api/ws', (client) => {
+    const server = client.connectToServer()
+    client.onMessage((frame) => {
+      const { op, data, id } = JSON.parse(frame.toString())
+      if (op !== 'trial.run' || data.command.op !== 'events.bot') return server.send(frame)
+      commands.push(data)
+      if (!reject) return server.send(frame)
+      client.send(
+        JSON.stringify({
+          id,
+          ok: false,
+          error: '計算が混み合っています。',
+          code: permanent ? undefined : 'compute_busy',
+        }),
+      )
+      if (commands.length === 1) reject = false
+    })
+  })
+  const button = controls(page)
+  await page.goto('/#/rules/compose/minimal')
+  await button('席とbotを設定').click()
+  await button('全席をbotに').click()
+  await button('設定を終える').click()
+  await page.getByLabel('配札数', { exact: true }).fill('1')
+  await page.getByLabel('1局の上限手数').fill('1')
+  await button('botで連戦する').click()
+  await expect(page.getByText(/完了/).first()).toBeVisible({ timeout: 25000 })
+  expect(commands.length).toBeGreaterThan(1)
+  expect(commands[1]).toEqual(commands[0])
+  await button('編集に戻る').click()
+
+  reject = true
+  permanent = true
+  const before = commands.length
+  await button('botで連戦する').click()
+  await expect(page.getByRole('alert')).toContainText('計算が混み合っています。')
+  expect(commands).toHaveLength(before + 1)
+  await button('編集に戻る').click()
+
+  permanent = false
+  await button('botで連戦する').click()
+  await expect(page.getByRole('alert')).toContainText('計算が混み合っています。')
+  expect(commands).toHaveLength(before + 5)
+  await button('編集に戻る').click()
+
+  await button('botで連戦する').click()
+  await expect.poll(() => commands.length, { intervals: [10] }).toBe(before + 6)
+  await button('連戦を止める').click()
+  await expect(page.getByText(/中断/)).toBeVisible()
+  await page.waitForTimeout(350)
+  expect(commands).toHaveLength(before + 6)
+})

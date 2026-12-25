@@ -61,6 +61,11 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
     ajv.compile(op.request)
     ajv.compile(op.result)
   }
+  // The server unit test fills the queue deterministically. Validate the wire
+  // contract here without depending on the speed of concurrent bot searches.
+  const busy = { id: 7, ok: false, code: 'compute_busy', error: '計算が混み合っています。' }
+  validate(socket.response, busy, 'compute admission failure')
+  assert.equal(ajv.compile(socket.response)({ ...busy, code: 'unknown' }), false)
   const built = buildServer()
   const dir = mkdtempSync(join(tmpdir(), 'qk-contract-'))
   // Concurrent Cargo builds may replace the executable between restarts.
@@ -220,6 +225,7 @@ test('QK++ HTTP and WebSocket contract', { timeout: 600_000 }, async (t) => {
             continue
           }
           assert.equal(body.id, request.id, op)
+          assert.equal(body.code, undefined, op + ' must not report a pre-execution rejection')
           assert.equal(body.ok, success, op + ' ' + (body.error || ''))
           if (success) {
             validate(schema.result, body.data, op + ' result')
