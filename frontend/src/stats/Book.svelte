@@ -8,63 +8,26 @@
   import { legacyPrimeCharts } from '../destinations'
   import { primeCollections, type PrimeCollection } from './primeCharts'
   import PrimeChart from './PrimeChart.svelte'
-  import { ChevronRight, Search } from 'lucide-svelte'
+  import { ChevronRight, Search } from '@lucide/svelte'
 
-  export let sky = false
-  $: maxCards = $route[1] === 'primes' ? 2 : legacyPrimeCharts.get('stats/' + $route[1])
-  let scope = 'me'
-  let filter = 'all'
-  let search = ''
-  let order = 'latest'
-  let size = 0
-  let cards = 0
-  let excludePlayedPrimes = false
+  interface Props {
+    sky?: boolean
+  }
+
+  let { sky = false }: Props = $props()
+  let scope = $state('me')
+  let filter = $state('all')
+  let search = $state('')
+  let order = $state('latest')
+  let size = $state(0)
+  let cards = $state(0)
+  let excludePlayedPrimes = $state(false)
   const limit = 36
-  let page = 0
-  $: handle = $route[2] || ''
-  $: subjectParams = { scope, handle: scope === 'all' ? '' : handle }
-  $: request = query<Book>('stats.book', { ...subjectParams, view: 'summary' }, !sky)
-  $: night = query<SkyBook>('stats.book', { ...subjectParams, view: 'sky' }, sky)
-  $: book = $request.data
-  $: collections = book && !sky ? primeCollections(book) : []
-  $: collection = collections.find((c) => c.cards === maxCards)
-  $: own = scope === 'me' && (!handle || handle === $me.handle)
-  $: subject = scope === 'all' ? '*' : own ? '' : handle
-  $: suffix = handle ? '/' + handle : ''
-  $: if (!own && filter === 'studied') filter = 'all'
-  $: if (book && size && !book.sizes.includes(size)) size = 0
-  $: if (book && cards && !book.cards.includes(cards)) cards = 0
-  $: if (
-    scope === 'all' &&
-    !['all', 'primes', 'composites', 'hnp', 'discoveries', 'play', 'miss'].includes(filter)
-  )
-    filter = 'all'
-  $: digits = search.normalize('NFKC').trim()
-  $: playedPrimesLabel = scope === 'all' ? '発見された素数' : '実戦で出した素数'
-  $: options = { digits, size, cards, excludePlayed: excludePlayedPrimes, kind: filter, order }
-  $: resetPage(options, subjectParams)
+  let page = $state(0)
   function resetPage(..._inputs: unknown[]) {
     page = 0
   }
-  $: filtered = !!(
-    digits ||
-    size ||
-    cards ||
-    excludePlayedPrimes ||
-    filter !== 'all' ||
-    order !== 'latest'
-  )
-  $: usePage = !sky && !maxCards && (filtered || page > 0)
-  $: results = query<BookPage>(
-    'stats.book',
-    { ...subjectParams, view: 'page', filter: { ...options, offset: page * limit } },
-    usePage,
-    digits ? 180 : 0,
-  )
-  $: current = usePage ? $results.data : book
-  $: visible = current?.entries ?? []
-  let matched = 0
-  $: if (current) matched = current.matched
+  let matched = $state(0)
   function find() {
     if (!/^(0|[1-9][0-9]{0,511})$/.test(digits)) {
       toast('0以上の整数を512桁以内で入力してください。', true)
@@ -72,6 +35,63 @@
     }
     numberInfo(digits, subject)
   }
+  let maxCards = $derived($route[1] === 'primes' ? 2 : legacyPrimeCharts.get('stats/' + $route[1]))
+  const handle = $derived($route[2] || '')
+  const subjectParams = $derived({ scope, handle: scope === 'all' ? '' : handle })
+  const request = $derived(query<Book>('stats.book', { ...subjectParams, view: 'summary' }, !sky))
+  const night = $derived(query<SkyBook>('stats.book', { ...subjectParams, view: 'sky' }, sky))
+  const book = $derived($request.data)
+  const collections = $derived(book && !sky ? primeCollections(book) : [])
+  const collection = $derived(collections.find((c) => c.cards === maxCards))
+  const own = $derived(scope === 'me' && (!handle || handle === $me.handle))
+  const subject = $derived(scope === 'all' ? '*' : own ? '' : handle)
+  const suffix = $derived(handle ? '/' + handle : '')
+  $effect(() => {
+    if (!own && filter === 'studied') filter = 'all'
+  })
+  $effect(() => {
+    if (book && size && !book.sizes.includes(size)) size = 0
+  })
+  $effect(() => {
+    if (book && cards && !book.cards.includes(cards)) cards = 0
+  })
+  $effect(() => {
+    if (
+      scope === 'all' &&
+      !['all', 'primes', 'composites', 'hnp', 'discoveries', 'play', 'miss'].includes(filter)
+    )
+      filter = 'all'
+  })
+  const digits = $derived(search.normalize('NFKC').trim())
+  const playedPrimesLabel = $derived(scope === 'all' ? '発見された素数' : '実戦で出した素数')
+  const options = $derived({
+    digits,
+    size,
+    cards,
+    excludePlayed: excludePlayedPrimes,
+    kind: filter,
+    order,
+  })
+  $effect(() => {
+    resetPage(options, subjectParams)
+  })
+  const filtered = $derived(
+    !!(digits || size || cards || excludePlayedPrimes || filter !== 'all' || order !== 'latest'),
+  )
+  const usePage = $derived(!sky && !maxCards && (filtered || page > 0))
+  const results = $derived(
+    query<BookPage>(
+      'stats.book',
+      { ...subjectParams, view: 'page', filter: { ...options, offset: page * limit } },
+      usePage,
+      digits ? 180 : 0,
+    ),
+  )
+  const current = $derived(usePage ? $results.data : book)
+  const visible = $derived(current?.entries ?? [])
+  $effect(() => {
+    if (current) matched = current.matched
+  })
 </script>
 
 {#snippet progress(c: PrimeCollection)}
@@ -122,7 +142,7 @@
             class="progress-item"
             aria-labelledby={'limit-' + c.cards + ' progress-' + c.cards}
             aria-pressed={c.cards === maxCards}
-            on:click={() => (maxCards = c.cards)}
+            onclick={() => (maxCards = c.cards)}
           >
             {@render progress(c)}
           </button>
@@ -166,13 +186,19 @@
           <summary>2枚以下の素数（未達成{book.missing.length}種類）</summary>
           <div class="row">
             {#each book.missing as n}
-              <button class="num" on:click={() => numberInfo(n, subject)}>{n}</button>
+              <button class="num" onclick={() => numberInfo(n, subject)}>{n}</button>
             {/each}
           </div>
         </details>
       {/if}
       <div class="filters">
-        <form class="row" on:submit|preventDefault={find}>
+        <form
+          class="row"
+          onsubmit={(event) => {
+            event.preventDefault()
+            find()
+          }}
+        >
           <input
             bind:value={search}
             inputmode="numeric"
@@ -233,7 +259,7 @@
           <input type="checkbox" bind:checked={excludePlayedPrimes} />{playedPrimesLabel}を除く
         </label>
         <button
-          on:click={() => {
+          onclick={() => {
             size = cards = 0
             excludePlayedPrimes = false
             search = ''
@@ -252,7 +278,7 @@
       {:else if visible.length}
         <div class="grid">
           {#each visible as e (e.number)}
-            <button class="item stack" on:click={() => numberInfo(e.number, subject)}>
+            <button class="item stack" onclick={() => numberInfo(e.number, subject)}>
               <div class="spread">
                 <span class:accent={e.prime}>{verdict(e.number, e.prime)}</span>
                 {#if e.discovery}<b class="status-dot">新種発見</b>

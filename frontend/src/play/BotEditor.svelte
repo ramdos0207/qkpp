@@ -1,26 +1,40 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from 'svelte'
+  import { onDestroy, onMount, tick, untrack } from 'svelte'
   import { call, toast, cached, remember, me } from '../app'
   import CodeEditor from '../editor/CodeEditor.svelte'
   import { BuildError, offsetAt, type Issue } from '../editor/diagnostics'
   import { buildProject } from '../rules/events/event-trial'
   import { exampleBot, exampleId, examples } from './bot-sources'
   import { publicBots, type PublishedBot } from './bots'
-  import { ArrowUpRight } from 'lucide-svelte'
+  import { ArrowUpRight } from '@lucide/svelte'
 
-  export let buildId = ''
-  export let target: string | null
-  export let label: string
-  export let standalone = false
-  export let preset: string | undefined = target ?? undefined
-  export let level = 3
-  export let source = exampleBot(preset)
-  export let trial = false
-  export let changed = () => {}
-  let list: PublishedBot[] = []
-  let opened: PublishedBot | undefined
+  interface Props {
+    buildId?: string
+    target: string | null
+    label: string
+    standalone?: boolean
+    preset?: string
+    level?: number
+    source?: string
+    trial?: boolean
+    changed?: () => void
+  }
+
+  let {
+    buildId = $bindable(''),
+    target,
+    label,
+    standalone = false,
+    preset = target ?? undefined,
+    level = $bindable(3),
+    source = $bindable(exampleBot(preset)),
+    trial = false,
+    changed = () => {},
+  }: Props = $props()
+  let list: PublishedBot[] = $state([])
+  let opened = $state<PublishedBot>()
   const draftKey = 'bot-draft.' + $me.id
-  let draft = cached<{ source: string; level: number } | null>(draftKey, null)
+  let draft = $state(cached<{ source: string; level: number } | null>(draftKey, null))
   function saveDraft() {
     const next = { source, level }
     if (remember(draftKey, next)) {
@@ -28,26 +42,28 @@
       toast('botの下書きを保存しました。')
     } else error = '下書きを保存できません。端末の空き容量を確認してください。'
   }
-  let name = '',
-    selected = exampleId(preset),
-    error = ''
+  let name = $state(''),
+    selected = $state(untrack(() => exampleId(preset))),
+    error = $state('')
   let disposed = false
-  let busy = false
-  let built = ''
-  let code: CodeEditor
-  let issues: Issue[] = []
+  let busy = $state(false)
+  let built = $state('')
+  let code = $state<CodeEditor>()!
+  let issues: Issue[] = $state([])
   export async function report(problems: Issue[]) {
     error = ''
     issues = problems
     await tick()
     code?.focus(offsetAt(source, problems[0]))
   }
-  $: book = source.search(/^function remember\w+\(/m)
+  const book = $derived(source.search(/^function remember\w+\(/m))
   function jumpToBook() {
     code.focus(book)
   }
-  $: editPreset = target ?? preset
-  $: if (source !== built) buildId = ''
+  const editPreset = $derived(target ?? preset)
+  $effect(() => {
+    if (source !== built) buildId = ''
+  })
   async function refresh() {
     try {
       list = await publicBots()
@@ -179,14 +195,14 @@
         {/each}
       </select>
     </label>
-    <button disabled={busy} on:click={load}>コードを読み込む</button>
+    <button disabled={busy} onclick={load}>コードを読み込む</button>
   </div>
   <div class="stack code">
     <div class="spread">
       <strong>AssemblyScript</strong>
       <div class="row">
         {#if book >= 0}
-          <button class="link" disabled={busy} on:click={jumpToBook}>暗記表へ</button>
+          <button class="link" disabled={busy} onclick={jumpToBook}>暗記表へ</button>
         {/if}
         <a href="#/guide/bot-sdk" target="_blank" rel="noopener">
           bot SDK <ArrowUpRight size={16} />
@@ -198,7 +214,7 @@
       language="bot"
       file="bot"
       {issues}
-      on:input={() => (issues = [])}
+      oninput={() => (issues = [])}
       bind:this={code}
       bind:value={source}
       disabled={busy}
@@ -212,8 +228,8 @@
         {#each [1, 2, 3, 4, 5] as n}<option value={n}>{n}</option>{/each}
       </select>
     </label>
-    <button disabled={busy || !source.trim()} on:click={saveDraft}>botの下書きを保存</button>
-    <button class:primary={standalone} disabled={busy || !source.trim()} on:click={build}>
+    <button disabled={busy || !source.trim()} onclick={saveDraft}>botの下書きを保存</button>
+    <button class:primary={standalone} disabled={busy || !source.trim()} onclick={build}>
       ビルドする
     </button>
     {#if buildId}<small role="status">ビルド済みです。</small>{/if}
@@ -225,10 +241,10 @@
         <label class="field">
           作品名<input bind:value={name} maxlength="40" disabled={busy} />
         </label>
-        <button disabled={busy || !name.trim() || !buildId} on:click={publish}>公開する</button>
+        <button disabled={busy || !name.trim() || !buildId} onclick={publish}>公開する</button>
         {#if opened?.own}<small>別の作品名で公開すると、新しいbotになります。</small><button
             disabled={busy}
-            on:click={unpublish}
+            onclick={unpublish}
           >
             公開を取り消す
           </button>{/if}

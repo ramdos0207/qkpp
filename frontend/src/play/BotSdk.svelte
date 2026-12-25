@@ -135,17 +135,19 @@
       },
     },
   ]
-  let search = ''
-  $: query = search.trim().toLowerCase()
-  $: groups = sections
-    .map(({ title, note, entries }) => ({
-      title,
-      note,
-      rows: Object.entries(entries).filter(([name, text]) =>
-        (title + ' ' + name + ' ' + text).toLowerCase().includes(query),
-      ),
-    }))
-    .filter((group) => group.rows.length)
+  let search = $state('')
+  const query = $derived(search.trim().toLowerCase())
+  const groups = $derived(
+    sections
+      .map(({ title, note, entries }) => ({
+        title,
+        note,
+        rows: Object.entries(entries).filter(([name, text]) =>
+          (title + ' ' + name + ' ' + text).toLowerCase().includes(query),
+        ),
+      }))
+      .filter((group) => group.rows.length),
+  )
 </script>
 
 <div class="page">

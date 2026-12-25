@@ -1,18 +1,22 @@
 <script lang="ts">
-  import { Download, Upload, Save, X } from 'lucide-svelte'
+  import { Download, Upload, Save, X } from '@lucide/svelte'
   import { saveFile } from '../../browser'
   import type { Project } from './types'
 
-  export let project: Project
-  export let file: string
-  export let saveDraft: () => void
-  export let load: (next: Project) => void
+  interface Props {
+    project: Project
+    file: string
+    saveDraft: () => void
+    load: (next: Project) => void
+  }
+
+  let { project, file, saveDraft, load }: Props = $props()
 
   const format = 'QK++/preset/1'
-  let modal: HTMLDialogElement
-  let input: HTMLInputElement
-  let error = ''
-  $: filename = file ? file + '.ts' : 'preset.toml'
+  let modal = $state<HTMLDialogElement>()!
+  let input = $state<HTMLInputElement>()!
+  let error = $state('')
+  const filename = $derived(file ? file + '.ts' : 'preset.toml')
 
   function download(name: string, data: string) {
     saveFile(new Blob([data], { type: 'text/plain' }), name)
@@ -20,7 +24,7 @@
   async function read(list: FileList | null) {
     if (!list?.length) return
     try {
-      const next = structuredClone(project)
+      const next = $state.snapshot(project)
       for (const f of Array.from(list)) {
         if (f.size > 512 * 1024) throw Error('1ファイル512KiB以内にしてください。')
         if (f.name.endsWith('.json')) {
@@ -57,16 +61,16 @@
   }
 </script>
 
-<button on:click={() => modal.showModal()} aria-haspopup="dialog">ファイル</button>
-<dialog closedby="any" bind:this={modal} aria-label="ファイル" on:close={() => (error = '')}>
+<button onclick={() => modal.showModal()} aria-haspopup="dialog">ファイル</button>
+<dialog closedby="any" bind:this={modal} aria-label="ファイル" onclose={() => (error = '')}>
   <div class="stack">
     <div class="spread">
       <h2>ファイル</h2>
-      <button class="icon" aria-label="閉じる" on:click={() => modal.close()}>
+      <button class="icon" aria-label="閉じる" onclick={() => modal.close()}>
         <X size={20} />
       </button>
     </div>
-    <button on:click={() => input.click()}><Upload size={16} />ファイルを読み込む</button>
+    <button onclick={() => input.click()}><Upload size={16} />ファイルを読み込む</button>
     <input
       hidden
       bind:this={input}
@@ -74,7 +78,7 @@
       aria-label="プリセットのファイル"
       accept=".ts,.toml,.json"
       multiple
-      on:change={() => read(input.files)}
+      onchange={() => read(input.files)}
     />
     <small class="muted">
       一式の .json または TOML とルールの .ts ファイル
@@ -83,7 +87,7 @@
     {#if error}<p role="alert" class="error">{error}</p>{/if}
     <hr />
     <button
-      on:click={() => {
+      onclick={() => {
         modal.close()
         saveDraft()
       }}
@@ -94,7 +98,7 @@
     <hr />
     <div class="row">
       <button
-        on:click={() =>
+        onclick={() =>
           download(
             'preset.qk.json',
             JSON.stringify({ format, toml: project.toml, sources: project.sources }, null, 2),
@@ -105,7 +109,7 @@
       <small class="muted">preset.qk.json</small>
     </div>
     <div class="row">
-      <button on:click={() => download(filename, file ? project.sources[file] : project.toml)}>
+      <button onclick={() => download(filename, file ? project.sources[file] : project.toml)}>
         <Download size={16} />このファイルを書き出す
       </button>
       <small class="muted">{filename}</small>

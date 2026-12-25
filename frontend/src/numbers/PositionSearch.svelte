@@ -17,26 +17,30 @@
   import PositionExample from './PositionExample.svelte'
   import PositionSuite from './PositionSuite.svelte'
 
-  export let setup: Position
-  export let view: View
-  export let busy: boolean
-  export let send: Send
-  export let save: (() => void) | undefined
+  interface Props {
+    setup: Position
+    view: View
+    busy: boolean
+    send: Send
+    save: (() => void) | undefined
+  }
 
-  const symbolsOnly = cardsOnly(setup.settings)
-  const groups = filters(view.revolution)
+  let { setup, view, busy, send, save }: Props = $props()
+
+  const symbolsOnly = $derived(cardsOnly(setup.settings))
+  const groups = $derived(filters(view.revolution))
   const perPage = 6
-  let expanded = false
-  let picked: Picked[] = []
-  let checked: Checked[] = []
-  let analysis: PositionLab | undefined
-  let status = ''
-  let page = 0
-  let filter = 0
-  let error = ''
-  $: possibilities = orders(picked, symbolsOnly)
-  $: matches = checked.filter(groups[filter].matches)
-  $: rows = matches.slice(page * perPage, (page + 1) * perPage)
+  let expanded = $state(false)
+  let picked: Picked[] = $state([])
+  let checked: Checked[] = $state([])
+  let analysis = $state<PositionLab>()
+  let status = $state('')
+  let page = $state(0)
+  let filter = $state(0)
+  let error = $state('')
+  const possibilities = $derived(orders(picked, symbolsOnly))
+  const matches = $derived(checked.filter(groups[filter].matches))
+  const rows = $derived(matches.slice(page * perPage, (page + 1) * perPage))
 
   function clearResults() {
     status = error = ''
@@ -103,7 +107,7 @@
 
 <details
   bind:open={expanded}
-  on:toggle={(e) => {
+  ontoggle={(e) => {
     if (!e.currentTarget.open && analysis) stop('計算を一時停止しました。')
   }}
 >
@@ -118,7 +122,7 @@
             class="bare"
             aria-pressed={selected}
             disabled={!!analysis || busy || (!selected && picked.length >= 5)}
-            on:click={() => toggle(index)}
+            onclick={() => toggle(index)}
           >
             <Card {card} size={40} {selected} />
           </button>
@@ -129,7 +133,7 @@
           {#if p.card === 'X'}
             <label class="field">
               手札の{p.index + 1}枚目のX
-              <select disabled={!!analysis || busy} bind:value={p.as} on:change={clearResults}>
+              <select disabled={!!analysis || busy} bind:value={p.as} onchange={clearResults}>
                 <option value={null}>0〜13をすべて調べる</option>
                 {#each Array(14) as _, n}<option value={n}>{n}に固定</option>{/each}
               </select>
@@ -142,7 +146,7 @@
         <button
           class="link"
           disabled={!picked.length || !!analysis}
-          on:click={() => {
+          onclick={() => {
             picked = []
             clearResults()
           }}
@@ -159,10 +163,10 @@
       {:else if possibilities.length}
         <small class="muted">同じ並びと同じ宣言はまとめます。スートの違う札は区別します。</small>
         {#if analysis}
-          <div><button on:click={() => stop('一時停止しました。')}>一時停止</button></div>
+          <div><button onclick={() => stop('一時停止しました。')}>一時停止</button></div>
         {:else if checked.length < possibilities.length}
           <div>
-            <button disabled={busy} on:click={run}>
+            <button disabled={busy} onclick={run}>
               {checked.length
                 ? '残り' + (possibilities.length - checked.length) + '通りを調べる'
                 : possibilities.length + '通りを調べる'}
@@ -178,7 +182,7 @@
         {/if}
         <label class="field">
           判定で絞り込む
-          <select bind:value={filter} on:change={() => (page = 0)}>
+          <select bind:value={filter} onchange={() => (page = 0)}>
             {#each groups as group, i}
               <option value={i}>{group.name}（{checked.filter(group.matches).length}件）</option>
             {/each}
@@ -186,9 +190,9 @@
         </label>
         {#if matches.length > perPage}
           <div class="spread">
-            <button disabled={!page} on:click={() => page--}>前へ</button>
+            <button disabled={!page} onclick={() => page--}>前へ</button>
             <small>{page * perPage + 1}〜{page * perPage + rows.length} / {matches.length}</small>
-            <button disabled={(page + 1) * perPage >= matches.length} on:click={() => page++}>
+            <button disabled={(page + 1) * perPage >= matches.length} onclick={() => page++}>
               次へ
             </button>
           </div>
@@ -202,7 +206,7 @@
               {#if result.move}
                 <button
                   disabled={busy || !!analysis}
-                  on:click={() => send('action', { index: view.log.length, action: result.action })}
+                  onclick={() => send('action', { index: view.log.length, action: result.action })}
                 >
                   この手を試す
                 </button>

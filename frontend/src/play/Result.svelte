@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { cardsOnly } from './mode'
-  import { Download, FileImage } from 'lucide-svelte'
+  import { Download, FileImage } from '@lucide/svelte'
   import { me, numberInfo, toast } from '../app'
   import { previousResult, rematch, type Active, type Send } from './api'
   import { saveScore, saveImage } from './download'
@@ -14,17 +15,23 @@
   import SaveTemplate from './SaveTemplate.svelte'
   import Share from './Share.svelte'
   import RuleLink from './RuleLink.svelte'
-  export let room: Active
-  export let busy: boolean
-  export let send: Send
-  export let secret: string
+  interface Props {
+    room: Active
+    busy: boolean
+    send: Send
+    secret: string
+  }
 
-  let opening = false
-  let anonymous = room.config.access !== 'public'
-  let saving = false
-  let customizing = false
-  $: moments = highlights(room)
-  $: chat = room.chat && (room.chat.length > 0 || room.players.filter((p) => !p.level).length > 1)
+  let { room, busy, send, secret }: Props = $props()
+
+  let opening = $state(false)
+  let anonymous = $state(untrack(() => room.config.access !== 'public'))
+  let saving = $state(false)
+  let customizing = $state(false)
+  const moments = $derived(highlights(room))
+  const chat = $derived(
+    room.chat && (room.chat.length > 0 || room.players.filter((p) => !p.level).length > 1),
+  )
   async function image() {
     saving = true
     try {
@@ -35,22 +42,27 @@
       saving = false
     }
   }
-  $: view = room.view
-  $: privateKey = room.config.access === 'private' ? room.key || secret : ''
-  $: replay = replayPath(room.id, room.practiceFrom || 0, false, privateKey)
-  $: own = room.result?.[$me.id]
-  $: mine = view.log
-    .slice(room.practiceFrom || 0)
-    .filter((m) => m.seat === room.me && !m.penalty && m.value && m.value !== 'X')
-  $: values = Array.from(new Set(mine.map((m) => m.value)))
-  $: classic = cardsOnly(room.config.settings)
-  $: rematchEnabled = !room.tournament && !room.practice
-  $: replayable = rematchEnabled && room.me !== null && room.players[room.me].uid === $me.id
-  $: quick =
+  const view = $derived(room.view)
+  const privateKey = $derived(room.config.access === 'private' ? room.key || secret : '')
+  const replay = $derived(replayPath(room.id, room.practiceFrom || 0, false, privateKey))
+  const own = $derived(room.result?.[$me.id])
+  const mine = $derived(
+    view.log
+      .slice(room.practiceFrom || 0)
+      .filter((m) => m.seat === room.me && !m.penalty && m.value && m.value !== 'X'),
+  )
+  const values = $derived(Array.from(new Set(mine.map((m) => m.value))))
+  const classic = $derived(cardsOnly(room.config.settings))
+  const rematchEnabled = $derived(!room.tournament && !room.practice)
+  const replayable = $derived(
+    rematchEnabled && room.me !== null && room.players[room.me].uid === $me.id,
+  )
+  const quick = $derived(
     replayable &&
-    !room.rematch &&
-    !room.config.ranked &&
-    room.players.every((p, i) => i === room.me || p.level > 0)
+      !room.rematch &&
+      !room.config.ranked &&
+      room.players.every((p, i) => i === room.me || p.level > 0),
+  )
   async function again(immediate = false) {
     if (busy || opening) return
     opening = true
@@ -80,11 +92,11 @@
       <a href={'#' + replay} class="button" class:primary={!replayable}>局後検討</a>
       {#if replayable}
         {#if quick}
-          <button class="primary" disabled={opening || busy} on:click={() => again(true)}>
+          <button class="primary" disabled={opening || busy} onclick={() => again(true)}>
             すぐに再戦
           </button>
         {/if}
-        <button class:primary={!quick} disabled={opening || busy} on:click={() => again()}>
+        <button class:primary={!quick} disabled={opening || busy} onclick={() => again()}>
           {room.rematch ? '再戦の部屋へ' : quick ? '設定を変えて再戦' : '再戦'}
         </button>
       {:else if room.me === null && room.players.some((p) => p.uid === $me.id)}
@@ -146,7 +158,7 @@
               <h2>{room.practice ? '練習で出した数' : 'この局で出会った数'}</h2>
               <div class="row">
                 {#each values as value}
-                  <button class="number" on:click={() => numberInfo(value)}>{value}</button>
+                  <button class="number" onclick={() => numberInfo(value)}>{value}</button>
                 {/each}
               </div>
             {/if}
@@ -155,7 +167,7 @@
                 <b>初めて出した素数</b>
                 {#each own.hnp as value}<button
                     class="link number"
-                    on:click={() => numberInfo(value)}
+                    onclick={() => numberInfo(value)}
                   >
                     {value}
                   </button>{/each}
@@ -166,7 +178,7 @@
                 <b class="status-dot">新種発見</b>
                 {#each own.discoveries as value}<button
                     class="link number"
-                    on:click={() => numberInfo(value)}
+                    onclick={() => numberInfo(value)}
                   >
                     {value}
                   </button>{/each}
@@ -187,11 +199,11 @@
       <section class="stack">
         <h2>数譜と共有</h2>
         <div class="row">
-          <button on:click={() => saveScore(room)}><Download size={16} />数譜を保存</button>
-          <button on:click={image} disabled={saving}>
+          <button onclick={() => saveScore(room)}><Download size={16} />数譜を保存</button>
+          <button onclick={image} disabled={saving}>
             <FileImage size={16} />結果画像を保存
           </button>
-          <button on:click={() => (customizing = true)}>画像を編集</button>
+          <button onclick={() => (customizing = true)}>画像を編集</button>
           <Share path={replay} label="リプレイリンク" share />
         </div>
         <label class="check">

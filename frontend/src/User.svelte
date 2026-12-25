@@ -23,34 +23,34 @@
   import AdminSeed from './AdminSeed.svelte'
   import { create } from './play/api'
   import { presets, type Preset } from './rules/types'
-  import { Search } from 'lucide-svelte'
+  import { Search } from '@lucide/svelte'
 
-  let email = '',
-    password = '',
-    newPassword = '',
-    deletePassword = '',
-    handle = '',
-    name = '',
-    favorite = '',
-    bio = '',
-    icon = ''
-  let iconFile: HTMLInputElement
-  let pendingIcon: Awaited<ReturnType<typeof prepareIcon>> | null | undefined
-  let readingIcon = false
-  $: iconUrl = pendingIcon === undefined ? $me.iconUrl : pendingIcon?.preview
-  let error = ''
-  let saving = false
-  let initialized = ''
-  let terms = false
-  let filter = 'all'
-  let search = ''
-  let q = ''
-  let privacy: Record<string, string> = {
+  let email = $state(''),
+    password = $state(''),
+    newPassword = $state(''),
+    deletePassword = $state(''),
+    handle = $state(''),
+    name = $state(''),
+    favorite = $state(''),
+    bio = $state(''),
+    icon = $state('')
+  let iconFile = $state<HTMLInputElement>()!
+  let pendingIcon = $state<Awaited<ReturnType<typeof prepareIcon>> | null>()
+  let readingIcon = $state(false)
+  const iconUrl = $derived(pendingIcon === undefined ? $me.iconUrl : pendingIcon?.preview)
+  let error = $state('')
+  let saving = $state(false)
+  let initialized = $state('')
+  let terms = $state(false)
+  let filter = $state('all')
+  let search = $state('')
+  let q = $state('')
+  let privacy: Record<string, string> = $state({
     profile: 'public',
     book: 'public',
     history: 'public',
     online: 'friends',
-  }
+  })
   const scopes = [
     ['profile', 'プロフィール'],
     ['book', '図鑑'],
@@ -58,44 +58,46 @@
     ['online', 'オンライン状態'],
   ]
   const pages = ['login', 'register', 'edit', 'privacy', 'settings', 'search', 'friends', 'admin']
-  $: section = $route[1] || ''
-  $: registering = section === 'register'
-  $: emailLogin = section === 'login' && $route[2] === 'email'
-  $: publicHandle = pages.includes(section) ? '' : section
-  $: mine = !publicHandle || publicHandle === $me.handle
-  $: pageKey = $me.id + '/' + $route.join('/')
-  $: if ($ready && initialized !== pageKey) {
-    initialized = pageKey
-    name = $me.name === 'ゲスト' ? '' : $me.name
-    email = $me.email || ''
-    favorite = $me.favorite || ''
-    icon = $me.icon || ''
-    pendingIcon = undefined
-    readingIcon = false
-    bio = $me.bio || ''
-    password = newPassword = deletePassword = error = ''
-    if ($route[2] === 'traq-error') {
-      error =
-        section === 'settings'
-          ? '退会できませんでした。登録時と同じtraQアカウントで認証してください。'
-          : 'traQでのログインが完了しませんでした。もう一度お試しください。'
+  const section = $derived($route[1] || '')
+  const registering = $derived(section === 'register')
+  const emailLogin = $derived(section === 'login' && $route[2] === 'email')
+  const publicHandle = $derived(pages.includes(section) ? '' : section)
+  const mine = $derived(!publicHandle || publicHandle === $me.handle)
+  const pageKey = $derived($me.id + '/' + $route.join('/'))
+  $effect(() => {
+    if ($ready && initialized !== pageKey) {
+      initialized = pageKey
+      name = $me.name === 'ゲスト' ? '' : $me.name
+      email = $me.email || ''
+      favorite = $me.favorite || ''
+      icon = $me.icon || ''
+      pendingIcon = undefined
+      readingIcon = false
+      bio = $me.bio || ''
+      password = newPassword = deletePassword = error = ''
+      if ($route[2] === 'traq-error') {
+        error =
+          section === 'settings'
+            ? '退会できませんでした。登録時と同じtraQアカウントで認証してください。'
+            : 'traQでのログインが完了しませんでした。もう一度お試しください。'
+      }
+      terms = false
+      privacy = {
+        profile: 'public',
+        book: 'public',
+        history: 'public',
+        online: 'friends',
+        ...$me.privacy,
+      }
     }
-    terms = false
-    privacy = {
-      profile: 'public',
-      book: 'public',
-      history: 'public',
-      online: 'friends',
-      ...$me.privacy,
-    }
-  }
-  $: browsing = !pages.includes(section) || ['login', 'register'].includes(section)
-  $: person = query('users.profile', { handle: publicHandle }, browsing)
-  $: contacts = query<any[]>('users.search', { filter, q }, section === 'search')
-  $: current = $person.data
-  $: profile = current?.profile
-  $: hasRatedGames = !!profile?.ratedGames
-  $: history = rankedHistory(publicHandle, hasRatedGames)
+  })
+  const browsing = $derived(!pages.includes(section) || ['login', 'register'].includes(section))
+  const person = $derived(query('users.profile', { handle: publicHandle }, browsing))
+  const contacts = $derived(query<any[]>('users.search', { filter, q }, section === 'search'))
+  const current = $derived($person.data)
+  const profile = $derived(current?.profile)
+  const hasRatedGames = $derived(!!profile?.ratedGames)
+  const history = $derived(rankedHistory(publicHandle, hasRatedGames))
   async function copyText(value: string, message: string) {
     if (await copyToClipboard(value)) toast(message)
     else toast('コピーできませんでした。ブラウザの権限を確認してください。', true)
@@ -199,19 +201,25 @@
     {#if !emailLogin && !registering}
       <div class="stack methods">
         {#if $traqEnabled}
-          <button disabled={saving} on:click={() => auth('traq')}>
+          <button disabled={saving} onclick={() => auth('traq')}>
             <img src="/traq-logo.svg" alt="" width="24" height="22" />traQでログイン
           </button>
         {/if}
-        <button disabled={saving} on:click={() => go('/user/login/email')}>
+        <button disabled={saving} onclick={() => go('/user/login/email')}>
           メールアドレスでログイン
         </button>
-        <button disabled={saving} on:click={() => go('/user/register')}>
+        <button disabled={saving} onclick={() => go('/user/register')}>
           メールアドレスで新規登録
         </button>
       </div>
     {:else}
-      <form class="stack" on:submit|preventDefault={() => auth(section)}>
+      <form
+        class="stack"
+        onsubmit={(event) => {
+          event.preventDefault()
+          auth(section)
+        }}
+      >
         {#if registering}
           <small>今日のゲスト対局と図鑑の記録を引き継ぎます。</small>
           <label class="field">
@@ -271,7 +279,13 @@
         <p>このページは管理者だけが利用できます。</p>
       {/if}
     {:else if section === 'edit'}
-      <form class="form stack" on:submit|preventDefault={edit}>
+      <form
+        class="form stack"
+        onsubmit={(event) => {
+          event.preventDefault()
+          edit()
+        }}
+      >
         <fieldset>
           <legend>アイコン</legend>
           <div class="icon-editor">
@@ -283,12 +297,12 @@
                 accept={iconTypes.join(',')}
                 aria-label="アイコン画像"
                 bind:this={iconFile}
-                on:change={(event) => chooseIcon(event.currentTarget)}
+                onchange={(event) => chooseIcon(event.currentTarget)}
               />
               <button
                 type="button"
                 disabled={saving || readingIcon}
-                on:click={() => iconFile.click()}
+                onclick={() => iconFile.click()}
                 aria-describedby="icon-help"
               >
                 {readingIcon ? '読み込み中…' : iconUrl ? '画像を変更' : '画像を選ぶ'}
@@ -297,7 +311,7 @@
                 <button
                   type="button"
                   disabled={saving || readingIcon}
-                  on:click={() => {
+                  onclick={() => {
                     pendingIcon = null
                     error = ''
                   }}
@@ -347,7 +361,13 @@
         </div>
       </form>
     {:else if section === 'privacy'}
-      <form class="form stack" on:submit|preventDefault={edit}>
+      <form
+        class="form stack"
+        onsubmit={(event) => {
+          event.preventDefault()
+          edit()
+        }}
+      >
         <p>レート戦の結果、ランキング、大会成績、新種発見者の名前は常に公開されます。</p>
         {#each scopes as [key, label]}
           <label class="spread">
@@ -363,19 +383,25 @@
       <section class="form page">
         <div class="spread">
           <div><strong>{$me.name}</strong>　@{$me.handle}</div>
-          <button on:click={() => auth('logout')} disabled={saving}>ログアウト</button>
+          <button onclick={() => auth('logout')} disabled={saving}>ログアウト</button>
         </div>
         <section>
           <h2>アカウントの内部ID</h2>
           <div class="row">
             <code>{$me.id}</code>
-            <button on:click={() => copyText($me.id, '内部IDをコピーしました。')}>コピー</button>
+            <button onclick={() => copyText($me.id, '内部IDをコピーしました。')}>コピー</button>
           </div>
         </section>
         {#if $me.traq}
           <p>traQでログインしています。</p>
         {:else}
-          <form class="stack" on:submit|preventDefault={() => auth('change')}>
+          <form
+            class="stack"
+            onsubmit={(event) => {
+              event.preventDefault()
+              auth('change')
+            }}
+          >
             <label class="field">
               メールアドレス<input type="email" required bind:value={email} autocomplete="email" />
             </label>
@@ -409,11 +435,7 @@
             </label>
             {#if $me.traq}
               <p>登録時と同じtraQアカウントで認証すると、退会が確定します。</p>
-              <button
-                class="danger"
-                disabled={!terms || saving}
-                on:click={() => auth('traqDelete')}
-              >
+              <button class="danger" disabled={!terms || saving} onclick={() => auth('traqDelete')}>
                 traQで認証して退会
               </button>
             {:else}
@@ -427,7 +449,7 @@
               <button
                 class="danger"
                 disabled={!terms || !deletePassword || saving}
-                on:click={() => auth('delete')}
+                onclick={() => auth('delete')}
               >
                 退会を確定
               </button>
@@ -436,7 +458,13 @@
         </details>
       </section>
     {:else if section === 'search'}
-      <form class="row" on:submit|preventDefault={() => (q = search)}>
+      <form
+        class="row"
+        onsubmit={(event) => {
+          event.preventDefault()
+          q = search
+        }}
+      >
         <input
           type="search"
           placeholder="表示名またはID"
@@ -448,7 +476,7 @@
       {#if !$me.guest}
         <div class="row">
           {#each [['all', '全体'], ['friends', 'フレンド'], ['following', 'フォロー中'], ['followers', 'フォロワー']] as [value, label]}
-            <button class:active={filter === value} on:click={() => (filter = value)}>
+            <button class:active={filter === value} onclick={() => (filter = value)}>
               {label}
             </button>
           {/each}
@@ -464,8 +492,8 @@
           </a>
           <div class="row">
             {#if p.online}<span class="accent">オンライン</span>{/if}
-            {#if p.friend}<button on:click={() => invite(p.id)}>通信対局</button>{/if}
-            {#if !$me.guest}<button on:click={() => follow(p)}>
+            {#if p.friend}<button onclick={() => invite(p.id)}>通信対局</button>{/if}
+            {#if !$me.guest}<button onclick={() => follow(p)}>
                 {p.following ? 'フォロー解除' : 'フォロー'}
               </button>{/if}
           </div>
@@ -483,7 +511,7 @@
         </div>
         {#if mine}
           <button
-            on:click={() =>
+            onclick={() =>
               copyText(
                 location.origin + location.pathname + '#/user/' + current.handle,
                 'プロフィールのリンクをコピーしました。',
@@ -493,8 +521,8 @@
           </button>
         {:else if !$me.guest}
           <div class="row">
-            {#if current.friend}<button on:click={() => invite(current.id)}>通信対局</button>{/if}
-            <button class:primary={!current.following} on:click={() => follow(current)}>
+            {#if current.friend}<button onclick={() => invite(current.id)}>通信対局</button>{/if}
+            <button class:primary={!current.following} onclick={() => follow(current)}>
               {current.following ? 'フォロー解除' : 'フォロー'}
             </button>
           </div>
@@ -503,7 +531,7 @@
       {#if profile}
         {#if current.bio}<p class="bio">{current.bio}</p>{/if}
         {#if current.favorite}<div class="row">
-            推し素数 <button class="link number" on:click={() => numberInfo(current.favorite)}>
+            推し素数 <button class="link number" onclick={() => numberInfo(current.favorite)}>
               {current.favorite}
             </button>
           </div>{/if}

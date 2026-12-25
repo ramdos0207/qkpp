@@ -1,7 +1,11 @@
 <script lang="ts">
-  export let total: number
-  export let value: number
-  export let rest = 0
+  interface Props {
+    total: number
+    value: number
+    rest?: number
+  }
+
+  let { total, value, rest = 0 }: Props = $props()
 </script>
 
 <span class="track" aria-hidden="true">

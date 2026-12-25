@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ChevronLeft, ChevronRight } from 'lucide-svelte'
+  import { untrack } from 'svelte'
+  import { ChevronLeft, ChevronRight } from '@lucide/svelte'
   import Card from '../Card.svelte'
   import type { Active } from './api'
   import type { MoveRecord, Settings } from '../rules/types'
@@ -20,10 +21,14 @@
     firstSeat: number
     jump: (index: number) => void
   }
-  export let room: Active | undefined = undefined
-  export let privateKey = ''
-  export let local: LocalLine | undefined = undefined
-  export let busy = false
+  interface Props {
+    room?: Active
+    privateKey?: string
+    local?: LocalLine
+    busy?: boolean
+  }
+
+  let { room, privateKey = '', local, busy = false }: Props = $props()
   function fromRoom(active?: Active) {
     if (!active) throw new Error('手札の推移を表示するには対局の手順が必要です。')
     return {
@@ -33,24 +38,33 @@
       settings: active.config.settings,
     }
   }
-  const { log, names, remaining, settings } = local ?? fromRoom(room)
+  const { log, names, remaining, settings } = untrack(() => local ?? fromRoom(room))
   const players = names.map((name) => ({ name }))
-  const start = room?.practiceFrom || 0
+  const start = $derived(room?.practiceFrom || 0)
   const end = log.length
-  let open = false
-  let seat = local?.firstSeat ?? room?.me ?? room?.view.rank[0] ?? 0
-  let category: Category | undefined
-  let step = 0
-  let position = end
-  $: flow = open
-    ? handFlow(log, start, seat, remaining[seat], room?.practice ?? true, local?.initialRevolution)
-    : undefined
-  $: line = flow ? handLine(flow.counts, flow.peak) : ''
-  $: selected = flow?.choices.find((choice) => choice.category === category)
-  $: x = (1000 * (position - start)) / Math.max(1, end - start)
-  $: move = position > start ? log[position - 1] : undefined
-  $: now = flow?.counts[position - start]
-  $: prior = flow?.counts[position - start - 1]
+  let open = $state(false)
+  let seat = $state(untrack(() => local?.firstSeat ?? room?.me ?? room?.view.rank[0] ?? 0))
+  let category = $state<Category>()
+  let step = $state(0)
+  let position = $state(end)
+  const flow = $derived(
+    open
+      ? handFlow(
+          log,
+          start,
+          seat,
+          remaining[seat],
+          room?.practice ?? true,
+          local?.initialRevolution,
+        )
+      : undefined,
+  )
+  const line = $derived(flow ? handLine(flow.counts, flow.peak) : '')
+  const selected = $derived(flow?.choices.find((choice) => choice.category === category))
+  const x = $derived((1000 * (position - start)) / Math.max(1, end - start))
+  const move = $derived(position > start ? log[position - 1] : undefined)
+  const now = $derived(flow?.counts[position - start])
+  const prior = $derived(flow?.counts[position - start - 1])
 
   function seek(to: number) {
     category = undefined
@@ -79,7 +93,7 @@
           <select
             value={seat}
             aria-label="手札の推移を見る人"
-            on:change={(e) => {
+            onchange={(e) => {
               seat = Number(e.currentTarget.value)
               seek(position)
             }}
@@ -95,7 +109,7 @@
             <button
               class="count"
               aria-pressed={category === choice.category}
-              on:click={() => choose(choice.category)}
+              onclick={() => choose(choice.category)}
             >
               {choice.label}　<b class="num">{choice.indices.length}回</b>
             </button>
@@ -104,7 +118,7 @@
         {#if flow.biggest || flow.penalty}
           <div class="row">
             {#if flow.biggest}
-              <button class="link" on:click={() => seek(flow!.biggestIndex)}>
+              <button class="link" onclick={() => seek(flow!.biggestIndex)}>
                 最多{flow.biggest}枚を出した手
               </button>
             {/if}
@@ -137,7 +151,7 @@
                   ' ' +
                   now +
                   '枚'}
-                on:input={(e) => seek(e.currentTarget.valueAsNumber)}
+                oninput={(e) => seek(e.currentTarget.valueAsNumber)}
               />
             </div>
           </div>
@@ -150,7 +164,7 @@
               class="icon"
               aria-label="同じ種類の前の手"
               disabled={step <= 0}
-              on:click={() => advance(-1)}
+              onclick={() => advance(-1)}
             >
               <ChevronLeft size={20} />
             </button>
@@ -159,7 +173,7 @@
               class="icon"
               aria-label="同じ種類の次の手"
               disabled={step + 1 >= selected.indices.length}
-              on:click={() => advance(1)}
+              onclick={() => advance(1)}
             >
               <ChevronRight size={20} />
             </button>
@@ -191,10 +205,10 @@
           {/if}
           {#if local}
             <div class="row">
-              <button disabled={busy} on:click={() => local?.jump(Math.max(position - 1, start))}>
+              <button disabled={busy} onclick={() => local?.jump(Math.max(position - 1, start))}>
                 {move ? 'この手の直前から検討' : '開始時の局面を検討'}
               </button>
-              {#if move}<button disabled={busy} on:click={() => local?.jump(position)}>
+              {#if move}<button disabled={busy} onclick={() => local?.jump(position)}>
                   この手の直後から検討
                 </button>{/if}
             </div>

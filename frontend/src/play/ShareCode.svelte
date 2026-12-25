@@ -1,17 +1,21 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
-  import { Download, X } from 'lucide-svelte'
+  import { onMount, untrack } from 'svelte'
+  import { Download, X } from '@lucide/svelte'
   import notice from './qrcode-notice.txt?raw'
   import { streamSettings } from './broadcast'
 
-  export let url: string
-  export let title: string
-  export let close: () => void
+  interface Props {
+    url: string
+    title: string
+    close: () => void
+  }
 
-  let modal: HTMLDialogElement
-  let image = ''
-  let failed = false
-  const link = new URL(url)
+  let { url, title, close }: Props = $props()
+
+  let modal = $state<HTMLDialogElement>()!
+  let image = $state('')
+  let failed = $state(false)
+  const link = untrack(() => new URL(url))
   const [route, , ...args] = link.hash.slice(2).split('/')
   const secret =
     route === 'replay'
@@ -60,15 +64,15 @@
 </script>
 
 <svelte:document
-  on:visibilitychange={() => {
+  onvisibilitychange={() => {
     if (secret && document.hidden) close()
   }}
 />
-<dialog closedby="any" aria-label={title + 'のQRコード'} bind:this={modal} on:close={close}>
+<dialog closedby="any" aria-label={title + 'のQRコード'} bind:this={modal} onclose={close}>
   <div class="stack">
     <div class="spread">
       <h2>{title}</h2>
-      <button class="icon" aria-label="閉じる" on:click={() => modal.close()}>
+      <button class="icon" aria-label="閉じる" onclick={() => modal.close()}>
         <X size={20} />
       </button>
     </div>

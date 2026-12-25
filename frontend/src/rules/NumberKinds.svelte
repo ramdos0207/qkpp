@@ -11,8 +11,12 @@
 </script>
 
 <script lang="ts">
-  export let selected: string[]
-  export let change: (values: Kinds) => void
+  interface Props {
+    selected: string[]
+    change: (values: Kinds) => void
+  }
+
+  let { selected, change }: Props = $props()
 </script>
 
 <fieldset>
@@ -23,7 +27,7 @@
         <input
           type="checkbox"
           checked={selected.includes(kind)}
-          on:change={(e) =>
+          onchange={(e) =>
             change(
               kinds.filter((k) => (k === kind ? e.currentTarget.checked : selected.includes(k))),
             )}

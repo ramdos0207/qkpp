@@ -16,17 +16,25 @@
   import type { Room } from './api'
   import Share from './Share.svelte'
 
-  export let room: Room
-  export let accessKey: string
-  $: id = room.id
-  $: access = room.config.access
+  interface Props {
+    room: Room
+    accessKey: string
+  }
+
+  let { room, accessKey }: Props = $props()
+  const id = $derived(room.id)
+  const access = $derived(room.config.access)
   const display = readDisplay()
-  $: path = streamPath(id, accessKey, $display.anonymous, $display.hideHands, $display.recent)
-  $: labels = [
-    $display.anonymous && '匿名',
-    $display.hideHands && '手札非表示',
-    $display.recent && '直近' + $display.recent + '手',
-  ].filter(Boolean)
+  const path = $derived(
+    streamPath(id, accessKey, $display.anonymous, $display.hideHands, $display.recent),
+  )
+  const labels = $derived(
+    [
+      $display.anonymous && '匿名',
+      $display.hideHands && '手札非表示',
+      $display.recent && '直近' + $display.recent + '手',
+    ].filter(Boolean),
+  )
 </script>
 
 <details>
@@ -36,9 +44,7 @@
   </summary>
   <div class="links stack">
     {#if accessKey}
-      <small class="warning">
-        招待キーを含むため、配信にURLを映さないでください。
-      </small>
+      <small class="warning"> 招待キーを含むため、配信にURLを映さないでください。 </small>
     {/if}
     <Share path={'/watch/' + id + (accessKey ? '/' + accessKey : '')} label="観戦リンク" />
     <hr />

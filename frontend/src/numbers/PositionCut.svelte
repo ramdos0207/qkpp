@@ -1,37 +1,53 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import Card from '../Card.svelte'
   import { hasRule, isClassic, modified, preset, presets, type Preset } from '../rules/types'
   import { cardsOnly } from '../play/mode'
   import { parse, position, zoneName, type Content } from './position'
 
-  export let value: Content
-  export let accept: (next: Content) => void
+  interface Props {
+    value: Content
+    accept: (next: Content) => void
+  }
 
-  let opponent = value.field ? value.seat : (value.turn + 1) % value.hands.length
-  let official: Preset = isClassic(value.settings)
-    ? 'classic'
-    : value.settings.preset === 'classic'
-      ? 'standard'
-      : value.settings.preset
-  let expanded = false
-  let retain = true
-  let draws: number | undefined
-  let omitted: string[] = []
-  let error = ''
-  $: seats = value.noCpuTurn ? [value.turn] : [value.turn, opponent]
-  $: hands = seats.map((i) => parse(value.hands[i]))
-  $: field = parse(value.field)
-  $: deck = parse(value.deck)
-  $: target = preset(official)
-  $: loneX = hasRule(target, 'jokerCut') && field.length === 1 && field[0] === 'X'
-  $: unassigned =
-    field.length > 1 && field.includes('X') && !cardsOnly(target) && cardsOnly(value.settings)
-  $: includeField = !!value.field && opponent === value.seat && !loneX && !unassigned && retain
-  $: kept = hands.map((cards, i) => cards.filter((_, j) => !omitted.includes(seats[i] + '-' + j)))
-  $: used = kept.flat().length + (includeField ? field.length : 0)
-  $: limit = Math.min(deck.length, Math.max(0, 16 - used))
-  $: take = Math.min(limit, draws ?? 2)
-  $: missing = kept.some((h) => !h.length)
+  let { value, accept }: Props = $props()
+
+  let opponent = $state(
+    untrack(() => (value.field ? value.seat : (value.turn + 1) % value.hands.length)),
+  )
+  let official: Preset = $state(
+    untrack(() =>
+      isClassic(value.settings)
+        ? 'classic'
+        : value.settings.preset === 'classic'
+          ? 'standard'
+          : value.settings.preset,
+    ),
+  )
+  let expanded = $state(false)
+  let retain = $state(true)
+  let draws = $state<number>()
+  let omitted: string[] = $state([])
+  let error = $state('')
+  const seats = $derived(value.noCpuTurn ? [value.turn] : [value.turn, opponent])
+  const hands = $derived(seats.map((i) => parse(value.hands[i])))
+  const field = $derived(parse(value.field))
+  const deck = $derived(parse(value.deck))
+  const target = $derived(preset(official))
+  const loneX = $derived(hasRule(target, 'jokerCut') && field.length === 1 && field[0] === 'X')
+  const unassigned = $derived(
+    field.length > 1 && field.includes('X') && !cardsOnly(target) && cardsOnly(value.settings),
+  )
+  const includeField = $derived(
+    !!value.field && opponent === value.seat && !loneX && !unassigned && retain,
+  )
+  const kept = $derived(
+    hands.map((cards, i) => cards.filter((_, j) => !omitted.includes(seats[i] + '-' + j))),
+  )
+  const used = $derived(kept.flat().length + (includeField ? field.length : 0))
+  const limit = $derived(Math.min(deck.length, Math.max(0, 16 - used)))
+  const take = $derived(Math.min(limit, draws ?? 2))
+  const missing = $derived(kept.some((h) => !h.length))
 
   function omit(key: string) {
     omitted = omitted.includes(key) ? omitted.filter((k) => k !== key) : [...omitted, key]
@@ -73,7 +89,7 @@
       {/if}
       <label class="field">
         詰めの公式プリセット
-        <select bind:value={official} on:change={() => (error = '')}>
+        <select bind:value={official} onchange={() => (error = '')}>
           {#each Object.entries(presets) as [id, title]}
             <option value={id}>{title}</option>
           {/each}
@@ -82,7 +98,7 @@
       {#if value.hands.length > 2}
         <label class="field">
           相手にする席
-          <select bind:value={opponent} on:change={() => (error = '')}>
+          <select bind:value={opponent} onchange={() => (error = '')}>
             {#each value.hands as hand, seat}
               {#if seat !== value.turn}
                 <option value={seat}>{zoneName(seat)}（{parse(hand).length}枚）</option>
@@ -99,7 +115,7 @@
             {#each cards as card, j}
               {@const id = seats[i] + '-' + j}
               {@const keep = !omitted.includes(id)}
-              <button class="bare" aria-pressed={keep} on:click={() => omit(id)}>
+              <button class="bare" aria-pressed={keep} onclick={() => omit(id)}>
                 <Card {card} size={40} selected={keep} />
               </button>
             {:else}
@@ -109,7 +125,7 @@
         </section>
       {/each}
       {#if omitted.length}
-        <div><button class="link" on:click={() => (omitted = [])}>手札を全部戻す</button></div>
+        <div><button class="link" onclick={() => (omitted = [])}>手札を全部戻す</button></div>
       {/if}
       {#if value.field}
         {#if opponent !== value.seat || loneX || unassigned}
@@ -122,7 +138,7 @@
           </small>
         {:else}
           <label class="check">
-            <input type="checkbox" bind:checked={retain} on:change={() => (error = '')} />
+            <input type="checkbox" bind:checked={retain} onchange={() => (error = '')} />
             場の札を残す（{field.length}枚）
           </label>
         {/if}
@@ -130,7 +146,7 @@
       {#if deck.length}
         <label class="field">
           山札を先頭から残す枚数
-          <select value={take} on:change={(e) => (draws = Number(e.currentTarget.value))}>
+          <select value={take} onchange={(e) => (draws = Number(e.currentTarget.value))}>
             {#each Array(limit + 1) as _, n}<option value={n}>{n}枚</option>{/each}
           </select>
         </label>
@@ -152,7 +168,7 @@
         <small class="error">あと{used - 16}枚外してください。</small>
       {/if}
       {#if error}<small role="alert" class="error">{error}</small>{/if}
-      <button disabled={missing || used > 16} on:click={prepare}>別の草案として開く</button>
+      <button disabled={missing || used > 16} onclick={prepare}>別の草案として開く</button>
       <small class="muted">元の下書きは更新しません。解説と検証は新しく作成します。</small>
     </div>
   {/if}

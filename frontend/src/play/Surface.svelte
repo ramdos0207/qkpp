@@ -1,34 +1,59 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import type { Active, Send } from './api'
   import { hasRule, type View } from '../rules/types'
   import Stage from './Stage.svelte'
 
-  export let room: Active
-  export let busy: boolean
-  export let send: Send
-  export let showNames = false
-  export let spectator: View | null | undefined = undefined
-  export let inspect: ((value: string) => void) | undefined = undefined
-  export let quiz: { text: string; cards: string[]; title: string } | undefined = undefined
-  export let stopwatch = ''
-  export let subtitle = ''
-  export let hideDeck = false
-  export let hidePublicHands = false
-  export let singlePlayer = false
-  export let label = ''
-  export let wide = false
+  interface Props {
+    room: Active
+    busy: boolean
+    send: Send
+    showNames?: boolean
+    spectator?: View | null
+    inspect?: (value: string) => void
+    quiz?: { text: string; cards: string[]; title: string }
+    stopwatch?: string
+    subtitle?: string
+    hideDeck?: boolean
+    hidePublicHands?: boolean
+    singlePlayer?: boolean
+    label?: string
+    wide?: boolean
+    children?: Snippet
+    side?: Snippet
+  }
 
-  $: view = spectator ?? room.view
-  $: me = spectator ? null : room.me
-  $: canDraw =
+  let {
+    room,
+    busy,
+    send,
+    showNames = false,
+    spectator,
+    inspect,
+    quiz,
+    stopwatch = '',
+    subtitle = '',
+    hideDeck = false,
+    hidePublicHands = false,
+    singlePlayer = false,
+    label = '',
+    wide = false,
+    children,
+    side,
+  }: Props = $props()
+
+  const view = $derived(spectator ?? room.view)
+  const me = $derived(spectator ? null : room.me)
+  const canDraw = $derived(
     !hideDeck &&
-    !busy &&
-    !view.finished &&
-    me === view.turn &&
-    !view.drew &&
-    view.remaining > 0 &&
-    !view.noDraw &&
-    hasRule(room.config.settings, 'draw')
+      !busy &&
+      !view.finished &&
+      me === view.turn &&
+      !view.drew &&
+      view.remaining > 0 &&
+      !view.noDraw &&
+      hasRule(room.config.settings, 'draw'),
+  )
   function draw() {
     if (canDraw) void send('action', { index: view.log.length, action: { type: 'draw' } })
   }
@@ -50,11 +75,11 @@
       {hidePublicHands}
       {singlePlayer}
     />
-    <slot />
+    {@render children?.()}
   </div>
-  {#if $$slots.side}
+  {#if side}
     <aside class="stack" aria-label={label || undefined}>
-      <slot name="side" />
+      {@render side?.()}
     </aside>
   {/if}
 </div>

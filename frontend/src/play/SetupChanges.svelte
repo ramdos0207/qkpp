@@ -1,9 +1,14 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { ruleLabel } from './mode'
   import { accessLabels, clockLabel, levels, type Room } from './api'
   import { proposalChanges } from './setup'
 
-  export let room: Room
+  interface Props {
+    room: Room
+  }
+
+  let { room }: Props = $props()
 
   // Keep only a comparison point for this visit. Do not persist a previous
   // chat, invitation key or the names of players who have already left.
@@ -66,17 +71,19 @@
     return lines
   }
 
-  let checked = snapshot(room)
-  $: current = snapshot(room)
-  $: if (room.me !== null && room.players[room.me].ready) checked = current
-  $: changes = differences(checked, current)
+  let checked = $state(untrack(() => snapshot(room)))
+  const current = $derived(snapshot(room))
+  $effect(() => {
+    if (room.me !== null && room.players[room.me].ready) checked = current
+  })
+  const changes = $derived(differences(checked, current))
 </script>
 
 {#if changes.length}
   <section role="status">
     <div class="spread">
       <b>待合室の変更</b>
-      <button class="link" on:click={() => (checked = current)}>確認しました</button>
+      <button class="link" onclick={() => (checked = current)}>確認しました</button>
     </div>
     {#each changes as change}<p class="number">{change}</p>{/each}
   </section>

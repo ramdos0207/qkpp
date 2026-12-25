@@ -4,10 +4,14 @@
   import { moveName } from './learn'
   import { sequence } from './notation'
 
-  export let moves: MoveRecord[]
-  export let label: string
-  export let inspect = false
-  export let classic = false
+  interface Props {
+    moves: MoveRecord[]
+    label: string
+    inspect?: boolean
+    classic?: boolean
+  }
+
+  let { moves, label, inspect = false, classic = false }: Props = $props()
 </script>
 
 <div class="scroll">
@@ -22,7 +26,7 @@
                 class="link num"
                 class:mistake={move.penalty}
                 title={move.value + 'を調べる'}
-                on:click={() => numberInfo(move.value)}
+                onclick={() => numberInfo(move.value)}
               >
                 {moveName(move, classic)}
               </button>

@@ -1,10 +1,16 @@
 <script lang="ts">
   import { puzzleNotation, type Proof } from './learn'
-  export let proof: Proof
-  export let intended = ''
-  export let classic = false
-  export let noCpuTurn = false
-  $: choices = [...new Set(proof.winning.map((action) => puzzleNotation(action, classic)))]
+  interface Props {
+    proof: Proof
+    intended?: string
+    classic?: boolean
+    noCpuTurn?: boolean
+  }
+
+  let { proof, intended = '', classic = false, noCpuTurn = false }: Props = $props()
+  const choices = $derived([
+    ...new Set(proof.winning.map((action) => puzzleNotation(action, classic))),
+  ])
 </script>
 
 <div class="stack panel">

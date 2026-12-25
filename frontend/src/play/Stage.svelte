@@ -9,41 +9,60 @@
   import type { Config, Player } from './api'
   import { activeSeat, eventLabel, renderBase, status } from './draft'
 
-  export let view: View
-  export let config: Config
-  export let players: Player[]
-  export let me: number | null = null
-  export let inspect: ((value: string) => void) | undefined = undefined
-  export let quiz: { text: string; cards: string[]; title: string } | undefined = undefined
-  export let stopwatch = ''
-  export let subtitle = ''
-  export let hideDeck = false
-  export let hidePublicHands = false
-  export let singlePlayer = false
-  export let draw: (() => void) | undefined = undefined
-  let width = 640
+  interface Props {
+    view: View
+    config: Config
+    players: Player[]
+    me?: number | null
+    inspect?: (value: string) => void
+    quiz?: { text: string; cards: string[]; title: string }
+    stopwatch?: string
+    subtitle?: string
+    hideDeck?: boolean
+    hidePublicHands?: boolean
+    singlePlayer?: boolean
+    draw?: () => void
+  }
 
-  $: field = view.field
-  $: symbolsOnly = cardsOnly(config.settings)
-  $: drawEnabled = hasRule(config.settings, 'draw')
-  $: hasDeck = usesDeck(config.settings)
-  $: base = config.settings.base
-  $: latest = view.log.at(-1)
-  $: mine = me === view.turn
-  $: player = players[view.turn]
-  $: size = Math.round(
-    Math.min(
-      width < 400 ? 44 : 52,
-      Math.max(32, (width - 16) / Math.max(1, field?.cards.length ?? 1) - 8),
-    ),
-  )
-  $: shown = field && !symbolsOnly ? renderBase(field.value, base) : ''
-  $: jokers = field && !symbolsOnly ? declarations(field) : []
+  let {
+    view,
+    config,
+    players,
+    me = null,
+    inspect,
+    quiz,
+    stopwatch = '',
+    subtitle = '',
+    hideDeck = false,
+    hidePublicHands = false,
+    singlePlayer = false,
+    draw,
+  }: Props = $props()
+  let width = $state(640)
+
   function declarations(play: NonNullable<View['field']>) {
     let next = 0
     return play.cards.map((card) => (card === 'X' ? play.jokers[next++] : null))
   }
-  $: guidance = fieldHint(config.settings, view, $prefs.smartHints)
+  const field = $derived(view.field)
+  const symbolsOnly = $derived(cardsOnly(config.settings))
+  const drawEnabled = $derived(hasRule(config.settings, 'draw'))
+  const hasDeck = $derived(usesDeck(config.settings))
+  const base = $derived(config.settings.base)
+  const latest = $derived(view.log.at(-1))
+  const mine = $derived(me === view.turn)
+  const player = $derived(players[view.turn])
+  const size = $derived(
+    Math.round(
+      Math.min(
+        width < 400 ? 44 : 52,
+        Math.max(32, (width - 16) / Math.max(1, field?.cards.length ?? 1) - 8),
+      ),
+    ),
+  )
+  const shown = $derived(field && !symbolsOnly ? renderBase(field.value, base) : '')
+  const jokers = $derived(field && !symbolsOnly ? declarations(field) : [])
+  const guidance = $derived(fieldHint(config.settings, view, $prefs.smartHints))
 </script>
 
 <div
@@ -124,7 +143,7 @@
               <button
                 class="bare query"
                 aria-label={shown + 'の性質を調べる'}
-                on:click={() => inspect?.(field!.value)}
+                onclick={() => inspect?.(field!.value)}
               >
                 {shown}
               </button>
@@ -168,7 +187,7 @@
             <button
               class="bare num deck"
               aria-label="山札から1枚引く（引ける枚数 {view.remaining}枚）"
-              on:click={draw}
+              onclick={draw}
             >
               <span class="backs" aria-hidden="true"><Card card="?" size={20} /></span>
               引ける枚数 {view.remaining}枚

@@ -3,18 +3,22 @@
   import { compute, type NumberResult } from './compute'
   import { mark } from './api'
 
-  let input = '6727'
-  let error = ''
-  let result: NumberResult | undefined
-  let checking = false
-  $: value = digits(input)
-  $: valid = /^[1-9][0-9]{1,21}$/.test(value)
-  $: multipleOf2Or5 = /[024568]$/.test(value)
-  $: check1001 = thousandAndOne(valid ? value : '')
-  $: check2001 = twoThousandAndOne(valid ? value : '0')
-  $: sum = valid ? Array.from(value, Number).reduce((a, b) => a + b, 0) : 0
-  $: divisors1001 = [7, 11, 13].filter((d) => check1001.diff % d === 0 && value !== String(d))
-  $: divisors2001 = [23, 29].filter((d) => check2001.diff % BigInt(d) === 0n && value !== String(d))
+  let input = $state('6727')
+  let error = $state('')
+  let result = $state<NumberResult>()
+  let checking = $state(false)
+  const value = $derived(digits(input))
+  const valid = $derived(/^[1-9][0-9]{1,21}$/.test(value))
+  const multipleOf2Or5 = $derived(/[024568]$/.test(value))
+  const check1001 = $derived(thousandAndOne(valid ? value : ''))
+  const check2001 = $derived(twoThousandAndOne(valid ? value : '0'))
+  const sum = $derived(valid ? Array.from(value, Number).reduce((a, b) => a + b, 0) : 0)
+  const divisors1001 = $derived(
+    [7, 11, 13].filter((d) => check1001.diff % d === 0 && value !== String(d)),
+  )
+  const divisors2001 = $derived(
+    [23, 29].filter((d) => check2001.diff % BigInt(d) === 0n && value !== String(d)),
+  )
   async function check() {
     checking = true
     error = ''
@@ -37,7 +41,7 @@
     </label>
     <div class="row">
       {#each ['6727', '4117', 'QK', 'KTJ', '1729', '88663'] as sample}
-        <button on:click={() => (input = sample)}>{sample}</button>
+        <button onclick={() => (input = sample)}>{sample}</button>
       {/each}
     </div>
     {#if valid}
@@ -77,7 +81,7 @@
       {#if !multipleOf2Or5 && sum % 3 && !divisors1001.length && !divisors2001.length}
         <p>ここまでのチェックを通っても、ほかの素因数があるかもしれません。</p>
       {/if}
-      <div><button class="primary" disabled={checking} on:click={check}>答えを確認</button></div>
+      <div><button class="primary" disabled={checking} onclick={check}>答えを確認</button></div>
       {#if result && result.number === value}
         <strong class:accent={result.prime}>{verdict(value, result.prime)}</strong>
         {#if !result.prime && result.factors}<span class="number">

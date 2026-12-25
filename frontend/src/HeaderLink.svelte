@@ -1,19 +1,32 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte'
+  import { type Snippet, onDestroy, tick } from 'svelte'
   import { route } from './app'
   import type { PageLink } from './destinations'
 
-  export let path: string
-  export let name: string
-  export let pages: PageLink[] = []
-  export let active = false
-  export let kind: 'section' | 'action' | 'signin' | 'profile' = 'section'
-  export let expanded: string | undefined
+  interface Props {
+    path: string
+    name: string
+    pages?: PageLink[]
+    active?: boolean
+    kind?: 'section' | 'action' | 'signin' | 'profile'
+    expanded: string | undefined
+    children?: Snippet
+  }
 
-  let trigger: HTMLAnchorElement
-  let list: HTMLUListElement
-  let leaveTimer: number
-  $: open = expanded === path
+  let {
+    path,
+    name,
+    pages = [],
+    active = false,
+    kind = 'section',
+    expanded = $bindable(),
+    children,
+  }: Props = $props()
+
+  let trigger = $state<HTMLAnchorElement>()!
+  let list = $state<HTMLUListElement>()!
+  let leaveTimer: number | undefined
+  const open = $derived(expanded === path)
 
   onDestroy(() => clearTimeout(leaveTimer))
   function show() {
@@ -40,14 +53,14 @@
 <div
   role="group"
   class:side={kind !== 'section'}
-  on:pointerenter={(event) => {
+  onpointerenter={(event) => {
     if (event.pointerType === 'mouse') show()
   }}
-  on:pointerleave={() => {
+  onpointerleave={() => {
     // Allow the pointer to cross the corner on its way to the wider list.
     if (open && !list?.contains(document.activeElement)) leaveTimer = window.setTimeout(close, 160)
   }}
-  on:focusout={(event) => {
+  onfocusout={(event) => {
     if (!event.currentTarget.contains(event.relatedTarget as Node)) close()
   }}
 >
@@ -59,13 +72,13 @@
     title={kind === 'action' ? name : undefined}
     aria-current={active ? 'page' : undefined}
     aria-expanded={pages.length ? open : undefined}
-    on:focus={() => {
+    onfocus={() => {
       if (trigger.matches(':focus-visible')) show()
     }}
-    on:keydown={key}
-    on:click={close}
+    onkeydown={key}
+    onclick={close}
   >
-    <slot>{name}</slot>
+    {#if children}{@render children()}{:else}{name}{/if}
   </a>
   {#if open}
     <ul bind:this={list} aria-label={name}>
@@ -74,8 +87,8 @@
           <a
             href={'#/' + page.path}
             aria-current={$route.join('/') === page.path ? 'page' : undefined}
-            on:keydown={key}
-            on:click={close}
+            onkeydown={key}
+            onclick={close}
           >
             {page.name}
           </a>

@@ -1,16 +1,24 @@
 <script lang="ts">
-  import { Minus, Plus } from 'lucide-svelte'
+  import { Minus, Plus } from '@lucide/svelte'
   import { cardList, type Settings } from './types'
 
-  export let config: Settings
+  interface Props {
+    config: Settings
+  }
+
+  let { config = $bindable() }: Props = $props()
   const labels = Array.from('A23456789TJQKX')
 
-  let warning = ''
-  $: ranks = cardList(config.deck)
-  $: counts = labels.map((_, i) =>
-    i === 13 && !ranks.includes(14) ? config.jokers || 0 : ranks.filter((v) => v === i + 1).length,
+  let warning = $state('')
+  const ranks = $derived(cardList(config.deck))
+  const counts = $derived(
+    labels.map((_, i) =>
+      i === 13 && !ranks.includes(14)
+        ? config.jokers || 0
+        : ranks.filter((v) => v === i + 1).length,
+    ),
   )
-  $: total = counts.reduce((sum, n) => sum + n, 0)
+  const total = $derived(counts.reduce((sum, n) => sum + n, 0))
 
   function update(next: number[]) {
     const sum = next.reduce((s, n) => s + n, 0)
@@ -38,14 +46,14 @@
     {#if ranks.length}<span class="tag num">1組 {total}枚</span>{/if}
   </div>
   <div class="shortcuts">
-    <button type="button" on:click={() => update([...Array(13).fill(4), 2])}>標準の54枚</button>
-    <button type="button" on:click={() => update(labels.map((_, i) => (i % 2 ? 2 : 4)))}>
+    <button type="button" onclick={() => update([...Array(13).fill(4), 2])}>標準の54枚</button>
+    <button type="button" onclick={() => update(labels.map((_, i) => (i % 2 ? 2 : 4)))}>
       偶数札を半分に
     </button>
-    <button type="button" on:click={() => update(labels.map((_, i) => (i < 9 ? 4 : 0)))}>
+    <button type="button" onclick={() => update(labels.map((_, i) => (i < 9 ? 4 : 0)))}>
       A〜9だけ
     </button>
-    <button type="button" on:click={() => update(labels.map((_, i) => (i < 13 ? 4 : 0)))}>
+    <button type="button" onclick={() => update(labels.map((_, i) => (i < 13 ? 4 : 0)))}>
       Xなしの52枚
     </button>
   </div>
@@ -59,7 +67,7 @@
             class="icon"
             aria-label={rank + 'を1枚減らす'}
             disabled={counts[i] <= 0 || total <= 1}
-            on:click={() => change(i, counts[i] - 1)}
+            onclick={() => change(i, counts[i] - 1)}
           >
             <Minus size={16} />
           </button>
@@ -72,7 +80,7 @@
             inputmode="numeric"
             value={counts[i]}
             aria-label={rank + 'の枚数'}
-            on:change={(e) => {
+            onchange={(e) => {
               if (!change(i, e.currentTarget.valueAsNumber))
                 e.currentTarget.value = String(counts[i])
             }}
@@ -82,7 +90,7 @@
             class="icon"
             aria-label={rank + 'を1枚増やす'}
             disabled={total >= 216}
-            on:click={() => change(i, counts[i] + 1)}
+            onclick={() => change(i, counts[i] + 1)}
           >
             <Plus size={16} />
           </button>

@@ -1,21 +1,27 @@
 <script lang="ts">
   import { me } from '../app'
   import { tablePath, type Change, type EventDetail, type Table } from './model'
-  export let event: EventDetail
-  export let table: Table
-  export let host: boolean
-  export let saving: boolean
-  export let change: Change
-  export let names: Map<string, string>
-  let winner = ''
-  let previous = ''
-  $: if (previous !== table.winner) {
-    previous = table.winner
-    winner = ''
+  interface Props {
+    event: EventDetail
+    table: Table
+    host: boolean
+    saving: boolean
+    change: Change
+    names: Map<string, string>
   }
-  $: invited = table.players.includes($me.id)
-  $: href = tablePath(event.id, table, $me.id)
-  $: manage = host && event.status === 'playing' && event.round === table.round
+
+  let { event, table, host, saving, change, names }: Props = $props()
+  let winner = $state('')
+  let previous = $state('')
+  $effect(() => {
+    if (previous !== table.winner) {
+      previous = table.winner
+      winner = ''
+    }
+  })
+  const invited = $derived(table.players.includes($me.id))
+  const href = $derived(tablePath(event.id, table, $me.id))
+  const manage = $derived(host && event.status === 'playing' && event.round === table.round)
   function decide() {
     if (!winner || saving || winner === table.winner) return
     const msg =
@@ -64,7 +70,7 @@
       {#if manage && !table.winner}
         <button
           disabled={saving}
-          on:click={() => change('notify', { tableId: table.id }, 'この卓の選手を呼び出しました。')}
+          onclick={() => change('notify', { tableId: table.id }, 'この卓の選手を呼び出しました。')}
         >
           選手を呼び出す
         </button>
@@ -79,7 +85,7 @@
             {names.get(p)}
           </option>{/each}
       </select>
-      <button disabled={saving || !winner || winner === table.winner} on:click={decide}>
+      <button disabled={saving || !winner || winner === table.winner} onclick={decide}>
         {table.winner ? '訂正を確定' : event.onsite ? '結果を確定' : '不戦勝を確定'}
       </button>
     </div>

@@ -1,19 +1,23 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import { call, me, toast } from '../app'
   import { accessLabels, clockLabel, levels, type Room, type Send, type Template } from './api'
 
-  export let room: Room
-  export let busy: boolean
-  export let send: Send
-  export let fromResult = false
+  interface Props {
+    room: Room
+    busy: boolean
+    send: Send
+    fromResult?: boolean
+  }
+
+  let { room, busy, send, fromResult = false }: Props = $props()
 
   const account = $me.id
   let mounted = true
-  let saving = false
-  let saved = ''
-  let title = fromResult ? suggestion(room) : ''
-  $: bots = room.players.filter((p) => p.level > 0)
+  let saving = $state(false)
+  let saved = $state('')
+  let title = $state(untrack(() => (fromResult ? suggestion(room) : '')))
+  const bots = $derived(room.players.filter((p) => p.level > 0))
   onDestroy(() => {
     mounted = false
   })
@@ -80,7 +84,13 @@
     {#if room.config.title}<small>部屋名　{room.config.title}</small>{/if}
   {/if}
   <small class="muted">現在の設定とbotを自分用に保存します。ほかの参加者は含まれません。</small>
-  <form class="row" on:submit|preventDefault={save}>
+  <form
+    class="row"
+    onsubmit={(event) => {
+      event.preventDefault()
+      save()
+    }}
+  >
     <input
       aria-label="テンプレート名"
       placeholder="テンプレート名"

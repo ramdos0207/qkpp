@@ -1,19 +1,24 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { hasRule } from '../rules/types'
   import type { Room, Send } from './api'
-  export let room: Room
-  export let busy: boolean
-  export let send: Send
+  interface Props {
+    room: Room
+    busy: boolean
+    send: Send
+  }
+
+  let { room, busy, send }: Props = $props()
 
   // Waiting recreates this panel for every change to the seats or settings.
-  const revision = room.setupRevision
-  const original = room.config.first
-  let chosen = original
-  let open = false
-  $: fallback = hasRule(room.config.settings, 'diamondStart')
-  $: name = original === null ? 'ランダム' : room.players[original]?.name
-  $: last = room.previous.at(-1)
-  $: reset = room.players.some((p) => p.uid !== room.host && !p.level && p.ready)
+  const revision = untrack(() => room.setupRevision)
+  const original = untrack(() => room.config.first)
+  let chosen = $state(original)
+  let open = $state(false)
+  const fallback = $derived(hasRule(room.config.settings, 'diamondStart'))
+  const name = $derived(original === null ? 'ランダム' : room.players[original]?.name)
+  const last = $derived(room.previous.at(-1))
+  const reset = $derived(room.players.some((p) => p.uid !== room.host && !p.level && p.ready))
   async function save() {
     if (busy || chosen === original || revision !== room.setupRevision) return
     if (
@@ -34,7 +39,13 @@
     </small>
   </summary>
   {#if open}
-    <form class="stack" on:submit|preventDefault={save}>
+    <form
+      class="stack"
+      onsubmit={(event) => {
+        event.preventDefault()
+        save()
+      }}
+    >
       <label class="field">
         <span class:sr-only={!fallback}>
           {fallback ? 'ダイヤの3がないときの先手' : '最初に出す人'}
@@ -49,13 +60,13 @@
       {#if original !== null || last !== undefined}
         <div class="row">
           {#if original !== null}
-            <button type="button" on:click={() => (chosen = (original + 1) % room.players.length)}>
+            <button type="button" onclick={() => (chosen = (original + 1) % room.players.length)}>
               今の指定の次の席
             </button>
           {/if}
           {#if last !== undefined}
-            <button type="button" on:click={() => (chosen = room.previous[0])}>前局の1位</button>
-            <button type="button" on:click={() => (chosen = last!)}>前局の最下位</button>
+            <button type="button" onclick={() => (chosen = room.previous[0])}>前局の1位</button>
+            <button type="button" onclick={() => (chosen = last!)}>前局の最下位</button>
           {/if}
         </div>
       {/if}

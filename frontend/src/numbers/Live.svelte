@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount, untrack } from 'svelte'
   import { featureDescriptions } from '../rules/types'
   import LiveSetup from './LiveSetup.svelte'
   import { TrialSession } from '../rules/trial-session'
@@ -12,7 +13,6 @@
   import LiveRanks from './LiveRanks.svelte'
   import { comparison, redraft, recoverDeal, liveSheet, track, type Entry } from './live-trick'
   import OfflineReady from '../OfflineReady.svelte'
-  import { onMount } from 'svelte'
   import { cached, remember, online, prefs, me, call, route, go, toast, sound } from '../app'
   import { compute, type Verification } from './compute'
   import { normalize, verdict, factors } from './notation'
@@ -61,109 +61,73 @@
     remaining: string
     edit?: Pending
   } | null>(localKey, null)
-  let setup: Setup = saved?.setup ?? {
-    players: structuredClone(initials),
-    minutes: 1,
-    increment: 0,
-    mode: 'turn',
-  }
-  let frame: Frame = saved?.frame ?? {
-    values: setup.players.map(() => setup.minutes * 60000),
-    seat: 0,
-    running: false,
-    reading: blank,
-  }
-  let log: Entry[] = saved?.log ?? []
-  let recording = saved?.recording ?? false
-  let configuring = saved?.configuring ?? true
-  let remaining = saved?.remaining ?? ''
-  let options: LiveOptions = saved?.options ?? {
-    detail: true,
-    auto: true,
-    full: false,
-    later: false,
-    audience: 'players',
-  }
-  let before = saved?.edit?.before
-  let analysis: Analysis | undefined
-  let status = ''
+  let setup: Setup = $state(
+    saved?.setup ?? {
+      players: $state.snapshot(initials),
+      minutes: 1,
+      increment: 0,
+      mode: 'turn',
+    },
+  )
+  let frame: Frame = $state(
+    untrack(() =>
+      saved?.frame
+        ? { ...saved.frame, running: false }
+        : {
+            values: setup.players.map(() => setup.minutes * 60000),
+            seat: 0,
+            running: false,
+            reading: blank,
+          },
+    ),
+  )
+  let log: Entry[] = $state(saved?.log ?? [])
+  let recording = $state(saved?.recording ?? false)
+  let configuring = $state(saved?.configuring ?? true)
+  let remaining = $state(saved?.remaining ?? '')
+  let options: LiveOptions = $state(
+    saved?.options ?? {
+      detail: true,
+      auto: true,
+      full: false,
+      later: false,
+      audience: 'players',
+    },
+  )
+  let before = $state(saved?.edit?.before)
+  let analysis = $state<Analysis>()
+  let status = $state('')
   let trial: TrialSession | undefined
-  let title = saved?.title ?? ''
-  let table: EventTable | undefined
-  let loadingTable = false
-  let submitting = false
+  let title = $state(saved?.title ?? '')
+  let table = $state<EventTable>()
+  let loadingTable = $state(false)
+  let submitting = $state(false)
   let attached = true
-  let winner = ''
-  let screen: HTMLElement
-  let fullscreen = false
-  let busy = false
-  let error = ''
-  let input = ''
-  let jokerValues: number[] = []
-  let record = saved?.edit?.record ?? ''
-  let source = saved?.edit?.source ?? ''
-  let values = saved?.edit?.values ?? []
+  let winner = $state('')
+  let screen = $state<HTMLElement>()!
+  let fullscreen = $state(false)
+  let busy = $state(false)
+  let error = $state('')
+  let input = $state('')
+  let jokerValues: number[] = $state([])
+  let record = $state(saved?.edit?.record ?? '')
+  let source = $state(saved?.edit?.source ?? '')
+  let values = $state(saved?.edit?.values ?? [])
   let resumeOnRecord = false
-  let mistake = saved?.edit?.mistake ?? false
-  let award = saved?.edit?.award ?? false
-  let draw = saved?.edit?.draw ?? ''
-  let penalties = saved?.edit?.penalties ?? ''
-  let resetConfirm = false
-  let elapsed = 0
+  let mistake = $state(saved?.edit?.mistake ?? false)
+  let award = $state(saved?.edit?.award ?? false)
+  let draw = $state(saved?.edit?.draw ?? '')
+  let penalties = $state(saved?.edit?.penalties ?? '')
+  let resetConfirm = $state(false)
+  let elapsed = $state(0)
   let started = performance.now()
   let channel: BroadcastChannel | undefined
-  let key = ''
-  let sharing = false
-  let shareUrl = ''
+  let key = $state('')
+  let sharing = $state(false)
+  let shareUrl = $state('')
   let nowBusy = false
   let pending = false
-  let savedOk = true
-  $: places = log.filter((entry) => entry.line.endsWith('#')).map((entry) => entry.seat)
-  $: complete = places.length >= setup.players.length - 1
-  $: first = table?.players.find((p) => p.id === setup.players[places[0]]?.uid)
-  $: confirmed = table?.players.find((p) => p.id === table?.winner)
-  $: if (eventId && tableId && $online) void loadTable()
-  $: warningMs = (setup.signal ?? $prefs.countdown) * 1000
-  $: low = frame.running && warningMs > 0 && frame.values[frame.seat] - elapsed <= warningMs
-  frame.running = false
-  $: raw = recording ? scoreInput(input) : normalize(input)
-  $: preview = recording && scorePreview(raw)
-  $: jokerCount = raw === 'X' ? 0 : raw.split('X').length - 1
-  $: if (jokerValues.length !== jokerCount)
-    jokerValues = Array.from({ length: jokerCount }, (_, i) => jokerValues[i] ?? 1)
-  $: editing = recording && !!record
-  $: actor = before?.seat ?? frame.seat
-  $: edit = recording
-    ? { before, record, source, values, mistake, award, draw, penalties }
-    : undefined
-  $: snapshot = { setup, frame, log, title, recording, edit, options, configuring, remaining }
-  $: savedOk = remember(localKey, snapshot)
-  $: fullScore = recording && options.full
-  $: names = setup.players.map((p) => p.name.trim())
-  $: recovered =
-    fullScore && options.later && complete ? recoverDeal(log, names, remaining) : undefined
-  $: hands =
-    fullScore && !options.later
-      ? setup.players.map((p) => normalize(p.hand ?? '').replaceAll('1', 'A'))
-      : recovered?.hands
-  $: sheet = liveSheet(log, names, complete, hands)
-  $: trick = track(log, setup.players.length)
-  $: caution = comparison(trick, record, frame.reading.number)
-  $: used = record.split('|')[0].replace(/[=*^]/g, '').length
-  $: score =
-    recording && trick
-      ? {
-          count: trick.field?.count ?? 0,
-          value: trick.field?.value ?? '',
-          revolution: trick.revolution,
-          places,
-        }
-      : undefined
-  $: seat = frame.seat
-  $: shouldAnalyze =
-    !!key && options.audience === 'analysis' && !complete && !editing && fullScore && !options.later
-  $: void updateAnalysis(shouldAnalyze, $online, hands, log, seat)
-  $: if (key) void send(snapshotForCast(frame, score, log, analysis, status))
+  let savedOk = $state(true)
 
   onMount(() => {
     function update() {
@@ -732,7 +696,7 @@
           : 'local-' + crypto.randomUUID()
         channel = new BroadcastChannel('qk-screen-' + key)
         channel.onmessage = (e) => {
-          if (e.data === 'request') channel?.postMessage(snapshotForCast())
+          if (e.data === 'request') channel?.postMessage($state.snapshot(snapshotForCast()))
         }
         shareUrl = location.origin + location.pathname + '#/math/mirror/' + key
       }
@@ -743,7 +707,7 @@
     }
   }
   async function send(projected = snapshotForCast()) {
-    channel?.postMessage(projected)
+    channel?.postMessage($state.snapshot(projected))
     if (!key || key.startsWith('local-') || !$online) return
     if (nowBusy) {
       pending = true
@@ -762,6 +726,84 @@
       }
     }
   }
+  const places = $derived(
+    log.filter((entry) => entry.line.endsWith('#')).map((entry) => entry.seat),
+  )
+  const complete = $derived(places.length >= setup.players.length - 1)
+  const first = $derived(table?.players.find((p) => p.id === setup.players[places[0]]?.uid))
+  const confirmed = $derived(table?.players.find((p) => p.id === table?.winner))
+  $effect(() => {
+    if (eventId && tableId && $online) void untrack(loadTable)
+  })
+  const warningMs = $derived((setup.signal ?? $prefs.countdown) * 1000)
+  const low = $derived(
+    frame.running && warningMs > 0 && frame.values[frame.seat] - elapsed <= warningMs,
+  )
+  const raw = $derived(recording ? scoreInput(input) : normalize(input))
+  const preview = $derived(recording && scorePreview(raw))
+  const jokerCount = $derived(raw === 'X' ? 0 : raw.split('X').length - 1)
+  $effect(() => {
+    if (jokerValues.length !== jokerCount)
+      jokerValues = Array.from({ length: jokerCount }, (_, i) => jokerValues[i] ?? 1)
+  })
+  const editing = $derived(recording && !!record)
+  const actor = $derived(before?.seat ?? frame.seat)
+  const edit = $derived(
+    recording ? { before, record, source, values, mistake, award, draw, penalties } : undefined,
+  )
+  const snapshot = $derived({
+    setup,
+    frame,
+    log,
+    title,
+    recording,
+    edit,
+    options,
+    configuring,
+    remaining,
+  })
+  $effect(() => {
+    savedOk = remember(localKey, snapshot)
+  })
+  const fullScore = $derived(recording && options.full)
+  const names = $derived(setup.players.map((p) => p.name.trim()))
+  const recovered = $derived(
+    fullScore && options.later && complete ? recoverDeal(log, names, remaining) : undefined,
+  )
+  const hands = $derived(
+    fullScore && !options.later
+      ? setup.players.map((p) => normalize(p.hand ?? '').replaceAll('1', 'A'))
+      : recovered?.hands,
+  )
+  const sheet = $derived(liveSheet(log, names, complete, hands))
+  const trick = $derived(track(log, setup.players.length))
+  const caution = $derived(comparison(trick, record, frame.reading.number))
+  const used = $derived(record.split('|')[0].replace(/[=*^]/g, '').length)
+  const score = $derived(
+    recording && trick
+      ? {
+          count: trick.field?.count ?? 0,
+          value: trick.field?.value ?? '',
+          revolution: trick.revolution,
+          places,
+        }
+      : undefined,
+  )
+  const seat = $derived(frame.seat)
+  const shouldAnalyze = $derived(
+    !!key &&
+      options.audience === 'analysis' &&
+      !complete &&
+      !editing &&
+      fullScore &&
+      !options.later,
+  )
+  $effect(() => {
+    void updateAnalysis(shouldAnalyze, $online, hands, log, seat)
+  })
+  $effect(() => {
+    if (key) void send(snapshotForCast(frame, score, log, analysis, status))
+  })
 </script>
 
 <section class="stack live" bind:this={screen}>
@@ -787,7 +829,7 @@
     />
     <div class="spread">
       <strong>{recording ? (fullScore ? '審判+記録・フル数譜' : '審判+記録') : '審判'}</strong>
-      <button class="link" disabled={busy || editing || !!key || sharing} on:click={configure}>
+      <button class="link" disabled={busy || editing || !!key || sharing} onclick={configure}>
         設定に戻る
       </button>
     </div>
@@ -796,12 +838,12 @@
         <ReadingBox value={readingFor(frame.reading, options.detail)} />
         {#if !record && !input && source && !complete}
           <div>
-            <button class="link" disabled={busy} on:click={correct}>判定した数を入力欄へ</button>
+            <button class="link" disabled={busy} onclick={correct}>判定した数を入力欄へ</button>
           </div>
         {/if}
         {#if complete}
           <h3>終局</h3>
-          <div class="row"><button disabled={busy} on:click={undo}>1手戻す</button></div>
+          <div class="row"><button disabled={busy} onclick={undo}>1手戻す</button></div>
         {:else if recording}
           <div class="spread">
             <h3>{setup.players[actor].name}{before ? ' の記録' : ' の手番'}</h3>
@@ -830,8 +872,8 @@
           {#if record}
             <div class="row">
               <strong class="number">{record}</strong>
-              <button class="link" disabled={busy} on:click={correct}>宣言を直す</button>
-              <button class="link" disabled={busy} on:click={cancelTurn}>判定を取り消す</button>
+              <button class="link" disabled={busy} onclick={correct}>宣言を直す</button>
+              <button class="link" disabled={busy} onclick={cancelTurn}>判定を取り消す</button>
             </div>
             {#if options.detail && caution}<p class="warning" role="status">
                 {caution}　記録を続ける場合は卓のルールを確認してください。
@@ -870,15 +912,21 @@
             {/key}
           {/if}
           <div class="row">
-            <button class="primary" disabled={!record || busy} on:click={() => append()}>
+            <button class="primary" disabled={!record || busy} onclick={() => append()}>
               記録する
             </button>
-            <button disabled={busy || editing} on:click={() => append(true)}>パスを記録</button>
-            {#if log.length}<button disabled={busy} on:click={undo}>1手戻す</button>{/if}
+            <button disabled={busy || editing} onclick={() => append(true)}>パスを記録</button>
+            {#if log.length}<button disabled={busy} onclick={undo}>1手戻す</button>{/if}
           </div>
         {/if}
       </div>
-      <form class="stack panel" on:submit|preventDefault={judge}>
+      <form
+        class="stack panel"
+        onsubmit={(event) => {
+          event.preventDefault()
+          judge()
+        }}
+      >
         <Keypad
           bind:value={input}
           title="宣言された数または式"
@@ -956,13 +1004,13 @@
                   maxlength="24"
                   value={setup.players[i].name}
                   disabled={busy}
-                  on:change={(e) => rename(i, e.currentTarget)}
+                  onchange={(e) => rename(i, e.currentTarget)}
                 />
               </label>
               {#if setup.players.length > 2}
                 <button
                   disabled={busy || editing || frame.running || !configuring || log.length > 0}
-                  on:click={() => removeSeat(i)}
+                  onclick={() => removeSeat(i)}
                 >
                   外す
                 </button>
@@ -978,14 +1026,14 @@
               !configuring ||
               log.length > 0 ||
               setup.players.length >= 128}
-            on:click={addSeat}
+            onclick={addSeat}
           >
             席を追加
           </button>
           {#if !log.length}
             <button
               disabled={busy || complete || editing || frame.running}
-              on:click={() => choose(Math.floor(Math.random() * setup.players.length))}
+              onclick={() => choose(Math.floor(Math.random() * setup.players.length))}
             >
               先手を抽選
             </button>
@@ -1004,7 +1052,7 @@
         >
           {#if configuring}
             {#if error}<p class="error" role="alert">{error}</p>{/if}
-            <button class="primary" on:click={begin}>
+            <button class="primary" onclick={begin}>
               {log.length ? '対局に戻る' : '対局を始める'}
             </button>
           {/if}

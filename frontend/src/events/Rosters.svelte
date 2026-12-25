@@ -1,15 +1,19 @@
 <script lang="ts">
   import { me } from '../app'
   import type { EventDetail, Change } from './model'
-  export let event: EventDetail
-  export let host: boolean
-  export let saving: boolean
-  export let change: Change
-  export let names: Map<string, string>
-  $: entries = new Map(event.entrants.map((p) => [p.user.id, p]))
-  $: registration = event.status === 'open'
-  $: check = registration && host && event.onsite
-  $: teams = event.teams.filter((t) => !event.round || t.ready)
+  interface Props {
+    event: EventDetail
+    host: boolean
+    saving: boolean
+    change: Change
+    names: Map<string, string>
+  }
+
+  let { event, host, saving, change, names }: Props = $props()
+  const entries = $derived(new Map(event.entrants.map((p) => [p.user.id, p])))
+  const registration = $derived(event.status === 'open')
+  const check = $derived(registration && host && event.onsite)
+  const teams = $derived(event.teams.filter((t) => !event.round || t.ready))
 </script>
 
 <section class="stack">
@@ -53,7 +57,7 @@
                   {#if check && entry.eligible}
                     <button
                       disabled={saving}
-                      on:click={() => change('check', { uid: user, checked: !entry.checked })}
+                      onclick={() => change('check', { uid: user, checked: !entry.checked })}
                     >
                       {entry.checked ? '取消' : '受付'}
                     </button>
@@ -66,7 +70,7 @@
             <div>
               <button
                 disabled={saving}
-                on:click={() => change('check', { club: team.id, checked: !team.ready })}
+                onclick={() => change('check', { club: team.id, checked: !team.ready })}
               >
                 {team.ready ? '全員の受付を取り消す' : '全員を受付'}
               </button>

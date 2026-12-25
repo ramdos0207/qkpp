@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
-  import { ArrowLeft, ArrowRight, BookmarkPlus } from 'lucide-svelte'
+  import { onMount, untrack } from 'svelte'
+  import { ArrowLeft, ArrowRight, BookmarkPlus } from '@lucide/svelte'
   import { numberInfo, toast } from '../app'
   import Card from '../Card.svelte'
   import Hand from '../play/Hand.svelte'
@@ -29,55 +29,74 @@
   import PositionSuite from './PositionSuite.svelte'
   import PositionSearch from './PositionSearch.svelte'
 
-  export let setup: PuzzlePosition
-  export let initialLevel: number
-  export let plan: Plan | undefined
-  export let backToSheet = ''
-  export let saveRecording: (record: Recording, name: string) => void
-  export let intended: string
-  export let close: () => void
-  export let save: (value: Position, index: number) => void
+  interface Props {
+    setup: PuzzlePosition
+    initialLevel: number
+    plan: Plan | undefined
+    backToSheet?: string
+    saveRecording: (record: Recording, name: string) => void
+    intended: string
+    close: () => void
+    save: (value: Position, index: number) => void
+  }
+
+  let {
+    setup,
+    initialLevel,
+    plan,
+    backToSheet = '',
+    saveRecording,
+    intended = $bindable(),
+    close,
+    save,
+  }: Props = $props()
 
   type Variation = { name: string; end: Line }
   const active = new PositionLab()
   const panels = ['手札と山札', '候補手', '手順', '比較'] as const
-  let panel: (typeof panels)[number] = '手札と山札'
-  let current: Review | undefined
-  let end: Line | undefined
-  let original: Line | undefined
-  let branches: Variation[] = []
-  let name = ''
-  let level = initialLevel
-  let count = 5
-  let heading: HTMLElement
-  let busy = false
+  let panel: (typeof panels)[number] = $state('手札と山札')
+  let current = $state.raw<Review>()
+  let end = $state.raw<Line>()
+  let original = $state.raw<Line>()
+  let branches = $state.raw<Variation[]>([])
+  let name = $state('')
+  let level = $state(untrack(() => initialLevel))
+  let count = $state(5)
+  let heading = $state<HTMLElement>()!
+  let busy = $state(false)
   let stopped = false
   let resync = false
-  let progress = ''
-  let error = ''
-  let banner = ''
+  let progress = $state('')
+  let error = $state('')
+  let banner = $state('')
   let serial = 1
-  let pendingSave = false
-  let recordName = ''
-  let recordError = ''
-  let recordOpen = false
-  let toHere = false
-  let slot = 0
-  const { settings } = setup
-  const handSeats = setup.noCpuTurn ? [0] : [...setup.hands.keys()]
-  const symbolsOnly = cardsOnly(settings)
-  const winning = Array.from(
-    new Map(plan?.winning.map((a) => [puzzleNotation(a, symbolsOnly), a] as const)).entries(),
+  let pendingSave = $state(false)
+  let recordName = $state('')
+  let recordError = $state('')
+  let recordOpen = $state(false)
+  let toHere = $state(false)
+  let slot = $state(0)
+  const settings = $derived(setup.settings)
+  const handSeats = $derived(setup.noCpuTurn ? [0] : [...setup.hands.keys()])
+  const symbolsOnly = $derived(cardsOnly(settings))
+  const winning = $derived(
+    Array.from(
+      new Map(plan?.winning.map((a) => [puzzleNotation(a, symbolsOnly), a] as const)).entries(),
+    ),
   )
-  $: room = current ? activeRoom(current.view, setup) : null
-  $: cursor = current?.view.log.length ?? 0
-  $: maximum = end?.log.length ?? 0
-  $: if (!busy) slot = cursor
-  $: last = current?.view.log.at(-1)
-  $: upcoming = end?.log[cursor]
-  $: if (!cursor) toHere = false
-  $: snippet = excerpt((toHere ? current?.view.log : end?.log) || [], symbolsOnly)
-  $: extended = intended + (intended ? '\n' : '') + snippet
+  const room = $derived(current ? activeRoom(current.view, setup) : null)
+  const cursor = $derived(current?.view.log.length ?? 0)
+  const maximum = $derived(end?.log.length ?? 0)
+  $effect(() => {
+    if (!busy) slot = cursor
+  })
+  const last = $derived(current?.view.log.at(-1))
+  const upcoming = $derived(end?.log[cursor])
+  $effect(() => {
+    if (!cursor) toHere = false
+  })
+  const snippet = $derived(excerpt((toHere ? current?.view.log : end?.log) || [], symbolsOnly))
+  const extended = $derived(intended + (intended ? '\n' : '') + snippet)
 
   onMount(() => {
     heading.focus()
@@ -230,7 +249,7 @@
     </div>
     <div class="row">
       {#if backToSheet}<a href={'#' + backToSheet}>元の数譜に戻る</a>{/if}
-      <button on:click={close}><ArrowLeft size={16} />編集に戻る</button>
+      <button onclick={close}><ArrowLeft size={16} />編集に戻る</button>
     </div>
   </div>
   {#if plan?.origin === 'sheet'}
@@ -244,6 +263,8 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if busy}<small role="status">{progress || '局面を計算しています…'}</small>{/if}
   {#if current && room && end}
+    {@const review = current}
+    {@const line = end}
     {@const view = current.view}
     <Surface
       {room}
@@ -256,22 +277,22 @@
     >
       <div class="spread">
         <div class="row">
-          <button disabled={busy || !cursor} on:click={() => seek(cursor - 1)}>
+          <button disabled={busy || !cursor} onclick={() => seek(cursor - 1)}>
             <ArrowLeft size={16} />1手戻す
           </button>
           <strong class="num">{cursor} / {maximum}手</strong>
-          <button disabled={busy || cursor === maximum} on:click={() => seek(cursor + 1)}>
+          <button disabled={busy || cursor === maximum} onclick={() => seek(cursor + 1)}>
             1手進む<ArrowRight size={16} />
           </button>
         </div>
-        <button class="link" disabled={busy || !cursor} on:click={() => seek(0)}>
+        <button class="link" disabled={busy || !cursor} onclick={() => seek(0)}>
           最初に戻す
         </button>
         {#if plan?.origin === 'sheet' && plan.saved && original && (cursor !== plan.saved.cursor || original !== end)}
           <button
             class="link"
             disabled={busy}
-            on:click={() => seek(plan?.saved?.cursor ?? 0, original)}
+            onclick={() => seek(plan?.saved?.cursor ?? 0, original)}
           >
             数譜で選んだ局面へ
           </button>
@@ -291,7 +312,7 @@
             <select aria-label="botの強さ" bind:value={level} disabled={busy}>
               {#each botLevels(settings) as title, i}<option value={i + 1}>{title}</option>{/each}
             </select>
-            <button disabled={busy} on:click={() => send('auto', { level, count: 1 })}>
+            <button disabled={busy} onclick={() => send('auto', { level, count: 1 })}>
               botで1手
             </button>
           </div>
@@ -303,7 +324,7 @@
           <select aria-label="自動で進める手数" disabled={busy} bind:value={count}>
             {#each [2, 3, 5, 10, 20] as n}<option value={n}>{n}手</option>{/each}
           </select>
-          <button disabled={busy} on:click={() => send('auto', { level, count })}>
+          <button disabled={busy} onclick={() => send('auto', { level, count })}>
             botで{count}手
           </button>
         </div>
@@ -331,13 +352,13 @@
           {/key}
         {/if}
       {/if}
-      <svelte:fragment slot="side">
+      {#snippet side()}
         <nav class="tabs" aria-label="検討の表示">
           {#each panels as item}
             <button
               class:active={panel === item}
               aria-pressed={panel === item}
-              on:click={() => (panel = item)}
+              onclick={() => (panel = item)}
             >
               {item}{item === '比較' && branches.length ? ' ' + branches.length : ''}
             </button>
@@ -354,7 +375,7 @@
                 </h3>
                 {#if !setup.noCpuTurn}
                   <small class="number">
-                    勝率の目安　{current.winRates[seat].toFixed(1)}%
+                    勝率の目安　{review.winRates[seat].toFixed(1)}%
                   </small>
                 {/if}
               </div>
@@ -365,20 +386,20 @@
               {/if}
             </section>
           {/each}
-          {#if !setup.noCpuTurn && current.estimate}<small class="muted">
-              {current.estimate}
+          {#if !setup.noCpuTurn && review.estimate}<small class="muted">
+              {review.estimate}
             </small>{/if}
-          {#if current.deck.length || hasRule(settings, 'draw')}
+          {#if review.deck.length || hasRule(settings, 'draw')}
             <section>
-              <h3>山札　{current.deck.length}枚</h3>
-              {#if current.deck.length}
+              <h3>山札　{review.deck.length}枚</h3>
+              {#if review.deck.length}
                 <small class="muted">
                   左から引く順です。{hasRule(settings, 'refill') && settings.refill === 'shuffle'
                     ? '補充時に捨て札の順が変わります。'
                     : ''}
                 </small>
                 <div class="row pile">
-                  {#each current.deck as card}<Card {card} size={36} />{/each}
+                  {#each review.deck as card}<Card {card} size={36} />{/each}
                 </div>
               {/if}
             </section>
@@ -393,20 +414,20 @@
                 {view}
                 {busy}
                 {send}
-                save={end.log.length
-                  ? () => end && saveRecording({ log: end.log, cursor }, recordName.trim())
+                save={line.log.length
+                  ? () => end && saveRecording({ log: line.log, cursor }, recordName.trim())
                   : undefined}
               />
             {/key}
             <p>第{view.turn + 1}席のbotが見える札から考えた候補です。</p>
             {#key current}
-              {#each current.candidates as candidate}
+              {#each review.candidates as candidate}
                 <section class="stack candidate">
                   <div class="spread">
                     <strong class="number">{candidate.text}</strong>
                     <button
                       disabled={busy}
-                      on:click={() => send('action', { index: cursor, action: candidate.action })}
+                      onclick={() => send('action', { index: cursor, action: candidate.action })}
                     >
                       この手を試す
                     </button>
@@ -424,7 +445,7 @@
               <p class="muted">選んだ1手だけを指します。元の検証手順は「比較」に残ります。</p>
               <div class="row inset">
                 {#each winning as [text, action]}
-                  <button disabled={busy} on:click={() => send('action', { index: 0, action })}>
+                  <button disabled={busy} onclick={() => send('action', { index: 0, action })}>
                     {text}
                   </button>
                 {/each}
@@ -441,13 +462,13 @@
               step={1}
               bind:value={slot}
               disabled={busy || !maximum}
-              on:change={() => seek(slot)}
+              onchange={() => seek(slot)}
             />
           </label>
           <div class="log">
-            <button disabled={busy} class:here={!cursor} on:click={() => seek(0)}>初期局面</button>
-            {#each end.log as move, i}
-              <button disabled={busy} class:here={cursor === i + 1} on:click={() => seek(i + 1)}>
+            <button disabled={busy} class:here={!cursor} onclick={() => seek(0)}>初期局面</button>
+            {#each line.log as move, i}
+              <button disabled={busy} class:here={cursor === i + 1} onclick={() => seek(i + 1)}>
                 <small class="num">{i + 1}　{zoneName(move.seat)}</small>
                 <span class="number">{label(move, symbolsOnly)}</span>
                 {#if move.action.type === 'play' && eventLabel(move)}<small
@@ -459,12 +480,12 @@
             {/each}
           </div>
           {#if maximum}
-            {#key end.log}
+            {#key line.log}
               <HandFlow
                 {busy}
                 local={{
-                  log: end.log,
-                  remaining: end.hands,
+                  log: line.log,
+                  remaining: line.hands,
                   names: handSeats.map(zoneName),
                   settings,
                   initialRevolution: setup.revolution,
@@ -478,8 +499,8 @@
               <PositionSuite
                 {setup}
                 {busy}
-                log={end.log}
-                save={() => end && saveRecording({ log: end.log, cursor }, recordName.trim())}
+                log={line.log}
+                save={() => end && saveRecording({ log: line.log, cursor }, recordName.trim())}
               />
             {/key}
             <details bind:open={recordOpen}>
@@ -492,7 +513,7 @@
                   下書き名（任意）
                   <input maxlength="60" bind:value={recordName} />
                 </label>
-                <button disabled={busy} on:click={keepLine}>この手順を別の下書きに保存</button>
+                <button disabled={busy} onclick={keepLine}>この手順を別の下書きに保存</button>
                 {#if recordError}<small class="error" role="alert">{recordError}</small>{/if}
               </div>
             </details>
@@ -512,7 +533,7 @@
                     解説の上限を{extended.length - 1000}文字超えます。手順を短くしてください。
                   </small>
                 {:else}
-                  <button disabled={busy} on:click={append}>
+                  <button disabled={busy} onclick={append}>
                     解説に追記（計{extended.length}文字）
                   </button>
                 {/if}
@@ -520,7 +541,13 @@
             </details>
           {/if}
         {:else}
-          <form class="row" on:submit|preventDefault={keep}>
+          <form
+            class="row"
+            onsubmit={(event) => {
+              event.preventDefault()
+              keep()
+            }}
+          >
             <input
               class="title"
               placeholder="手順の名前（任意）"
@@ -531,7 +558,7 @@
             <button disabled={busy}>ここまで残す</button>
           </form>
           {#each branches as branch}
-            {@const first = splitPoint(current.view.log, branch.end.log)}
+            {@const first = splitPoint(review.view.log, branch.end.log)}
             {@const different = branch.end.log[first]}
             <section class="panel stack">
               <div class="spread">
@@ -557,22 +584,22 @@
               </div>
               <div class="row">
                 {#if different}
-                  <button disabled={busy} on:click={() => seek(first + 1, branch.end)}>
+                  <button disabled={busy} onclick={() => seek(first + 1, branch.end)}>
                     {first + 1}手目を試す
                   </button>
                 {/if}
-                <button disabled={busy} on:click={() => seek(branch.end.log.length, branch.end)}>
+                <button disabled={busy} onclick={() => seek(branch.end.log.length, branch.end)}>
                   再現する
                 </button>
                 {#if first !== cursor}
-                  <button class="link" disabled={busy} on:click={() => seek(first)}>
+                  <button class="link" disabled={busy} onclick={() => seek(first)}>
                     分岐点へ
                   </button>
                 {/if}
                 <button
                   class="link"
                   disabled={busy}
-                  on:click={() => (branches = branches.filter((b) => b !== branch))}
+                  onclick={() => (branches = branches.filter((b) => b !== branch))}
                 >
                   外す
                 </button>
@@ -580,20 +607,20 @@
             </section>
           {/each}
           {#if !setup.noCpuTurn && branches.length}<small class="muted">
-              {current.estimate}
+              {review.estimate}
             </small>{/if}
         {/if}
         <hr />
         <div class="row">
           {#if panel !== '比較'}
-            <button on:click={keep} disabled={busy}><BookmarkPlus size={16} />比較に残す</button>
+            <button onclick={keep} disabled={busy}><BookmarkPlus size={16} />比較に残す</button>
           {/if}
           {#if !view.finished && !view.rank.length}
             <button
               class="link"
               aria-expanded={pendingSave}
               disabled={busy}
-              on:click={() => (pendingSave = !pendingSave)}
+              onclick={() => (pendingSave = !pendingSave)}
             >
               配置を下書きに保存
             </button>
@@ -603,9 +630,9 @@
           <p>
             現在の手札・山札・場・手番・革命とルールを保存します。補充予定の札は山札の末尾に置き、ドロー済み・パス済み・追加操作の状態は引き継ぎません。
           </p>
-          <div><button on:click={savePosition} disabled={busy}>別の下書きに保存</button></div>
+          <div><button onclick={savePosition} disabled={busy}>別の下書きに保存</button></div>
         {/if}
-      </svelte:fragment>
+      {/snippet}
     </Surface>
   {/if}
 </div>

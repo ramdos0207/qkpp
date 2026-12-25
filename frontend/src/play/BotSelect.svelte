@@ -2,26 +2,32 @@
   import { online } from '../app'
   import { botLabel, profiles, publicBots, type PublishedBot } from './bots'
 
-  export let label = '対局するbot'
-  export let value: string
-  export let target: string | null
-  export let standard = true
-  export let showRating = true
-  export let ranked = false
-  export let edit = false
-  export let disabled = false
-  export let refresh = 0
-  let list: PublishedBot[] | undefined
-  let error = ''
+  interface Props {
+    label?: string
+    value: string
+    target: string | null
+    standard?: boolean
+    showRating?: boolean
+    ranked?: boolean
+    edit?: boolean
+    disabled?: boolean
+    refresh?: number
+  }
+
+  let {
+    label = '対局するbot',
+    value = $bindable(),
+    target,
+    standard = true,
+    showRating = true,
+    ranked = false,
+    edit = false,
+    disabled = false,
+    refresh = 0,
+  }: Props = $props()
+  let list = $state<PublishedBot[]>()
+  let error = $state('')
   let request = 0
-  $: if ($online && !ranked) void load(refresh)
-  $: matches = (list ?? []).filter((b) => b.botTarget === target)
-  $: if (
-    (ranked || list !== undefined) &&
-    !(standard ? profiles.some((p) => p.id === value) : value === 'auto') &&
-    (ranked || (!(edit && value === 'custom') && !matches.some((b) => b.id === value)))
-  )
-    value = standard ? 'easy' : 'auto'
 
   async function load(_refresh: number) {
     const current = ++request
@@ -35,6 +41,18 @@
       error = (e as Error).message
     }
   }
+  $effect(() => {
+    if ($online && !ranked) void load(refresh)
+  })
+  const matches = $derived((list ?? []).filter((b) => b.botTarget === target))
+  $effect(() => {
+    if (
+      (ranked || list !== undefined) &&
+      !(standard ? profiles.some((p) => p.id === value) : value === 'auto') &&
+      (ranked || (!(edit && value === 'custom') && !matches.some((b) => b.id === value)))
+    )
+      value = standard ? 'easy' : 'auto'
+  })
 </script>
 
 <select aria-label={label} bind:value {disabled}>
@@ -58,7 +76,7 @@
 </select>
 {#if error && !ranked}
   <small class="error">{error}</small>
-  <button type="button" on:click={() => load(refresh)}>公開botを再読み込み</button>
+  <button type="button" onclick={() => load(refresh)}>公開botを再読み込み</button>
 {/if}
 
 <style>

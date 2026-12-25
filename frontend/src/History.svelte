@@ -18,17 +18,14 @@
   import MoveHits from './stats/MoveHits.svelte'
   import { saveFile } from './play/download'
 
-  let filters = initialFilters()
-  let firstCards: number | null = null
-  let search: MoveSearch | undefined
-  let expanded = false
+  let filters = $state(initialFilters())
+  let firstCards: number | null = $state(null)
+  let search = $state<MoveSearch>()
+  let expanded = $state(false)
   const perPage = 30
-  let requestedPage = 1
-  let results: HTMLDivElement
+  let requestedPage = $state(1)
+  let results = $state<HTMLDivElement>()!
   let path = ''
-  $: all = $route[1] === 'all'
-  $: handle = $route[1] === 'user' ? $route[2] || '' : ''
-  $: mine = !all && (!handle || handle === $me.handle)
   function reset() {
     filters = initialFilters()
     firstCards = null
@@ -59,12 +56,11 @@
       expanded = true
     }
   }
-  $: open($route, $me.id, $jstDay)
   function remember() {
     window.history.replaceState(
       {
         ...window.history.state,
-        matchSearch: { path, filters, firstCards, search, expanded, page },
+        matchSearch: $state.snapshot({ path, filters, firstCards, search, expanded, page }),
       },
       '',
     )
@@ -75,17 +71,17 @@
     results.focus({ preventScroll: true })
     results.scrollIntoView({ block: 'start' })
   }
-  let games: Sheet[] = []
-  let more = false
-  let loading = false
-  let loadError = ''
-  let exporting = false
+  let games = $state.raw<Sheet[]>([])
+  let more = $state(false)
+  let loading = $state(false)
+  let loadError = $state('')
+  let exporting = $state(false)
   let active = true
   onDestroy(() => (active = false))
 
   function firstPage(rows: Sheet[] | undefined) {
     games = rows ?? []
-    more = games.length === batchSize
+    more = rows?.length === batchSize
     loading = false
     loadError = ''
   }
@@ -104,36 +100,7 @@
     }
     loading = false
   }
-  $: params = {
-    ...(all ? { scope: 'all' } : { handle, search }),
-    firstCards: firstCards ?? undefined,
-    filter: historyFilter(complete ? { ...filters, sort: '' } : filters),
-  }
-  $: request = query<Sheet[]>('stats.history', params, true, filters.q ? 180 : 0)
-  $: firstPage($request.data)
-  $: complete = filters.sort === 'search' || (!all && filters.rating === 'rated')
-  $: if (more && !loading && !loadError && (complete || games.length <= requestedPage * perPage)) {
-    void nextBatch(games, params, complete)
-  }
   const sizes = Array.from({ length: 15 }, (_, i) => i + 2)
-  $: list = games
-  $: sorted =
-    filters.sort === 'search'
-      ? list.slice().sort((a, b) => (b.search?.total ?? 0) - (a.search?.total ?? 0))
-      : complete && filters.sort === 'old'
-        ? list.slice().reverse()
-        : complete && filters.sort === 'turns'
-          ? list.slice().sort((a, b) => b.turns - a.turns)
-          : list
-  $: pageCount = Math.max(1, Math.ceil(sorted.length / perPage))
-  $: page = more ? requestedPage : Math.min(requestedPage, pageCount)
-  $: start = (page - 1) * perPage
-  $: hits = list.reduce((n, g) => n + (g.search?.total || 0), 0)
-  $: wins = list.filter((g) => g.won).length
-  $: selected =
-    !!search ||
-    firstCards != null ||
-    Object.entries(initialFilters()).some(([key, value]) => filters[key as keyof Filters] !== value)
   async function exportGames() {
     const current = params
     exporting = true
@@ -193,23 +160,66 @@
       'qk-history.json',
     )
   }
+  const all = $derived($route[1] === 'all')
+  const handle = $derived($route[1] === 'user' ? $route[2] || '' : '')
+  const mine = $derived(!all && (!handle || handle === $me.handle))
+  $effect(() => {
+    open($route, $me.id, $jstDay)
+  })
+  const complete = $derived(filters.sort === 'search' || (!all && filters.rating === 'rated'))
+  const params = $derived({
+    ...(all ? { scope: 'all' } : { handle, search }),
+    firstCards: firstCards ?? undefined,
+    filter: historyFilter(complete ? { ...filters, sort: '' } : filters),
+  })
+  const request = $derived(query<Sheet[]>('stats.history', params, true, filters.q ? 180 : 0))
+  $effect(() => {
+    firstPage($request.data)
+  })
+  $effect(() => {
+    if (more && !loading && !loadError && (complete || games.length <= requestedPage * perPage)) {
+      void nextBatch(games, params, complete)
+    }
+  })
+  const list = $derived(games)
+  const sorted = $derived(
+    filters.sort === 'search'
+      ? list.slice().sort((a, b) => (b.search?.total ?? 0) - (a.search?.total ?? 0))
+      : complete && filters.sort === 'old'
+        ? list.slice().reverse()
+        : complete && filters.sort === 'turns'
+          ? list.slice().sort((a, b) => b.turns - a.turns)
+          : list,
+  )
+  const pageCount = $derived(Math.max(1, Math.ceil(sorted.length / perPage)))
+  const page = $derived(more ? requestedPage : Math.min(requestedPage, pageCount))
+  const start = $derived((page - 1) * perPage)
+  const hits = $derived(list.reduce((n, g) => n + (g.search?.total || 0), 0))
+  const wins = $derived(list.filter((g) => g.won).length)
+  const selected = $derived(
+    !!search ||
+      firstCards != null ||
+      Object.entries(initialFilters()).some(
+        ([key, value]) => filters[key as keyof Filters] !== value,
+      ),
+  )
 </script>
 
 <svelte:window
-  on:click|capture={(event) => {
+  onclickcapture={(event) => {
     if (event.target instanceof Element && event.target.closest('a[href^="#/replay/"]')) remember()
   }}
 />
 {#snippet pagination(position: string)}
   {#if pageCount > 1 || page > 1}
     <nav class="row pagination" aria-label={'対局一覧のページ送り（' + position + '）'}>
-      <button disabled={page <= 1} on:click={() => changePage(page - 1)}>前へ</button>
+      <button disabled={page <= 1} onclick={() => changePage(page - 1)}>前へ</button>
       <span class="num" aria-live="polite">{page}{more ? '' : ' / ' + pageCount} ページ</span>
-      <button disabled={page >= pageCount} on:click={() => changePage(page + 1)}>次へ</button>
+      <button disabled={page >= pageCount} onclick={() => changePage(page + 1)}>次へ</button>
     </nav>
   {/if}
 {/snippet}
-<div class="page" on:input={() => (requestedPage = 1)}>
+<div class="page" oninput={() => (requestedPage = 1)}>
   <div class="spread">
     <h1>
       {handle && handle !== $me.handle ? '@' + handle + ' の対局履歴' : '対局履歴'}
@@ -323,7 +333,7 @@
           {#if search}<span class="num">{hits}手{more ? '以上' : ''}</span>{/if}
         </strong>
       {/if}
-      {#if selected}<button class="link" on:click={reset}>条件をすべて解除</button>{/if}
+      {#if selected}<button class="link" onclick={reset}>条件をすべて解除</button>{/if}
     </div>
     {#if games.length || selected}
       <select aria-label="並べ方" bind:value={filters.sort}>
@@ -426,7 +436,7 @@
     {#if loadError}
       <div class="row">
         <span class="error">{loadError}</span>
-        <button on:click={() => (loadError = '')}>再読み込み</button>
+        <button onclick={() => (loadError = '')}>再読み込み</button>
       </div>
     {:else if loading}
       <p class="muted" role="status">対局を読み込んでいます。</p>
@@ -440,7 +450,7 @@
             : sorted.length + '局'}を書き出します。招待リンクやチャットは含みません。
         </small>
         <div>
-          <button disabled={exporting || (complete && more)} on:click={exportGames}>
+          <button disabled={exporting || (complete && more)} onclick={exportGames}>
             {exporting ? '読み込み中…' : 'JSONを保存'}
           </button>
         </div>

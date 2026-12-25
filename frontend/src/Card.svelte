@@ -1,26 +1,31 @@
 <script lang="ts">
   import { prefs } from './app'
-  export let card: string
-  export let size = 52
-  export let selected = false
-  export let joker: number | null = null
+  interface Props {
+    card: string
+    size?: number
+    selected?: boolean
+    joker?: number | null
+  }
+
+  let { card, size = 52, selected = false, joker = null }: Props = $props()
   const suits: Record<string, string> = { s: '♠', h: '♥', d: '♦', c: '♣' }
   const labels: Record<string, string> = { s: 'スペード', h: 'ハート', d: 'ダイヤ', c: 'クラブ' }
   const digits: Record<string, string> = { A: '1', T: '10', J: '11', Q: '12', K: '13' }
-  $: numeric = /^\d+$/.test(card)
-  $: suit = numeric ? '' : card[1] || ''
-  $: rank = numeric ? card : card[0] || '?'
-  $: declared = rank === 'X' && joker != null ? '0A23456789TJQK'[joker] : undefined
-  $: face = declared ?? rank
-  $: value = ($prefs.notation === 'numbers' && digits[face]) || face
-  $: color =
+  const numeric = $derived(/^\d+$/.test(card))
+  const suit = $derived(numeric ? '' : card[1] || '')
+  const rank = $derived(numeric ? card : card[0] || '?')
+  const declared = $derived(rank === 'X' && joker != null ? '0A23456789TJQK'[joker] : undefined)
+  const face = $derived(declared ?? rank)
+  const value = $derived(($prefs.notation === 'numbers' && digits[face]) || face)
+  const color = $derived(
     suit === 'd' && $prefs.fourColor
       ? 'blue'
       : suit === 'c' && $prefs.fourColor
         ? 'green'
         : suit === 'd' || suit === 'h'
           ? 'red'
-          : 'black'
+          : 'black',
+  )
 </script>
 
 <span

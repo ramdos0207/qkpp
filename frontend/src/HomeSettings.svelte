@@ -1,9 +1,13 @@
 <script lang="ts">
-  import { ArrowUp, ArrowDown, X } from 'lucide-svelte'
+  import { ArrowUp, ArrowDown, X } from '@lucide/svelte'
   import { linkDefaults, selectedLinks, searchLinks } from './destinations'
   import { presets } from './rules/types'
   import type { Preferences } from './preferences'
-  export let form: Preferences
+  interface Props {
+    form: Preferences
+  }
+
+  let { form = $bindable() }: Props = $props()
   const groups = [
     ['標準', linkDefaults],
     ['対局と検討', 'history,history/all,stats/numbers,events'],
@@ -13,9 +17,9 @@
     ],
     ['対面で遊ぶ', 'math,math/live,events,clubs,stats/book'],
   ]
-  let filter = ''
-  $: links = selectedLinks(form.homeLinks)
-  $: addable = searchLinks(filter).filter((d) => !links.includes(d))
+  let filter = $state('')
+  const links = $derived(selectedLinks(form.homeLinks))
+  const addable = $derived(searchLinks(filter).filter((d) => !links.includes(d)))
   function move(i: number, direction: number) {
     const others = links.slice()
     const [item] = others.splice(i, 1)
@@ -60,7 +64,7 @@
       <button
         aria-pressed={form.homeLinks === paths}
         class:active={form.homeLinks === paths}
-        on:click={() => (form.homeLinks = paths)}
+        onclick={() => (form.homeLinks = paths)}
       >
         {title}
       </button>
@@ -74,7 +78,7 @@
           class="icon"
           aria-label={dest.name + 'を前へ'}
           disabled={!i}
-          on:click={() => move(i, -1)}
+          onclick={() => move(i, -1)}
         >
           <ArrowUp size={16} />
         </button>
@@ -82,7 +86,7 @@
           class="icon"
           aria-label={dest.name + 'を後ろへ'}
           disabled={i === links.length - 1}
-          on:click={() => move(i, 1)}
+          onclick={() => move(i, 1)}
         >
           <ArrowDown size={16} />
         </button>
@@ -90,7 +94,7 @@
           class="icon"
           aria-label={dest.name + 'を外す'}
           disabled={links.length === 1}
-          on:click={() => move(i, 0)}
+          onclick={() => move(i, 0)}
         >
           <X size={16} />
         </button>
@@ -112,7 +116,7 @@
           {#each addable as dest}
             <button
               class="link"
-              on:click={() => {
+              onclick={() => {
                 form.homeLinks = [...links, dest].map((d) => d.path).join(',')
                 filter = ''
               }}

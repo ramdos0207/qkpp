@@ -7,8 +7,8 @@
   import Editor from '../rules/events/Editor.svelte'
 
   const preset = $route[1] || 'standard'
-  let published: Publication[] = []
-  let error = ''
+  let published: Publication[] = $state([])
+  let error = $state('')
   onMount(() => {
     call<(Publication & { format: string })[]>('rules.list')
       .then((rows) => (published = rows.filter((p) => p.format === 'toml')))
@@ -26,7 +26,7 @@
       対象のプリセット
       <select
         value={preset}
-        on:change={(e) => {
+        onchange={(e) => {
           const next = e.currentTarget.value
           if (dirty && !confirm('編集中のコードを閉じてプリセットを切り替えますか？')) {
             e.currentTarget.value = preset

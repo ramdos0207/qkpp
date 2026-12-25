@@ -3,20 +3,22 @@
   import { mutate } from '../query'
   import { modes, type TeamSize } from './model'
   import { presets, type Preset } from '../rules/types'
-  let name = '',
-    about = '',
-    venue = '',
-    club = ''
-  let mode: keyof typeof modes = 'knockout'
-  let preset: Preset = 'standard'
-  let teamSize: TeamSize = 1
-  let rounds = 4
-  let onsite = false
-  let spectatorHands = false
-  let saving = false
-  let start = new Date(Date.now() + 3600000 - new Date().getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16)
+  let name = $state(''),
+    about = $state(''),
+    venue = $state(''),
+    club = $state('')
+  let mode: keyof typeof modes = $state('knockout')
+  let preset: Preset = $state('standard')
+  let teamSize: TeamSize = $state(1)
+  let rounds = $state(4)
+  let onsite = $state(false)
+  let spectatorHands = $state(false)
+  let saving = $state(false)
+  let start = $state(
+    new Date(Date.now() + 3600000 - new Date().getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16),
+  )
   async function submit() {
     if (saving) return
     saving = true
@@ -38,7 +40,13 @@
   }
 </script>
 
-<form class="page create" on:submit|preventDefault={submit}>
+<form
+  class="page create"
+  onsubmit={(event) => {
+    event.preventDefault()
+    submit()
+  }}
+>
   <label class="field">大会名<input required maxlength="48" bind:value={name} /></label>
   <div class="form-grid">
     <label class="field">

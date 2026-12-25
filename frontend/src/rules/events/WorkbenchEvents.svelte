@@ -1,28 +1,49 @@
 <script lang="ts">
-  import { Plus } from 'lucide-svelte'
+  import type { Snippet } from 'svelte'
+  import { Plus } from '@lucide/svelte'
   import { tick } from 'svelte'
   import RuleOrder from './RuleOrder.svelte'
   import EntryButtons from './EntryButtons.svelte'
   import Identifier from './Identifier.svelte'
   import type { Data, Provider } from './preset-editor'
 
-  export let p: Data
-  export let events: Record<string, string>
-  export let event: string
-  export let placements: { id: string; rule: string; version: string }[]
-  export let usedFiles: string[]
-  export let unplaced: string[]
-  export let providers: Provider[]
-  export let set: (row: Data, key: string, value: unknown) => void
-  export let move: (list: unknown[], i: number, to: number) => void
-  export let edit: (id: string, offset?: number) => void
-  export let register: (id: string) => void
-  export let rename: (old: string, id: string) => void
-  export let remove: (id: string, keepFile?: boolean) => void
+  interface Props {
+    p: Data
+    events: Record<string, string>
+    event: string
+    placements: { id: string; rule: string; version: string }[]
+    usedFiles: string[]
+    unplaced: string[]
+    providers: Provider[]
+    set: (row: Data, key: string, value: unknown) => void
+    move: (list: unknown[], i: number, to: number) => void
+    edit: (id: string, offset?: number) => void
+    register: (id: string) => void
+    rename: (old: string, id: string) => void
+    remove: (id: string, keepFile?: boolean) => void
+    addRule?: Snippet
+  }
 
-  let list: HTMLElement
-  let detail: HTMLElement
-  $: order = (p.events[event] ?? []) as string[]
+  let {
+    p,
+    events,
+    event = $bindable(),
+    placements,
+    usedFiles,
+    unplaced,
+    providers,
+    set,
+    move,
+    edit,
+    register,
+    rename,
+    remove,
+    addRule,
+  }: Props = $props()
+
+  let list = $state<HTMLElement>()!
+  let detail = $state<HTMLElement>()!
+  const order = $derived((p.events[event] ?? []) as string[])
 
   async function showDetail() {
     await tick()
@@ -47,7 +68,7 @@
       {#each Object.entries(events) as [id, label]}
         <button
           aria-pressed={event === id}
-          on:click={() => {
+          onclick={() => {
             event = id
             void showDetail()
           }}
@@ -62,7 +83,7 @@
     <div class="row">
       <h2>ルールの実行順</h2>
       <span class="tag">{events[event]}</span>
-      <button class="link back" on:click={backToList}>一覧へ</button>
+      <button class="link back" onclick={backToList}>一覧へ</button>
     </div>
     {#if event === 'onPlay'}
       <small class="muted">
@@ -74,29 +95,24 @@
     {/key}
     <div class="row register">
       {#each providers.filter((x) => x.fn === event) as x}
-        <button disabled={order.length >= 32} on:click={() => register(x.id)}>
+        <button disabled={order.length >= 32} onclick={() => register(x.id)}>
           <Plus size={16} />{x.id}.ts を{order.includes(x.id) ? '再度登録' : '登録'}
         </button>
       {/each}
     </div>
-    <slot name="addRule" />
+    {@render addRule?.()}
   </section>
 </div>
 <details>
   <summary>ルールの配置（{placements.length}件）</summary>
   {#each placements as r, i}
     <div class="row add step">
-      <Identifier
-        label="ルールID"
-        value={r.id}
-        used={usedFiles}
-        change={(v) => rename(r.id, v)}
-      />
+      <Identifier label="ルールID" value={r.id} used={usedFiles} change={(v) => rename(r.id, v)} />
       <label class="field">
-        ルール名 <input value={r.rule} on:change={(e) => set(r, 'rule', e.currentTarget.value)} />
+        ルール名 <input value={r.rule} onchange={(e) => set(r, 'rule', e.currentTarget.value)} />
       </label>
       <label class="field">
-        版 <input value={r.version} on:change={(e) => set(r, 'version', e.currentTarget.value)} />
+        版 <input value={r.version} onchange={(e) => set(r, 'version', e.currentTarget.value)} />
       </label>
       <EntryButtons
         label={r.id + 'の配置'}
@@ -108,7 +124,7 @@
   {/each}
   <div class="row register">
     {#each unplaced as id}
-      <button on:click={() => set(p, 'rules', [...placements, { id, rule: id, version: 'v1' }])}>
+      <button onclick={() => set(p, 'rules', [...placements, { id, rule: id, version: 'v1' }])}>
         <Plus size={16} />{id}.ts を配置
       </button>
     {/each}
@@ -121,22 +137,19 @@
       <div class="spread step">
         <label class="field">
           {fn}
-          <select
-            value={String(id)}
-            on:change={(e) => set(p.functions, fn, e.currentTarget.value)}
-          >
+          <select value={String(id)} onchange={(e) => set(p.functions, fn, e.currentTarget.value)}>
             {#each providers.filter((x) => x.fn === fn) as x}
               <option value={x.id}>{x.id}.ts</option>
             {/each}
           </select>
         </label>
-        <button on:click={() => set(p.functions, fn, null)}>外す</button>
+        <button onclick={() => set(p.functions, fn, null)}>外す</button>
       </div>
     {/each}
   </div>
   <div class="row register">
     {#each providers.filter((x) => !(x.fn in events) && !p.functions[x.fn]) as x}
-      <button on:click={() => set(p.functions, x.fn, x.id)}>
+      <button onclick={() => set(p.functions, x.fn, x.id)}>
         <Plus size={16} />{x.fn}（{x.id}.ts）
       </button>
     {/each}

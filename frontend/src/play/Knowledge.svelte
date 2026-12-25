@@ -1,7 +1,7 @@
 <script lang="ts">
   import { actionKey } from '../rules/expression'
   import { onDestroy } from 'svelte'
-  import { X } from 'lucide-svelte'
+  import { X } from '@lucide/svelte'
   import { call, online } from '../app'
   import { levels, type Active } from './api'
   import { knowledge } from './scan'
@@ -9,28 +9,32 @@
   import SuggestedMove from './SuggestedMove.svelte'
   import { cardsOnly } from './mode'
 
-  export let room: Active
-  export let secret: string
-  export let index: number
-  export let current: Review
-  export let level: number
-  export let busy: boolean
-  export let pause: () => void
-  export let inspect: (n: string) => void
-  export let tryLine: (first?: Action, line?: Action[]) => void
+  interface Props {
+    room: Active
+    secret: string
+    index: number
+    current: Review
+    level: number
+    busy: boolean
+    pause: () => void
+    inspect: (n: string) => void
+    tryLine: (first?: Action, line?: Action[]) => void
+  }
 
-  let dialog: HTMLDialogElement
-  let working = false
+  let { room, secret, index, current, level, busy, pause, inspect, tryLine }: Props = $props()
+
+  let dialog = $state<HTMLDialogElement>()!
+  let working = $state(false)
   let version = 0
-  let error = ''
-  let filter = 0
-  let changed = false
-  let lists: Record<number, Candidate[]> = {}
-  let selected = ''
+  let error = $state('')
+  let filter = $state(0)
+  let changed = $state(false)
+  let lists: Record<number, Candidate[]> = $state({})
+  let selected = $state('')
   const titles = levels.slice(1)
-  const cfg = room.config.settings
-  const classic = cardsOnly(cfg)
-  const actual = actionKey(room.view.log[index].action)
+  const cfg = $derived(room.config.settings)
+  const classic = $derived(cardsOnly(cfg))
+  const actual = $derived(actionKey(room.view.log[index].action))
   type Row = { id: string; candidate: Candidate; positions: number[]; best: number }
   function matrix(results: typeof lists) {
     const map = new Map<string, Row>()
@@ -50,15 +54,18 @@
         a.best - b.best || b.positions.filter(Boolean).length - a.positions.filter(Boolean).length,
     )
   }
-  $: rows = matrix(lists)
-  $: finished = Object.keys(lists).length === 5
-  $: visible = rows.filter(
-    (r) =>
-      (!changed || new Set(r.positions).size > 1) &&
-      (!filter || (!r.positions[filter - 1] && r.positions.some((pos, i) => i >= filter && pos))),
+  const rows = $derived(matrix(lists))
+  const finished = $derived(Object.keys(lists).length === 5)
+  const visible = $derived(
+    rows.filter(
+      (r) =>
+        (!changed || new Set(r.positions).size > 1) &&
+        (!filter || (!r.positions[filter - 1] && r.positions.some((pos, i) => i >= filter && pos))),
+    ),
   )
-  $: focused =
-    visible.find((r) => r.id === selected) ?? visible.find((r) => r.id === actual) ?? visible[0]
+  const focused = $derived(
+    visible.find((r) => r.id === selected) ?? visible.find((r) => r.id === actual) ?? visible[0],
+  )
   function stop() {
     working = false
     version++
@@ -94,7 +101,7 @@
   class="link compare"
   aria-haspopup="dialog"
   disabled={busy || (!$online && !finished)}
-  on:click={() => {
+  onclick={() => {
     pause()
     dialog.showModal()
     void compare()
@@ -102,20 +109,20 @@
 >
   5段階の候補を見比べる
 </button>
-<dialog closedby="any" bind:this={dialog} aria-labelledby="compare-heading" on:close={stop}>
+<dialog closedby="any" bind:this={dialog} aria-labelledby="compare-heading" onclose={stop}>
   <div class="stack">
     <div class="spread">
       <h2 id="compare-heading">5段階の候補を見比べる</h2>
-      <button class="icon" aria-label="閉じる" on:click={() => dialog.close()}>
+      <button class="icon" aria-label="閉じる" onclick={() => dialog.close()}>
         <X size={20} />
       </button>
     </div>
     {#if !finished}
       <div class="row">
         {#if working}
-          <button on:click={stop}>読み込みを止める</button>
+          <button onclick={stop}>読み込みを止める</button>
         {:else}
-          <button on:click={compare} disabled={!$online || busy}>続きを比較</button>
+          <button onclick={compare} disabled={!$online || busy}>続きを比較</button>
         {/if}
         {#if Object.keys(lists).length}<small role="status">
             {Object.keys(lists).length} / 5段階
@@ -152,7 +159,7 @@
                     <button
                       class="link"
                       aria-pressed={focused === row}
-                      on:click={() => (selected = row.id)}
+                      onclick={() => (selected = row.id)}
                     >
                       {row.candidate.text}{row.id === actual ? '（本譜）' : ''}
                     </button>

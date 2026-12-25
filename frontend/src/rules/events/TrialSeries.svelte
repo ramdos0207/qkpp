@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { ArrowLeft } from 'lucide-svelte'
+  import { ArrowLeft } from '@lucide/svelte'
   import { levels } from '../../play/api'
   import { get } from 'svelte/store'
   import { online } from '../../app'
@@ -15,32 +15,37 @@
   } from './trial-bots'
   import type { Project } from './types'
 
-  export let plan: SeriesPlan
-  export let project: Project
-  export let publishedId: string | undefined
-  export let referenceSource: string | undefined
-  export let close: () => void
+  interface Props {
+    plan: SeriesPlan
+    project: Project
+    publishedId: string | undefined
+    referenceSource: string | undefined
+    close: () => void
+    current: string
+    botBuildId: string
+  }
 
-  const { seats, seed, deals, limit } = plan
-  const total = deals * seats.length
-  export let current: string
-  export let botBuildId: string
-  const labels = seats.map(
-    (seat, i) =>
-      'bot' +
-      (i + 1) +
-      ' ' +
-      (seat.kind === 'reference' ? '比較用' : current ? '編集中' : '汎用') +
-      '・' +
-      levels[seat.level],
+  let { plan, project, publishedId, referenceSource, close, current, botBuildId }: Props = $props()
+  const { seats, seed, deals, limit } = $derived(plan)
+  const total = $derived(deals * seats.length)
+  const labels = $derived(
+    seats.map(
+      (seat, i) =>
+        'bot' +
+        (i + 1) +
+        ' ' +
+        (seat.kind === 'reference' ? '比較用' : current ? '編集中' : '汎用') +
+        '・' +
+        levels[seat.level],
+    ),
   )
-  let games: GameResult[] = []
-  let moves = 0
+  let games: GameResult[] = $state([])
+  let moves = $state(0)
   const trial = new EventTrial()
-  let heading: HTMLHeadingElement
-  let running = true
-  let error = ''
-  $: summary = summarize(games, seats)
+  let heading = $state<HTMLHeadingElement>()!
+  let running = $state(true)
+  let error = $state('')
+  const summary = $derived(summarize(games, seats))
 
   function stop(message = '') {
     if (!running) return
@@ -105,7 +110,7 @@
 <div class="page">
   <div class="spread">
     <h1 bind:this={heading} tabindex="-1">botの連戦</h1>
-    <button on:click={close}><ArrowLeft size={16} />編集に戻る</button>
+    <button onclick={close}><ArrowLeft size={16} />編集に戻る</button>
   </div>
   <div class="stack panel">
     <div class="spread">
@@ -113,9 +118,9 @@
         {running ? '実行中' : games.length === total ? '完了' : '中断'}　{games.length} / {total}局
       </strong>
       {#if running}
-        <button on:click={() => stop()}>連戦を止める</button>
+        <button onclick={() => stop()}>連戦を止める</button>
       {:else if games.length}
-        <button on:click={download}>CSVを書き出す</button>
+        <button onclick={download}>CSVを書き出す</button>
       {/if}
     </div>
     <progress value={games.length} max={total} aria-label="連戦の進み具合"></progress>

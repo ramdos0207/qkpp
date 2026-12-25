@@ -1,20 +1,28 @@
 <script lang="ts">
-  import { Copy, QrCode, Share2 } from 'lucide-svelte'
+  import { Copy, QrCode, Share2 } from '@lucide/svelte'
   import { toast } from '../app'
   import { copyToClipboard } from '../browser'
   import ShareCode from './ShareCode.svelte'
-  export let path: string
-  export let label = 'リンクをコピー'
-  export let share = false
-  export let beforeShare: (() => void) | undefined = undefined
-  let manual = ''
-  let code = ''
-  let input: HTMLInputElement
-  $: url = location.origin + location.pathname + '#' + path
-  $: title = label.replace(/をコピー$/, '')
+  interface Props {
+    path: string
+    label?: string
+    share?: boolean
+    beforeShare?: () => void
+  }
+
+  let { path, label = 'リンクをコピー', share = false, beforeShare }: Props = $props()
+  let manual = $state('')
+  let code = $state('')
+  let input = $state<HTMLInputElement>()!
+  const url = $derived(location.origin + location.pathname + '#' + path)
+  const title = $derived(label.replace(/をコピー$/, ''))
   // Key rotation and replay navigation must never reveal the next URL in place.
-  $: if (manual && manual !== url) manual = ''
-  $: if (code && code !== url) code = ''
+  $effect(() => {
+    if (manual && manual !== url) manual = ''
+  })
+  $effect(() => {
+    if (code && code !== url) code = ''
+  })
   async function copy() {
     beforeShare?.()
     const current = url
@@ -41,12 +49,12 @@
 </script>
 
 <div class="row">
-  <button on:click={copy}><Copy size={16} />{label}</button>
+  <button onclick={copy}><Copy size={16} />{label}</button>
   <button
     class="icon"
     aria-label={title + 'のQRコードを表示'}
     title={title + 'のQRコードを表示'}
-    on:click={() => {
+    onclick={() => {
       beforeShare?.()
       code = url
     }}
@@ -57,7 +65,7 @@
       class="icon"
       aria-label="共有"
       title="共有"
-      on:click={send}
+      onclick={send}
     >
       <Share2 size={20} />
     </button>{/if}
@@ -67,7 +75,7 @@
         bind:this={input}
         readonly
         value={manual}
-        on:focus={() => input.select()}
+        onfocus={() => input.select()}
       />
     </label>
   {/if}

@@ -1,15 +1,25 @@
 <script lang="ts">
-  export let players: { name: string }[]
-  export let followed: number
-  export let history: number[][]
-  export let estimate: string | undefined
-  export let index: number
-  export let seek: (index: number) => void
-  export let from = 0
-  export let disabled = false
+  interface Props {
+    players: { name: string }[]
+    followed: number
+    history: number[][]
+    estimate: string | undefined
+    index: number
+    seek: (index: number) => void
+    from?: number
+    disabled?: boolean
+  }
 
-  $: offset = index - from
-  $: points = history.map((rates, i) => x(i) + ',' + y(rates[followed])).join(' ')
+  let {
+    players,
+    followed = $bindable(),
+    history,
+    estimate,
+    index,
+    seek,
+    from = 0,
+    disabled = false,
+  }: Props = $props()
 
   function x(i: number) {
     return 52 + (340 * i) / Math.max(1, history.length - 1)
@@ -17,6 +27,8 @@
   function y(percent: number) {
     return 108 - percent
   }
+  const offset = $derived(index - from)
+  const points = $derived(history.map((rates, i) => x(i) + ',' + y(rates[followed])).join(' '))
 </script>
 
 <section class="graph">
@@ -60,7 +72,7 @@
       value={index}
       aria-label="勝率グラフで局面を選択"
       aria-valuetext={index + '手後、推定勝率' + history[offset][followed].toFixed(1) + '%'}
-      on:input={(e) => {
+      oninput={(e) => {
         if (!disabled) seek(+e.currentTarget.value)
       }}
     />

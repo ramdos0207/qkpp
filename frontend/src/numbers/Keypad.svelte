@@ -1,15 +1,28 @@
 <script lang="ts">
-  import { Delete } from 'lucide-svelte'
+  import { Delete } from '@lucide/svelte'
   import { prefs, sound } from '../app'
   import { label, ranks } from './notation'
 
-  export let value: string
-  export let handOnly = false
-  export let placeholder = ''
-  export let title = '調べる数'
-  export let disabled = false
+  interface Props {
+    value: string
+    handOnly?: boolean
+    placeholder?: string
+    title?: string
+    disabled?: boolean
+  }
+
+  let {
+    value = $bindable(),
+    handOnly = false,
+    placeholder = '',
+    title = '調べる数',
+    disabled = false,
+  }: Props = $props()
   const maxlength = 128
-  let field: HTMLInputElement
+  let field = $state<HTMLInputElement>()!
+  function keepFocus(event: MouseEvent) {
+    event.preventDefault()
+  }
   function press(key: string) {
     sound('tap')
     const start = field.selectionStart ?? value.length
@@ -47,28 +60,28 @@
   </label>
   <div class="keys">
     {#each ranks as rank}
-      <button type="button" {disabled} on:mousedown|preventDefault on:click={() => press(rank)}>
+      <button type="button" {disabled} onmousedown={keepFocus} onclick={() => press(rank)}>
         {label(rank, $prefs.notation === 'numbers')}
       </button>
     {/each}
   </div>
   <div class="extras">
     {#if !handOnly}
-      <button type="button" {disabled} on:mousedown|preventDefault on:click={() => press('0')}>
+      <button type="button" {disabled} onmousedown={keepFocus} onclick={() => press('0')}>
         0
       </button>
-      <button type="button" {disabled} on:mousedown|preventDefault on:click={() => press('=')}>
+      <button type="button" {disabled} onmousedown={keepFocus} onclick={() => press('=')}>
         =
       </button>
-      <button type="button" {disabled} on:mousedown|preventDefault on:click={() => press('*')}>
+      <button type="button" {disabled} onmousedown={keepFocus} onclick={() => press('*')}>
         ×
       </button>
       <button
         type="button"
         {disabled}
         aria-label="xⁿ（累乗）"
-        on:mousedown|preventDefault
-        on:click={() => press('^')}
+        onmousedown={keepFocus}
+        onclick={() => press('^')}
       >
         xⁿ
       </button>
@@ -77,12 +90,12 @@
       type="button"
       {disabled}
       aria-label="1文字消す"
-      on:mousedown|preventDefault
-      on:click={() => press('erase')}
+      onmousedown={keepFocus}
+      onclick={() => press('erase')}
     >
       <Delete size={20} />
     </button>
-    <button type="button" {disabled} on:mousedown|preventDefault on:click={() => press('clear')}>
+    <button type="button" {disabled} onmousedown={keepFocus} onclick={() => press('clear')}>
       クリア
     </button>
   </div>

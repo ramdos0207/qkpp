@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BookmarkPlus, CornerUpLeft, CornerUpRight, Keyboard, X } from 'lucide-svelte'
+  import { BookmarkPlus, CornerUpLeft, CornerUpRight, Keyboard, X } from '@lucide/svelte'
   import { onMount, tick } from 'svelte'
   import {
     handleJokerKey,
@@ -33,42 +33,44 @@
   import type { Selection } from './sequence'
   import { reservations, afterPlay, type Plan, type Submission } from './plans'
 
-  export let initialAction: Action | undefined = undefined
-  export let exercise: Exercise | undefined = undefined
-  export let room: Active
-  export let busy: boolean
-  export let send: Send
-  export let localHints: (() => Promise<Candidate[]>) | undefined = undefined
-  export let heading = '手札'
+  interface Props {
+    initialAction?: Action
+    exercise?: Exercise
+    room: Active
+    busy: boolean
+    send: Send
+    localHints?: () => Promise<Candidate[]>
+    heading?: string
+  }
 
-  let tokens: Token[] = []
-  let declared: Declared = {}
-  let declaring: number | undefined
-  let saved: Plan[] = []
+  let { initialAction, exercise, room, busy, send, localHints, heading = '手札' }: Props = $props()
+
+  let tokens: Token[] = $state([])
+  let declared: Declared = $state({})
+  let declaring = $state<number>()
+  let saved: Plan[] = $state([])
   type Edit = Selection & { saved: Plan[] }
-  let back: Edit[] = []
-  let forward: Edit[] = []
+  let back: Edit[] = $state([])
+  let forward: Edit[] = $state([])
   let pending: Submission | undefined
-  $: reserved = reservations(saved)
-  $: overlap = [...reserved.values()].filter((slots) => slots.length > 1).length
-  let sortedHand: number[] = []
-  let sorting = false
+  let cards = $state<HandCards>()
+  let sorting = $state(false)
   let lastHand: string[] = []
   let lastIndex = -1
-  let handVersion = 0
-  let advising = false
-  let advice: Candidate[] = []
-  let advisedAt = -1
-  let options: HandHelpDialog
-  let editing = false
-  let startOnJoker = false
+  let handVersion = $state(0)
+  let advising = $state(false)
+  let advice: Candidate[] = $state([])
+  let advisedAt = $state(-1)
+  let options = $state<HandHelpDialog>()!
+  let editing = $state(false)
+  let startOnJoker = $state(false)
   function openEditor(jokers = false) {
     startOnJoker = jokers
     editing = true
   }
-  let summary: HTMLDivElement
-  let notation: HandNotationDialog
-  let keyboardNavigation = false
+  let summary = $state<HTMLDivElement>()!
+  let notation = $state<HandNotationDialog>()!
+  let keyboardNavigation = $state(false)
   async function revealEnd(_text: string) {
     await tick()
     if (summary) summary.scrollTo({ left: summary.scrollWidth })
@@ -83,50 +85,6 @@
     remember()
     declared = next
   }
-  $: view = room.view
-  $: seat = room.me!
-  $: mine = seat === view.turn && !room.paused
-  $: hand = view.hands[seat]
-  $: received = arrivals(view.log, room.practiceFrom || 0, seat, hand.length)
-  $: settings = room.config.settings
-  $: classic = isClassic(settings)
-  $: symbolsOnly = cardsOnly(settings)
-  $: allowFactors = !symbolsOnly && hasRule(settings, 'factors')
-  $: drawEnabled = (exercise?.draw ?? true) && hasRule(settings, 'draw')
-  $: canPass = exercise?.pass ?? true
-  $: canDraw = drawEnabled && !view.noDraw && !view.drew && view.remaining > 0
-  $: checkHand(view, seat)
-  $: made = draft(tokens, hand, declared, settings.base, symbolsOnly)
-  $: soloValue = !symbolsOnly && made.text === 'X' ? declared[indices[0]] : undefined
-  $: preview = soloValue == null ? made.text : soloValue.toString(settings.base).toUpperCase()
-  $: if (summary && preview) void revealEnd(preview)
-  $: factors = tokens.includes('=')
-  $: indices = tokens.filter(numeric)
-  $: preferred = reserved.size
-    ? [...sortedHand.filter((i) => !reserved.has(i)), ...sortedHand.filter((i) => reserved.has(i))]
-    : sortedHand
-  $: chosenPlan = saved.findIndex(
-    (s) =>
-      s.tokens.length === tokens.length &&
-      s.tokens.every((t, i) => t === tokens[i] && (!numeric(t) || declared[t] === s.declared[t])),
-  )
-  $: alreadySaved = chosenPlan >= 0
-  $: assigned = [$prefs.playKey, $prefs.passKey, $prefs.drawKey].map((key) => key.toLowerCase())
-  $: planKey = $prefs.keys && !assigned.includes('b')
-  $: jokerKey = $prefs.keys && !assigned.includes('v')
-  $: required = hasRule(settings, 'sameCount') ? view.field?.cards.length : undefined
-  $: mismatched = !!required && required !== made.count
-  $: unbeatableJoker = view.field?.value === 'X' && !hasRule(settings, 'jokerCut')
-  $: weak =
-    !!view.field &&
-    !symbolsOnly &&
-    hasRule(settings, 'numberOrder') &&
-    made.complete &&
-    !mismatched &&
-    (unbeatableJoker ||
-      !beatsField(made.text === 'X' ? 'X' : made.decimal, view.field.value, view.revolution))
-  $: playable = made.complete && (exercise?.feedback || (!mismatched && !weak))
-  $: disabled = !mine || busy || (!exercise?.offline && !localHints && !$online)
 
   async function hints() {
     if (disabled || advising || !localHints) return
@@ -338,12 +296,67 @@
     } else return
     e.preventDefault()
   }
+  const reserved = $derived(reservations(saved))
+  const overlap = $derived([...reserved.values()].filter((slots) => slots.length > 1).length)
+  const view = $derived(room.view)
+  const seat = $derived(room.me!)
+  const mine = $derived(seat === view.turn && !room.paused)
+  const hand = $derived(view.hands[seat])
+  const received = $derived(arrivals(view.log, room.practiceFrom || 0, seat, hand.length))
+  const settings = $derived(room.config.settings)
+  const classic = $derived(isClassic(settings))
+  const symbolsOnly = $derived(cardsOnly(settings))
+  const allowFactors = $derived(!symbolsOnly && hasRule(settings, 'factors'))
+  const drawEnabled = $derived((exercise?.draw ?? true) && hasRule(settings, 'draw'))
+  const canPass = $derived(exercise?.pass ?? true)
+  const canDraw = $derived(drawEnabled && !view.noDraw && !view.drew && view.remaining > 0)
+  $effect.pre(() => {
+    checkHand(view, seat)
+  })
+  const made = $derived(draft(tokens, hand, declared, settings.base, symbolsOnly))
+  const indices = $derived(tokens.filter(numeric))
+  const soloValue = $derived(!symbolsOnly && made.text === 'X' ? declared[indices[0]] : undefined)
+  const preview = $derived(
+    soloValue == null ? made.text : soloValue.toString(settings.base).toUpperCase(),
+  )
+  $effect(() => {
+    if (summary && preview) void revealEnd(preview)
+  })
+  const factors = $derived(tokens.includes('='))
+  const preferred = $derived(cards?.preferredOrder() ?? [])
+  const chosenPlan = $derived(
+    saved.findIndex(
+      (s) =>
+        s.tokens.length === tokens.length &&
+        s.tokens.every((t, i) => t === tokens[i] && (!numeric(t) || declared[t] === s.declared[t])),
+    ),
+  )
+  const alreadySaved = $derived(chosenPlan >= 0)
+  const assigned = $derived(
+    [$prefs.playKey, $prefs.passKey, $prefs.drawKey].map((key) => key.toLowerCase()),
+  )
+  const planKey = $derived($prefs.keys && !assigned.includes('b'))
+  const jokerKey = $derived($prefs.keys && !assigned.includes('v'))
+  const required = $derived(hasRule(settings, 'sameCount') ? view.field?.cards.length : undefined)
+  const mismatched = $derived(!!required && required !== made.count)
+  const unbeatableJoker = $derived(view.field?.value === 'X' && !hasRule(settings, 'jokerCut'))
+  const weak = $derived(
+    !!view.field &&
+      !symbolsOnly &&
+      hasRule(settings, 'numberOrder') &&
+      made.complete &&
+      !mismatched &&
+      (unbeatableJoker ||
+        !beatsField(made.text === 'X' ? 'X' : made.decimal, view.field.value, view.revolution)),
+  )
+  const playable = $derived(made.complete && (exercise?.feedback || (!mismatched && !weak)))
+  const disabled = $derived(!mine || busy || (!exercise?.offline && !localHints && !$online))
 </script>
 
 <svelte:window
-  on:keydown={keydown}
-  on:blur={() => (declaring = undefined)}
-  on:pointerdown={() => {
+  onkeydown={keydown}
+  onblur={() => (declaring = undefined)}
+  onpointerdown={() => {
     declaring = undefined
     keyboardNavigation = false
   }}
@@ -397,7 +410,7 @@
         {/if}
       </div>
       <div class="row tools">
-        <button class="edit" on:click={() => openEditor()}>
+        <button class="edit" onclick={() => openEditor()}>
           {allowFactors ? '札と式を編集' : '選んだ札を編集'}
         </button>
         <button
@@ -409,7 +422,7 @@
               ? '手は3つまで控えられます'
               : '手を控えて選択を解除' + (planKey ? '（B）' : '')}
           disabled={!tokens.length || alreadySaved || saved.length >= 3}
-          on:click={keep}
+          onclick={keep}
         >
           <BookmarkPlus size={20} />
         </button>
@@ -417,7 +430,7 @@
           class="icon"
           aria-label="数譜入力"
           title="数譜入力"
-          on:click={() => notation.open(tokens, declared)}
+          onclick={() => notation.open(tokens, declared)}
         >
           <Keyboard size={20} />
         </button>
@@ -426,7 +439,7 @@
           disabled={!back.length}
           aria-label="1つ戻す"
           title="選択を1つ戻す"
-          on:click={() => restoreEdit()}
+          onclick={() => restoreEdit()}
         >
           <CornerUpLeft size={20} />
         </button>
@@ -435,7 +448,7 @@
           disabled={!forward.length}
           aria-label="選択をやり直す"
           title="選択をやり直す"
-          on:click={() => restoreEdit(true)}
+          onclick={() => restoreEdit(true)}
         >
           <CornerUpRight size={20} />
         </button>
@@ -444,7 +457,7 @@
           disabled={!tokens.length}
           aria-label="選択を解除"
           title="選択を解除"
-          on:click={cancelSelection}
+          onclick={cancelSelection}
         >
           <X size={20} />
         </button>
@@ -454,7 +467,7 @@
   {#if made.needs.length || soloValue != null}
     <JokerValues {hand} {tokens} {declared} change={declare}>
       {#if made.needs.length > 1}
-        <button class="link" on:click={() => openEditor(true)}>Xをまとめて宣言</button>
+        <button class="link" onclick={() => openEditor(true)}>Xをまとめて宣言</button>
       {/if}
     </JokerValues>
   {/if}
@@ -467,30 +480,30 @@
     {reserved}
     {select}
     bind:sorting
-    bind:sortedHand
+    bind:this={cards}
     {received}
     help={() => options.open()}
   />
   <div class="actions">
     {#if allowFactors}
       {#if factors}
-        <button on:click={removeFormula}>式を外す</button>
-        <button on:click={() => op('*')} disabled={!canSeparate(tokens, '*')}>×</button>
-        <button on:click={() => op('^')} disabled={!canSeparate(tokens, '^')}>指数</button>
+        <button onclick={removeFormula}>式を外す</button>
+        <button onclick={() => op('*')} disabled={!canSeparate(tokens, '*')}>×</button>
+        <button onclick={() => op('^')} disabled={!canSeparate(tokens, '^')}>指数</button>
       {:else}
-        <button on:click={() => op('=')} disabled={!canSeparate(tokens, '=')}>分解する</button>
+        <button onclick={() => op('=')} disabled={!canSeparate(tokens, '=')}>分解する</button>
       {/if}
     {/if}
     <div class="controls">
-      {#if drawEnabled}<button on:click={() => act('draw')} disabled={disabled || !canDraw}>
+      {#if drawEnabled}<button onclick={() => act('draw')} disabled={disabled || !canDraw}>
           {view.noDraw
             ? 'ドロー不可'
             : view.drew && mine
               ? 'ドロー済み'
               : exercise?.drawLabel || '引く'}
         </button>{/if}
-      {#if canPass}<button on:click={() => act('pass')} {disabled}>パス</button>{/if}
-      <button class="primary" on:click={() => act('play')} disabled={disabled || !playable}>
+      {#if canPass}<button onclick={() => act('pass')} {disabled}>パス</button>{/if}
+      <button class="primary" onclick={() => act('play')} disabled={disabled || !playable}>
         出す
       </button>
     </div>
@@ -506,7 +519,7 @@
         <div class="saved">
           <button
             class="num scroll"
-            on:click={() => restore(item)}
+            onclick={() => restore(item)}
             title="選択を戻す"
             aria-label={'控え' + (i + 1) + 'を選択 ' + item.text}
           >
@@ -514,7 +527,7 @@
           </button>
           <button
             class="icon"
-            on:click={() => {
+            onclick={() => {
               remember()
               saved = saved.filter((s) => s !== item)
             }}
@@ -532,9 +545,9 @@
       <div class="spread">
         <h3>練習のヒント</h3>
         {#if advisedAt !== view.log.length}
-          <button on:click={hints} disabled={advising || disabled}>候補を見る</button>
+          <button onclick={hints} disabled={advising || disabled}>候補を見る</button>
         {:else}
-          <button on:click={() => (advisedAt = -1)}>閉じる</button>
+          <button onclick={() => (advisedAt = -1)}>閉じる</button>
         {/if}
       </div>
       {#if advisedAt === view.log.length}
@@ -543,7 +556,7 @@
         {/if}
         {#each advice as candidate}
           <div class="row">
-            <button on:click={() => choose(candidate.action)} class="num scroll">
+            <button onclick={() => choose(candidate.action)} class="num scroll">
               {candidate.text}
             </button><small>{candidate.reason}</small>
           </div>

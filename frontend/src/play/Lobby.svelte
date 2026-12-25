@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Plus, RotateCw } from 'lucide-svelte'
+  import { Plus, RotateCw } from '@lucide/svelte'
   import { onDestroy, tick } from 'svelte'
   import { call, online, me, lobbyRevision, toast } from '../app'
   import { queueRefresh } from './refresh'
@@ -30,10 +30,14 @@
     type Summary,
   } from './api'
 
-  export let templatePage: boolean
+  interface Props {
+    templatePage: boolean
+  }
 
-  let state: Lobby = { online: 0, rooms: [] }
-  let imported = receivedPlay()
+  let { templatePage }: Props = $props()
+
+  let lobby: Lobby = $state({ online: 0, rooms: [] })
+  let imported = $state(receivedPlay())
   type Preview = {
     event?: Room['eventPreset']
     title: string
@@ -41,27 +45,25 @@
     settings: Settings
     seats: number
   }
-  let preview: Preview | undefined
-  $: if (imported && imported.owner !== $me.id) dismiss()
+  let preview = $state<Preview>()
   function dismiss() {
     imported = undefined
     clearPlay()
   }
-  let loaded = false
-  let busy = false
-  let filter: 'waiting' | 'playing' | 'mine' = 'waiting'
-  let search = ''
-  let failure = ''
+  let loaded = $state(false)
+  let busy = $state(false)
+  let filter: 'waiting' | 'playing' | 'mine' = $state('waiting')
+  let search = $state('')
+  let failure = $state('')
   const queue = queueRefresh(fetchLobby)
   const refresh = queue.load
   onDestroy(queue.stop)
 
-  $: if ($online && !templatePage) void refresh($lobbyRevision)
   async function fetchLobby() {
     try {
       const data = await call<Lobby>('play.lobby')
       if (!queue.active) return
-      state = data
+      lobby = data
       failure = ''
       loaded = true
     } catch (e) {
@@ -133,45 +135,54 @@
   }
   async function reuse(item: Preview) {
     if (templatePage) {
-      openPlay(item.settings, '', item.seats)
+      openPlay($state.snapshot(item.settings), '', item.seats)
       return
     }
     if (imported && !confirm('ロビーに持ち込んだルールをこの設定に置き換えますか？')) return
     // Carry only the rules. In particular the title may contain the host's name.
     clearPlay()
-    imported = copyForPlay(item.settings, '', item.seats)
+    imported = copyForPlay($state.snapshot(item.settings), '', item.seats)
     preview = undefined
     await tick()
     window.scrollTo(0, 0)
   }
-  let onlyAvailable = false
-  $: ordered = state.rooms.slice().sort((a, b) => priority(b) - priority(a))
-  $: waiting = ordered.filter((r) => r.phase === 'waiting')
-  $: playing = ordered.filter((r) => r.phase === 'playing' && !r.paused)
-  $: mine = ordered.filter((r) => r.joined || r.invited)
-  $: available = waiting.filter((r) => roomEntry(r).action === 'join')
-  $: selected =
+  let onlyAvailable = $state(false)
+  $effect(() => {
+    if (imported && imported.owner !== $me.id) dismiss()
+  })
+  $effect(() => {
+    if ($online && !templatePage) void refresh($lobbyRevision)
+  })
+  const ordered = $derived(lobby.rooms.slice().sort((a, b) => priority(b) - priority(a)))
+  const waiting = $derived(ordered.filter((r) => r.phase === 'waiting'))
+  const playing = $derived(ordered.filter((r) => r.phase === 'playing' && !r.paused))
+  const mine = $derived(ordered.filter((r) => r.joined || r.invited))
+  const available = $derived(waiting.filter((r) => roomEntry(r).action === 'join'))
+  const selected = $derived(
     filter === 'waiting'
       ? onlyAvailable
         ? available
         : waiting
       : filter === 'playing'
         ? playing
-        : mine
-  $: list = selected.filter((r) =>
-    [
-      roomName(r),
-      r.host,
-      r.label,
-      accessLabels[r.access],
-      clockLabel(r.clock, ratedBotGame(r)),
-      r.ranked ? 'レート戦' : '',
-      r.tournament ? '大会' : '',
-      r.bots ? 'bot' : '',
-    ]
-      .join(' ')
-      .toLowerCase()
-      .includes(search.trim().toLowerCase()),
+        : mine,
+  )
+  const list = $derived(
+    selected.filter((r) =>
+      [
+        roomName(r),
+        r.host,
+        r.label,
+        accessLabels[r.access],
+        clockLabel(r.clock, ratedBotGame(r)),
+        r.ranked ? 'レート戦' : '',
+        r.tournament ? '大会' : '',
+        r.bots ? 'bot' : '',
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(search.trim().toLowerCase()),
+    ),
   )
 </script>
 
@@ -183,12 +194,12 @@
     <div class="spread">
       <div class="row">
         <h1>対局ロビー</h1>
-        {#if loaded}<small class="muted">オンライン {state.online}人</small>{/if}
+        {#if loaded}<small class="muted">オンライン {lobby.online}人</small>{/if}
       </div>
       <div class="row">
         <a class="templates" href="#/play/templates">部屋テンプレート</a>
         {#if !imported}
-          <button class="primary" disabled={busy || !$online} on:click={() => run(() => create())}>
+          <button class="primary" disabled={busy || !$online} onclick={() => run(() => create())}>
             <Plus size={20} />部屋を作る
           </button>
         {/if}
@@ -212,7 +223,7 @@
           <button
             disabled={busy || !$online}
             aria-label={level + 'のbotと対局'}
-            on:click={() => run(() => quickBot(i + 1))}
+            onclick={() => run(() => quickBot(i + 1))}
           >
             {level}
           </button>
@@ -221,13 +232,13 @@
     </div>
     <div class="stack">
       <div class="tabs">
-        <button class:active={filter === 'waiting'} on:click={() => (filter = 'waiting')}>
+        <button class:active={filter === 'waiting'} onclick={() => (filter = 'waiting')}>
           開始前 {waiting.length}
         </button>
-        <button class:active={filter === 'playing'} on:click={() => (filter = 'playing')}>
+        <button class:active={filter === 'playing'} onclick={() => (filter = 'playing')}>
           対局中 {playing.length}
         </button>
-        <button class:active={filter === 'mine'} on:click={() => (filter = 'mine')}>
+        <button class:active={filter === 'mine'} onclick={() => (filter = 'mine')}>
           参加・招待 {mine.length}
         </button>
       </div>
@@ -247,14 +258,14 @@
             bind:value={search}
             aria-label="部屋を絞り込み"
           />
-          <button class="icon" title="更新" aria-label="更新" on:click={() => refresh()}>
+          <button class="icon" title="更新" aria-label="更新" onclick={() => refresh()}>
             <RotateCw size={20} />
           </button>
         </div>
       {/if}
       {#if failure}
         <div class="row">
-          <span class="error">{failure}</span><button on:click={() => refresh()}>再読み込み</button>
+          <span class="error">{failure}</span><button onclick={() => refresh()}>再読み込み</button>
         </div>
       {:else if !loaded}
         <p class="empty">部屋を確認しています。</p>
@@ -297,7 +308,7 @@
                     ' ・ ' +
                     roomName(row) +
                     'のルールを見る'}
-                  on:click={() => run(() => inspect(row))}
+                  onclick={() => run(() => inspect(row))}
                 >
                   {row.label}{row.official ? '' : '（改変あり）'}
                 </button>
@@ -316,7 +327,7 @@
                   ? '（bot ' + row.bots + '）'
                   : ''}
               </b>
-              <button disabled={busy || !$online} on:click={() => run(() => enterRoom(row))}>
+              <button disabled={busy || !$online} onclick={() => run(() => enterRoom(row))}>
                 {entry.label}
               </button>
             </article>
@@ -341,19 +352,31 @@
     title={item.title}
     close={() => (preview = undefined)}
   >
-    <small slot="context" class="muted">{item.info}</small>
+    {#snippet context()}
+      <small class="muted">{item.info}</small>
+    {/snippet}
     {#if !item.event}
       <div class="row">
-        <button class="primary" on:click={() => reuse(item)}>このルールで遊ぶ</button>
+        <button class="primary" onclick={() => reuse(item)}>このルールで遊ぶ</button>
         <button
-          on:click={() =>
-            openRuleEditor(item.settings, 'trial', presetLabel(item.settings), item.seats)}
+          onclick={() =>
+            openRuleEditor(
+              $state.snapshot(item.settings),
+              'trial',
+              presetLabel(item.settings),
+              item.seats,
+            )}
         >
           試し対局
         </button>
         <button
-          on:click={() =>
-            openRuleEditor(item.settings, 'edit', presetLabel(item.settings), item.seats)}
+          onclick={() =>
+            openRuleEditor(
+              $state.snapshot(item.settings),
+              'edit',
+              presetLabel(item.settings),
+              item.seats,
+            )}
         >
           複製して編集
         </button>

@@ -2,9 +2,13 @@
   import { me } from './app'
   import { userTabs } from './destinations'
 
-  export let active: string
-  export let mine = true
-  $: showTabs = mine && !$me.guest
+  interface Props {
+    active: string
+    mine?: boolean
+  }
+
+  let { active, mine = true }: Props = $props()
+  const showTabs = $derived(mine && !$me.guest)
 </script>
 
 <div class="spread">

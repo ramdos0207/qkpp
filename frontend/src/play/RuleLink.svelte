@@ -5,19 +5,23 @@
   import RuleGuide from './RuleGuide.svelte'
   import type { Room } from './api'
 
-  export let room: Room
-  export let reuse = false
-  export let pause = () => {}
-  export let compact = false
-  let open = false
-  $: settings = room.config.settings
-  $: labels = room.official || compact ? [] : notable(settings)
+  interface Props {
+    room: Room
+    reuse?: boolean
+    pause?: () => void
+    compact?: boolean
+  }
+
+  let { room, reuse = false, pause = () => {}, compact = false }: Props = $props()
+  let open = $state(false)
+  const settings = $derived(room.config.settings)
+  const labels = $derived(room.official || compact ? [] : notable(settings))
 </script>
 
 <button
   class="link view"
   title="ルールを確認"
-  on:click={() => {
+  onclick={() => {
     pause()
     open = true
   }}
@@ -38,11 +42,14 @@
       <div class="row">
         <button
           class="primary"
-          on:click={() => openPlay(settings, room.label, room.players.length)}
+          onclick={() => openPlay($state.snapshot(settings), room.label, room.players.length)}
         >
           このルールで対局
         </button>
-        <button on:click={() => openRuleEditor(settings, 'edit', room.label, room.players.length)}>
+        <button
+          onclick={() =>
+            openRuleEditor($state.snapshot(settings), 'edit', room.label, room.players.length)}
+        >
           複製して編集
         </button>
       </div>

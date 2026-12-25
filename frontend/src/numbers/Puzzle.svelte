@@ -12,13 +12,13 @@
   import { noCpuTurnLabel } from './position'
 
   const id = $route[2]
-  let attempt: Attempt | undefined
-  let heading: HTMLHeadingElement
-  let next: Puzzle | undefined
-  let error = ''
-  let busy = false
-  let hintOpen = false
-  let reveal = false
+  let attempt = $state<Attempt>()
+  let heading = $state<HTMLHeadingElement>()!
+  let next = $state<Puzzle>()
+  let error = $state('')
+  let busy = $state(false)
+  let hintOpen = $state(false)
+  let reveal = $state(false)
 
   async function recommend(puzzle: Puzzle) {
     try {
@@ -38,7 +38,9 @@
       next = undefined
     }
   }
-  $: if (attempt?.finished && attempt.puzzle.collection) void recommend(attempt.puzzle)
+  $effect(() => {
+    if (attempt?.finished && attempt.puzzle.collection) void recommend(attempt.puzzle)
+  })
 
   async function load(restart = false) {
     if (busy) return
@@ -87,6 +89,7 @@
   <a href="#/learn/puzzles">詰め素数大富豪の一覧</a>
 </div>
 {#if attempt}
+  {@const game = attempt}
   {@const p = attempt.puzzle}
   {@const room = puzzleRoom(attempt)}
   {@const classic = isClassic(room.config.settings)}
@@ -123,31 +126,33 @@
         : undefined}
       subtitle={attempt.gaveUp ? 'ここまで' + attempt.log.length + '手' : ''}
     >
-      <div class:form-grid={!p.noCpuTurn} slot="above">
-        {#if !p.noCpuTurn}
-          <div class="pile">
-            <h3>CPUの手札</h3>
-            <div class="row" role="group" aria-label="CPUの公開手札">
-              {#each attempt.hands[1] as card}<Card {card} size={44} />{:else}なし{/each}
-            </div>
-          </div>
-        {/if}
-        <div class="pile">
-          <h3>
-            山札
-            {#if attempt.deck.length}
-              <small class="muted">左から引く順</small>
-            {:else}
-              <small>{room.view.remaining ? '捨て札から補充' : 'なし'}</small>
-            {/if}
-          </h3>
-          {#if attempt.deck.length}
-            <div class="row">
-              {#each attempt.deck as card}<Card {card} size={40} />{/each}
+      {#snippet above()}
+        <div class:form-grid={!p.noCpuTurn}>
+          {#if !p.noCpuTurn}
+            <div class="pile">
+              <h3>CPUの手札</h3>
+              <div class="row" role="group" aria-label="CPUの公開手札">
+                {#each game.hands[1] as card}<Card {card} size={44} />{:else}なし{/each}
+              </div>
             </div>
           {/if}
+          <div class="pile">
+            <h3>
+              山札
+              {#if game.deck.length}
+                <small class="muted">左から引く順</small>
+              {:else}
+                <small>{room.view.remaining ? '捨て札から補充' : 'なし'}</small>
+              {/if}
+            </h3>
+            {#if game.deck.length}
+              <div class="row">
+                {#each game.deck as card}<Card {card} size={40} />{/each}
+              </div>
+            {/if}
+          </div>
         </div>
-      </div>
+      {/snippet}
       {#if attempt.finished}
         {#if attempt.hands[0].length}
           <div class="row">
@@ -170,9 +175,11 @@
             </small>{/if}
         </div>
         <div class="row">
-          <button class="primary" disabled={busy} on:click={() => load(true)}> もう一度 </button>
+          <button class="primary" disabled={busy} onclick={() => load(true)}> もう一度 </button>
           {#if attempt.position}<button
-              on:click={() => attempt?.position && editPosition(attempt.position, attempt.log)}
+              onclick={() =>
+                attempt?.position &&
+                editPosition($state.snapshot(attempt.position), $state.snapshot(attempt.log))}
             >
               局面を編集
             </button>{/if}
@@ -185,26 +192,22 @@
             <span>
               {p.attempted ? '解答を表示しますか？' : '今回は負けとして解答を表示しますか？'}
             </span>
-            <button disabled={busy} on:click={() => play()}>解答を見る</button>
-            <button on:click={() => (reveal = false)}>戻る</button>
+            <button disabled={busy} onclick={() => play()}>解答を見る</button>
+            <button onclick={() => (reveal = false)}>戻る</button>
           {:else}
             {#if !attempt.log.length && attempt.hint}
               <button
                 disabled={busy}
                 aria-expanded={hintOpen}
-                on:click={() => (hintOpen = !hintOpen)}
+                onclick={() => (hintOpen = !hintOpen)}
               >
                 {hintOpen ? 'ヒントを閉じる' : 'ヒントを見る'}
               </button>
             {/if}
-            <button class="link" disabled={busy} on:click={() => (reveal = true)}>
+            <button class="link" disabled={busy} onclick={() => (reveal = true)}>
               解答を見る
             </button>
-            {#if attempt.log.length}<button
-                class="link"
-                disabled={busy}
-                on:click={() => load(true)}
-              >
+            {#if attempt.log.length}<button class="link" disabled={busy} onclick={() => load(true)}>
                 最初からやり直す
               </button>{/if}
           {/if}
@@ -212,17 +215,19 @@
         {#if hintOpen && attempt.hint}<p role="status">{attempt.hint}</p>{/if}
       {/if}
       {#if error}<p role="alert" class="error">{error}</p>{/if}
-      <div class="stack" slot="side">
-        {#if attempt.log.length}
-          <h3>手順</h3>
-          <Moves
-            label="自分とCPUの手順"
-            moves={attempt.log}
-            inspect={attempt.finished && !classic}
-            {classic}
-          />
-        {/if}
-      </div>
+      {#snippet side()}
+        <div class="stack">
+          {#if game.log.length}
+            <h3>手順</h3>
+            <Moves
+              label="自分とCPUの手順"
+              moves={game.log}
+              inspect={game.finished && !classic}
+              {classic}
+            />
+          {/if}
+        </div>
+      {/snippet}
     </LearningTable>
     {#if attempt.solution}
       <Solution
@@ -235,7 +240,7 @@
   </div>
 {:else if error}
   <p role="alert" class="error">{error}</p>
-  <div><button on:click={() => load()}>再読み込み</button></div>
+  <div><button onclick={() => load()}>再読み込み</button></div>
 {:else}<p>問題を読み込んでいます。</p>{/if}
 
 <style>

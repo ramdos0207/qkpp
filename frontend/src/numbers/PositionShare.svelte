@@ -4,19 +4,25 @@
   import { modified, presetLabel } from '../rules/types'
   import { type Content, zones, zoneName, raw, noCpuTurnLabel } from './position'
   import { shareLink, portable, importSetup, type Incoming, maxSize } from './position-share'
-  export let current: Content
-  export let busy: boolean
-  export let accept: (data: Content) => void
+  interface Props {
+    current: Content
+    busy: boolean
+    accept: (data: Content) => void
+  }
 
-  let open = $route[2] === 'load'
-  let pending: Incoming | undefined
-  let link = ''
-  let generated = ''
-  let text = ''
-  let error = ''
-  let input: HTMLInputElement
-  let reading = false
-  $: if (link && generated !== JSON.stringify(current)) link = ''
+  let { current, busy, accept }: Props = $props()
+
+  let open = $state($route[2] === 'load')
+  let pending = $state<Incoming>()
+  let link = $state('')
+  let generated = $state('')
+  let text = $state('')
+  let error = $state('')
+  let input = $state<HTMLInputElement>()!
+  let reading = $state(false)
+  $effect(() => {
+    if (link && generated !== JSON.stringify(current)) link = ''
+  })
 
   function create() {
     error = ''
@@ -54,7 +60,7 @@
       error = errorMessage(e)
     }
   }
-  if (open) check($route[3] || '')
+  if ($route[2] === 'load') check($route[3] || '')
   async function readFile(el: HTMLInputElement) {
     const file = el.files?.[0]
     el.value = ''
@@ -85,7 +91,7 @@
   function load(useCurrent = false) {
     if (!pending) return
     const incoming = pending.data
-    accept(useCurrent ? { ...incoming, settings: structuredClone(current.settings) } : incoming)
+    accept(useCurrent ? { ...incoming, settings: $state.snapshot(current.settings) } : incoming)
     reset()
   }
 </script>
@@ -120,13 +126,13 @@
             <dd>{d.jokers}</dd>{/if}
         </dl>
         <div class="row">
-          <button class="primary" on:click={() => load()}>
+          <button class="primary" onclick={() => load()}>
             {modified(d.settings) ? 'この設定で開く' : '公式設定で開く'}
           </button>
           {#if JSON.stringify(current.settings) !== JSON.stringify(d.settings)}
-            <button on:click={() => load(true)}>今のルールで開く</button>
+            <button onclick={() => load(true)}>今のルールで開く</button>
           {/if}
-          <button on:click={reset}>取り消す</button>
+          <button onclick={reset}>取り消す</button>
         </div>
       </section>
     {/if}
@@ -135,8 +141,8 @@
       <h3>配置を渡す</h3>
       <p><b>すべての手札と山札が含まれ、渡した相手に全席の札が見えます。</b></p>
       <div class="row">
-        <button on:click={create}>配置のリンクを作る</button>
-        <button on:click={file}>配置ファイルを保存</button>
+        <button onclick={create}>配置のリンクを作る</button>
+        <button onclick={file}>配置ファイルを保存</button>
       </div>
       {#if link}
         <div class="row">
@@ -146,22 +152,28 @@
             aria-label="配置のリンク"
             value={link}
             bind:this={input}
-            on:focus={() => input.select()}
+            onfocus={() => input.select()}
           />
-          <button on:click={copy}>コピー</button>
+          <button onclick={copy}>コピー</button>
         </div>
       {/if}
     </section>
     <section class="stack">
       <h3>配置を受け取る</h3>
-      <form class="row" on:submit|preventDefault={() => check(text)}>
+      <form
+        class="row"
+        onsubmit={(event) => {
+          event.preventDefault()
+          check(text)
+        }}
+      >
         <input
           class="entry"
           aria-label="受け取った配置リンク"
           placeholder="配置のリンクを貼り付け"
           bind:value={text}
           maxlength={maxSize}
-          on:input={() => (pending = undefined)}
+          oninput={() => (pending = undefined)}
         />
         <button disabled={!text.trim()}>読み込む</button>
       </form>
@@ -170,7 +182,7 @@
         <input
           type="file"
           accept=".json,application/json"
-          on:change={(e) => readFile(e.currentTarget)}
+          onchange={(e) => readFile(e.currentTarget)}
         />
       </label>
     </section>

@@ -4,12 +4,16 @@
   import type { Active } from './api'
   import { renderBase } from './draft'
 
-  export let room: Active
+  interface Props {
+    room: Active
+  }
 
-  $: view = room.view
-  $: settings = room.config.settings
-  $: field = view.field
-  $: mine = room.me === view.turn
+  let { room }: Props = $props()
+
+  const view = $derived(room.view)
+  const settings = $derived(room.config.settings)
+  const field = $derived(view.field)
+  const mine = $derived(room.me === view.turn)
 </script>
 
 <div class="line">

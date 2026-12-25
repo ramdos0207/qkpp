@@ -8,34 +8,36 @@
   import Book from './Book.svelte'
   import { certificate } from '../certificate'
   import { statsTabs } from '../destinations'
-  let scope = 'me'
-  let people = 0
-  let preset = ''
-  let matchType = ''
-  let days = 0
+  let scope = $state('me')
+  let people = $state(0)
+  let preset = $state('')
+  let matchType = $state('')
+  let days = $state(0)
   const views = ['空の場に出す', '札のある場に出す']
-  let view = views[0]
-  let side = 'all'
-  let timing = 'all'
-  let first = -1
-  let leadSize = 0
-  let replySize = 0
-  let rankedPreset = 'standard'
-  let rankedGroup = '2'
-  let board = 'ratings'
+  let view = $state(views[0])
+  let side = $state('all')
+  let timing = $state('all')
+  let first = $state(-1)
+  let leadSize = $state(0)
+  let replySize = $state(0)
+  let rankedPreset = $state('standard')
+  let rankedGroup = $state('2')
+  let board = $state('ratings')
   const boards = [
     ['ratings', 'レート'],
     ['largest', '最大素数'],
     ['counts', '実戦で出した素数の種類数'],
     ['puzzles', '詰め問題'],
   ]
-  $: page = statsTabs.some(([slug]) => slug === $route[1]) ? $route[1] : 'book'
-  $: owner = $route[2] || ''
-  $: filters = { scope, people, preset, matchType, days }
-  $: summary = query('stats.numbers', filters, page === 'numbers')
-  $: leaders = query('stats.leaders', { key: rankedPreset + ':' + rankedGroup }, page === 'leaders')
-  $: awards = query<any[]>('stats.awards', {}, page === 'awards')
-  $: profile = query('stats.profile', {}, page === 'certificate')
+  const page = $derived(statsTabs.some(([slug]) => slug === $route[1]) ? $route[1] : 'book')
+  const owner = $derived($route[2] || '')
+  const filters = $derived({ scope, people, preset, matchType, days })
+  const summary = $derived(query('stats.numbers', filters, page === 'numbers'))
+  const leaders = $derived(
+    query('stats.leaders', { key: rankedPreset + ':' + rankedGroup }, page === 'leaders'),
+  )
+  const awards = $derived(query<any[]>('stats.awards', {}, page === 'awards'))
+  const profile = $derived(query('stats.profile', {}, page === 'certificate'))
   async function print() {
     try {
       await certificate(
@@ -73,7 +75,7 @@
     {#if scope === 'me' && !filtered && $summary.data?.games === 0}
       <div class="row">
         <p>まだ対局していません。</p>
-        <button on:click={() => (scope = 'all')}>サイト全体を見る</button>
+        <button onclick={() => (scope = 'all')}>サイト全体を見る</button>
       </div>
     {:else}
       <div class="row">
@@ -118,7 +120,7 @@
               <button
                 class:active={view === label}
                 aria-pressed={view === label}
-                on:click={() => (view = label)}
+                onclick={() => (view = label)}
               >
                 {label}
               </button>
@@ -138,7 +140,7 @@
                   <h2>{label}</h2>
                   {#each s.lists[i] as row}
                     <div class="spread">
-                      <button class="link number" on:click={() => numberInfo(row[0])}>
+                      <button class="link number" onclick={() => numberInfo(row[0])}>
                         {row[0]}
                       </button><small>{row[1]}回</small>
                     </div>
@@ -181,7 +183,7 @@
             <td>{i + 1}</td><td><a href={'#/user/' + person.handle}>{person.name}</a></td>
             {#if board === 'puzzles'}<td>{Math.round(row.rating)}</td><td>{row.solved}</td>
             {:else if board === 'largest'}<td>
-                <button class="link number" on:click={() => numberInfo(row[0])}>{row[0]}</button>
+                <button class="link number" onclick={() => numberInfo(row[0])}>{row[0]}</button>
               </td>
             {:else}<td>{row[0]}</td>{/if}
           </tr>
@@ -219,7 +221,7 @@
     <div class="panel spread">
       <h2>{$profile.data.rank}</h2>
       {#if $profile.data.rank !== '未認定'}
-        <button class="primary" on:click={print}>免状をPDFで保存</button>
+        <button class="primary" onclick={print}>免状をPDFで保存</button>
       {:else}<a href="#/play">レート戦を探す</a>{/if}
     </div>
     <p>

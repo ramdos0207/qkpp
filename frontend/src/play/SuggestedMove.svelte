@@ -4,13 +4,25 @@
   import type { Action, Candidate } from '../rules/types'
   import Played from './Played.svelte'
 
-  export let candidate: Candidate
-  export let classic: boolean
-  export let base: number
-  export let inspect: (value: string) => void
-  export let tryLine: (first?: Action, line?: Action[]) => void
-  export let busy: boolean
-  export let tryLabel = 'この手を試す'
+  interface Props {
+    candidate: Candidate
+    classic: boolean
+    base: number
+    inspect: (value: string) => void
+    tryLine: (first?: Action, line?: Action[]) => void
+    busy: boolean
+    tryLabel?: string
+  }
+
+  let {
+    candidate,
+    classic,
+    base,
+    inspect,
+    tryLine,
+    busy,
+    tryLabel = 'この手を試す',
+  }: Props = $props()
 </script>
 
 <div class="stack suggestion">
@@ -35,16 +47,16 @@
     </div>
   {/if}
   <div class="row">
-    <button disabled={busy || !$online} on:click={() => tryLine(candidate.action)}>
+    <button disabled={busy || !$online} onclick={() => tryLine(candidate.action)}>
       {tryLabel}
     </button>
     {#if candidate.line && candidate.line.length > 1}
-      <button disabled={busy || !$online} on:click={() => tryLine(undefined, candidate.line)}>
+      <button disabled={busy || !$online} onclick={() => tryLine(undefined, candidate.line)}>
         手順を卓で見る
       </button>
     {/if}
     {#if !classic && candidate.value && candidate.value !== 'X'}
-      <button class="link" on:click={() => inspect(candidate.value)}>数の性質を見る</button>
+      <button class="link" onclick={() => inspect(candidate.value)}>数の性質を見る</button>
     {/if}
   </div>
 </div>

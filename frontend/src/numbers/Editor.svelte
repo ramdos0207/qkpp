@@ -46,42 +46,48 @@
     type Editing,
   } from './position-drafts'
 
-  export let analyzing = false
+  interface Props {
+    analyzing?: boolean
+  }
+
+  let { analyzing = $bindable(false) }: Props = $props()
   const owner = $me.id || 'guest'
   const key = 'drafts.' + owner
-  let saved = drafts(key)
+  let saved = $state(drafts(key))
   const level = cached('level', 2)
   const restored = resume(owner)
-  let source = restored?.source
-  let reference = restored?.reference
-  let previous: Editing | undefined
-  let removed: Draft | undefined
-  let info = restored ? 'このタブで編集中の局面を復元しました。' : ''
-  let layoutId = 0
-  let working = false
-  let dealing = false
-  $: busy = working || dealing
-  let error = ''
-  let storageError = ''
-  let proof: Proof | undefined
+  let source = $state(restored?.source)
+  let reference = $state(restored?.reference)
+  let previous = $state<Editing>()
+  let removed = $state<Draft>()
+  let info = $state(restored ? 'このタブで編集中の局面を復元しました。' : '')
+  let layoutId = $state(0)
+  let working = $state(false)
+  let dealing = $state(false)
+  const busy = $derived(working || dealing)
+  let error = $state('')
+  let storageError = $state('')
+  let proof = $state<Proof>()
   let ticket = ''
-  let verified = ''
-  let current = restored?.data ?? defaults(level)
-  let ruleChoices = false
-  let priorRules: Settings | undefined
-  let trial: PuzzlePosition | undefined
-  let plan: Plan | undefined
-  let resumeButton: HTMLButtonElement
-  let trialButton: HTMLButtonElement
-  let proofButton: HTMLButtonElement
-  let launchError = ''
-  let backToSheet = ''
+  let verified = $state('')
+  let current = $state(restored?.data ?? defaults(level))
+  let ruleChoices = $state(false)
+  let priorRules = $state<Settings>()
+  let trial = $state<PuzzlePosition>()
+  let plan = $state<Plan>()
+  let resumeButton = $state<HTMLButtonElement>()!
+  let trialButton = $state<HTMLButtonElement>()!
+  let proofButton = $state<HTMLButtonElement>()!
+  let launchError = $state('')
+  let backToSheet = $state('')
   if ($route[2] === 'replay') {
     try {
       const pending = takePosition(owner)
       if (pending) {
         if (restored) previous = restored
-        current = fromReplay(pending, level)
+        const replay = fromReplay(pending, level)
+        if (pending.sheet) replay.title = '数譜の検討'
+        current = replay
         source = undefined
         reference = pending.reference?.length
           ? { log: pending.reference, symbolsOnly: cardsOnly(pending.settings) }
@@ -92,7 +98,6 @@
           backToSheet = sheetPath()
           info =
             '数譜の検討用の配置です。未記録の山札や再利用する札の順序は必要に応じて調整してください。'
-          current.title = '数譜の検討'
           if (pending.sheet.log.length) analyze({ ...storedPlan(pending.sheet), origin: 'sheet' })
         }
       } else if (!restored) {
@@ -103,7 +108,7 @@
     }
   }
   function checkpoint() {
-    preserve(owner, { data: current, source, reference })
+    preserve(owner, $state.snapshot({ data: current, source, reference }))
   }
   onMount(() => {
     function refresh(event: StorageEvent) {
@@ -117,29 +122,37 @@
       window.removeEventListener('pagehide', checkpoint)
     }
   })
-  $: custom = modified(current.settings)
-  $: analyzing = !!trial
-  $: original = saved.find((d) => d.id === source?.id && d.at === source?.at)
-  $: recording = attached(original, current)
-  $: compareWith =
+  const custom = $derived(modified(current.settings))
+  $effect(() => {
+    analyzing = !!trial
+  })
+  const original = $derived(saved.find((d) => d.id === source?.id && d.at === source?.at))
+  const recording = $derived(attached(original, current))
+  const compareWith = $derived(
     reference ??
-    (!recording && original?.recording?.log?.length
-      ? { log: original.recording.log.slice(0, 32), symbolsOnly: cardsOnly(original.data.settings) }
-      : undefined)
-  $: count = countCards(current)
-  $: issues = [
-    custom && '公式プリセットへの切り替え',
-    current.hands.length !== 2 && '2人用への変更',
-    current.turn !== 0 && '第1席を手番にする操作',
-    count > 16 && '札をあと' + (count - 16) + '枚減らす操作',
-  ].filter(Boolean)
+      (!recording && original?.recording?.log?.length
+        ? {
+            log: original.recording.log.slice(0, 32),
+            symbolsOnly: cardsOnly(original.data.settings),
+          }
+        : undefined),
+  )
+  const count = $derived(countCards(current))
+  const issues = $derived(
+    [
+      custom && '公式プリセットへの切り替え',
+      current.hands.length !== 2 && '2人用への変更',
+      current.turn !== 0 && '第1席を手番にする操作',
+      count > 16 && '札をあと' + (count - 16) + '枚減らす操作',
+    ].filter(Boolean),
+  )
 
   function showRules() {
-    if (!ruleChoices) priorRules = structuredClone(current.settings)
+    if (!ruleChoices) priorRules = $state.snapshot(current.settings)
     ruleChoices = !ruleChoices
   }
   function changeRules(settings: Settings) {
-    priorRules = structuredClone(current.settings)
+    priorRules = $state.snapshot(current.settings)
     current.settings = settings
     ruleChoices = false
     launchError = error = ''
@@ -150,7 +163,7 @@
   function analyze(verifiedLine?: Plan) {
     launchError = ''
     try {
-      trial = structuredClone(position(current))
+      trial = $state.snapshot(position(current))
       plan = verifiedLine
       window.scrollTo(0, 0)
     } catch (e) {
@@ -171,17 +184,22 @@
     const suffix = '　' + index + '手目'
     data.title = (current.title || '検討').slice(0, 60 - suffix.length) + suffix
     data.collection = current.collection
-    saved = saveDraft(key, data).entries
+    saved = saveDraft(key, $state.snapshot(data)).entries
   }
   function saveRecording(line: Recording, name: string) {
     const suffix = '　' + line.log.length + '手'
     const title = name || (current.title || '検討').slice(0, 60 - suffix.length) + suffix
-    saved = saveDraft(key, { ...current, title }, undefined, line).entries
+    saved = saveDraft(
+      key,
+      $state.snapshot({ ...current, title }),
+      undefined,
+      $state.snapshot(line),
+    ).entries
   }
 
   function save(auto = false) {
     try {
-      const { entry, entries, forked, stale } = saveDraft(key, current, source)
+      const { entry, entries, forked, stale } = saveDraft(key, $state.snapshot(current), source)
       saved = entries
       source = { id: entry.id, at: entry.at }
       info = stale
@@ -198,8 +216,8 @@
     }
   }
   function setWorking(next: Editing, message = '') {
-    previous = { data: structuredClone(current), source, reference }
-    current = structuredClone(next.data)
+    previous = { data: $state.snapshot(current), source, reference }
+    current = $state.snapshot(next.data)
     source = next.source
     reference = next.reference
     info = message
@@ -222,10 +240,15 @@
     window.scrollTo(0, 0)
   }
   function duplicate(item?: Draft) {
-    const data = structuredClone(item?.data ?? current)
+    const data = $state.snapshot(item?.data ?? current)
     data.title = (data.title || '無題').slice(0, 56) + 'の複製'
     try {
-      const result = saveDraft(key, data, undefined, item ? item.recording : recording)
+      const result = saveDraft(
+        key,
+        data,
+        undefined,
+        $state.snapshot(item ? item.recording : recording),
+      )
       saved = result.entries
       open(result.entry)
       toast('下書きを複製して開きました。')
@@ -247,7 +270,12 @@
   function restoreDeleted() {
     if (!removed) return
     try {
-      saved = saveDraft(key, removed.data, undefined, removed.recording).entries
+      saved = saveDraft(
+        key,
+        $state.snapshot(removed.data),
+        undefined,
+        $state.snapshot(removed.recording),
+      ).entries
       removed = undefined
       storageError = ''
     } catch (e) {
@@ -312,8 +340,8 @@
       return false
     }
   }
-  $: same = matches(verified, current)
-  $: publishDisabled = busy || $me.guest || !current.title.trim()
+  const same = $derived(matches(verified, current))
+  const publishDisabled = $derived(busy || $me.guest || !current.title.trim())
 </script>
 
 {#if trial}
@@ -334,19 +362,19 @@
       <h2>局面エディタ</h2>
       <div class="row">
         {#if backToSheet}<a href={'#' + backToSheet}>元の数譜に戻る</a>{/if}
-        <button on:click={() => open()} disabled={busy}>新規</button>
-        <button on:click={() => save()} disabled={busy}>下書きに保存</button>
+        <button onclick={() => open()} disabled={busy}>新規</button>
+        <button onclick={() => save()} disabled={busy}>下書きに保存</button>
       </div>
     </div>
     <div class="row options">
       <label class="field title">
         題名<input maxlength="60" disabled={busy} bind:value={current.title} placeholder="無題" />
       </label>
-      {#if source}<button on:click={() => duplicate()} disabled={busy}>複製して開く</button>{/if}
+      {#if source}<button onclick={() => duplicate()} disabled={busy}>複製して開く</button>{/if}
       {#if previous}<button
           class="link"
           disabled={busy}
-          on:click={() => previous && setWorking(previous)}
+          onclick={() => previous && setWorking(previous)}
         >
           前の編集に戻る
         </button>{/if}
@@ -365,8 +393,8 @@
     {#if removed}
       <div class="row">
         <small>「{removed.data.title || '無題'}」を削除しました。</small>
-        <button class="link" disabled={busy} on:click={restoreDeleted}>元に戻す</button>
-        <button class="link" on:click={() => (removed = undefined)}>閉じる</button>
+        <button class="link" disabled={busy} onclick={restoreDeleted}>元に戻す</button>
+        <button class="link" onclick={() => (removed = undefined)}>閉じる</button>
       </div>
     {/if}
     <PositionShare
@@ -387,7 +415,7 @@
             ルール
             <select
               value={current.settings.preset}
-              on:change={(e) => selectPreset(e.currentTarget.value)}
+              onchange={(e) => selectPreset(e.currentTarget.value)}
             >
               {#each Object.entries(presets) as [name, label]}<option value={name}>
                   {label}
@@ -402,24 +430,25 @@
           {/if}
         {/if}
         <div class="row">
-          <button aria-expanded={ruleChoices} on:click={showRules}>
+          <button aria-expanded={ruleChoices} onclick={showRules}>
             {ruleChoices ? '設定を閉じる' : '配札・判定を変更'}
           </button>
           {#if custom}
-            <button class="link" on:click={() => changeRules(preset(current.settings.preset))}>
+            <button class="link" onclick={() => changeRules(preset(current.settings.preset))}>
               公式に戻す
             </button>
           {/if}
           {#if ruleChoices || custom}
             <button
               class="link"
-              on:click={() => openRuleEditor(current.settings, 'edit', '', current.hands.length)}
+              onclick={() =>
+                openRuleEditor($state.snapshot(current.settings), 'edit', '', current.hands.length)}
             >
               ルールだけを複製して編集
             </button>
           {/if}
           {#if priorRules && JSON.stringify(priorRules) !== JSON.stringify(current.settings)}
-            <button class="link" on:click={() => priorRules && changeRules(priorRules)}>
+            <button class="link" onclick={() => priorRules && changeRules(priorRules)}>
               前のルールと入れ替える
             </button>
           {/if}
@@ -440,12 +469,12 @@
               <button
                 bind:this={resumeButton}
                 class="primary"
-                on:click={() => recording && analyze(storedPlan(recording))}
+                onclick={() => recording && analyze(storedPlan(recording))}
               >
                 検討を再開（{recording.cursor} / {recording.log.length}手）
               </button>
             {/if}
-            <button bind:this={trialButton} class:primary={!recording} on:click={() => analyze()}>
+            <button bind:this={trialButton} class:primary={!recording} onclick={() => analyze()}>
               ここから手を試す
             </button>
           </div>
@@ -483,7 +512,7 @@
                 </select>
               </label>
             </div>
-            <div><button on:click={practice} disabled={busy}>この局面から指す</button></div>
+            <div><button onclick={practice} disabled={busy}>この局面から指す</button></div>
           </section>
         {/if}
         <section class="stack">
@@ -527,7 +556,7 @@
                 noCpuTurn={current.noCpuTurn}
               />
               {#if proof.line.length > 0 && proof.line.length <= 512}
-                <button bind:this={proofButton} on:click={() => analyze(proof)}>
+                <button bind:this={proofButton} onclick={() => analyze(proof)}>
                   検証手順を卓で見る
                 </button>
               {/if}
@@ -547,13 +576,13 @@
                 class="primary"
                 disabled={publishDisabled}
                 aria-describedby={publishDisabled ? 'publish-reason' : undefined}
-                on:click={publish}
+                onclick={publish}
               >
                 公開
               </button>
             {/if}
           {/if}
-          <button class:primary={!same || proof?.winner !== 0} on:click={verify} disabled={busy}>
+          <button class:primary={!same || proof?.winner !== 0} onclick={verify} disabled={busy}>
             {working ? '処理中…' : '必勝手順を検証'}
           </button>
         </section>

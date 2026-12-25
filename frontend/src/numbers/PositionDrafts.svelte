@@ -3,28 +3,34 @@
   import { modified, presetLabel } from '../rules/types'
   import { countCards, noCpuTurnLabel, type Draft } from './position'
 
-  export let entries: Draft[]
-  export let current: string
-  export let busy: boolean
-  export let load: (draft: Draft) => void
-  export let duplicate: (draft: Draft) => void
-  export let remove: (draft: Draft) => void
+  interface Props {
+    entries: Draft[]
+    current: string
+    busy: boolean
+    load: (draft: Draft) => void
+    duplicate: (draft: Draft) => void
+    remove: (draft: Draft) => void
+  }
 
-  let search = ''
-  let group = 'all'
-  let deleteKey = ''
-  let expanded = false
-  $: query = search.trim().normalize('NFKC').toLowerCase()
-  $: visible = entries.filter((entry) => {
-    const d = entry.data
-    if (group === 'custom' && !modified(d.settings)) return false
-    if (group === 'official' && modified(d.settings)) return false
-    return [d.title || '無題', d.collection, presetLabel(d.settings)]
-      .join(' ')
-      .normalize('NFKC')
-      .toLowerCase()
-      .includes(query)
-  })
+  let { entries, current, busy, load, duplicate, remove }: Props = $props()
+
+  let search = $state('')
+  let group = $state('all')
+  let deleteKey = $state('')
+  let expanded = $state(false)
+  const query = $derived(search.trim().normalize('NFKC').toLowerCase())
+  const visible = $derived(
+    entries.filter((entry) => {
+      const d = entry.data
+      if (group === 'custom' && !modified(d.settings)) return false
+      if (group === 'official' && modified(d.settings)) return false
+      return [d.title || '無題', d.collection, presetLabel(d.settings)]
+        .join(' ')
+        .normalize('NFKC')
+        .toLowerCase()
+        .includes(query)
+    }),
+  )
   function choose(entry: Draft, copy = false) {
     deleteKey = ''
     expanded = false
@@ -56,7 +62,7 @@
       <div class="spread draft">
         <div class="description">
           <div class="row">
-            <button class="link" disabled={busy} on:click={() => choose(entry)}>
+            <button class="link" disabled={busy} onclick={() => choose(entry)}>
               {d.title || '無題'}
             </button>
             {#if current === entry.id}<span class="tag">編集中</span>{/if}
@@ -78,17 +84,17 @@
             <button
               disabled={busy}
               class="danger"
-              on:click={() => {
+              onclick={() => {
                 remove(entry)
                 deleteKey = ''
               }}
             >
               削除する
             </button>
-            <button on:click={() => (deleteKey = '')}>取り消す</button>
+            <button onclick={() => (deleteKey = '')}>取り消す</button>
           {:else}
-            <button disabled={busy} on:click={() => choose(entry, true)}>複製して開く</button>
-            <button disabled={busy} on:click={() => (deleteKey = entry.id)}>削除</button>
+            <button disabled={busy} onclick={() => choose(entry, true)}>複製して開く</button>
+            <button disabled={busy} onclick={() => (deleteKey = entry.id)}>削除</button>
           {/if}
         </div>
       </div>

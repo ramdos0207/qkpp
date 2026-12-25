@@ -4,15 +4,15 @@
   import { audiences, readingFor } from './live-screen'
   import Reading from './Reading.svelte'
   import { type Frame, clock, times, validate } from './board'
-  let frame: Frame | undefined
-  let elapsed = 0
+  let frame = $state<Frame>()
+  let elapsed = $state(0)
   let updated = 0
-  let view: HTMLElement
-  let error = ''
+  let view = $state<HTMLElement>()!
+  let error = $state('')
   let refreshing = false
   let closed = false
-  $: places = frame?.score?.places ?? []
-  $: complete = !!frame && places.length === frame.values.length - 1
+  const places = $derived(frame?.score?.places ?? [])
+  const complete = $derived(!!frame && places.length === frame.values.length - 1)
   async function refresh() {
     if (!$online || refreshing || closed || $route[2]?.startsWith('local-')) return
     refreshing = true
@@ -75,7 +75,7 @@
       <h1>対局支援</h1>
       {#if frame?.audience}<strong>{audiences[frame.audience]}</strong>{/if}
     </div>
-    {#if document.fullscreenEnabled}<button on:click={full}>全画面を切り替え</button>{/if}
+    {#if document.fullscreenEnabled}<button onclick={full}>全画面を切り替え</button>{/if}
   </div>
   {#if frame}
     <div class="row">

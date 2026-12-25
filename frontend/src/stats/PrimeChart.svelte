@@ -1,26 +1,32 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { numberInfo, prefs } from '../app'
   import { label } from '../numbers/notation'
   import { cardRanks, endings, primeRows, type PrimeCollection } from './primeCharts'
 
-  export let collection: PrimeCollection
-  export let subject: string
+  interface Props {
+    collection: PrimeCollection
+    subject: string
+  }
 
-  const count = collection.cards
-  let places: number = count
-  let section = ''
-  let limit = 60
-  $: numeric = $prefs.notation === 'numbers'
-  $: ({ recipes, played, missing, targets } = collection)
-  $: plain = count === places
-  $: rows = count === 2 ? [] : primeRows(recipes, count, places)
+  let { collection, subject }: Props = $props()
+
+  const count = $derived(collection.cards)
+  let places: number = $state(untrack(() => count))
+  let section = $state('')
+  let limit = $state(60)
+  const numeric = $derived($prefs.notation === 'numbers')
+  const { recipes, played, missing, targets } = $derived(collection)
+  const plain = $derived(count === places)
+  const rows = $derived(count === 2 ? [] : primeRows(recipes, count, places))
   // Each of these charts has more than 700 plays.
-  $: sections =
+  const sections = $derived(
     count === 4 && places <= 6
       ? [...new Set(rows.map((row) => (plain ? row.key[0] : row.key)))]
-      : []
-  $: selected = section || sections[0]
-  $: visible = selected ? rows.filter((row) => row.key.startsWith(selected)) : rows
+      : [],
+  )
+  const selected = $derived(section || sections[0])
+  const visible = $derived(selected ? rows.filter((row) => row.key.startsWith(selected)) : rows)
 
   function showDigits(length: number) {
     places = length
@@ -51,7 +57,7 @@
       ' ' +
       status +
       (excluded ? ' 達成率の対象外' : '')}
-    on:click={() => numberInfo(number, subject)}
+    onclick={() => numberInfo(number, subject)}
   >
     {text}
     {#if recipe.length === 1 && spelling !== number}（{spelling}）{/if}
@@ -106,7 +112,7 @@
     {:else}
       <div class="row choices" role="group" aria-label="十進数の桁数">
         {#each Array.from({ length: count + 1 }, (_, i) => count + i) as length}
-          <button aria-pressed={places === length} on:click={() => showDigits(length)}>
+          <button aria-pressed={places === length} onclick={() => showDigits(length)}>
             {length}桁
           </button>
         {/each}
@@ -120,7 +126,7 @@
         >
           <small>{plain ? '先頭' : '絵札'}</small>
           {#each sections as key}
-            <button aria-pressed={selected === key} on:click={() => (section = key)}>
+            <button aria-pressed={selected === key} onclick={() => (section = key)}>
               {plain ? key : notation(key, numeric)}
             </button>
           {/each}
@@ -149,13 +155,13 @@
     <h3>{count}枚以下の未達成の素数（{missing.length}種類）</h3>
     <div class="row">
       {#each missing.slice(0, limit) as n}
-        <button class="num" on:click={() => numberInfo(n, subject)}>{n}</button>
+        <button class="num" onclick={() => numberInfo(n, subject)}>{n}</button>
       {:else}
         <p>すべての素数を達成しました。</p>
       {/each}
     </div>
     {#if missing.length > limit}
-      <button on:click={() => (limit += 60)}>さらに表示（残り{missing.length - limit}種類）</button>
+      <button onclick={() => (limit += 60)}>さらに表示（残り{missing.length - limit}種類）</button>
     {/if}
     <small class="muted">
       同じ札で作れる最大の素数を達成率に数えます（実績「2枚の達人」は全42種類）。

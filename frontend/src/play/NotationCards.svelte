@@ -4,21 +4,19 @@
   import { draft, numeric, writePlay } from './draft'
   import { exchange, type Selection } from './sequence'
 
-  export let selection: Selection
-  export let hand: string[]
-  export let order: number[]
-  export let symbolsOnly: boolean
-  export let numbers = false
-  export let base: number
-  export let replace: (text: string) => void
+  interface Props {
+    selection: Selection
+    hand: string[]
+    order: number[]
+    symbolsOnly: boolean
+    numbers?: boolean
+    base: number
+    replace: (text: string) => void
+  }
 
-  let slot = -1
-  $: tokens = selection.tokens
-  $: line = draft(tokens, hand, selection.declared, base, symbolsOnly)
-  $: used = new Set(tokens.filter(numeric))
-  $: options = suitsFor(hand, order, used)
-  $: target = tokens[slot]
-  $: changeable = tokens.some((t) => numeric(t) && options.get(hand[t][0])!.length > 1)
+  let { selection, hand, order, symbolsOnly, numbers = false, base, replace }: Props = $props()
+
+  let slot = $state(-1)
 
   // Keep a free copy of a suit ahead of a card already used in a different
   // position. With duplicate decks, suits are options, not unique card IDs.
@@ -50,6 +48,12 @@
     }
     slot = -1
   }
+  const tokens = $derived(selection.tokens)
+  const line = $derived(draft(tokens, hand, selection.declared, base, symbolsOnly))
+  const used = $derived(new Set(tokens.filter(numeric)))
+  const options = $derived(suitsFor(hand, order, used))
+  const target = $derived(tokens[slot])
+  const changeable = $derived(tokens.some((t) => numeric(t) && options.get(hand[t][0])!.length > 1))
 </script>
 
 <div class="draft">
@@ -63,7 +67,7 @@
             class:active={i === slot}
             aria-pressed={i === slot}
             aria-label={tokens.slice(0, i + 1).filter(numeric).length + '枚目のスートを変更'}
-            on:click={() => (slot = slot === i ? -1 : i)}
+            onclick={() => (slot = slot === i ? -1 : i)}
           >
             <Card card={hand[t]} size={40} />
           </button>
@@ -86,7 +90,7 @@
           class="bare"
           class:active={hand[target] === hand[id]}
           aria-pressed={hand[target] === hand[id]}
-          on:click={() => choose(id)}
+          onclick={() => choose(id)}
         >
           <Card card={hand[id]} size={44} />
         </button>

@@ -6,13 +6,17 @@
   import { titles, presetVersion } from './catalog.js'
   import type { Publication } from './types'
 
-  export let path: string
-  export let draft: boolean
-  let query = ''
-  let loading = true
-  let error = ''
-  let publications: Publication[] = []
-  let selection: Record<string, string> = {}
+  interface Props {
+    path: string
+    draft: boolean
+  }
+
+  let { path, draft }: Props = $props()
+  let query = $state('')
+  let loading = $state(true)
+  let error = $state('')
+  let publications: Publication[] = $state([])
+  let selection: Record<string, string> = $state({})
 
   const examples = (Object.keys(titles) as (keyof typeof titles)[]).map((id) => ({
     id,
@@ -20,17 +24,21 @@
     official: Object.hasOwn(presets, id),
     summary: descriptions[id],
   }))
-  $: search = query.trim().toLowerCase()
-  $: builtIn = examples.filter((r) => (r.name + ' ' + r.summary).toLowerCase().includes(search))
-  $: shared = publications.filter((r) =>
-    [r.name, r.author, r.summary].join(' ').toLowerCase().includes(search),
+  const search = $derived(query.trim().toLowerCase())
+  const builtIn = $derived(
+    examples.filter((r) => (r.name + ' ' + r.summary).toLowerCase().includes(search)),
   )
-  $: sections = [
+  const shared = $derived(
+    publications.filter((r) =>
+      [r.name, r.author, r.summary].join(' ').toLowerCase().includes(search),
+    ),
+  )
+  const sections = $derived([
     { title: '公式プリセット', items: builtIn.filter((r) => r.official) },
     { title: '自分の公開プリセット', items: shared.filter((r) => r.own) },
     { title: 'ほかの人の公開プリセット', items: shared.filter((r) => !r.own) },
     { title: '作例', items: builtIn.filter((r) => !r.official) },
-  ]
+  ])
 
   async function list() {
     loading = true
@@ -81,7 +89,7 @@
   {#if error}
     <div class="row">
       <p class="error" role="alert">{error}</p>
-      <button on:click={list}>一覧を再読み込み</button>
+      <button onclick={list}>一覧を再読み込み</button>
     </div>
   {:else if loading}
     <p class="muted" role="status">公開プリセットを読み込んでいます。</p>
@@ -110,7 +118,7 @@
                 <select
                   aria-label={item.name + 'のバージョン'}
                   value={chosen.id}
-                  on:change={(e) => (selection[item.id] = e.currentTarget.value)}
+                  onchange={(e) => (selection[item.id] = e.currentTarget.value)}
                 >
                   {#each choices as choice, i}
                     <option value={choice.id}>
@@ -123,7 +131,7 @@
                 </a>
               </div>
               {#if entry?.own}
-                <button class="link" on:click={() => remove(entry)}>プリセットを削除する</button>
+                <button class="link" onclick={() => remove(entry)}>プリセットを削除する</button>
               {/if}
             </article>
           {/each}

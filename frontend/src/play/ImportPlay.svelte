@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { X } from 'lucide-svelte'
+  import { untrack } from 'svelte'
+  import { X } from '@lucide/svelte'
   import { me, online } from '../app'
   import { modified, presetLabel, validateDraft } from '../rules/types'
   import {
@@ -17,26 +18,32 @@
   import BotSelect from './BotSelect.svelte'
   import RuleDetails from './RuleDetails.svelte'
 
-  export let value: RuleLaunch
-  export let rooms: Summary[]
-  export let busy: boolean
-  export let run: (action: () => Promise<unknown>) => Promise<void>
-  export let close: () => void
+  interface Props {
+    value: RuleLaunch
+    rooms: Summary[]
+    busy: boolean
+    run: (action: () => Promise<unknown>) => Promise<void>
+    close: () => void
+  }
 
-  const settings = value.settings
-  const error = validateDraft(settings)
-  let mode: 'new' | 'bot' | 'existing' = 'new'
-  let access: Config['access'] = 'private'
-  let club = ''
-  let title = ''
-  let seats = value.seats
-  let opponent = 'normal'
-  let selected = ''
-  $: owned = rooms.filter((r) => r.isHost && !r.tournament)
-  $: if (!selected && owned[0]) selected = owned[0].id
-  $: target = owned.find((r) => r.id === selected)
-  $: disabled = busy || !$online || $me.id !== value.owner || !!error
-  $: plan = error ? undefined : seating(settings, seats)
+  let { value, rooms, busy, run, close }: Props = $props()
+
+  const settings = $derived(value.settings)
+  const error = $derived(validateDraft(settings))
+  let mode: 'new' | 'bot' | 'existing' = $state('new')
+  let access: Config['access'] = $state('private')
+  let club = $state('')
+  let title = $state('')
+  let seats = $state(untrack(() => value.seats))
+  let opponent = $state('normal')
+  let selected = $state('')
+  const owned = $derived(rooms.filter((r) => r.isHost && !r.tournament))
+  $effect(() => {
+    if (!selected && owned[0]) selected = owned[0].id
+  })
+  const target = $derived(owned.find((r) => r.id === selected))
+  const disabled = $derived(busy || !$online || $me.id !== value.owner || !!error)
+  const plan = $derived(error ? undefined : seating(settings, seats))
 
   function makeRoom() {
     if (!disabled)
@@ -49,7 +56,7 @@
 <section class="panel stack" aria-label="作成したルールで対局">
   <div class="spread">
     <h2>作成したルールで対局</h2>
-    <button class="icon" disabled={busy} aria-label="持ち込んだルールを閉じる" on:click={close}>
+    <button class="icon" disabled={busy} aria-label="持ち込んだルールを閉じる" onclick={close}>
       <X size={18} />
     </button>
   </div>
@@ -65,14 +72,20 @@
     {/if}
   </div>
   <div class="tabs">
-    <button class:active={mode === 'new'} on:click={() => (mode = 'new')}>新しい部屋</button>
-    <button class:active={mode === 'bot'} on:click={() => (mode = 'bot')}>botと対局</button>
-    <button class:active={mode === 'existing'} on:click={() => (mode = 'existing')}>
+    <button class:active={mode === 'new'} onclick={() => (mode = 'new')}>新しい部屋</button>
+    <button class:active={mode === 'bot'} onclick={() => (mode = 'bot')}>botと対局</button>
+    <button class:active={mode === 'existing'} onclick={() => (mode = 'existing')}>
       今の待合室
     </button>
   </div>
   {#if mode === 'new'}
-    <form class="stack" on:submit|preventDefault={makeRoom}>
+    <form
+      class="stack"
+      onsubmit={(event) => {
+        event.preventDefault()
+        makeRoom()
+      }}
+    >
       <div class="form-grid">
         <label class="field">
           公開範囲
@@ -122,11 +135,7 @@
     <small class="muted">{soloLabel($me.guest, opponent, settings)}</small>
     {#if plan?.warning}<p class="warning">{plan.warning}</p>{/if}
     <div>
-      <button
-        class="primary"
-        {disabled}
-        on:click={() => run(() => solo(settings, opponent, seats))}
-      >
+      <button class="primary" {disabled} onclick={() => run(() => solo(settings, opponent, seats))}>
         対局開始
       </button>
     </div>
@@ -146,7 +155,7 @@
       <button
         class="primary"
         disabled={disabled || !target}
-        on:click={() => target && useInRoom(target.id, value)}
+        onclick={() => target && useInRoom(target.id, value)}
       >
         待合室で設定を確認
       </button>

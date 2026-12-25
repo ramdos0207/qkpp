@@ -7,16 +7,20 @@
   import { PositionLab } from './position-lab'
   import { example, extractExamples } from './position-scenario'
 
-  export let setup: Position
-  export let log: MoveRecord[]
-  export let at: number
-  export let proposed: { action: Action; view: View } | undefined = undefined
-  export let busy = false
-  export let save: (() => void) | undefined = undefined
+  interface Props {
+    setup: Position
+    log: MoveRecord[]
+    at: number
+    proposed?: { action: Action; view: View }
+    busy?: boolean
+    save?: () => void
+  }
 
-  let sample: Scenario | undefined
-  let progress = ''
-  let error = ''
+  let { setup, log, at, proposed, busy = false, save }: Props = $props()
+
+  let sample = $state<Scenario>()
+  let progress = $state('')
+  let error = $state('')
   let analysis: PositionLab | undefined
   onDestroy(() => analysis?.close())
   async function prepare() {
@@ -49,14 +53,20 @@
     if (!sample || busy) return
     try {
       if (keep) save?.()
-      openRuleEditor(setup.settings, 'edit', '', setup.hands.length, [sample])
+      openRuleEditor(
+        $state.snapshot(setup.settings),
+        'edit',
+        '',
+        setup.hands.length,
+        $state.snapshot([sample]),
+      )
     } catch (e) {
       error = (e as Error).message
     }
   }
 </script>
 
-<details on:toggle={(e) => e.currentTarget.open && prepare()}>
+<details ontoggle={(e) => e.currentTarget.open && prepare()}>
   <summary>{proposed ? 'この手をルール比較へ' : at + 1 + '手目でルールを試す'}</summary>
   <div class="stack">
     {#if progress}<small role="status">{progress}</small>{/if}
@@ -74,9 +84,9 @@
       </div>
       <div class="row">
         {#if save}
-          <button disabled={busy} on:click={() => launch(true)}>保存して比較</button>
+          <button disabled={busy} onclick={() => launch(true)}>保存して比較</button>
         {/if}
-        <button disabled={busy} on:click={() => launch(false)}>
+        <button disabled={busy} onclick={() => launch(false)}>
           {save ? '保存せずに比較' : 'ルール比較を開く'}
         </button>
       </div>

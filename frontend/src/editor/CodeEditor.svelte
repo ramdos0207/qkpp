@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { afterUpdate } from 'svelte'
   import {
     highlight,
     parseCode,
@@ -10,54 +9,68 @@
   } from './language'
   import { offsetAt, position, syntaxIssue, type Issue } from './diagnostics'
 
-  export let label: string
-  export let language: Language
-  export let value: string
-  export let disabled = false
-  export let rows = 0
-  export let common: CommonFunction[] = []
-  export let issues: Issue[] = []
-  export let file = ''
-  export let openFile: ((issue: Issue) => void) | undefined = undefined
+  interface Props {
+    oninput?: () => void
+    onblur?: () => void
+    label: string
+    language: Language
+    value: string
+    disabled?: boolean
+    rows?: number
+    common?: CommonFunction[]
+    issues?: Issue[]
+    file?: string
+    openFile?: (issue: Issue) => void
+  }
 
-  let wrapper: HTMLDivElement
-  let input: HTMLTextAreaElement
-  let cursor = 0
-  let focused = false
-  let composing = false
-  let left = 0,
-    top = 0,
-    height = 0,
-    lineHeight = 0
-  let escapeTab = false
+  let {
+    oninput,
+    onblur,
+    label,
+    language,
+    value = $bindable(),
+    disabled = false,
+    rows = 0,
+    common = [],
+    issues = [],
+    file = '',
+    openFile,
+  }: Props = $props()
+
+  let wrapper = $state<HTMLDivElement>()!
+  let input = $state<HTMLTextAreaElement>()!
+  let cursor = $state(0)
+  let focused = $state(false)
+  let composing = $state(false)
+  let left = $state(0),
+    top = $state(0),
+    height = $state(0),
+    lineHeight = $state(0)
+  let escapeTab = $state(false)
   let previous: string | undefined
-  $: source = value.replace(/\r\n?/g, '\n')
-  $: tree = parseCode(source, language)
-  $: functions = signatures(source, tree, language, common)
-  $: here = position(source, cursor)
+  const source = $derived(value.replace(/\r\n?/g, '\n'))
+  const tree = $derived(parseCode(source, language))
+  const functions = $derived(signatures(source, tree, language, common))
+  const here = $derived(position(source, cursor))
   // Keep the signature on blur. Collapsing a wrapped signature between
   // pointerdown and click would move the button the user is pressing.
-  $: help = !composing && !escapeTab && signatureAt(source, tree, functions, cursor)
-  $: local = language !== 'toml' && !composing && syntaxIssue(source, tree)
-  $: problems = issues.length ? issues : local ? [local] : []
-  $: marked = problems.filter((p) => !p.file || p.file === file)
+  const help = $derived(!composing && !escapeTab && signatureAt(source, tree, functions, cursor))
+  const local = $derived(language !== 'toml' && !composing && syntaxIssue(source, tree))
+  const problems = $derived(issues.length ? issues : local ? [local] : [])
+  const marked = $derived(problems.filter((p) => !p.file || p.file === file))
 
   function lineStarts(text: string) {
     const starts = [0]
     for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push(i + 1)
     return starts
   }
-  $: starts = lineStarts(source)
-  $: first = lineHeight ? Math.max(0, Math.floor(top / lineHeight) - 1) : 0
-  $: last = Math.min(starts.length, first + Math.ceil(height / (lineHeight || 1)) + 3)
-  $: shift = first * lineHeight - top
-  $: markers = marked.map((p) => starts[p.line - 1] + p.column - 1)
-  $: tokens = highlight(
-    source,
-    tree,
-    starts[first] ?? source.length,
-    starts[last] ?? source.length,
-    markers,
+  const starts = $derived(lineStarts(source))
+  const first = $derived(lineHeight ? Math.max(0, Math.floor(top / lineHeight) - 1) : 0)
+  const last = $derived(Math.min(starts.length, first + Math.ceil(height / (lineHeight || 1)) + 3))
+  const shift = $derived(first * lineHeight - top)
+  const markers = $derived(marked.map((p) => starts[p.line - 1] + p.column - 1))
+  const tokens = $derived(
+    highlight(source, tree, starts[first] ?? source.length, starts[last] ?? source.length, markers),
   )
 
   function sync() {
@@ -67,7 +80,7 @@
   }
   // A native textarea puts the caret at the end on programmatic replacement.
   // Start a newly opened file at the top, but keep the selection during edits.
-  afterUpdate(() => {
+  $effect(() => {
     if (previous !== value && !hasFocus()) {
       input.setSelectionRange(0, 0)
       input.scrollTop = input.scrollLeft = 0
@@ -150,19 +163,21 @@
         bind:this={input}
         bind:value
         bind:clientHeight={height}
-        on:input
-        on:scroll={sync}
-        on:selectionchange={sync}
-        on:focus={() => {
+        {oninput}
+        onscroll={sync}
+        onselectionchange={sync}
+        onfocus={() => {
           focused = true
           escapeTab = false
           sync()
         }}
-        on:blur={() => (focused = false)}
-        on:blur
-        on:compositionstart={() => (composing = true)}
-        on:compositionend={() => (composing = false)}
-        on:keydown={keydown}></textarea>
+        onblur={() => {
+          focused = false
+          onblur?.()
+        }}
+        oncompositionstart={() => (composing = true)}
+        oncompositionend={() => (composing = false)}
+        onkeydown={keydown}></textarea>
     </div>
   </div>
   <div class="status">
@@ -191,7 +206,7 @@
           <button
             type="button"
             class="link"
-            on:click={() => {
+            onclick={() => {
               if (problem.file && problem.file !== file && openFile) openFile(problem)
               else focus(offsetAt(source, problem))
             }}

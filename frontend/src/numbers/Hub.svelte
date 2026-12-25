@@ -6,11 +6,11 @@
   import { learnCards } from '../destinations'
   import PageCards from '../PageCards.svelte'
 
-  let catalog: Catalog | undefined
-  let level = cached('level', 2)
-  let busy = false
-  let error = ''
-  $: daily = catalog?.items.find((p) => p.id === catalog?.today)
+  let catalog = $state<Catalog>()
+  let level = $state(cached('level', 2))
+  let busy = $state(false)
+  let error = $state('')
+  const daily = $derived(catalog?.items.find((p) => p.id === catalog?.today))
   async function load(_day: number) {
     try {
       catalog = await call('learn.catalog', { dailyOnly: true })
@@ -19,7 +19,9 @@
       error = (e as Error).message
     }
   }
-  $: if ($online && $route[1] !== 'solo') void load($jstDay)
+  $effect(() => {
+    if ($online && $route[1] !== 'solo') void load($jstDay)
+  })
   async function bot() {
     busy = true
     remember('level', level)
@@ -73,7 +75,7 @@
             {#each botLevels() as name, i}<option value={i + 1}>{name}</option>{/each}
           </select>
         </label>
-        <button class="primary" on:click={bot} disabled={busy}>対局開始</button>
+        <button class="primary" onclick={bot} disabled={busy}>対局開始</button>
       </div>
     </div>
   </section>
@@ -89,7 +91,7 @@
             <button
               aria-label={mode.name + 'を開始'}
               disabled={busy || !$online}
-              on:click={() => startRace(mode.path)}
+              onclick={() => startRace(mode.path)}
             >
               開始
             </button>

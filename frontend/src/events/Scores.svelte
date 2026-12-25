@@ -1,19 +1,25 @@
 <script lang="ts">
-  import { Download } from 'lucide-svelte'
+  import { Download } from '@lucide/svelte'
   import { toast } from '../app'
   import { certificate } from '../certificate'
   import type { EventDetail } from './model'
-  export let event: EventDetail
-  export let names: Map<string, string>
-  $: team = event.teamSize > 1
-  $: clubs = new Map(event.teams.map((t) => [t.id, t]))
-  $: assignments = new Map(
-    event.teams.flatMap((t) =>
-      t.members.map((p, i) => [p, { club: t.name, role: event.roles[i] }] as const),
+  interface Props {
+    event: EventDetail
+    names: Map<string, string>
+  }
+
+  let { event, names }: Props = $props()
+  const team = $derived(event.teamSize > 1)
+  const clubs = $derived(new Map(event.teams.map((t) => [t.id, t])))
+  const assignments = $derived(
+    new Map(
+      event.teams.flatMap((t) =>
+        t.members.map((p, i) => [p, { club: t.name, role: event.roles[i] }] as const),
+      ),
     ),
   )
-  $: ended = event.status === 'ended'
-  let busy = false
+  const ended = $derived(event.status === 'ended')
+  let busy = $state(false)
   async function download(i: number, recipient: string, caption: string) {
     if (!ended || busy || i >= 3) return
     busy = true
@@ -63,7 +69,7 @@
                         <button
                           class="link"
                           disabled={busy}
-                          on:click={() =>
+                          onclick={() =>
                             download(
                               i,
                               names.get(p) || '',
@@ -87,7 +93,7 @@
                     {#if i < 3}
                       <button
                         disabled={busy}
-                        on:click={() => download(i, club.name + ' 一同', event.name + '　団体戦')}
+                        onclick={() => download(i, club.name + ' 一同', event.name + '　団体戦')}
                       >
                         <Download size={16} />PDF
                       </button>
@@ -137,7 +143,7 @@
                 <td>
                   {#if i < 3}<button
                       disabled={busy}
-                      on:click={() => download(i, row.user.name, event.name)}
+                      onclick={() => download(i, row.user.name, event.name)}
                     >
                       <Download size={16} />PDF
                     </button>{/if}

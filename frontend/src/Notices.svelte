@@ -11,12 +11,12 @@
     club: 'クラブ',
   }
   const options = Object.entries(kinds)
-  let unreadOnly = false
-  let kind = ''
-  let busy = false
-  $: group = ($notices.data || []).filter((n) => !kind || n.kind === kind)
-  $: unread = group.filter((n) => !n.read)
-  $: filtered = unreadOnly ? unread : group
+  let unreadOnly = $state(false)
+  let kind = $state('')
+  let busy = $state(false)
+  const group = $derived(($notices.data || []).filter((n) => !kind || n.kind === kind))
+  const unread = $derived(group.filter((n) => !n.read))
+  const filtered = $derived(unreadOnly ? unread : group)
 
   async function mark(data: object) {
     if (busy) return
@@ -50,7 +50,7 @@
     </div>
     <button
       disabled={!unread.length || busy || !$online}
-      on:click={() => mark(kind ? { kind } : {})}
+      onclick={() => mark(kind ? { kind } : {})}
     >
       {kind ? kinds[kind] + 'を既読にする' : 'すべて既読にする'}
     </button>
@@ -61,7 +61,7 @@
     <div>
       {#each filtered as n (n.id)}
         <div class="entry">
-          <button class="bare open" class:unread={!n.read} on:click={() => open(n)}>
+          <button class="bare open" class:unread={!n.read} onclick={() => open(n)}>
             <span class="row">
               {#if !n.read}<small class="tag">未読</small>{/if}
               <small class="muted">{kinds[n.kind] || 'その他'}</small>
@@ -72,7 +72,7 @@
           <button
             class="bare toggle"
             disabled={busy || !$online}
-            on:click={() => mark({ id: n.id, read: !n.read })}
+            onclick={() => mark({ id: n.id, read: !n.read })}
           >
             {n.read ? '未読に戻す' : '既読にする'}
           </button>

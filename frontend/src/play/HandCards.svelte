@@ -1,49 +1,55 @@
 <script lang="ts">
-  import { CircleHelp, Undo2 } from 'lucide-svelte'
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
+  import { CircleHelp, Undo2 } from '@lucide/svelte'
   import Card from '../Card.svelte'
   import { prefs, type Preferences } from '../app'
   import { cardSymbol, remapOrder, sorted } from './draft'
   import { origins, type Arrivals } from './arrivals'
 
-  export let heading = '手札'
-  export let hand: string[]
-  export let handVersion: number
-  export let syncing = false
-  export let indices: number[]
-  export let reserved: Map<number, number[]>
-  export let classic: boolean
-  export let received: Arrivals
-  export let select: (index: number) => void
-  export let help: () => void
-  export let sortedHand: number[]
-  export let sorting: boolean
+  interface Props {
+    heading?: string
+    hand: string[]
+    handVersion: number
+    syncing?: boolean
+    indices: number[]
+    reserved: Map<number, number[]>
+    classic: boolean
+    received: Arrivals
+    select: (index: number) => void
+    help: () => void
+    sorting: boolean
+  }
+
+  let {
+    heading = '手札',
+    hand,
+    handVersion,
+    syncing = false,
+    indices,
+    reserved,
+    classic,
+    received,
+    select,
+    help,
+    sorting = $bindable(),
+  }: Props = $props()
 
   type Sort = Preferences['sort']
   type Arrangement = { sort: Sort; order: number[] }
-  let order: number[] = []
-  let sort = $prefs.sort
+  let order: number[] = $state([])
+  let sort = $state($prefs.sort)
   let before: string[] = []
-  let previousVersion = handVersion
-  let history: Arrangement[] = []
-  let buttons: HTMLButtonElement[] = []
-  let picked: number | undefined
-  let destination: number | undefined
-  let focused = -1
-  let width = 640
-  let feedback = ''
-  let gesture: { id: number; from: number; x: number; y: number; moved: boolean } | null = null
-  let press: { version: number; index: number } | undefined
-
-  $: update(hand, handVersion)
-  $: sortedHand = sorted(hand, sort, order, classic)
-  $: entry = sortedHand.includes(focused) ? focused : sortedHand[0]
-  $: cardSize = Math.floor(
-    (Math.max(44, Math.min(60, (width + 8) / Math.min(12, hand.length) - 8)) * $prefs.cardSize) /
-      100,
-  )
-  $: if (!sorting || syncing) reset()
-  $: if (syncing) press = undefined
+  let previousVersion = untrack(() => handVersion)
+  let history: Arrangement[] = $state([])
+  let buttons: HTMLButtonElement[] = $state([])
+  let picked = $state<number>()
+  let destination = $state<number>()
+  let focused = $state(-1)
+  let width = $state(640)
+  let feedback = $state('')
+  let gesture: { id: number; from: number; x: number; y: number; moved: boolean } | null =
+    $state(null)
+  let press = $state<{ version: number; index: number }>()
 
   function update(next: string[], version: number) {
     if (previousVersion !== version || !before.every((c, i) => next[i] === c)) {
@@ -235,6 +241,31 @@
     if (e.altKey) void place(i, to, true)
     else buttons[to]?.focus()
   }
+  $effect.pre(() => {
+    update(hand, handVersion)
+  })
+  // Render the new hand and its indices together, including when a play removes cards.
+  const sortedHand = $derived(sorted(hand, sort, order, classic))
+  export function preferredOrder() {
+    if (!reserved.size) return sortedHand
+    return [
+      ...sortedHand.filter((i) => !reserved.has(i)),
+      ...sortedHand.filter((i) => reserved.has(i)),
+    ]
+  }
+  const entry = $derived(sortedHand.includes(focused) ? focused : sortedHand[0])
+  const cardSize = $derived(
+    Math.floor(
+      (Math.max(44, Math.min(60, (width + 8) / Math.min(12, hand.length) - 8)) * $prefs.cardSize) /
+        100,
+    ),
+  )
+  $effect(() => {
+    if (!sorting || syncing) reset()
+  })
+  $effect(() => {
+    if (syncing) press = undefined
+  })
 </script>
 
 <div class="spread handinfo">
@@ -246,25 +277,25 @@
         title="並びを1つ戻す"
         aria-label="並びを1つ戻す"
         disabled={!history.length}
-        on:click={undo}
+        onclick={undo}
       >
         <Undo2 size={16} />
       </button>
       {#if indices.length >= 2}
-        <button on:click={group}>選択順にまとめる</button>
+        <button onclick={group}>選択順にまとめる</button>
       {/if}
       {#if reserved.size}
-        <button on:click={collectPlans}>控えを後ろへ</button>
+        <button onclick={collectPlans}>控えを後ろへ</button>
       {/if}
       {#if received.size}
-        <button on:click={collectReceived}>新しい札を前へ</button>
+        <button onclick={collectReceived}>新しい札を前へ</button>
       {/if}
     {:else}
       <select
         class="sort"
         aria-label="手札の順序"
         value={sort}
-        on:change={(e) => changeMode(e.currentTarget.value as Sort)}
+        onchange={(e) => changeMode(e.currentTarget.value as Sort)}
       >
         <option value="asc">昇順</option>
         <option value="desc">降順</option>
@@ -275,14 +306,14 @@
     <button
       class:active={sorting}
       aria-pressed={sorting}
-      on:click={() => {
+      onclick={() => {
         reset()
         sorting = !sorting
       }}
     >
       {sorting ? '完了' : '並べ替え'}
     </button>
-    <button aria-label="操作の説明" title="操作の説明" class="icon" on:click={help}>
+    <button aria-label="操作の説明" title="操作の説明" class="icon" onclick={help}>
       <CircleHelp size={16} />
     </button>
   </div>
@@ -316,30 +347,32 @@
       bind:this={buttons[i]}
       aria-pressed={sorting ? picked === i : n !== -1}
       tabindex={entry === i ? 0 : -1}
-      on:focus={() => (focused = i)}
-      on:keydown={(e) => navigate(i, e)}
+      onfocus={() => (focused = i)}
+      onkeydown={(e) => navigate(i, e)}
       draggable={$prefs.dragSort}
-      on:dragstart={(e) => {
+      ondragstart={(e) => {
         if (!$prefs.dragSort || gesture) return e.preventDefault()
         press = undefined
         e.dataTransfer?.setData('text/plain', String(i))
         picked = i
       }}
-      on:dragover|preventDefault={() => {
+      ondragover={(event) => {
+        event.preventDefault()
         if (picked !== undefined) destination = i
       }}
-      on:drop|preventDefault={() => {
+      ondrop={(event) => {
+        event.preventDefault()
         if (picked !== undefined) void place(picked, i)
       }}
-      on:dragend={() => {
+      ondragend={() => {
         picked = destination = undefined
       }}
-      on:pointerdown={(e) => startTouch(i, e)}
-      on:pointermove={moveTouch}
-      on:pointerup={endTouch}
-      on:pointercancel={cancelTouch}
-      on:lostpointercapture={cancelTouch}
-      on:click={(e) => click(i, e)}
+      onpointerdown={(e) => startTouch(i, e)}
+      onpointermove={moveTouch}
+      onpointerup={endTouch}
+      onpointercancel={cancelTouch}
+      onlostpointercapture={cancelTouch}
+      onclick={(e) => click(i, e)}
     >
       <Card card={hand[i]} size={cardSize} selected={n !== -1} />
       {#if n !== -1}<span class="order num">{n + 1}</span>

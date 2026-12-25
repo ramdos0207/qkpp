@@ -19,7 +19,7 @@ function collect(root: string, bundled: (Package & { text?: string })[]): Licens
       text = read('src/play/qrcode-notice.txt')
       if (!text.startsWith(name + ' ' + version + '\n')) throw Error('Update qrcode-notice.txt')
     }
-    if (name === 'lucide-svelte' && text?.includes('Feather')) identifier = 'ISC / MIT (Feather)'
+    if (name === '@lucide/svelte' && text?.includes('Feather')) identifier = 'ISC / MIT (Feather)'
     return { group: 'client', name, version, identifier, texts: [text ?? ''] }
   })
 

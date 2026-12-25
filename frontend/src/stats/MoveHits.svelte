@@ -3,8 +3,12 @@
   import { replayPath } from '../play/replay'
   import { formula } from '../numbers/notation'
   import type { Sheet } from './model'
-  export let game: Sheet
-  let all = false
+  interface Props {
+    game: Sheet
+  }
+
+  let { game }: Props = $props()
+  let all = $state(false)
   function describe(text: string) {
     if (text === '%') return 'パス'
     if (text === '% timeout') return '時間切れ'
@@ -30,7 +34,7 @@
           <span class="number" class:error={hit.penalty}>{describe(hit.text)}</span>
           {#if hit.penalty}<small class="error">誤宣言</small>{/if}
           {#if hit.number && hit.number !== hit.text && /^\d+$/.test(hit.number)}
-            <button class="number link" title="数の詳細" on:click={() => numberInfo(hit.number)}>
+            <button class="number link" title="数の詳細" onclick={() => numberInfo(hit.number)}>
               {hit.number}
             </button>
           {/if}
@@ -42,7 +46,7 @@
       </div>
     {/each}
     {#if game.search.hits.length > 3}
-      <button class="link" on:click={() => (all = !all)}>
+      <button class="link" onclick={() => (all = !all)}>
         {all ? '折りたたむ' : 'ほか' + (game.search.hits.length - 3) + '手を表示'}
       </button>
     {/if}

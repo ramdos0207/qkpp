@@ -5,54 +5,69 @@
   import { face, type SetOfPlays } from '../plans/cover'
   import HandPlans from './HandPlans.svelte'
 
-  export let hand: SetOfPlays
-  export let current: string
-  export let count: number
-  export let openNumber: (n: string) => void
-  export let search: (cards: string, count: number) => void
+  interface Props {
+    hand: SetOfPlays
+    current: string
+    count: number
+    openNumber: (n: string) => void
+    search: (cards: string, count: number) => void
+  }
 
-  let filter = 'all'
-  let threshold = ''
-  let reverse = false
-  let saveX = false
-  let empty = false
-  let order = 'strength'
-  let expanded = 32
-  let selected = -1
-  let width = 0
+  let { hand, current, count, openNumber, search }: Props = $props()
+
+  let filter = $state('all')
+  let threshold = $state('')
+  let reverse = $state(false)
+  let saveX = $state(false)
+  let empty = $state(false)
+  let order = $state('strength')
+  let expanded = $state(32)
+  let selected = $state(-1)
+  let width = $state(0)
   function remaining(hand: string, text: string) {
     let result = hand.replaceAll('1', 'A')
     for (const card of text.replace(/[=*^]/g, '')) result = result.replace(card, '')
     return result
   }
-  $: plays = hand.moves
-    .map((m, index) => ({ ...m, index, width: face(m).length, rest: remaining(current, m.text) }))
-    .sort((a, b) => b.number.length - a.number.length || b.number.localeCompare(a.number))
-
-  $: value = digits(threshold)
-  $: bad = !!value && !/^[1-9][0-9]{0,63}$/.test(value)
-  $: limit = value && !bad ? BigInt(value) : undefined
-  $: firstWidth = width || (limit === undefined ? 0 : Math.min(normalize(threshold).length, count))
-  $: eligible = plays.filter(
-    (m) =>
-      !bad &&
-      (!firstWidth || firstWidth === m.width) &&
-      (filter === 'all' || (filter === 'prime' ? m.prime : !m.prime)) &&
-      (limit === undefined || (reverse ? BigInt(m.number) < limit : BigInt(m.number) > limit)) &&
-      (!saveX || !m.values.length) &&
-      (!empty || !m.rest.length),
+  const plays = $derived(
+    hand.moves
+      .map((m, index) => ({ ...m, index, width: face(m).length, rest: remaining(current, m.text) }))
+      .sort((a, b) => b.number.length - a.number.length || b.number.localeCompare(a.number)),
   )
-  $: ranked = reverse ? [...eligible].reverse() : eligible
-  $: shown = order === 'fewest' ? [...ranked].sort((a, b) => a.rest.length - b.rest.length) : ranked
-  $: if (shown) expanded = 32
-  $: soloX =
+
+  const value = $derived(digits(threshold))
+  const bad = $derived(!!value && !/^[1-9][0-9]{0,63}$/.test(value))
+  const limit = $derived(value && !bad ? BigInt(value) : undefined)
+  const firstWidth = $derived(
+    width || (limit === undefined ? 0 : Math.min(normalize(threshold).length, count)),
+  )
+  const eligible = $derived(
+    plays.filter(
+      (m) =>
+        !bad &&
+        (!firstWidth || firstWidth === m.width) &&
+        (filter === 'all' || (filter === 'prime' ? m.prime : !m.prime)) &&
+        (limit === undefined || (reverse ? BigInt(m.number) < limit : BigInt(m.number) > limit)) &&
+        (!saveX || !m.values.length) &&
+        (!empty || !m.rest.length),
+    ),
+  )
+  const ranked = $derived(reverse ? [...eligible].reverse() : eligible)
+  const shown = $derived(
+    order === 'fewest' ? [...ranked].sort((a, b) => a.rest.length - b.rest.length) : ranked,
+  )
+  $effect(() => {
+    if (shown) expanded = 32
+  })
+  const soloX = $derived(
     hand.joker &&
-    firstWidth <= 1 &&
-    !saveX &&
-    !bad &&
-    filter !== 'prime' &&
-    (!empty || current.length === 1)
-  $: choice = shown.find((m) => m.index === selected)
+      firstWidth <= 1 &&
+      !saveX &&
+      !bad &&
+      filter !== 'prime' &&
+      (!empty || current.length === 1),
+  )
+  const choice = $derived(shown.find((m) => m.index === selected))
   function reset() {
     threshold = ''
     reverse = false
@@ -96,7 +111,7 @@
 <small class="muted">絞り込みは組み切りの初手にも適用します。</small>
 <nav class="tabs" aria-label="出せる数の種類">
   {#each [['all', 'すべて'], ['prime', '素数'], ['other', '合成数・特殊役']] as [key, title]}
-    <button class:active={filter === key} on:click={() => (filter = key)}>{title}</button>
+    <button class:active={filter === key} onclick={() => (filter = key)}>{title}</button>
   {/each}
 </nav>
 <div class="stack options">
@@ -135,7 +150,7 @@
     <label class="check"><input type="checkbox" bind:checked={empty} />上がれる手</label>
     {#if normalize(threshold) || width || saveX || empty || reverse || order !== 'strength' || filter !== 'all'}<button
         class="link"
-        on:click={reset}
+        onclick={reset}
       >
         絞り込みを解除
       </button>{/if}
@@ -152,7 +167,7 @@
       {#each shown.slice(0, expanded) as move}
         <tr>
           <td>
-            <button class="link number" on:click={() => openNumber(move.number)}>
+            <button class="link number" onclick={() => openNumber(move.number)}>
               {move.number}
             </button>
           </td>
@@ -169,7 +184,7 @@
               class="link left"
               aria-label={move.number + 'を出した後の手札'}
               aria-expanded={choice === move}
-              on:click={() => (selected = choice === move ? -1 : move.index)}
+              onclick={() => (selected = choice === move ? -1 : move.index)}
             >
               {move.rest.length}枚
             </button>
@@ -186,7 +201,7 @@
                   <div class="row">
                     <button
                       class="link"
-                      on:click={() => search(move.rest, Math.min(count, move.rest.length))}
+                      onclick={() => search(move.rest, Math.min(count, move.rest.length))}
                     >
                       残りで探す
                     </button>
@@ -199,9 +214,9 @@
       {/each}
     </tbody>
   </table>
-  {#if expanded < shown.length}<button on:click={() => (expanded += 32)}>続きを表示</button>{/if}
+  {#if expanded < shown.length}<button onclick={() => (expanded += 32)}>続きを表示</button>{/if}
 {:else if !bad && !soloX}<p>候補が見つかりません。枚数や手札、条件を変えてください。</p>{/if}
-{#if shown.length || soloX}<div><button on:click={save}>候補と残りの札を保存</button></div>{/if}
+{#if shown.length || soloX}<div><button onclick={save}>候補と残りの札を保存</button></div>{/if}
 
 <style>
   .options,

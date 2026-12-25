@@ -7,30 +7,36 @@
   import Create from './events/Create.svelte'
   import Detail from './events/Detail.svelte'
   import Overview from './events/Overview.svelte'
-  import { Plus } from 'lucide-svelte'
+  import { Plus } from '@lucide/svelte'
 
-  let filter = ''
-  let kind = ''
-  let term = ''
-  let mine = false
-  $: slug = $route[1] || ''
-  $: list = slug ? readable<Result<EventInfo[]>>({}) : query<EventInfo[]>('events.list')
-  $: filtered = ($list.data || []).filter(
-    (e) =>
-      (!filter || e.status === filter) &&
-      (!kind || (kind === 'team' ? e.teamSize > 1 : e.teamSize === 1)) &&
-      (!mine || e.owner.id === $me.id || e.joined) &&
-      [e.name, e.owner.name, e.venue].some((v) =>
-        v.toLowerCase().includes(term.trim().toLowerCase()),
-      ),
-  )
+  let filter = $state('')
+  let kind = $state('')
+  let term = $state('')
+  let mine = $state(false)
   const pageSize = 30
-  let page = 0
-  $: resetPage(term, filter, mine, kind)
+  let page = $state(0)
   function resetPage(..._inputs: unknown[]) {
     page = 0
   }
-  $: shown = filtered.slice(page * pageSize, (page + 1) * pageSize)
+  const slug = $derived($route[1] || '')
+  const list = $derived(
+    slug ? readable<Result<EventInfo[]>>({}) : query<EventInfo[]>('events.list'),
+  )
+  const filtered = $derived(
+    ($list.data || []).filter(
+      (e) =>
+        (!filter || e.status === filter) &&
+        (!kind || (kind === 'team' ? e.teamSize > 1 : e.teamSize === 1)) &&
+        (!mine || e.owner.id === $me.id || e.joined) &&
+        [e.name, e.owner.name, e.venue].some((v) =>
+          v.toLowerCase().includes(term.trim().toLowerCase()),
+        ),
+    ),
+  )
+  $effect(() => {
+    resetPage(term, filter, mine, kind)
+  })
+  const shown = $derived(filtered.slice(page * pageSize, (page + 1) * pageSize))
 </script>
 
 <div class="page">

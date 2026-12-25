@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { LocateFixed, Minus, Plus } from 'lucide-svelte'
+  import { LocateFixed, Minus, Plus } from '@lucide/svelte'
   import { prefs } from '../app'
   import type { SkyBook } from './model'
   import {
@@ -16,42 +16,50 @@
   } from './sky'
   import SkyDetail from './SkyDetail.svelte'
 
-  export let book: SkyBook | undefined
-  export let error: string | undefined
-  export let individual: string
-  export let playedPrimesLabel: string
-  export let scope: string
-  export let subject: string
+  interface Props {
+    book: SkyBook | undefined
+    error: string | undefined
+    individual: string
+    playedPrimesLabel: string
+    scope: string
+    subject: string
+  }
 
-  let canvas: HTMLCanvasElement
-  let map: HTMLButtonElement
-  let width = 0
-  let height = 0
-  let controlsHeight = 0
-  let showing = 'all'
-  let selected = ''
-  let view = initialView
-  let hover = ''
+  let { book, error, individual, playedPrimesLabel, scope = $bindable(), subject }: Props = $props()
+
+  let canvas = $state<HTMLCanvasElement>()!
+  let map = $state<HTMLButtonElement>()!
+  let width = $state(0)
+  let height = $state(0)
+  let controlsHeight = $state(0)
+  let showing = $state('all')
+  let selected = $state('')
+  let view = $state(initialView)
+  let hover = $state('')
   let dragged = false
   const pointers = new Map<number, Point>()
 
-  $: known = knownStars(
-    book?.stars.map(([number, prime, first, firstKind, count, hnp, discovery]) => ({
-      number,
-      prime,
-      first,
-      firstKind,
-      count,
-      hnp,
-      discovery,
-    })) ?? [],
+  const known = $derived(
+    knownStars(
+      book?.stars.map(([number, prime, first, firstKind, count, hnp, discovery]) => ({
+        number,
+        prime,
+        first,
+        firstKind,
+        count,
+        hnp,
+        discovery,
+      })) ?? [],
+    ),
   )
-  $: field = skyField(known, showing, '1')
-  $: stars = visibleStars(field, view, width, height)
-  $: active = book && selected ? stars.find((s) => s.n === selected) : undefined
-  $: hovered = hover ? stars.find((s) => s.n === hover) : undefined
-  $: minScale = Math.min(width, height) / fullSkySide
-  $: if (canvas && width && height && $prefs) drawSky(canvas, stars, view.scale)
+  const field = $derived(skyField(known, showing, '1'))
+  const stars = $derived(visibleStars(field, view, width, height))
+  const active = $derived(book && selected ? stars.find((s) => s.n === selected) : undefined)
+  const hovered = $derived(hover ? stars.find((s) => s.n === hover) : undefined)
+  const minScale = $derived(Math.min(width, height) / fullSkySide)
+  $effect(() => {
+    if (canvas && width && height && $prefs) drawSky(canvas, stars, view.scale)
+  })
 
   function reset() {
     pointers.clear()
@@ -141,7 +149,7 @@
 </script>
 
 <svelte:window
-  on:keydown={(e) => {
+  onkeydown={(e) => {
     if (e.key === 'Escape' && active && !document.querySelector('dialog[open]')) close()
   }}
 />
@@ -153,7 +161,7 @@
         <button
           class:selected={scope === key}
           aria-pressed={scope === key}
-          on:click={() => {
+          onclick={() => {
             if (scope !== key) {
               scope = key
               reset()
@@ -164,7 +172,7 @@
         </button>
       {/each}
     </div>
-    <select aria-label="表示する星" bind:value={showing} on:change={() => (selected = '')}>
+    <select aria-label="表示する星" bind:value={showing} onchange={() => (selected = '')}>
       <option value="all">すべての星</option>
       <option value="met">出会った数</option>
       <option value="primes">素数だけ</option>
@@ -192,13 +200,13 @@
         aria-label="ウラムの螺旋で数を選ぶ"
         aria-describedby="sky-help"
         aria-expanded={!!active}
-        on:pointerdown={down}
-        on:pointermove={drag}
-        on:lostpointercapture={(e) => pointers.delete(e.pointerId)}
-        on:pointerleave={() => (hover = '')}
-        on:wheel|nonpassive={wheel}
-        on:click={select}
-        on:keydown={keydown}
+        onpointerdown={down}
+        onpointermove={drag}
+        onlostpointercapture={(e) => pointers.delete(e.pointerId)}
+        onpointerleave={() => (hover = '')}
+        onwheel={wheel}
+        onclick={select}
+        onkeydown={keydown}
       >
         <canvas bind:this={canvas}></canvas>
       </button>
@@ -233,7 +241,7 @@
         {/key}
       {/if}
       <div class="controls row" bind:offsetHeight={controlsHeight}>
-        <button class="icon" title="中心に戻る" aria-label="中心に戻る" on:click={reset}>
+        <button class="icon" title="中心に戻る" aria-label="中心に戻る" onclick={reset}>
           <LocateFixed size={20} />
         </button>
         <button
@@ -241,7 +249,7 @@
           title="縮小"
           aria-label="縮小"
           disabled={view.scale <= minScale}
-          on:click={() => zoom(1 / 1.5)}
+          onclick={() => zoom(1 / 1.5)}
         >
           <Minus size={20} />
         </button>
@@ -250,7 +258,7 @@
           title="拡大"
           aria-label="拡大"
           disabled={view.scale >= maxScale}
-          on:click={() => zoom(1.5)}
+          onclick={() => zoom(1.5)}
         >
           <Plus size={20} />
         </button>

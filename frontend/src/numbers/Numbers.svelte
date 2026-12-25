@@ -11,15 +11,16 @@
   import Race from './Race.svelte'
   import Puzzle from './Puzzle.svelte'
   import Puzzles from './Puzzles.svelte'
-  let analyzing = false
-  $: page = $route[1] || ''
-  $: race = raceModes.find((mode) => mode.path === page)
-  $: mathPath = page === 'live' ? 'math/live' : page === 'hand' ? 'math/hand' : 'math'
-  $: playing =
+  let analyzing = $state(false)
+  const page = $derived($route[1] || '')
+  const race = $derived(raceModes.find((mode) => mode.path === page))
+  const mathPath = $derived(page === 'live' ? 'math/live' : page === 'hand' ? 'math/hand' : 'math')
+  const playing = $derived(
     (page === 'editor' && analyzing) ||
-    page === 'tutorial' ||
-    !!race ||
-    (page === 'puzzles' && !!$route[2])
+      page === 'tutorial' ||
+      !!race ||
+      (page === 'puzzles' && !!$route[2]),
+  )
 </script>
 
 {#if $route[0] === 'learn'}

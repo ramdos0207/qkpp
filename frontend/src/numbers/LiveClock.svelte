@@ -1,16 +1,32 @@
 <script lang="ts">
+  import { untrack, type Snippet } from 'svelte'
   import { prefs } from '../app'
   import { clock, type Setup, type Frame } from './board'
   import ScreenAwake from './ScreenAwake.svelte'
 
-  export let setup: Setup
-  export let frame: Frame
-  export let places: number[]
-  export let disabled: boolean
-  export let initial: boolean
-  export let reset: () => void
-  export let configuring = false
-  export let adjust: (seat: number, ms: number) => void
+  interface Props {
+    setup: Setup
+    frame: Frame
+    places: number[]
+    disabled: boolean
+    initial: boolean
+    reset: () => void
+    configuring?: boolean
+    adjust: (seat: number, ms: number) => void
+    children?: Snippet
+  }
+
+  let {
+    setup = $bindable(),
+    frame,
+    places,
+    disabled,
+    initial,
+    reset,
+    configuring = false,
+    adjust,
+    children,
+  }: Props = $props()
   const formats = [
     { minutes: 0.5, increment: 0, title: '1手30秒' },
     { minutes: 1, increment: 0, title: '1手1分' },
@@ -23,22 +39,24 @@
     setup = { ...setup, minutes, increment, mode: increment ? 'total' : 'turn' }
     reset()
   }
-  let turn = frame.seat
-  let seat = turn
-  let seconds = 0
-  $: if (turn !== frame.seat || seat >= frame.values.length || places.includes(seat)) {
-    turn = frame.seat
-    seat = turn
-  }
-  $: remaining = frame.values[seat]
-  $: seconds = Math.ceil(remaining / 1000)
-  $: locked = disabled || frame.running
+  const initialSeat = untrack(() => frame.seat)
+  let turn = $state(initialSeat)
+  let seat = $state(initialSeat)
+  $effect(() => {
+    if (turn !== frame.seat || seat >= frame.values.length || places.includes(seat)) {
+      turn = frame.seat
+      seat = turn
+    }
+  })
+  const remaining = $derived(frame.values[seat])
+  let seconds = $derived(Math.ceil(remaining / 1000))
+  const locked = $derived(disabled || frame.running)
 </script>
 
 {#if initial}
   <div class="formats" role="group" aria-label="時計のプリセット">
     {#each formats as f}
-      <button disabled={locked} on:click={() => apply(f.minutes, f.increment)}>{f.title}</button>
+      <button disabled={locked} onclick={() => apply(f.minutes, f.increment)}>{f.title}</button>
     {/each}
   </div>
 {/if}
@@ -56,7 +74,7 @@
       min="0.1"
       step="0.1"
       bind:value={setup.minutes}
-      on:change={() => {
+      onchange={() => {
         if (initial) reset()
       }}
     />
@@ -76,7 +94,7 @@
     </select>
   </label>
 </div>
-<slot />
+{@render children?.()}
 <details data-configuring={configuring || undefined}>
   <summary>残り時間の修正・リセット</summary>
   <div class="stack correction">
@@ -95,7 +113,7 @@
       {#each [-30, -5, 5, 30] as by}
         <button
           disabled={locked || (!remaining && by < 0)}
-          on:click={() => adjust(seat, Math.max(0, remaining + by * 1000))}
+          onclick={() => adjust(seat, Math.max(0, remaining + by * 1000))}
         >
           {by > 0 ? '+' : ''}{by}秒
         </button>
@@ -108,12 +126,12 @@
       </label>
       <button
         disabled={locked || !Number.isSafeInteger(seconds * 1000) || seconds < 0}
-        on:click={() => adjust(seat, seconds * 1000)}
+        onclick={() => adjust(seat, seconds * 1000)}
       >
         反映
       </button>
     </div>
-    <div><button disabled={locked} on:click={reset}>時計をリセット</button></div>
+    <div><button disabled={locked} onclick={reset}>時計をリセット</button></div>
   </div>
 </details>
 <ScreenAwake running={frame.running} />

@@ -1,24 +1,28 @@
 <script lang="ts">
-  import { ArrowLeft, ArrowRight } from 'lucide-svelte'
+  import { onMount, untrack } from 'svelte'
+  import { ArrowLeft, ArrowRight } from '@lucide/svelte'
   import { numberInfo } from '../app'
   import Played from '../play/Played.svelte'
   import SheetReplay from './SheetReplay.svelte'
   import type { Score, Step } from './sheet'
-  import { onMount } from 'svelte'
   import type { SheetSelection } from './sheet-navigation'
 
-  export let text: string
-  export let title: string
-  export let score: Score
-  export let resume: SheetSelection | undefined
-  export let remember: (selection: SheetSelection) => void
+  interface Props {
+    text: string
+    title: string
+    score: Score
+    resume: SheetSelection | undefined
+    remember: (selection: SheetSelection) => void
+  }
+
+  let { text, title, score, resume, remember }: Props = $props()
   const kinds = ['すべての手', '出した札', '誤宣言', '合成数出し', 'ジョーカー', 'ドロー', '上がり']
-  const seats = score.people
-  const steps = score.steps
-  let who = resume?.who ?? -1
-  let kind = resume?.kind ?? 0
-  let cursor = resume?.cursor ?? 0
-  let picker: HTMLSelectElement
+  const seats = $derived(score.people)
+  const steps = $derived(score.steps)
+  let who = $state(untrack(() => resume?.who ?? -1))
+  let kind = $state(untrack(() => resume?.kind ?? 0))
+  let cursor = $state(untrack(() => resume?.cursor ?? 0))
+  let picker = $state<HTMLSelectElement>()!
   onMount(() => {
     if (resume) picker?.focus()
   })
@@ -59,10 +63,12 @@
         return s.text
     }
   }
-  $: matches = steps.flatMap((s, i) => ((who < 0 || s.seat === who) && filter(s, kind) ? [i] : []))
-  $: place = Math.max(0, matches.indexOf(cursor))
-  $: index = matches[place]
-  $: step = steps[index]
+  const matches = $derived(
+    steps.flatMap((s, i) => ((who < 0 || s.seat === who) && filter(s, kind) ? [i] : [])),
+  )
+  const place = $derived(Math.max(0, matches.indexOf(cursor)))
+  const index = $derived(matches[place])
+  const step = $derived(steps[index])
 </script>
 
 <div class="stack">
@@ -93,7 +99,7 @@
         class="icon"
         aria-label="前の手"
         disabled={place <= 0}
-        on:click={() => (cursor = matches[place - 1])}
+        onclick={() => (cursor = matches[place - 1])}
       >
         <ArrowLeft size={16} />
       </button>
@@ -102,7 +108,7 @@
         aria-label="振り返る手"
         bind:this={picker}
         value={index}
-        on:change={(e) => (cursor = Number(e.currentTarget.value))}
+        onchange={(e) => (cursor = Number(e.currentTarget.value))}
       >
         {#each matches as n}
           {@const item = steps[n]}
@@ -113,7 +119,7 @@
         class="icon"
         aria-label="次の手"
         disabled={place >= matches.length - 1}
-        on:click={() => (cursor = matches[place + 1])}
+        onclick={() => (cursor = matches[place + 1])}
       >
         <ArrowRight size={16} />
       </button>
@@ -137,7 +143,7 @@
                 素数判定を別タブで開く
               </a>
             {/if}
-            <button class="link" on:click={() => numberInfo(step.value)}>図鑑で見る</button>
+            <button class="link" onclick={() => numberInfo(step.value)}>図鑑で見る</button>
           {/if}
         </div>
       {:else}<strong>{caption(step)}</strong>{/if}

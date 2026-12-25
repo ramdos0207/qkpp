@@ -12,17 +12,21 @@
   } from './api'
   import { seating } from './setup'
 
-  export let busy: boolean
-  export let run: (action: () => Promise<unknown>) => Promise<void>
-  export let inspectTemplate: (template: Template) => void
+  interface Props {
+    busy: boolean
+    run: (action: () => Promise<unknown>) => Promise<void>
+    inspectTemplate: (template: Template) => void
+  }
 
-  let request = query<Template[]>('play.templates')
+  let { busy, run, inspectTemplate }: Props = $props()
+
+  let request = $state(query<Template[]>('play.templates'))
   function refresh() {
     request = query<Template[]>('play.templates')
   }
-  $: templates = $request.data ?? []
-  let templateSearch = ''
-  $: matchingTemplates = templates.filter((t) => matchesTemplate(t, templateSearch))
+  const templates = $derived($request.data ?? [])
+  let templateSearch = $state('')
+  const matchingTemplates = $derived(templates.filter((t) => matchesTemplate(t, templateSearch)))
   function quickTemplate(t: Template) {
     const cfg = t.config
     return (
@@ -48,7 +52,7 @@
   {#if $request.error}
     <div class="row">
       <span class="error">{$request.error}</span>
-      <button on:click={refresh}>再読み込み</button>
+      <button onclick={refresh}>再読み込み</button>
     </div>
   {:else if !$request.data}
     <p class="empty">テンプレートを読み込んでいます。</p>
@@ -77,7 +81,7 @@
                   ' ・ ' +
                   t.name +
                   'のテンプレートを確認'}
-                on:click={() => inspectTemplate(t)}
+                onclick={() => inspectTemplate(t)}
               >
                 {t.eventBundle?.preset.name ?? presetLabel(t.config.settings)}
               </button>
@@ -95,16 +99,16 @@
           </div>
           <div class="row">
             {#if quickTemplate(t)}
-              <button disabled={busy || !$online} on:click={() => run(() => startTemplate(t))}>
+              <button disabled={busy || !$online} onclick={() => run(() => startTemplate(t))}>
                 botとすぐ対局
               </button>
             {/if}
             <button
               disabled={busy || !$online}
-              on:click={() => run(() => create({ template: t.id }))}
+              onclick={() => run(() => create({ template: t.id }))}
             >
               この設定で作る
-            </button><button disabled={busy || !$online} on:click={() => run(() => remove(t))}>
+            </button><button disabled={busy || !$online} onclick={() => run(() => remove(t))}>
               削除
             </button>
           </div>

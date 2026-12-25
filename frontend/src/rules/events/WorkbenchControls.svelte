@@ -6,13 +6,25 @@
   import GroupMembers from './GroupMembers.svelte'
   import type { Data, Editor } from './preset-editor'
 
-  export let p: Data
-  export let selection = ''
-  export let editor: Editor
-  export let set: (row: Data, key: string, value: unknown) => void
-  export let move: (list: unknown[], i: number, to: number) => void
-  export let commit: () => void
-  export let check: (id: string, used: string[], file?: boolean) => boolean
+  interface Props {
+    p: Data
+    selection?: string
+    editor: Editor
+    set: (row: Data, key: string, value: unknown) => void
+    move: (list: unknown[], i: number, to: number) => void
+    commit: () => void
+    check: (id: string, used: string[], file?: boolean) => boolean
+  }
+
+  let {
+    p = $bindable(),
+    selection = $bindable(''),
+    editor,
+    set,
+    move,
+    commit,
+    check,
+  }: Props = $props()
 
   const positions: Record<string, string> = {
     game: 'ゲーム',
@@ -28,29 +40,31 @@
   ] as const
   type ControlKey = (typeof controlGroups)[number]['key']
 
-  let newIds = { actions: '', displays: '', groups: '' }
-  let list: HTMLElement
-  let detail: HTMLElement
+  let newIds = $state({ actions: '', displays: '', groups: '' })
+  let list = $state<HTMLElement>()!
+  let detail = $state<HTMLElement>()!
 
   // Use the ID so the same item stays selected across moves and TOML reparses.
-  $: controls = controlGroups.flatMap(({ key }) =>
-    ((p[key] ?? []) as Data[]).map((item, index) => ({
-      key,
-      item,
-      index,
-      id: key + '/' + item.id,
-      title: typeof item.label === 'string' ? item.label : item.id,
-      hint:
-        key === 'displays'
-          ? (positions[item.position] ?? item.position)
-          : key === 'groups'
-            ? (item.visible?.fn ?? '')
-            : item.id === 'play'
-              ? 'onPlay'
-              : item.onClick,
-    })),
+  const controls = $derived(
+    controlGroups.flatMap(({ key }) =>
+      ((p[key] ?? []) as Data[]).map((item, index) => ({
+        key,
+        item,
+        index,
+        id: key + '/' + item.id,
+        title: typeof item.label === 'string' ? item.label : item.id,
+        hint:
+          key === 'displays'
+            ? (positions[item.position] ?? item.position)
+            : key === 'groups'
+              ? (item.visible?.fn ?? '')
+              : item.id === 'play'
+                ? 'onPlay'
+                : item.onClick,
+      })),
+    ),
   )
-  $: selected = controls.find((entry) => entry.id === selection) ?? controls[0]
+  const selected = $derived(controls.find((entry) => entry.id === selection) ?? controls[0])
 
   async function showDetail() {
     await tick()
@@ -133,7 +147,7 @@
             {@const hint = entry.hint ?? entry.item.id}
             <button
               aria-pressed={selected.id === entry.id}
-              on:click={() => {
+              onclick={() => {
                 selection = entry.id
                 void showDetail()
               }}
@@ -147,7 +161,7 @@
           <label class="field">
             ID<input aria-label={group.noun + 'ID'} bind:value={newIds[group.key]} />
           </label>
-          <button aria-label={group.button + 'を追加'} on:click={() => addControl(group.key)}>
+          <button aria-label={group.button + 'を追加'} onclick={() => addControl(group.key)}>
             追加
           </button>
         </div>
@@ -161,7 +175,7 @@
       <div class="row">
         <h2>{selected.title}</h2>
         {#if selected.title !== item.id}<span class="tag">{item.id}</span>{/if}
-        <button class="link back" on:click={backToList}>一覧へ</button>
+        <button class="link back" onclick={backToList}>一覧へ</button>
       </div>
       {#if selected.key !== 'actions' || item.id !== 'play'}
         <Identifier
@@ -181,12 +195,8 @@
               placeholder="制限なし"
               min="0"
               value={item.perTurn ?? ''}
-              on:change={(e) =>
-                set(
-                  item,
-                  'perTurn',
-                  e.currentTarget.value === '' ? null : +e.currentTarget.value,
-                )}
+              onchange={(e) =>
+                set(item, 'perTurn', e.currentTarget.value === '' ? null : +e.currentTarget.value)}
             />
           </label>
           {#if item.id !== 'play'}
@@ -199,7 +209,7 @@
             <input
               type="checkbox"
               checked={!!item.joinNext}
-              on:change={(e) => set(item, 'joinNext', e.currentTarget.checked)}
+              onchange={(e) => set(item, 'joinNext', e.currentTarget.checked)}
             />
             次の操作と数譜をまとめる
           </label>
@@ -210,7 +220,7 @@
           <label class="field">
             表示位置<select
               value={item.position}
-              on:change={(e) => set(item, 'position', e.currentTarget.value)}
+              onchange={(e) => set(item, 'position', e.currentTarget.value)}
             >
               {#each Object.entries(positions) as [k, l]}<option value={k}>{l}</option>{/each}
             </select>
@@ -224,12 +234,12 @@
         <GroupMembers {editor} group={item} preset={p} />
       {/if}
       <div class="row reorder">
-        <button disabled={!i} on:click={() => reorderControl(-1)}>上へ</button>
-        <button disabled={i === p[selected.key].length - 1} on:click={() => reorderControl(1)}>
+        <button disabled={!i} onclick={() => reorderControl(-1)}>上へ</button>
+        <button disabled={i === p[selected.key].length - 1} onclick={() => reorderControl(1)}>
           下へ
         </button>
         {#if selected.key !== 'actions' || item.id !== 'play'}
-          <button on:click={() => removeControl(selected.key, i)}>
+          <button onclick={() => removeControl(selected.key, i)}>
             {selected.key === 'actions'
               ? 'ボタンを削除'
               : selected.key === 'displays'

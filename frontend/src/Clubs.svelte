@@ -6,7 +6,7 @@
   import Avatar from './Avatar.svelte'
   import UserHeader from './UserHeader.svelte'
   import Share from './play/Share.svelte'
-  import { Plus } from 'lucide-svelte'
+  import { Plus } from '@lucide/svelte'
 
   const modes = { open: '自由参加', request: '承認制', closed: '募集停止' }
   type Mode = keyof typeof modes
@@ -25,30 +25,14 @@
     pending?: Identity[]
   }
 
-  let name = '',
-    description = '',
-    filter = '',
-    search = ''
-  let admission: Mode = 'open'
-  let mineOnly = false
-  let editing = false
-  let busy = false
-  $: key = $route[1] || ''
-  $: clubs = query<Club[]>('clubs.list', {}, !key)
-  $: detail = query<Detail>('clubs.get', { id: key }, !!key)
-  $: club = $detail.data
-  $: mine = club?.owner.id === $me.id
-  $: lobby = query<Lobby>('play.lobby', {}, !!club?.joined)
-  $: rooms = $lobby.data?.rooms.filter((r) => r.club === key) || []
-  $: members = (club?.members || [])
-    .map((p, index) => ({ ...p, rank: index + 1 }))
-    .filter(
-      (p) =>
-        !club ||
-        club.members.length <= 8 ||
-        (p.name + ' ' + p.handle).toLowerCase().includes(search.toLowerCase()),
-    )
-  $: resetForm(key)
+  let name = $state(''),
+    description = $state(''),
+    filter = $state(''),
+    search = $state('')
+  let admission: Mode = $state('open')
+  let mineOnly = $state(false)
+  let editing = $state(false)
+  let busy = $state(false)
   function resetForm(_key: string) {
     editing = false
     name = description = search = ''
@@ -107,16 +91,38 @@
       return
     if (await mutate('clubs.leave', { id: key })) go('/clubs')
   }
-  $: filtered = ($clubs.data || []).filter(
-    (c) => (!mineOnly || c.joined) && c.name.includes(filter),
-  )
   const pageSize = 30
-  let page = 0
-  $: resetPage(filter, mineOnly, key)
+  let page = $state(0)
   function resetPage(..._inputs: unknown[]) {
     page = 0
   }
-  $: shown = filtered.slice(page * pageSize, (page + 1) * pageSize)
+  const key = $derived($route[1] || '')
+  const clubs = $derived(query<Club[]>('clubs.list', {}, !key))
+  const detail = $derived(query<Detail>('clubs.get', { id: key }, !!key))
+  const club = $derived($detail.data)
+  const mine = $derived(club?.owner.id === $me.id)
+  const lobby = $derived(query<Lobby>('play.lobby', {}, !!club?.joined))
+  const rooms = $derived($lobby.data?.rooms.filter((r) => r.club === key) || [])
+  const members = $derived(
+    (club?.members || [])
+      .map((p, index) => ({ ...p, rank: index + 1 }))
+      .filter(
+        (p) =>
+          !club ||
+          club.members.length <= 8 ||
+          (p.name + ' ' + p.handle).toLowerCase().includes(search.toLowerCase()),
+      ),
+  )
+  $effect(() => {
+    resetForm(key)
+  })
+  const filtered = $derived(
+    ($clubs.data || []).filter((c) => (!mineOnly || c.joined) && c.name.includes(filter)),
+  )
+  $effect(() => {
+    resetPage(filter, mineOnly, key)
+  })
+  const shown = $derived(filtered.slice(page * pageSize, (page + 1) * pageSize))
 </script>
 
 <div class="page">
@@ -130,13 +136,19 @@
     <UserHeader active="clubs" />
     <div class="row">
       {#if key}<a href="#/clubs">一覧へ戻る</a>
-      {:else}<button class="primary" on:click={edit}>
+      {:else}<button class="primary" onclick={edit}>
           <Plus size={20} />クラブを作る
         </button>{/if}
     </div>
   {/if}
   {#if editing}
-    <form class="panel stack" on:submit|preventDefault={() => run(submit)}>
+    <form
+      class="panel stack"
+      onsubmit={(event) => {
+        event.preventDefault()
+        run(submit)
+      }}
+    >
       <label class="field">クラブ名<input bind:value={name} required maxlength="32" /></label>
       <label class="field">
         説明<textarea bind:value={description} maxlength="600" rows="4"></textarea>
@@ -152,7 +164,7 @@
       </small>
       <div class="row">
         <button class="primary" disabled={busy}>{key ? '保存' : '作成'}</button>
-        <button type="button" on:click={() => (editing = false)}>キャンセル</button>
+        <button type="button" onclick={() => (editing = false)}>キャンセル</button>
       </div>
     </form>
   {:else if !key}
@@ -183,7 +195,7 @@
           {:else if !$me.guest && (c.admission !== 'closed' || c.requested)}
             <div class="row">
               {#if c.requested}<span class="tag">申請中</span>{/if}
-              <button disabled={busy} on:click={() => run(() => apply(c))}>{action(c)}</button>
+              <button disabled={busy} onclick={() => run(() => apply(c))}>{action(c)}</button>
             </div>
           {/if}
         </div>
@@ -195,14 +207,14 @@
       <div class="spread">
         <h2>{club.name}</h2>
         <div class="row">
-          {#if mine}<button on:click={edit}>編集</button>{/if}
-          {#if club.joined}<button disabled={busy} on:click={() => run(leave)}>脱退</button>
+          {#if mine}<button onclick={edit}>編集</button>{/if}
+          {#if club.joined}<button disabled={busy} onclick={() => run(leave)}>脱退</button>
           {:else if !$me.guest && (club.admission !== 'closed' || club.requested)}
             {#if club.requested}<span class="tag">申請中</span>{/if}
             <button
               class:primary={!club.requested}
               disabled={busy}
-              on:click={() => run(() => apply(current))}
+              onclick={() => run(() => apply(current))}
             >
               {action(club)}
             </button>
@@ -222,8 +234,8 @@
           <div class="spread">
             <a href={'#/user/' + p.handle}>{p.name}　@{p.handle}</a>
             <div class="row">
-              <button on:click={() => run(() => decide(p.id, true))} disabled={busy}>承認</button>
-              <button on:click={() => run(() => decide(p.id, false))} disabled={busy}>
+              <button onclick={() => run(() => decide(p.id, true))} disabled={busy}>承認</button>
+              <button onclick={() => run(() => decide(p.id, false))} disabled={busy}>
                 見送る
               </button>
             </div>
@@ -234,14 +246,14 @@
     {#if club.joined}
       <div class="spread">
         <h2>クラブ限定の部屋</h2>
-        <button class="primary" disabled={busy} on:click={() => run(() => create({ club: key }))}>
+        <button class="primary" disabled={busy} onclick={() => run(() => create({ club: key }))}>
           <Plus size={20} />部屋を作る
         </button>
       </div>
       {#each rooms as r}
         <div class="spread">
           <b>{roomName(r)}　{r.seats}人</b>
-          <button disabled={busy} on:click={() => run(() => enterRoom(r))}>
+          <button disabled={busy} onclick={() => run(() => enterRoom(r))}>
             {roomEntry(r).label}
           </button>
         </div>
@@ -272,7 +284,7 @@
               {#if mine}<td>
                   {#if p.id !== $me.id}<button
                       disabled={busy}
-                      on:click={() =>
+                      onclick={() =>
                         confirm(p.name + 'さんに管理権限を渡しますか？') &&
                         run(() => mutate('clubs.transfer', { id: key, uid: p.id }))}
                     >

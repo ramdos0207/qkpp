@@ -1,14 +1,18 @@
 <script lang="ts">
-  import { X } from 'lucide-svelte'
+  import { X } from '@lucide/svelte'
   import { tick } from 'svelte'
   import { identifierError } from './identifier'
 
-  export let params: Record<string, unknown>
-  export let labels: Record<string, string>
-  export let change: (next: Record<string, unknown>) => void
-  export let invalid: boolean
+  interface Props {
+    params: Record<string, unknown>
+    labels: Record<string, string>
+    change: (next: Record<string, unknown>) => void
+    invalid: boolean
+  }
 
-  let includeBasic = false
+  let { params, labels, change, invalid = $bindable() }: Props = $props()
+
+  let includeBasic = $state(false)
   type Row = { key: string; value: string; original?: string; asText?: boolean }
   const empty = (): Row => ({ key: '', value: '' })
   const blank = (row: Row) => !row.key && !row.value
@@ -20,10 +24,10 @@
   }
   const custom = (values: typeof params) =>
     Object.keys(values).filter((key) => isCustom(values, key))
-  let rows: Row[] = []
+  let rows: Row[] = $state([])
   let signature = ''
-  let keys: HTMLInputElement[] = []
-  let inputs: HTMLInputElement[] = []
+  let keys: HTMLInputElement[] = $state([])
+  let inputs: HTMLInputElement[] = $state([])
 
   // A TOML reparse also happens when unrelated settings change. Keep unfinished
   // rows unless the custom parameters themselves changed (including undo).
@@ -43,7 +47,9 @@
       empty(),
     ]
   }
-  $: sync(params, includeBasic)
+  $effect(() => {
+    sync(params, includeBasic)
+  })
 
   function issue(row: Row, all: Row[], values: typeof params) {
     if (blank(row)) return ''
@@ -59,8 +65,10 @@
       return 'このキーは使用中です。別のキーを入力してください。'
     return ''
   }
-  $: errors = rows.map((row) => issue(row, rows, params))
-  $: invalid = errors.some(Boolean)
+  const errors = $derived(rows.map((row) => issue(row, rows, params)))
+  $effect(() => {
+    invalid = errors.some(Boolean)
+  })
 
   function input(row: Row, field: 'key' | 'value', value: string) {
     row[field] = value
@@ -111,7 +119,7 @@
       class="pair"
       role="group"
       aria-label={i + 1 + '行目'}
-      on:focusout={(e) => {
+      onfocusout={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) apply()
       }}
     >
@@ -124,8 +132,8 @@
           autocapitalize="off"
           aria-invalid={!!errors[i]}
           aria-describedby={errors[i] ? 'param-error-' + i : undefined}
-          on:input={(e) => input(row, 'key', e.currentTarget.value)}
-          on:keydown={(e) => enter(e, i)}
+          oninput={(e) => input(row, 'key', e.currentTarget.value)}
+          onkeydown={(e) => enter(e, i)}
         />
       </label>
       <label class="field">
@@ -133,15 +141,15 @@
         <input
           bind:this={inputs[i]}
           value={row.value}
-          on:input={(e) => input(row, 'value', e.currentTarget.value)}
-          on:keydown={(e) => enter(e, i)}
+          oninput={(e) => input(row, 'value', e.currentTarget.value)}
+          onkeydown={(e) => enter(e, i)}
         />
       </label>
       {#if !blank(row)}
         <button
           class="icon"
           aria-label={(row.key || i + 1 + '行目') + 'を削除'}
-          on:click={() => remove(i)}
+          onclick={() => remove(i)}
         >
           <X size={16} />
         </button>

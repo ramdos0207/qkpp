@@ -13,11 +13,6 @@
   import Chat from '../../play/Chat.svelte'
   import SaveTemplate from '../../play/SaveTemplate.svelte'
   import Board from './Board.svelte'
-  export let room: Room
-  export let send: Send
-  export let busy: boolean
-  export let overlay: boolean
-  export let syncing: boolean
   const stream = streamSettings($route.slice(2))
   function broadcast(v: EventView): EventView {
     const masked = stream.anonymous || stream.hideHands
@@ -41,14 +36,23 @@
       discard: masked ? v.discard.map(() => '?') : v.discard,
     }
   }
-  export let spectator: boolean
-  export let secret: string
-  export let clockOffset: number
-  let draft: EventView | undefined
-  let replay: EventView | undefined
-  let pending = false
-  let estimates: WinEstimates | undefined
-  let estimating = false
+  interface Props {
+    room: Room
+    send: Send
+    busy: boolean
+    overlay: boolean
+    syncing: boolean
+    spectator: boolean
+    secret: string
+    clockOffset: number
+  }
+
+  let { room, send, busy, overlay, syncing, spectator, secret, clockOffset }: Props = $props()
+  let draft = $state<EventView>()
+  let replay = $state<EventView>()
+  let pending = $state(false)
+  let estimates = $state<WinEstimates>()
+  let estimating = $state(false)
   async function estimate() {
     running = false
     estimating = true
@@ -60,7 +64,7 @@
       estimating = false
     }
   }
-  let now = Date.now()
+  let now = $state(Date.now())
   onMount(() => {
     if ($route[0] === 'replay' && room.phase === 'finished' && /^\d+$/.test($route[2]))
       void seek(+$route[2])
@@ -70,20 +74,8 @@
       clearTimeout(playTimer)
     }
   })
-  $: settings = room.custom ? undefined : room.config.settings
-  $: status = syncing ? '再接続中' : room.paused ? '休止中' : ''
-  $: remaining =
-    !status && $prefs.liveClock && room.timer?.deadline
-      ? Math.max(0, room.timer.deadline - now - clockOffset)
-      : undefined
-  $: bank = remaining != null && room.config.clock.mode === 'fischer' ? room.timer?.bank : undefined
-  $: last = room.eventView?.revision ?? 0
-  $: first = room.eventView?.replayFrom ?? last
-  $: bots = room.players.map((p) => !!p.level && room.config.ranked)
-  $: botsOnly = !!view && room.players.every((p, i) => p.level || !view.players[i]?.active)
-  $: accessKey = room.config.access === 'private' ? room.key || secret : ''
-  let running = false
-  let speed = 1500
+  let running = $state(false)
+  let speed = $state(1500)
   function keys(e: KeyboardEvent) {
     if (
       room.phase !== 'finished' ||
@@ -110,7 +102,6 @@
     void seek(Math.max(first, Math.min(last, next)))
   }
   let playTimer = 0
-  $: schedule(running, view?.revision, pending, speed, last)
   function schedule(
     on: boolean,
     index: number | undefined,
@@ -123,8 +114,6 @@
       playTimer = window.setTimeout(() => seek(index + 1), delay)
   }
 
-  $: view =
-    replay ?? (draft && draft.revision === room.eventView?.revision ? draft : room.eventView)
   async function seek(replayIndex: number) {
     if (pending) return
     if (replayIndex === room.eventView?.revision) {
@@ -164,9 +153,32 @@
       toast((e as Error).message, true)
     }
   }
+  const settings = $derived(room.custom ? undefined : room.config.settings)
+  const status = $derived(syncing ? '再接続中' : room.paused ? '休止中' : '')
+  const remaining = $derived(
+    !status && $prefs.liveClock && room.timer?.deadline
+      ? Math.max(0, room.timer.deadline - now - clockOffset)
+      : undefined,
+  )
+  const bank = $derived(
+    remaining != null && room.config.clock.mode === 'fischer' ? room.timer?.bank : undefined,
+  )
+  const last = $derived(room.eventView?.revision ?? 0)
+  const first = $derived(room.eventView?.replayFrom ?? last)
+  const bots = $derived(room.players.map((p) => !!p.level && room.config.ranked))
+  const view = $derived(
+    replay ?? (draft && draft.revision === room.eventView?.revision ? draft : room.eventView),
+  )
+  const botsOnly = $derived(
+    !!view && room.players.every((p, i) => p.level || !view.players[i]?.active),
+  )
+  const accessKey = $derived(room.config.access === 'private' ? room.key || secret : '')
+  $effect(() => {
+    schedule(running, view?.revision, pending, speed, last)
+  })
 </script>
 
-<svelte:window on:keydown={keys} />
+<svelte:window onkeydown={keys} />
 <div class="stack room">
   {#if !overlay}<div class="spread heading">
       <div class="row">
@@ -202,11 +214,7 @@
             ? '残ったbotだけで2巡進まなかったため対局を休止しました。現在の局面から再開できます。'
             : '手番が進まないか、時間切れが続いたため、対局を休止しました。参加者が再開できます。'}
         </p>
-        {#if room.me != null}<button
-            class="primary"
-            disabled={busy}
-            on:click={() => send('resume')}
-          >
+        {#if room.me != null}<button class="primary" disabled={busy} onclick={() => send('resume')}>
             対局を再開
           </button>{/if}
       </div>
@@ -248,7 +256,7 @@
             max={last}
             value={view.revision}
             disabled={pending}
-            on:change={(e) => {
+            onchange={(e) => {
               running = false
               void seek(+e.currentTarget.value)
             }}
@@ -257,7 +265,7 @@
         <div class="row">
           <button
             disabled={pending || first === last}
-            on:click={() => {
+            onclick={() => {
               if (!running && view?.revision === last) void seek(first)
               running = !running
             }}
@@ -274,25 +282,25 @@
         </div>
         {#if first > 0}<small>再生できるのは{first}手目以降です。</small>{/if}
         <div class="row">
-          <button disabled={pending || view.revision <= first} on:click={() => seek(first)}>
+          <button disabled={pending || view.revision <= first} onclick={() => seek(first)}>
             最初へ
           </button>
           <button
             disabled={pending || view.revision <= first}
-            on:click={() => seek(view!.revision - 1)}
+            onclick={() => seek(view!.revision - 1)}
           >
             1手戻す
           </button>
           <span class="num">{view.revision} / {last}手</span>
           <button
             disabled={pending || view.revision >= last}
-            on:click={() => seek(view!.revision + 1)}
+            onclick={() => seek(view!.revision + 1)}
           >
             1手進める
           </button>
-          <button disabled={pending || !replay} on:click={() => seek(last)}>終局へ</button>
+          <button disabled={pending || !replay} onclick={() => seek(last)}>終局へ</button>
           {#if !estimates}
-            <button disabled={estimating || syncing} on:click={estimate}>
+            <button disabled={estimating || syncing} onclick={estimate}>
               {estimating ? '勝率を推定中…' : '推定勝率を表示'}
             </button>
           {/if}
@@ -342,7 +350,7 @@
                   <button
                     class="resign"
                     disabled={busy}
-                    on:click={() =>
+                    onclick={() =>
                       confirm('投了して退出しますか？') &&
                       send('leave', { expectedPhase: 'playing' })}
                   >
@@ -355,7 +363,7 @@
         </Board>
       {/key}
       {#if room.me != null && room.phase === 'finished' && !room.eventView?.seriesFinished}
-        <button disabled={busy} on:click={again}>次の局へ</button>
+        <button disabled={busy} onclick={again}>次の局へ</button>
       {/if}
     {/if}
   {/if}

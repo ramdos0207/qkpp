@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import { presets } from '../rules/types'
   import HandFlow from '../play/HandFlow.svelte'
   import { inspectScore } from './api'
@@ -17,25 +17,29 @@
   import { recreate, type Recreated } from './sheet-replay'
   import type { ReplaySelection } from './sheet-navigation'
 
-  export let score: Score
-  export let text: string
-  export let title: string
-  export let index: number | undefined
-  export let select: (n: number) => void
-  export let resume: ReplaySelection | undefined
-  export let remember: (selection: ReplaySelection) => void
+  interface Props {
+    score: Score
+    text: string
+    title: string
+    index: number | undefined
+    select: (n: number) => void
+    resume: ReplaySelection | undefined
+    remember: (selection: ReplaySelection) => void
+  }
 
-  let hands = resume?.hands ?? defaultHands(score)
-  let deck = resume?.deck ?? score.deck
-  let rule: ScorePreset = resume?.rule ?? 'standard'
-  let active: PositionLab | undefined
-  let result: Recreated | undefined = resume?.checked
-  let progress = 0
-  let error = ''
-  const limit = Math.min(score.steps.length, 512)
+  let { score, text, title, index, select, resume, remember }: Props = $props()
+
+  let hands = $state(untrack(() => resume?.hands ?? defaultHands(score)))
+  let deck = $state(untrack(() => resume?.deck ?? score.deck))
+  let rule: ScorePreset = $state(untrack(() => resume?.rule ?? 'standard'))
+  let active = $state<PositionLab>()
+  let result: Recreated | undefined = $state(untrack(() => resume?.checked))
+  let progress = $state(0)
+  let error = $state('')
+  const limit = $derived(Math.min(score.steps.length, 512))
   const choices = Object.entries(presets).filter(([id]) => id !== 'classic')
-  const incomplete = score.people.some((p) => !p.hand && !p.out)
-  let expanded = resume?.expanded ?? incomplete
+  const incomplete = $derived(score.people.some((p) => !p.hand && !p.out))
+  let expanded = $state(untrack(() => resume?.expanded ?? incomplete))
 
   function prepare(inputs: HandInput[], pile: string, rules: ScorePreset) {
     try {
@@ -80,16 +84,17 @@
   function analyze(cursor: number) {
     if (!checked || cursor < 0 || cursor > checked.log.length) return
     remember({ hands, deck, rule, expanded, checked })
-    inspectScore(checked.position, { log: checked.log, cursor })
+    inspectScore($state.snapshot(checked.position), $state.snapshot({ log: checked.log, cursor }))
   }
 
   onDestroy(cancel)
-  $: setup = prepare(hands, deck, rule)
-  $: checked =
-    result && JSON.stringify(result.position) === JSON.stringify(setup.value) ? result : undefined
-  $: count = checked?.log.length ?? 0
-  $: next = score.steps[count]
-  $: focus = index === undefined ? undefined : score.steps[index]
+  const setup = $derived(prepare(hands, deck, rule))
+  const checked = $derived(
+    result && JSON.stringify(result.position) === JSON.stringify(setup.value) ? result : undefined,
+  )
+  const count = $derived(checked?.log.length ?? 0)
+  const next = $derived(score.steps[count])
+  const focus = $derived(index === undefined ? undefined : score.steps[index])
 </script>
 
 <div class="stack">
@@ -112,7 +117,7 @@
               aria-label={person.name + 'の手札の時点'}
               value={hands[i].from}
               disabled={!!active}
-              on:change={(e) => change(i, e.currentTarget.value === 'start' ? 'start' : 'end')}
+              onchange={(e) => change(i, e.currentTarget.value === 'start' ? 'start' : 'end')}
             >
               <option value="start">最初の手札</option>
               <option value="end">残った札</option>
@@ -147,11 +152,11 @@
         <button
           class="link"
           disabled={!!active || deck === score.deck}
-          on:click={() => (deck = score.deck)}
+          onclick={() => (deck = score.deck)}
         >
           引いた順に戻す
         </button>
-        <button class="link" disabled={!!active} on:click={() => (hands = defaultHands(score))}>
+        <button class="link" disabled={!!active} onclick={() => (hands = defaultHands(score))}>
           配札を元に戻す
         </button>
       </div>
@@ -166,14 +171,14 @@
     <div class="row">
       {#if active}
         <span role="status">照合中　{progress} / {limit}手</span>
-        <button on:click={cancel}>中止</button>
+        <button onclick={cancel}>中止</button>
       {:else if !checked}
-        <button on:click={check}>手順を再現</button>
+        <button onclick={check}>手順を再現</button>
       {/if}
       {#if !active}
         <button
           class="link"
-          on:click={() =>
+          onclick={() =>
             setup.value &&
             download(withDeal(text, score, setup.value), (title || '対局') + ' 配札つき')}
         >
@@ -205,24 +210,24 @@
         {next.line}行目　{score.people[next.seat].name}　{next.text}<br />{checked.stopped}
       </p>
       <div class="row">
-        <button class="link" on:click={() => select(count)}>止まった手を見る</button>
+        <button class="link" onclick={() => select(count)}>止まった手を見る</button>
       </div>
     {/if}
     <div class="row">
       {#if count === 0}
-        <button on:click={() => analyze(0)}>初期配置を編集</button>
+        <button onclick={() => analyze(0)}>初期配置を編集</button>
       {:else}
         {#if index !== undefined && index < count && focus}
-          <button class="primary" on:click={() => index !== undefined && analyze(index)}>
+          <button class="primary" onclick={() => index !== undefined && analyze(index)}>
             {index + 1}手目の直前を検討
           </button>
-          <button on:click={() => index !== undefined && analyze(index + 1)}>
+          <button onclick={() => index !== undefined && analyze(index + 1)}>
             {index + 1}手目の後を検討
           </button>
         {:else}
-          <button class="primary" on:click={() => analyze(count)}>{count}手目の後を検討</button>
+          <button class="primary" onclick={() => analyze(count)}>{count}手目の後を検討</button>
         {/if}
-        {#if index !== 0}<button on:click={() => analyze(0)}>最初から検討</button>{/if}
+        {#if index !== 0}<button onclick={() => analyze(0)}>最初から検討</button>{/if}
       {/if}
     </div>
   {/if}

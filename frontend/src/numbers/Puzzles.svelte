@@ -5,14 +5,14 @@
   import type { Catalog, Puzzle } from './learn'
   import { noCpuTurnLabel } from './position'
 
-  let catalog: Catalog | undefined
-  let filter = 'all'
-  let order = 'rating'
-  let category = ''
-  let preset = ''
-  let expanded = false
-  let error = ''
-  let query = ''
+  let catalog = $state<Catalog>()
+  let filter = $state('all')
+  let order = $state('rating')
+  let category = $state('')
+  let preset = $state('')
+  let expanded = $state(false)
+  let error = $state('')
+  let query = $state('')
   async function load(day: number) {
     try {
       const next = await call<Catalog>('learn.catalog')
@@ -23,7 +23,6 @@
       if (day === $jstDay) error = (e as Error).message
     }
   }
-  $: if ($online) void load($jstDay)
   function groupKey(p: Puzzle) {
     const author = p.official ? 'official' : 'user:' + (p.handle || p.author)
     return author + '/' + p.collection
@@ -51,34 +50,41 @@
         Number(b.official) - Number(a.official) || a.title.localeCompare(b.title, 'ja'),
     )
   }
-  $: groups = collections(catalog?.items ?? [])
-  $: term = query.normalize('NFKC').trim().toLowerCase()
-  $: rows = (catalog?.items ?? [])
-    .filter(
-      (p) =>
-        (filter === 'all' ||
-          (filter === 'solved' && p.solved) ||
-          (filter === 'new' && !p.solved) ||
-          (filter === 'mine' && p.mine) ||
-          (filter === 'official' && p.official)) &&
-        (!category || category === groupKey(p)) &&
-        (!preset || preset === p.preset) &&
-        (!term ||
-          (p.title + p.author + p.collection).normalize('NFKC').toLowerCase().includes(term)),
-    )
-    .sort((a, b) => (order === 'rating' ? a.rating - b.rating : b.solves - a.solves))
   const pageSize = 50
-  let page = 0
-  $: resetPage(filter, order, category, preset, term)
+  let page = $state(0)
   function resetPage(..._inputs: unknown[]) {
     page = 0
   }
-  $: shown = rows.slice(page * pageSize, (page + 1) * pageSize)
+  $effect(() => {
+    if ($online) void load($jstDay)
+  })
+  const groups = $derived(collections(catalog?.items ?? []))
+  const term = $derived(query.normalize('NFKC').trim().toLowerCase())
+  const rows = $derived(
+    (catalog?.items ?? [])
+      .filter(
+        (p) =>
+          (filter === 'all' ||
+            (filter === 'solved' && p.solved) ||
+            (filter === 'new' && !p.solved) ||
+            (filter === 'mine' && p.mine) ||
+            (filter === 'official' && p.official)) &&
+          (!category || category === groupKey(p)) &&
+          (!preset || preset === p.preset) &&
+          (!term ||
+            (p.title + p.author + p.collection).normalize('NFKC').toLowerCase().includes(term)),
+      )
+      .sort((a, b) => (order === 'rating' ? a.rating - b.rating : b.solves - a.solves)),
+  )
+  $effect(() => {
+    resetPage(filter, order, category, preset, term)
+  })
+  const shown = $derived(rows.slice(page * pageSize, (page + 1) * pageSize))
 </script>
 
 {#if error}
   <p role="alert" class="error">{error}</p>
-  <div><button on:click={() => load($jstDay)}>再読み込み</button></div>
+  <div><button onclick={() => load($jstDay)}>再読み込み</button></div>
 {:else if !catalog}
   <p role="status">
     {$online
@@ -98,7 +104,7 @@
         <button
           class:active={filter === key}
           aria-pressed={filter === key}
-          on:click={() => (filter = key)}
+          onclick={() => (filter = key)}
         >
           {label}
         </button>
@@ -108,14 +114,14 @@
       <button
         aria-expanded={expanded}
         aria-controls="puzzle-filters"
-        on:click={() => (expanded = !expanded)}
+        onclick={() => (expanded = !expanded)}
       >
         検索・並べ替え
       </button>
       {#if term || category || preset || order !== 'rating'}
         <button
           class="link"
-          on:click={() => {
+          onclick={() => {
             query = category = preset = ''
             order = 'rating'
           }}

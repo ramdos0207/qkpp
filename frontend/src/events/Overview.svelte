@@ -2,7 +2,11 @@
   import { dateText } from '../app'
   import { presets } from '../rules/types'
   import { modes, status, type EventInfo } from './model'
-  export let event: EventInfo
+  interface Props {
+    event: EventInfo
+  }
+
+  let { event }: Props = $props()
 </script>
 
 <div class="info">

@@ -1,17 +1,21 @@
 <script lang="ts">
-  import { Minus, Plus } from 'lucide-svelte'
+  import { Minus, Plus } from '@lucide/svelte'
   import type { Equation } from './equation'
   import type { Field } from './types'
 
-  export let equation: Equation
-  export let selected: Field
-  export let base: number
-  export let busy: boolean
-  export let focus: (name: string) => void
-  export let row: (field: Field, count: number) => void
+  interface Props {
+    equation: Equation
+    selected: Field
+    base: number
+    busy: boolean
+    focus: (name: string) => void
+    row: (field: Field, count: number) => void
+  }
 
-  $: factors = equation.factors
-  $: count = equation.terms.length
+  let { equation, selected, base, busy, focus, row }: Props = $props()
+
+  const factors = $derived(equation.factors)
+  const count = $derived(equation.terms.length)
 </script>
 
 {#snippet entry(term: Equation['left'], placeholder: string)}
@@ -24,7 +28,7 @@
     aria-label={main ? undefined : label + '　' + length + '枚' + (value ? '　' + value : '')}
     title={label + 'に入力'}
     aria-pressed={selected === field}
-    on:click={() => focus(field.name)}
+    onclick={() => focus(field.name)}
   >
     {#if main}<small>{label} {length}枚</small>{/if}
     {#if value}<span class="num scroll">{value}</span>
@@ -47,7 +51,7 @@
     <div class="row tools">
       <button
         disabled={busy || count >= (factors.max ?? 128)}
-        on:click={() => factors && row(factors, count + 1)}
+        onclick={() => factors && row(factors, count + 1)}
       >
         <Plus size={16} aria-hidden="true" />因数を追加
       </button>
@@ -57,7 +61,7 @@
           disabled={busy}
           aria-label="最後の行を削除"
           title="最後の因数を削除"
-          on:click={() => factors && row(factors, count - 1)}
+          onclick={() => factors && row(factors, count - 1)}
         >
           <Minus size={16} />
         </button>

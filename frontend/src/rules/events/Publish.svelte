@@ -1,16 +1,20 @@
 <script lang="ts">
-  import { Save } from 'lucide-svelte'
+  import { Save } from '@lucide/svelte'
   import type { Publication, PublishData } from './types'
 
-  export let opened: Publication | undefined
-  export let publish: (data: PublishData) => Promise<void>
+  interface Props {
+    opened: Publication | undefined
+    publish: (data: PublishData) => Promise<void>
+  }
 
-  let dialog: HTMLDialogElement
-  let name = ''
-  let summary = ''
-  let error = ''
-  let saving = false
-  $: updating = opened?.own && opened.name === name.trim()
+  let { opened, publish }: Props = $props()
+
+  let dialog = $state<HTMLDialogElement>()!
+  let name = $state('')
+  let summary = $state('')
+  let error = $state('')
+  let saving = $state(false)
+  const updating = $derived(opened?.own && opened.name === name.trim())
 
   function show() {
     name = opened?.own ? opened.name : ''
@@ -37,18 +41,24 @@
   }
 </script>
 
-<button class="primary" aria-haspopup="dialog" on:click={show}>
+<button class="primary" aria-haspopup="dialog" onclick={show}>
   <Save size={16} />保存
 </button>
 <dialog
   closedby="any"
   bind:this={dialog}
   aria-labelledby="publish-title"
-  on:cancel={(event) => {
+  oncancel={(event) => {
     if (saving) event.preventDefault()
   }}
 >
-  <form class="stack" on:submit|preventDefault={submit}>
+  <form
+    class="stack"
+    onsubmit={(event) => {
+      event.preventDefault()
+      submit()
+    }}
+  >
     <h2 id="publish-title">{updating ? '新しい版として保存' : '公開プリセットとして保存'}</h2>
     {#if updating && opened}
       {#if opened.id === opened.latest}
@@ -80,7 +90,7 @@
     <p>作品名と説明に加え、TOML とルールのソースも全員に公開されます。</p>
     {#if error}<pre role="alert" class="error">{error}</pre>{/if}
     <div class="row">
-      <button type="button" disabled={saving} on:click={() => dialog.close()}>キャンセル</button>
+      <button type="button" disabled={saving} onclick={() => dialog.close()}>キャンセル</button>
       <button type="submit" class="primary" disabled={saving || !name.trim()}>
         {saving ? '保存中…' : updating ? '新版を公開' : '公開して保存'}
       </button>

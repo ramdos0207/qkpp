@@ -1,6 +1,10 @@
 <script lang="ts">
   import type { Reading } from './board'
-  export let value: Reading
+  interface Props {
+    value: Reading
+  }
+
+  let { value }: Props = $props()
 </script>
 
 <div class="reading" class:prime={value.prime} aria-live="polite">

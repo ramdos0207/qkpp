@@ -74,7 +74,7 @@ test('OSS notices open from home and can be filtered by package or license', asy
   const search = page.getByRole('searchbox', { name: '名前・ライセンスで絞り込む' })
   await expect(page.locator('details[open]')).toHaveCount(0)
   for (const [name, text] of [
-    ['lucide-svelte', 'Cole Bemis'],
+    ['@lucide/svelte', 'Cole Bemis'],
     ['@fontsource/ibm-plex-sans-jp', 'Copyright 2018 IBM Corp.'],
     ['qrcode-generator', 'Kazuhiko Arase'],
     ['traQ ロゴ', '東京工業大学デジタル創作同好会traP'],

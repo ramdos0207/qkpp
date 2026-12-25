@@ -15,17 +15,33 @@
 <script lang="ts">
   import { me, online } from '../app'
 
-  export let table: EventTable | undefined
-  export let eventId: string | undefined
-  export let tableId: string | undefined
-  export let first: Identity | undefined
-  export let confirmed: Identity | undefined
-  export let winner: string
-  export let busy: boolean
-  export let submitting: boolean
-  export let loadingTable: boolean
-  export let submitWinner: () => void
-  export let loadTable: () => void
+  interface Props {
+    table: EventTable | undefined
+    eventId: string | undefined
+    tableId: string | undefined
+    first: Identity | undefined
+    confirmed: Identity | undefined
+    winner: string
+    busy: boolean
+    submitting: boolean
+    loadingTable: boolean
+    submitWinner: () => void
+    loadTable: () => void
+  }
+
+  let {
+    table,
+    eventId,
+    tableId,
+    first,
+    confirmed,
+    winner = $bindable(),
+    busy,
+    submitting,
+    loadingTable,
+    submitWinner,
+    loadTable,
+  }: Props = $props()
 </script>
 
 {#if table}
@@ -53,7 +69,7 @@
           <button
             class="link"
             disabled={submitting || winner === first.id}
-            on:click={() => (winner = first?.id || '')}
+            onclick={() => (winner = first?.id || '')}
           >
             1位を選ぶ
           </button>
@@ -69,7 +85,7 @@
       {#if table.host && !table.winner}
         <button
           disabled={!winner || busy || submitting || loadingTable || !$online || $me.guest}
-          on:click={submitWinner}
+          onclick={submitWinner}
         >
           大会に結果を登録
         </button>
@@ -79,7 +95,7 @@
       {:else}
         <a href={'#/events/' + eventId}>大会に戻る</a>
         {#if !table.host && !table.winner && $online}
-          <button class="link" disabled={loadingTable} on:click={loadTable}>大会結果を確認</button>
+          <button class="link" disabled={loadingTable} onclick={loadTable}>大会結果を確認</button>
         {/if}
       {/if}
     </div>
@@ -88,7 +104,7 @@
   <div class="row">
     {#if !$online}<small>通信が戻ると大会の情報を取得します。</small>
     {:else if loadingTable}<small>大会の卓を確認しています。</small>
-    {:else}<button on:click={loadTable}>大会の卓を再読み込み</button>{/if}
+    {:else}<button onclick={loadTable}>大会の卓を再読み込み</button>{/if}
     <a href={'#/events/' + eventId}>大会に戻る</a>
   </div>
 {/if}

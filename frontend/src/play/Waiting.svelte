@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ArrowUp, ArrowDown, Settings, X } from 'lucide-svelte'
+  import { untrack } from 'svelte'
+  import { ArrowUp, ArrowDown, Settings, X } from '@lucide/svelte'
   import { call, me, toast } from '../app'
   import {
     levels,
@@ -30,26 +31,34 @@
   import { penaltyText } from './mode'
   import { clearPlay, receivedPlay } from './launch'
 
-  export let room: Room
-  export let spectator = false
-  export let secret = ''
-  export let send: Send
-  export let reload: () => Promise<void>
-  export let busy: boolean
-  let incoming = receivedPlay(room.id)?.settings
-  let configuring = !!incoming
+  interface Props {
+    room: Room
+    spectator?: boolean
+    secret?: string
+    send: Send
+    reload: () => Promise<void>
+    busy: boolean
+  }
+
+  let { room, spectator = false, secret = '', send, reload, busy }: Props = $props()
+  let incoming = $state(untrack(() => receivedPlay(room.id)?.settings))
+  let configuring = $state(untrack(() => !!incoming))
   const kinds = { auto: '自動選択', custom: '自作', official: '公式bot', published: '公開bot' }
-  let kind = room.custom ? 'auto' : 'easy'
-  let buildId = ''
-  let level = 2
-  let refresh = 0
-  $: if (kind !== 'custom') buildId = ''
-  let count = 1
-  let editSeat = -1
-  let editRevision = -1
-  let strength = 1
-  let replacement = ''
-  $: if (editRevision !== room.setupRevision) editSeat = -1
+  let kind = $state(untrack(() => (room.custom ? 'auto' : 'easy')))
+  let buildId = $state('')
+  let level = $state(2)
+  let refresh = $state(0)
+  $effect(() => {
+    if (kind !== 'custom') buildId = ''
+  })
+  let count = $state(1)
+  let editSeat = $state(-1)
+  let editRevision = $state(-1)
+  let strength = $state(1)
+  let replacement = $state('')
+  $effect(() => {
+    if (editRevision !== room.setupRevision) editSeat = -1
+  })
   function chooseBot(i: number) {
     editRevision = room.setupRevision
     editSeat = editSeat === i ? -1 : i
@@ -61,25 +70,27 @@
     const choice = room.players[editSeat].botId ? botRequest(replacement) : { level: strength }
     if (await send('bot', { seat: editSeat, ...choice, setupRevision: editRevision })) editSeat = -1
   }
-  $: alone = room.players.every((p) => p.level || p.uid === room.host)
-  let friend = ''
-  let guestName = $me.name
-  let renaming = false
-  $: host = room.players.find((p) => p.uid === room.host)!
-  $: mine = room.me === null ? null : room.players[room.me]
-  $: owner = mine?.uid === room.host && !room.tournament
-  $: cfg = room.config
-  $: full = room.players.length >= (cfg.capacity || 16)
-  $: ready = room.players.every((p) => p.ready) && room.players.length >= 2
-  $: choices = $me.friends.filter((f) => !room.players.some((p) => p.uid === f.id))
-  $: key = cfg.access === 'private' ? room.key || secret : ''
-  $: path = '/room/' + room.id + (key ? '/' + key : '')
-  $: settings = cfg.settings
-  $: plan = seating(settings, room.players.length)
-  $: openSeats = Math.max(0, (cfg.capacity || 16) - room.players.length)
-  $: batch = Math.min(15, openSeats)
-  $: if (count > Math.max(batch, 1) || !count) count = 1
-  $: prior = new Map(room.previous.map((seat, i) => [seat, i + 1]))
+  const alone = $derived(room.players.every((p) => p.level || p.uid === room.host))
+  let friend = $state('')
+  let guestName = $state($me.name)
+  let renaming = $state(false)
+  const host = $derived(room.players.find((p) => p.uid === room.host)!)
+  const mine = $derived(room.me === null ? null : room.players[room.me])
+  const owner = $derived(mine?.uid === room.host && !room.tournament)
+  const cfg = $derived(room.config)
+  const full = $derived(room.players.length >= (cfg.capacity || 16))
+  const ready = $derived(room.players.every((p) => p.ready) && room.players.length >= 2)
+  const choices = $derived($me.friends.filter((f) => !room.players.some((p) => p.uid === f.id)))
+  const key = $derived(cfg.access === 'private' ? room.key || secret : '')
+  const path = $derived('/room/' + room.id + (key ? '/' + key : ''))
+  const settings = $derived(cfg.settings)
+  const plan = $derived(seating(settings, room.players.length))
+  const openSeats = $derived(Math.max(0, (cfg.capacity || 16) - room.players.length))
+  const batch = $derived(Math.min(15, openSeats))
+  $effect(() => {
+    if (count > Math.max(batch, 1) || !count) count = 1
+  })
+  const prior = $derived(new Map(room.previous.map((seat, i) => [seat, i + 1])))
   async function addBots() {
     if (busy || !batch || count > batch) return
     if (
@@ -98,7 +109,7 @@
       !confirm('準備が完了しています。離席中でも対局が始まります。ルール画面に移動しますか？')
     )
       return
-    openRuleEditor(settings, mode, room.label, plan.seats)
+    openRuleEditor($state.snapshot(settings), mode, room.label, plan.seats)
   }
   async function rename() {
     if (busy || !$me.guest) return
@@ -149,7 +160,7 @@
       招待リンク<input
         readonly
         value={location.origin + location.pathname + '#' + path}
-        on:focus={(e) => e.currentTarget.select()}
+        onfocus={(e) => e.currentTarget.select()}
       />
     </label>
   {/if}
@@ -180,7 +191,13 @@
       <p class="muted">対局が始まると自動的に観戦に切り替わります。</p>
     </div>
   {:else if !mine}
-    <form class="panel spread" on:submit|preventDefault={join}>
+    <form
+      class="panel spread"
+      onsubmit={(event) => {
+        event.preventDefault()
+        join()
+      }}
+    >
       {#if $me.guest}<label class="field">
           ゲスト名<input bind:value={guestName} maxlength="24" required />
         </label>
@@ -213,7 +230,7 @@
                 {#each Array(batch) as _, i}<option value={i + 1}>{i + 1}人</option>{/each}
               </select>
             {/if}
-            <button disabled={busy || (kind === 'custom' && !buildId)} on:click={addBots}>
+            <button disabled={busy || (kind === 'custom' && !buildId)} onclick={addBots}>
               botを追加
             </button>
           </div>
@@ -224,8 +241,7 @@
           <p role="status">bot編集を読み込み中…</p>
         {:then editor}
           {#key room.botTarget}
-            <svelte:component
-              this={editor.default}
+            <editor.default
               bind:buildId
               bind:level
               preset={room.custom ? undefined : settings.preset}
@@ -265,7 +281,7 @@
                   aria-expanded={editSeat === i}
                   aria-label={p.name + (p.botId ? 'を交代' : 'の強さを変更')}
                   disabled={busy}
-                  on:click={() => chooseBot(i)}
+                  onclick={() => chooseBot(i)}
                 >
                   {p.botId ? 'botを交代' : '強さを変更'}
                 </button>
@@ -275,7 +291,7 @@
               {#if p.guest && p.name !== 'ゲスト'}<span class="tag">ゲスト</span>{/if}
               {#if p.uid === mine?.uid && p.guest}<button
                   class="link"
-                  on:click={() => {
+                  onclick={() => {
                     guestName = $me.name
                     renaming = !renaming
                   }}
@@ -301,7 +317,7 @@
                   aria-label={p.name + 'を上へ'}
                   title="上へ"
                   disabled={busy || !i}
-                  on:click={() => send('seat', { from: i, to: i - 1 })}
+                  onclick={() => send('seat', { from: i, to: i - 1 })}
                 >
                   <ArrowUp size={16} />
                 </button>
@@ -309,7 +325,7 @@
                   aria-label={p.name + 'を下へ'}
                   title="下へ"
                   disabled={busy || i + 1 === room.players.length}
-                  on:click={() => send('seat', { from: i, to: i + 1 })}
+                  onclick={() => send('seat', { from: i, to: i + 1 })}
                 >
                   <ArrowDown size={16} />
                 </button>
@@ -317,7 +333,7 @@
                   aria-label={p.name + 'を外す'}
                   title="外す"
                   disabled={busy || p.uid === mine?.uid}
-                  on:click={() => {
+                  onclick={() => {
                     if (
                       (p.level && room.round === 1) ||
                       confirm(
@@ -337,7 +353,13 @@
               </div>
             {/if}
             {#if owner && !cfg.ranked && p.level && editSeat === i}
-              <form class="strength" on:submit|preventDefault={changeBot}>
+              <form
+                class="strength"
+                onsubmit={(event) => {
+                  event.preventDefault()
+                  changeBot()
+                }}
+              >
                 <div class="row">
                   {#if p.botId}
                     <BotSelect
@@ -358,7 +380,7 @@
                   >
                     変更する
                   </button>
-                  <button type="button" disabled={busy} on:click={() => (editSeat = -1)}>
+                  <button type="button" disabled={busy} onclick={() => (editSeat = -1)}>
                     取消
                   </button>
                 </div>
@@ -379,10 +401,16 @@
         <SetupChanges {room} />
       {/if}
       {#if renaming}
-        <form class="row invite" on:submit|preventDefault={rename}>
+        <form
+          class="row invite"
+          onsubmit={(event) => {
+            event.preventDefault()
+            rename()
+          }}
+        >
           <input aria-label="新しいゲスト名" bind:value={guestName} maxlength="24" required />
           <button disabled={busy}>保存</button>
-          <button type="button" on:click={() => (renaming = false)}>取消</button>
+          <button type="button" onclick={() => (renaming = false)}>取消</button>
         </form>
       {/if}
       {#if mine}
@@ -398,7 +426,7 @@
                   : 'ほかの人の準備を待っています。'}
               </small>
             {/if}
-            <button class="primary start" disabled={busy || !ready} on:click={() => send('start')}>
+            <button class="primary start" disabled={busy || !ready} onclick={() => send('start')}>
               {room.eventPreset ? '対局を始める' : '対局開始'}
             </button>
           {:else}
@@ -408,7 +436,7 @@
             <button
               class:primary={!mine.ready}
               disabled={busy}
-              on:click={() => send('ready', { ready: !mine?.ready })}
+              onclick={() => send('ready', { ready: !mine?.ready })}
             >
               {mine.ready ? '準備を取り消す' : '準備完了'}
             </button>
@@ -423,7 +451,7 @@
           </select>
           <button
             disabled={!friend || busy}
-            on:click={async () => {
+            onclick={async () => {
               if (await send('invite', { uid: friend })) {
                 friend = ''
                 toast('招待を送りました。')
@@ -440,7 +468,7 @@
       <div class="panel stack">
         <div class="spread">
           <h2>部屋の設定</h2>
-          {#if owner}<button disabled={busy} on:click={() => (configuring = true)}>
+          {#if owner}<button disabled={busy} onclick={() => (configuring = true)}>
               <Settings size={16} />設定を変更
             </button>{/if}
         </div>
@@ -498,10 +526,10 @@
           {#if owner && !room.players.some((p) => p.level)}<a href={'#/rules/table/' + room.id}>
               プリセットを選ぶ
             </a>{/if}
-          {#if !room.eventPreset}<button disabled={busy} on:click={() => openRules('trial')}>
+          {#if !room.eventPreset}<button disabled={busy} onclick={() => openRules('trial')}>
               試し対局
             </button>
-            <button disabled={busy} on:click={() => openRules('edit')}>複製して編集</button>{/if}
+            <button disabled={busy} onclick={() => openRules('edit')}>複製して編集</button>{/if}
         </div>
         {#if !room.official && !room.eventPreset}
           <small class="muted">待合室の設定や参加者は変わりません。</small>
@@ -526,7 +554,7 @@
   <div class="spread">
     <a href="#/play">ロビーに戻る</a>
     {#if mine && !room.tournament}<button
-        on:click={() => send('leave', { expectedPhase: 'waiting' })}
+        onclick={() => send('leave', { expectedPhase: 'waiting' })}
         disabled={busy}
       >
         退室

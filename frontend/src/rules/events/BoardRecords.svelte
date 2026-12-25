@@ -1,14 +1,19 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import { toast } from '../../app'
   import { copyToClipboard, saveFile } from '../../browser'
   import Card from '../../Card.svelte'
   import FieldCards from './FieldCards.svelte'
   import type { EventView } from './types'
 
-  export let view: EventView
-  export let numbers: boolean
-  export let lines: string[]
-  export let side: import('svelte').Snippet | undefined = undefined
+  interface Props {
+    view: EventView
+    numbers: boolean
+    lines: string[]
+    side?: Snippet
+  }
+
+  let { view, numbers, lines, side }: Props = $props()
 
   function downloadLog() {
     saveFile(new Blob([lines.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' }), '数譜.txt')
@@ -45,14 +50,14 @@
       </div>
       <div class="row">
         <button
-          on:click={async () => {
+          onclick={async () => {
             if (await copyToClipboard(lines.join('\n'))) toast('数譜をコピーしました。')
             else toast('コピーできません。数譜を書き出してください。', true)
           }}
         >
           コピー
         </button>
-        <button on:click={downloadLog}>書き出す</button>
+        <button onclick={downloadLog}>書き出す</button>
       </div>
     </section>
   {/if}

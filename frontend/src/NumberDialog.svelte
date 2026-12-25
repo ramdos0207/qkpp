@@ -1,28 +1,27 @@
 <script lang="ts">
   import { isUnknownLesson } from './destinations'
   import { onMount } from 'svelte'
-  import { X } from 'lucide-svelte'
+  import { X } from '@lucide/svelte'
   import { compute, longInfo, type Info, type LongInfo } from './numbers/compute'
   import LongRecipes from './numbers/LongRecipes.svelte'
   import { modalNumber, modalOwner, dateText } from './app'
   import { query } from './query'
   import Card from './Card.svelte'
-  export let number: string
-  let dialog: HTMLDialogElement
-  let info: Info | LongInfo | undefined
-  const long = number.length > 64
-  let error = ''
-  let offset = 0
+  interface Props {
+    number: string
+  }
+
+  let { number }: Props = $props()
+  let dialog = $state<HTMLDialogElement>()!
+  let info = $state<Info | LongInfo>()
+  const long = $derived(number.length > 64)
+  let error = $state('')
+  let offset = $state(0)
   const owner = $modalOwner
   const handle = owner === '*' ? '' : owner
-  let recordOffset = 0
+  let recordOffset = $state(0)
   const recordPage = 50
-  let showSite = owner === '*'
-  $: request = query('stats.detail', { number, handle, offset: recordOffset })
-  $: detail = $request.data
-  $: first = detail?.earliest
-  $: achieved = new Set<string>(detail?.recipes)
-  $: if (detail && recordOffset && recordOffset >= detail.total) resetRecords()
+  let showSite = $state(owner === '*')
   function resetRecords() {
     recordOffset = 0
   }
@@ -51,13 +50,20 @@
       error = (e as Error).message
     }
   }
+  const request = $derived(query('stats.detail', { number, handle, offset: recordOffset }))
+  const detail = $derived($request.data)
+  const first = $derived(detail?.earliest)
+  const achieved = $derived(new Set<string>(detail?.recipes))
+  $effect(() => {
+    if (detail && recordOffset && recordOffset >= detail.total) resetRecords()
+  })
 </script>
 
 <dialog
   closedby="any"
   bind:this={dialog}
   aria-labelledby="numTitle"
-  on:close={() => modalNumber.set('')}
+  onclose={() => modalNumber.set('')}
 >
   <div class="stack">
     <div class="spread">
@@ -65,7 +71,7 @@
         素数図鑑
         {info?.index ? 'No.' + info.index : ''}
       </b>
-      <button class="bare" aria-label="閉じる" on:click={() => dialog.close()}>
+      <button class="bare" aria-label="閉じる" onclick={() => dialog.close()}>
         <X size={24} />
       </button>
     </div>
@@ -102,7 +108,7 @@
             </small>{/if}
         </div>
         {#if first.link?.startsWith('/replay/')}
-          <a href={'#' + first.link} on:click={() => dialog.close()}>局面を見る</a>
+          <a href={'#' + first.link} onclick={() => dialog.close()}>局面を見る</a>
         {/if}
       </div>
     {/if}
@@ -119,10 +125,10 @@
         {/each}
         {#if offset || info.total > info.recipes.length}
           <div class="row">
-            <button disabled={!offset} on:click={() => load(offset - 64)}>前へ</button>
+            <button disabled={!offset} onclick={() => load(offset - 64)}>前へ</button>
             <button
               disabled={offset + info.recipes.length >= info.total}
-              on:click={() => load(offset + 64)}
+              onclick={() => load(offset + 64)}
             >
               次へ
             </button>
@@ -134,15 +140,15 @@
       <p role="alert" class="error">{$request.error}</p>
     {:else if detail}
       <div class="tabs">
-        <button class:active={!showSite} on:click={() => (showSite = false)}>
+        <button class:active={!showSite} onclick={() => (showSite = false)}>
           {handle ? '@' + handle + 'の記録' : '自分の記録'}
-        </button><button class:active={showSite} on:click={() => (showSite = true)}>
+        </button><button class:active={showSite} onclick={() => (showSite = true)}>
           公開対局
         </button>
       </div>
       {#if !showSite && detail.total > recordPage}
         <nav class="row" aria-label="出会いの記録">
-          <button disabled={!recordOffset} on:click={() => (recordOffset -= recordPage)}>
+          <button disabled={!recordOffset} onclick={() => (recordOffset -= recordPage)}>
             前へ
           </button>
           <span aria-live="polite" class="number">
@@ -150,7 +156,7 @@
           </span>
           <button
             disabled={recordOffset + recordPage >= detail.total}
-            on:click={() => (recordOffset += recordPage)}
+            onclick={() => (recordOffset += recordPage)}
           >
             次へ
           </button>
@@ -174,7 +180,7 @@
           </div>
           {#if entry.link && !isUnknownLesson(entry.link)}<a
               href={'#' + entry.link}
-              on:click={() => dialog.close()}
+              onclick={() => dialog.close()}
             >
               開く
             </a>{/if}
@@ -182,7 +188,7 @@
       {:else}<p class="muted">まだ記録がありません。</p>{/each}
     {/if}
     {#if !long}
-      <a href={'#/math/lookup/' + number} on:click={() => dialog.close()}>素数判定で詳しく調べる</a>
+      <a href={'#/math/lookup/' + number} onclick={() => dialog.close()}>素数判定で詳しく調べる</a>
     {/if}
   </div>
 </dialog>

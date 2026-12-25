@@ -1,19 +1,25 @@
 <script lang="ts">
-  import { Copy, Download } from 'lucide-svelte'
+  import { Copy, Download } from '@lucide/svelte'
   import { copyToClipboard } from '../browser'
   import { validateDraft, type Preset, type Settings } from '../rules/types'
   import { saveFile } from './download'
   import { ruleSheet } from './ruleSheet'
 
-  export let settings: Settings
-  export let against: Preset | undefined = undefined
+  interface Props {
+    settings: Settings
+    against?: Preset
+  }
 
-  let short = false
-  let feedback = ''
-  let lastText = ''
-  let preview: HTMLTextAreaElement
-  $: sheet = !validateDraft(settings) ? ruleSheet(settings, short, against) : undefined
-  $: if (lastText !== sheet?.text) feedback = ''
+  let { settings, against }: Props = $props()
+
+  let short = $state(false)
+  let feedback = $state('')
+  let lastText = $state('')
+  let preview = $state<HTMLTextAreaElement>()!
+  const sheet = $derived(!validateDraft(settings) ? ruleSheet(settings, short, against) : undefined)
+  $effect(() => {
+    if (lastText !== sheet?.text) feedback = ''
+  })
 
   async function copy(text: string) {
     let message = 'ルール説明をコピーしました。'
@@ -42,10 +48,10 @@
     <div class="spread">
       <label class="check"><input type="checkbox" bind:checked={short} />概要と変更点だけ</label>
       <div class="row">
-        <button type="button" on:click={() => sheet && copy(sheet.text)}>
+        <button type="button" onclick={() => sheet && copy(sheet.text)}>
           <Copy size={16} />ルール説明をコピー
         </button>
-        <button type="button" on:click={() => sheet && download(sheet.text)}>
+        <button type="button" onclick={() => sheet && download(sheet.text)}>
           <Download size={16} />テキストに保存
         </button>
       </div>
